@@ -129,12 +129,9 @@ test('all Segment 1 handlers are registered on the private inbound hook', async 
         async loadAdapter(channel) {
           assert.equal(channel, 'telegram');
           return {
-            async sendText({ to, text, signal }) {
-              assert.equal(to, owner);
-              assert.equal(text, 'On it.');
-              assert.equal(signal.aborted, false);
-              events.push('ack');
-              return { target: { id: to }, messageId: '1' };
+            async sendText({ text }) {
+              events.push('interim:' + text);
+              assert.fail('Chat shows only the final answer: no interim Telegram message may be sent');
             },
           };
         },
@@ -184,7 +181,8 @@ test('all Segment 1 handlers are registered on the private inbound hook', async 
   assert.match((await dispatchOwner('@andrea summarize my texts')).text, /Andrea.*synced/);
   assert.match((await dispatchOwner('@andrea send a text')).text, /@andrea summarize my texts/);
   assert.match((await dispatchOwner('define an algorithm')).text, /fast model.*failed/i);
-  assert.equal(events.filter((event) => event === 'ack').length, 10);
+  // Ten owner requests each get typing and one returned final answer, and no interim chat message.
+  assert.equal(events.filter((event) => event.startsWith('interim:')).length, 0);
   assert.equal(events.filter((event) => event === 'typing').length, 10);
   assert.equal(events.some((event) => event.includes('synthetic transport detail')), false);
 });

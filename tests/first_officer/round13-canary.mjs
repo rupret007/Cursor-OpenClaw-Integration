@@ -125,7 +125,7 @@ assert.equal(reply?.handled, true, 'Owner PR summary must be claimed before a to
 // The isolated canary supplies no gh credentials or backend, so the failure must be explicit.
 assert.match(reply.text, /GitHub.*(?:failed|unavailable)/i);
 assert.equal(await dispatch(request, { ...context, senderId: '8', conversationId: '8' }), undefined);
-assert.equal(sent.length, 1, 'Only the owner receives progress');
+assert.equal(sent.length, 0, 'No interim Telegram message is sent: the final answer is the only reply');
 
 const sampleAt = Math.floor(Date.now() / 1000);
 const stamp = new Date(sampleAt * 1000).toISOString();
@@ -217,4 +217,7 @@ try {
 assert.equal(models, 0, 'Operational answers must never reach a model');
 assert.match((await dispatch('define a branch')).text, /movable reference/);
 assert.equal(models, 1);
-assert.equal(sent.filter(({ text }) => text === 'On it.').length, typing);
+assert.equal(sent.filter(({ text }) => text === 'On it.').length, 0, 'No interim "On it." message may be sent');
+assert.ok(typing > 0, 'Typing stays visible while the work runs');
+assert.equal(sent.length, 1, 'Only the approval card is sent directly; every other final answer is the returned reply');
+assert.ok(sent[0].payload, 'The only direct send is the memory approval card');

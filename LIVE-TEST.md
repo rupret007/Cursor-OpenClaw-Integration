@@ -1,6 +1,6 @@
 # First Officer Segment 1 Telegram acceptance
 
-Jeff runs these in the private owner chat after activation. Use a stopwatch from Send to the visible reply. Look for Telegram typing and the single `On it.` line within **2 seconds** of each message. Record only the case, elapsed times and pass or fail. The memory case has two messages and one confirmation tap.
+Jeff runs these in the private owner chat after activation. Use a stopwatch from Send to the visible reply. Look for Telegram typing within **2 seconds** of each message. Chat must show only the final answer: no `On it.` line, no interim text and no approval notice (the Remember card is the final reply for its case). Record only the case, elapsed times and pass or fail. The memory case has two messages and one confirmation tap.
 
 | Case | Telegram message | Expected live result | Final target |
 | --- | --- | --- | --- |
@@ -11,15 +11,15 @@ Jeff runs these in the private owner chat after activation. Use a stopwatch from
 | 4. Recall | `what did I tell you about segment marker?` | The private saved fact is retrieved from the store and matches the synthetic marker. | <15 s |
 | 5. Andrea | `@andrea summarize my texts` | Use a recent approved thread with a known question, request, or plan change. Compare the reply privately with that thread. Check that it identifies the scope, surfaces an accurate discussion or follow-up signal, and gives the correct posting order if shown. Require a qualitative finding as well as correct counts. Check for names, contact details, and raw excerpts. Their presence fails the case. | <30 s |
 
-Also send `define a branch` to check a simple model answer in **<15 seconds**, and `quota status` to check current quota receipts in **<30 seconds**. The same acknowledgment target applies.
+Also send `define a branch` to check a simple model answer in **<15 seconds**, and `quota status` to check current quota receipts in **<30 seconds**. The same typing target applies.
 
 Send `summarize my texts` and `summarise my texts` with no mention. Both use the same read-only reader as case 5. A spelling variant that reaches a model instead of that reader fails the case.
 
 Send `@andrea` on its own to check the add-on help, then send `gate status` to confirm OpenClaw still handles an ordinary request in the same chat.
 
-The candidate's acknowledgment budget is 1.5 seconds. The 2 second stopwatch above includes Telegram delivery.
+The candidate's typing-indicator budget is 1.5 seconds. The 2 second stopwatch above includes Telegram delivery.
 
-A timeout, unavailable required source, stale sample or missing reply is a failed live case even when the bot reports it correctly. For a past-due check, record whether typing appeared, whether the acknowledgment arrived, whether a final reply arrived and which source was unavailable. Avoid copying replies, contacts or activity details into the report.
+A timeout, unavailable required source, stale sample or missing reply is a failed live case even when the bot reports it correctly. For a past-due check, record whether typing appeared, whether any interim message appeared (a fail), whether a final reply arrived and which source was unavailable. Avoid copying replies, contacts or activity details into the report.
 
 For each standalone host, run the checklist using the approved test Telegram account with Bobserver unavailable. Verify measured local load, the observation time and tracked process counts on the active host. For remote nodes without a fresh sample, verify that the reply reports the gap. The gate and quota checks must use the active host’s local sources.
 

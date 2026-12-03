@@ -13,6 +13,18 @@ Jeff runs these in the private owner chat after activation. Use a stopwatch from
 
 Also send `define a branch` to check a simple model answer in **<15 seconds**, and `quota status` to check current quota receipts in **<30 seconds**. The same typing target applies.
 
+Send `summarize my texts` and `summarise my texts` with no mention. Both use the same read-only reader as case 5. A spelling variant that reaches a model instead of that reader fails the case.
+
 Send `@andrea` on its own to check the add-on help, then send `gate status` to confirm OpenClaw still handles an ordinary request in the same chat.
 
-A timeout, unavailable source, stale sample or missing reply is a failed live case even when the bot reports it correctly. For a past-due check, record whether typing appeared, whether any interim message appeared (a fail), whether a final reply arrived and which source was unavailable. Avoid copying replies, contacts or activity details into the report.
+The candidate's typing-indicator budget is 1.5 seconds. The 2 second stopwatch above includes Telegram delivery.
+
+A timeout, unavailable required source, stale sample or missing reply is a failed live case even when the bot reports it correctly. For a past-due check, record whether typing appeared, whether any interim message appeared (a fail), whether a final reply arrived and which source was unavailable. Avoid copying replies, contacts or activity details into the report.
+
+For each standalone host, run the checklist using the approved test Telegram account with Bobserver unavailable. Verify measured local load, the observation time and tracked process counts on the active host. For remote nodes without a fresh sample, verify that the reply reports the gap. The gate and quota checks must use the active host’s local sources.
+
+For `@andrea summarize my texts`, confirm a known pending question or request produces a useful `May need your reply` line. Verify a conversation with a later visible outgoing message stays out of that list. The summary can only assess the previews Andrea can read.
+
+On each standalone host, check `captain status` before and after a guarded gateway restart. Send the agreed synthetic review request, then repeat it and check `handoff`. Require one accepted job and a separate exact-head worker result. Exercise peer transfer and rollback while preserving the prior receipts. The old host must remain parked after restart and must refuse a stale epoch.
+
+The loopback status page, the local trace collector and the review archive stay off this check. Do not open a public port, use Tailscale Funnel, or roll the gateway back from here. A live rollback uses the private backup printed by activation and is a separate approval.

@@ -262,15 +262,13 @@ def test_broker_authenticates_each_host_and_fences_partitioned_primary(tmp_path,
     active_progress = threading.Barrier(2, timeout=1)
 
     def send_message(owner, text, message_id):
-        if message_id == 13 and text == "On it.":
-            active_progress.wait()
+        assert text != "On it." and "Queued." not in text, "No interim Telegram message may be sent"
         sends.append((owner, text, message_id))
-        if message_id in (12, 14) and text != "On it.":
+        if message_id in (12, 14):
             raise TimeoutError
         return {"chat": {"id": owner}, "message_id": 400 + message_id}
 
     def send_typing(owner):
-        active_progress.wait()
         typing.append(owner)
         return True
 
@@ -421,7 +419,7 @@ def test_broker_authenticates_each_host_and_fences_partitioned_primary(tmp_path,
         assert effect("nuc", 1, 11) == (200, {"result": "confirmed"})
         assert complete("nuc", 1, 11) == (200, {"result": "confirmed"})
         assert next_message("nuc", 1)[1]["message"]["message_id"] == 12
-        assert acknowledge("nuc", 1, 12) == (200, {"result": "confirmed"})
+        assert acknowledge("nuc", 1, 12)[0] == 400
         with pytest.raises(transport.EffectUnconfirmed):
             nuc.request("/v1/effect", {"epoch": 1, "kind": "telegram-reply",
                                       "payload": {"message_id": 12, "phase": "final", "text": "Fixture response"}})
@@ -499,7 +497,12 @@ def test_broker_authenticates_each_host_and_fences_partitioned_primary(tmp_path,
         assert all("/workflow-runs/trigger" in url for url, _ in queue_calls)
         assert effect("nuc", 2, 12) == (409, {"error": "lease-rejected"})
         assert mac.next_telegram_message(2)["message_id"] == 12
-        assert mac.send_telegram_reply(2, 12, "ack") == "confirmed"
+        try:
+            mac.send_telegram_reply(2, 12, "ack")
+        except Exception as error:
+            assert "declined" in str(error).lower() or "interim" in str(error).lower() or "invalid" in str(error).lower()
+        else:
+            raise AssertionError("An interim ack must not be sent after takeover")
         assert mac.send_telegram_reply(2, 12, "final", "Fixture response") == "unconfirmed"
         assert mac.complete_telegram_message(2, 12) == "unconfirmed"
         assert next_message("mac", 2)[1]["message"]["message_id"] == 13
@@ -526,13 +529,13 @@ def test_broker_authenticates_each_host_and_fences_partitioned_primary(tmp_path,
                 assert telegram("sendMessage", {"chat_id": 101, "text": "Unreferenced reply"})[0] == 400
                 progress = {"chat_id": 101, "fo_message_id": 13}
                 assert telegram("foProgress", {**progress, "fo_message_id": 12})[0] == 400
-                expected = (200, {"ok": True, "result": {"typing": "confirmed", "ack": "confirmed"}})
+                expected = (200, {"ok": True, "result": {"typing": "confirmed"}})
                 assert request("nuc", "/v1/telegram/progress", {"epoch": 2, "message_id": 13})[0] == 409
                 assert telegram("foProgress", progress) == expected
                 assert telegram("foProgress", progress) == expected
                 assert telegram("sendChatAction", {"chat_id": 101, "action": "typing", "fo_message_id": 13})[0] == 200
                 assert telegram("sendMessage", {"chat_id": 101, "text": "On it.", "fo_phase": "ack",
-                                                "reply_parameters": {"message_id": 13}})[0] == 200
+                                                "reply_parameters": {"message_id": 13}})[0] == 400
                 assert telegram("sendMessage", {"chat_id": 999, "text": "Wrong owner",
                                                 "reply_parameters": {"message_id": 13}})[0] == 400
                 assert telegram("sendMessage", {"chat_id": 101, "text": "Fixture response",
@@ -545,8 +548,8 @@ def test_broker_authenticates_each_host_and_fences_partitioned_primary(tmp_path,
         assert next_message("mac", 2) == (200, {"message": None})
         poll.available.clear()
         assert next_message("mac", 2) == (503, {"error": "telegram-poll-unavailable"})
-        assert sends == [(101, "Fixture response", 11), (101, "On it.", 12),
-                         (101, "Fixture response", 12), (101, "On it.", 13),
+        assert sends == [(101, "Fixture response", 11),
+                         (101, "Fixture response", 12),
                          (101, "Fixture response", 13)]
         poll.step()
         inbox.ingest([telegram_update(4, 14), telegram_update(5, 15)])
@@ -685,20 +688,16 @@ def test_broker_acknowledges_pending_owner_message_before_any_gateway_is_ready(t
     replay = telegram_update(3, 13)
     sends = []
     typing = []
-    progress = threading.Barrier(2, timeout=1)
 
     def send(owner, text, message_id):
         assert inbox.pending(message_id)
-        if mode != "healthy" and not sends:
-            progress.wait()
+        assert text != "On it." and "Queued." not in text, "No interim Telegram message may be sent"
         sends.append((owner, text, message_id))
         if mode == "uncertain":
             raise TimeoutError("The acknowledgment may have been delivered")
         return {"chat": {"id": owner}, "message_id": 411}
 
     def send_typing(owner):
-        if mode != "healthy" and not typing:
-            progress.wait()
         typing.append(owner)
         return True
 
@@ -725,24 +724,24 @@ def test_broker_acknowledges_pending_owner_message_before_any_gateway_is_ready(t
         primary = authority.claim(transport.PRIMARY)
         if mode == "healthy":
             assert sends == [] and typing == []
-            operation, delivery = inbox.reply_adapter(send)({"message_id": 11, "phase": "ack"})
-            assert authority.perform(primary, "telegram-reply", operation, delivery) == "confirmed"
-            assert sends == [(101, "On it.", 11)]
+            try:
+                inbox.reply_adapter(send)({"message_id": 11, "phase": "ack"})
+            except ValueError as error:
+                assert "interim" in str(error).lower() or "final answer" in str(error).lower()
+            else:
+                raise AssertionError("An interim ack must not be prepared")
+            assert sends == []
             operation, delivery = inbox.typing_adapter(send_typing)({"message_id": 11})
             assert authority.perform(primary, "telegram-typing", operation, delivery) == "confirmed"
         else:
-            assert sends == [(101, "Queued. I’ll reply when the gateway is ready.", 11)]
+            assert sends == []
             assert typing == [101]
             assert authority.perform(primary, "telegram-typing", "message:11:typing",
                                      lambda: pytest.fail("The gateway must reuse the typing receipt")) == "confirmed"
-            expected = "unconfirmed" if mode == "uncertain" else "confirmed"
-            assert authority.effect_status(primary, "telegram-reply", "message:11:ack") == expected
-            assert authority.perform(primary, "telegram-reply", "message:11:ack",
-                                     lambda: pytest.fail("The gateway must reuse the queued acknowledgment")) == expected
 
     with transport.StandbyAuthority(state, clock=lambda: now) as authority, broker(authority) as running:
         running.poll.step()
-        assert len(sends) == 1
+        assert sends == []
         assert typing == [101]
 
 

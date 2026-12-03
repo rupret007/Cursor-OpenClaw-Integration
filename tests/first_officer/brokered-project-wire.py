@@ -36,7 +36,8 @@ def setup(stack, release, home, authority_path, job, coding, save):
 
     def send_message(recipient, text, message_id):
         assert recipient == owner
-        effects.append(("ack" if text == "On it." else "final", message_id, time.monotonic(), text))
+        assert text != "On it." and "Queued." not in text, "No interim Telegram message may be sent"
+        effects.append(("final", message_id, time.monotonic(), text))
         return {"chat": {"id": owner}, "message_id": message_id + 1000}
 
     def send_typing(recipient):
@@ -133,8 +134,9 @@ def setup(stack, release, home, authority_path, job, coding, save):
                     }}])
                     eventually(lambda: inbox.next() is None, "brokered Telegram reply", timeout=30)
                     matched = {phase: (at - started, reply) for phase, mid, at, reply in effects if mid == number}
-                    assert len([effect for effect in effects if effect[1] == number]) == len(matched) == 3
-                    assert matched["typing"][0] < 2 and matched["ack"][0] < 2 and matched["final"][0] < 30
+                    assert len([effect for effect in effects if effect[1] == number]) == len(matched) == 2
+                    assert "ack" not in matched
+                    assert matched["typing"][0] < 2 and matched["final"][0] < 30
                     assert expected in matched["final"][1]
                     print(json.dumps({"brokered_case": number,
                                       **{phase: round(result[0], 3) for phase, result in matched.items()}}), flush=True)

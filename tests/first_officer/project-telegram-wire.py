@@ -33,7 +33,7 @@ def forward_test_bot(wire, method, data):
     if method == "sendChatAction" and data.get("action") == "typing":
         phase = "typing"
     elif data.get("text") == "On it.":
-        phase = "ack"
+        return False
     elif "Hatchet accepted the coding job" in data.get("text", ""):
         phase = "admitted"
     else:
@@ -166,22 +166,27 @@ def exercise(wire, label, number, text, expected, deadline):
     prior, typed = len(wire.replies), len(wire.typing)
     started = time.monotonic()
     enqueue(wire, number, number, text)
-    while len(wire.replies) < prior + 2 and time.monotonic() - started < deadline:
+    while len(wire.replies) < prior + 1 and time.monotonic() - started < deadline:
+        time.sleep(.025)
+    # Brief settle so a late interim message cannot hide behind the first (and only) final.
+    settle = time.monotonic() + 0.25
+    while time.monotonic() < settle:
         time.sleep(.025)
     pair = wire.replies[prior:]
-    if len(pair) != 2 or pair[0][1] != "On it." or expected.casefold() not in pair[1][1].casefold():
+    if (len(pair) != 1 or pair[0][1] == "On it."
+            or expected.casefold() not in pair[0][1].casefold()):
         kinds = ("already has a receipt", "state or evidence is unavailable", "authority epoch changed",
-                 "scope", "required CI", "review the candidate", "On it.", "verified",
+                 "scope", "required CI", "review the candidate", "verified",
                  "approve the exact issue", "active coding job", "project admission result", "Hatchet refused", "Gate is idle")
         found = [kind for kind in kinds if any(kind.casefold() in item[1].casefold() for item in pair)]
         print(f"{label} reply mismatch. Replies {len(pair)}. Model calls {wire.model_calls}. "
               f"Known reply labels {found}.", flush=True)
-        raise AssertionError("The Telegram reply did not match the fixture")
-    ack, final = (reply[0] - started for reply in pair)
+        raise AssertionError("Chat must show only the final answer: no interim Telegram message")
+    final = pair[0][0] - started
     typed_at = wire.typing[typed] - started if len(wire.typing) > typed else None
     timing = f"{typed_at:.2f}s" if typed_at is not None else "missing"
-    print(f"{label} typing {timing}, acknowledgment {ack:.2f}s, final {final:.2f}s.", flush=True)
-    return typed_at is not None and typed_at < 2 and ack < 2 and final < deadline
+    print(f"{label} typing {timing}, final {final:.2f}s.", flush=True)
+    return typed_at is not None and typed_at < 2 and final < deadline
 
 
 def configure(wire, root, release):

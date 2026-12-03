@@ -166,14 +166,15 @@ def main():
             }}]
             poll.step()
 
-        def reply(number, epoch, deadline, acknowledgment="On it."):
+        def reply(number, epoch, deadline):
             def settled():
-                pair = [row for row in sends if row[0] == number]
-                return pair if len(pair) >= 2 else None
+                rows = [row for row in sends if row[0] == number]
+                return rows if len(rows) >= 1 else None
 
-            pair = until(settled, deadline, "A brokered Captain reply did not settle.")
-            assert len(pair) == 2 and pair[0][1] == acknowledgment and f"epoch {epoch}" in pair[1][1]
-            return pair[-1][2]
+            rows = until(settled, deadline, "A brokered Captain reply did not settle.")
+            assert (len(rows) == 1 and rows[0][1] != "On it." and "Queued." not in rows[0][1]
+                    and f"epoch {epoch}" in rows[0][1])
+            return rows[0][2]
 
         try:
             with serving(model), host("mac", lease.STANDBY) as mac_status, ExitStack() as primary:
@@ -191,12 +192,10 @@ def main():
                       "Primary polling did not stop.")
                 received = time.monotonic()
                 enqueue(11)
-                queued = "Queued. I’ll reply when the gateway is ready."
-                assert sends[-1][:2] == (11, queued) and lease.STANDBY not in timestamps
-                acknowledgment_seconds = sends[-1][2] - received
-                assert acknowledgment_seconds < 2
-                print("Nuc-role process stopped. Broker acknowledged the queued message.", flush=True)
-                finished = reply(11, 2, 115, queued)
+                # Chat must stay quiet until the standby host can send the final answer.
+                assert all(row[0] != 11 for row in sends) and lease.STANDBY not in timestamps
+                print("Nuc-role process stopped. No interim Telegram message was sent.", flush=True)
+                finished = reply(11, 2, 115)
                 mac_ready = until(lambda: timestamps.get(lease.STANDBY), 5, "Standby never renewed its own lease.")
                 assert mac_ready - last_renewal >= lease.LEASE_SECONDS
                 assert finished - stopped < 120
@@ -210,8 +209,8 @@ def main():
                 else:
                     raise AssertionError("The previous host renewed the new epoch.")
                 until(lambda: inbox.next() is None, 5, "The shared inbox did not settle.")
-                assert len(sends) == 4
-                print(json.dumps({"queued_ack_seconds": round(acknowledgment_seconds, 3),
+                assert len(sends) == 2
+                print(json.dumps({"interim_messages": 0,
                                   "takeover_from_last_renewal": round(mac_ready - last_renewal, 2),
                                   "reply_after_nuc_stop": round(finished - stopped, 2),
                                   "final_replies": 2, "duplicate_replies": 0}))

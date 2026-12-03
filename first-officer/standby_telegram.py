@@ -112,12 +112,11 @@ class TelegramInbox:
             operation = reply_operation(message_id, phase)
             if not self.pending(message_id):
                 raise ValueError("Telegram message is no longer pending")
-            if phase == "ack" and "text" not in payload:
-                text = "Queued. I’ll reply when the gateway is ready." if queued else "On it."
-            else:
-                text = payload.get("text")
-                if phase != "final" or not isinstance(text, str) or not 0 < len(text.encode("utf-16-le")) <= 8192:
-                    raise ValueError("Invalid Telegram reply text")
+            if phase == "ack":
+                raise ValueError("Chat shows only the final answer: no interim Telegram message")
+            text = payload.get("text")
+            if phase != "final" or not isinstance(text, str) or not 0 < len(text.encode("utf-16-le")) <= 8192:
+                raise ValueError("Invalid Telegram reply text")
 
             def send():
                 receipt = send_message(self.owner, text, message_id)

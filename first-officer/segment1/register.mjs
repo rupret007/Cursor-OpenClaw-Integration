@@ -100,19 +100,20 @@ function projectTelegramDelivery(state, liveConfig, brokered) {
   };
 }
 
+// Chat shows only the final answer. Typing is a presence indicator, not a message, so no interim text is sent.
 async function acknowledge(api, owner, liveConfig, signal, ctx, brokered) {
   if (brokered) {
     const progress = await telegramDirect(owner, liveConfig, 'foProgress', { fo_message_id: brokerMessage(ctx) }, signal);
-    if (progress?.typing !== 'confirmed' || progress?.ack !== 'confirmed') {
-      throw new Error('Telegram acknowledgment incomplete');
+    if (progress?.typing !== 'confirmed') {
+      throw new Error('Telegram typing indicator incomplete');
     }
     return;
   }
-  const results = await Promise.allSettled([
-    telegramTyping(api, owner, liveConfig, signal),
-    telegramSend(api, owner, liveConfig, 'On it.', signal),
-  ]);
-  if (results.some((result) => result.status === 'rejected')) throw new Error('Telegram acknowledgment incomplete');
+  try {
+    await telegramTyping(api, owner, liveConfig, signal);
+  } catch {
+    throw new Error('Telegram typing indicator incomplete');
+  }
 }
 
 async function memoryReply(api, commands, liveConfig, request, { owner, signal }) {

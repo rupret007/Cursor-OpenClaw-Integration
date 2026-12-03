@@ -115,11 +115,10 @@ class Channel(ThreadingHTTPServer):
                 raise ValueError("The reply needs the original brokered message ID")
             phase = fields.get("fo_phase", "final")
             text = fields.get("text")
-            if not isinstance(text, str) or not text or phase not in ("ack", "final") or (
-                    phase == "ack" and text != "On it."):
+            if not isinstance(text, str) or not text or phase != "final":
                 raise ValueError("Invalid brokered reply")
             try:
-                result = self.broker.send_telegram_reply(self.epoch, supplied, phase, text if phase == "final" else None)
+                result = self.broker.send_telegram_reply(self.epoch, supplied, phase, text)
             except EffectUnconfirmed:
                 if phase == "final":
                     self.broker.complete_telegram_message(self.epoch, supplied)

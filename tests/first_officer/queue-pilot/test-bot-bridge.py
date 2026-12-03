@@ -1,5 +1,5 @@
 
-"""Forward three fixed rehearsal phases only to the verified BobTestesBot pairing."""
+"""Forward typing and the admitted final only to the verified BobTestesBot pairing."""
 
 import argparse
 import json
@@ -19,7 +19,6 @@ class NoRedirect(HTTPRedirectHandler):
 
 PHASES = {
     "typing": ("sendChatAction", {"action": "typing"}),
-    "ack": ("sendMessage", {"text": "On it."}),
     "admitted": ("sendMessage", {"text": "Captain rehearsal · Hatchet accepted one isolated coding job."}),
 }
 

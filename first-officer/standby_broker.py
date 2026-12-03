@@ -11,7 +11,6 @@ import re
 import sqlite3
 import ssl
 import sys
-from concurrent.futures import ThreadPoolExecutor
 from threading import Event, Thread
 import time
 
@@ -186,10 +185,10 @@ class Broker(HTTPServer):
         self.telegram_progress(message_id)
 
     def telegram_progress(self, message_id, grant=None):
-        with ThreadPoolExecutor(max_workers=2) as progress:
-            acknowledgment = progress.submit(self.send_pending_progress, message_id, "ack", grant)
-            typing = self.send_pending_progress(message_id, "typing", grant)
-            return {"typing": typing, "ack": acknowledgment.result()}
+        # Typing is a presence indicator, not a chat message. Do not send an interim "On it."
+        # or queued notice; the owner's chat shows only the final answer.
+        typing = self.send_pending_progress(message_id, "typing", grant)
+        return {"typing": typing}
 
     def send_pending_progress(self, message_id, phase, grant):
         try:

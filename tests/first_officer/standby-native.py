@@ -53,8 +53,7 @@ class FixtureBroker:
         return {"phase": "queued", "run": "fixture-job"}
 
     def telegram_progress(self, epoch, message_id):
-        return {"typing": self.telegram_typing(epoch, message_id),
-                "ack": self.send_telegram_reply(epoch, message_id, "ack", "On it.")}
+        return {"typing": self.telegram_typing(epoch, message_id)}
 
     def telegram_typing(self, epoch, message_id):
         assert epoch == 4 and self.message["message_id"] == message_id
@@ -82,9 +81,10 @@ def verify_turn(broker, message_id, text, expected, final_limit):
         phases = [phase for phase, _, _ in broker.effects]
         raise AssertionError(f"Native brokered reply did not settle. Observed phases {phases}.")
     observed = {name: (moment - started, reply) for name, moment, reply in broker.effects}
-    assert sorted(name for name, _, _ in broker.effects) == ["ack", "final", "typing"]
+    assert sorted(name for name, _, _ in broker.effects) == ["final", "typing"]
     assert expected.casefold() in observed["final"][1].casefold()
-    assert observed["ack"][0] < 2 and observed["typing"][0] < 2
+    assert observed["typing"][0] < 2
+    assert all(name != "ack" and reply != "On it." for name, _, reply in broker.effects)
     print(json.dumps({"case": message_id, **{name: round(timing, 2)
                       for name, (timing, _) in observed.items()}}))
 

@@ -64,7 +64,8 @@ class Relay(BaseHTTPRequestHandler):
             if method == "sendChatAction" and data.get("action") == "typing":
                 phase = "typing"
             elif method == "sendMessage" and message == "On it.":
-                phase = "ack"
+                self.send_error(403)
+                return
             elif method == "sendMessage" and "approve the exact issue, base commit, and authority epoch" in message.lower():
                 phase = "final"
             else:

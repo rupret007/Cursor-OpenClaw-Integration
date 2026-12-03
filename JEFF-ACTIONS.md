@@ -66,7 +66,7 @@ nice -n 10 python3 -B first-officer/release.py rollback "$backup"
 
 ## 2. Run the timed Telegram acceptance checks
 
-After a successful activation, run [LIVE-TEST.md](LIVE-TEST.md) in Bob the Bot's private owner chat. Check fleet, gate, PRs and CI, memory save and recall, quota, a simple model answer and Andrea. Send `@andrea summarize my texts`, then test `summarize my texts` and `summarise my texts` without the mention. Check for useful, accurate findings from a recent approved thread. Record only each case, typing and acknowledgment within two seconds, elapsed time and pass or fail.
+After a successful activation, run [LIVE-TEST.md](LIVE-TEST.md) in Bob the Bot's private owner chat. Check fleet, gate, PRs and CI, memory save and recall, quota, a simple model answer and Andrea. Send `@andrea summarize my texts`, then test `summarize my texts` and `summarise my texts` without the mention. Check for useful, accurate findings from a recent approved thread. Record only each case, typing within two seconds and any interim message (a fail), elapsed time and pass or fail.
 
 ## 3. Approve the supervised authority pilot
 

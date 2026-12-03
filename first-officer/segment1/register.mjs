@@ -54,12 +54,13 @@ async function telegramTyping(api, owner, liveConfig, signal) {
   if (!response.ok || (await response.json()).result !== true) throw new Error('Telegram typing failed');
 }
 
+// Chat shows only the final answer. Typing is a presence indicator, not a message, so no interim text is sent.
 async function acknowledge(api, owner, liveConfig, signal) {
-  const results = await Promise.allSettled([
-    telegramTyping(api, owner, liveConfig, signal),
-    telegramSend(api, owner, liveConfig, 'On it.', signal),
-  ]);
-  if (results.some((result) => result.status === 'rejected')) throw new Error('Telegram acknowledgment incomplete');
+  try {
+    await telegramTyping(api, owner, liveConfig, signal);
+  } catch {
+    throw new Error('Telegram typing indicator incomplete');
+  }
 }
 
 async function memoryReply(api, commands, liveConfig, request, { owner, signal }) {

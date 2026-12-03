@@ -1,5 +1,6 @@
 """Prove native LiteLLM fallback and lane budgets with isolated local services."""
 
+import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -19,7 +20,7 @@ import traceback
 from urllib.error import HTTPError, URLError
 from urllib.request import ProxyHandler, Request, build_opener
 
-import psycopg
+import asyncpg
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -136,11 +137,32 @@ def model(alias, model_name, base):
     }
 
 
+class Database:
+    """Synchronous wrapper over asyncpg (Apache-2.0). Statements run outside a transaction, so each one commits."""
+
+    def __init__(self, dsn):
+        self._loop = asyncio.new_event_loop()
+        self._connection = self._loop.run_until_complete(asyncpg.connect(dsn))
+
+    def fetchrow(self, query, *args):
+        return self._loop.run_until_complete(self._connection.fetchrow(query, *args))
+
+    def close(self):
+        try:
+            self._loop.run_until_complete(self._connection.close())
+        finally:
+            self._loop.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.close()
+
+
 def spend(db, lane):
-    with db.cursor() as cursor:
-        cursor.execute('SELECT spend FROM "LiteLLM_VerificationToken" WHERE key_alias = %s',
-                       (f"first-officer-{lane}",))
-        row = cursor.fetchone()
+    row = db.fetchrow('SELECT spend FROM "LiteLLM_VerificationToken" WHERE key_alias = $1',
+                      f"first-officer-{lane}")
     assert row is not None, "Lane key missing from Postgres"
     return row[0]
 
@@ -158,7 +180,7 @@ def verify(base, admin_key, dsn, calls, configure, plan):
     assert status == 401, f"Unauthenticated inference returned {status}"
     assert not calls, "Unauthenticated inference reached a provider"
 
-    with psycopg.connect(dsn, autocommit=True) as db:
+    with Database(dsn) as db:
         assert spend(db, LANE_A) == spend(db, LANE_B) == 0, "Lane spend must start at zero"
         status, result = complete(lane_a)
         assert status == 200, f"Failover completion returned {status}"

@@ -22,12 +22,18 @@ SUPPORTED_BASES = (BASELINE, SEGMENT1, CAPTAIN, ANDREA_SUMMARY)
 ROLLBACK_SLOT = "4759047e8a16d1691499d55c4b6656882e67bc2275a3297d2283aa9b01538753"
 RUNTIME = Path("round6/runtime")
 MODULES = ("andrea-mac.mjs", "andrea-ssh.mjs", "captain.mjs", "captain-state.py", "dispatch.mjs",
-           "model-router.mjs", "register.mjs", "review-worker.mjs", "runner-quota.py", "tools.mjs")
+           "model-router.mjs", "project-brief.mjs", "register.mjs", "review-worker.mjs", "runner-quota.py", "tools.mjs")
 OVERLAY = Path(__file__).resolve().parent / "segment1"
 QUEUE_MODULES = {
     "queue-runtime/lanes/queue.py": "lanes/queue.py",
     "queue-runtime/pinhttp.py": "pinhttp.py",
+    **{f"queue-runtime/{name}.py": f"{name}.py" for name in (
+        "standby", "standby_broker", "standby_channel", "standby_child", "standby_host", "standby_launch",
+        "standby_memory", "standby_queue", "standby_telegram",
+    )},
     "queue-runtime/workers/hatchet-review.py": "workers/hatchet-review.py",
+    "queue-runtime/workers/hatchet-project.py": "workers/hatchet-project.py",
+    "queue-runtime/workers/project-worker.py": "workers/project-worker.py",
     "queue-runtime/workers/restate-review.mjs": "workers/restate-review.mjs",
 }
 

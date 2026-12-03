@@ -34,6 +34,16 @@ test('local Captain probes use the interpreter selected by the guarded launcher'
   assert.deepEqual(await localState('view', { fixture: true }), { fixture: true });
 });
 
+test('the decisions reply asks for action only when there is a decision or blocker', async () => {
+  const view = { lease: { holder: 'first-officer', state: 'held', epoch: 4 }, armed: false, grant: null, jobs: [] };
+  const captain = createCaptain({ state: async () => view });
+  const turn = { signal: AbortSignal.timeout(1000) };
+  assert.equal(await captain.run({ action: 'decisions' }, turn), 'You don’t need to do anything right now.');
+  assert.match(await captain.run({ action: 'role' }, turn), /no active scope grant/i);
+  view.unconfirmedProjectDelivery = ['fixture-receipt'];
+  assert.match(await captain.run({ action: 'decisions' }, turn), /^1 Captain Telegram delivery is unconfirmed/);
+});
+
 const head = 'a'.repeat(40);
 const other = 'b'.repeat(40);
 const readFixture = ({ latest = head, tested = head, conclusion = 'success' } = {}) => {
@@ -57,6 +67,10 @@ test('captain routing claims exact phrases before legacy control and never sends
   assert.deepEqual(classifyRequest('Handoff', hooks), { kind: 'captain', action: 'handoff' });
   assert.deepEqual(classifyRequest('captain this: verify CI for PR #33', hooks), { kind: 'captain', action: 'task', pr: 33 });
   assert.deepEqual(classifyRequest('captain this: deploy', hooks), { kind: 'captain', action: 'help' });
+  assert.deepEqual(classifyRequest('captain this: advance Example/Integration #40', hooks),
+    { kind: 'captain', action: 'advance-project', repository: 'example/integration', issue: 40 });
+  assert.deepEqual(classifyRequest('captain this: advance Example/Integration #40 and publish it', hooks),
+    { kind: 'captain', action: 'help' });
 });
 
 test('captain CI proof rejects an old tested head and a PR that changes mid-read', async () => {
@@ -210,6 +224,9 @@ test('the fixed Andrea summary reads an exact allowlisted thread missing from th
   };
   const denied = await runMacAndrea(andreaCommand, () => settings, (url, options) => read(url, options, 'contacts_only'), today);
   assert.equal(denied.source, 'scope-unverified');
+  const unavailable = parseAndreaSummary(JSON.stringify(denied));
+  assert.match(unavailable, /couldn’t verify the approved chat scope/);
+  assert.match(unavailable, /checked sync cache had no recent previews/);
   assert.deepEqual(examined, []);
   const result = await runMacAndrea(andreaCommand, () => settings, (url, options) => read(url, options, 'allowlist'), today);
   assert.equal(examined.length, 1);

@@ -43,7 +43,14 @@ export function localState(operation, payload = {}, script = stateScript) {
   const python = process.env.FO_CAPTAIN_PYTHON || '/usr/bin/python3';
   return new Promise((resolve, reject) => {
     const child = execFile('/usr/bin/nice', ['-n', '10', python, '-I', '-B', script, operation],
-      { maxBuffer: 32 * 1024, ...(operation === 'submit' ? {} : { timeout: ['runner-quota', 'local-quota'].includes(operation) ? 7000 : 2500 }) },
+      {
+        maxBuffer: 48 * 1024,
+        ...(operation === 'submit' ? {} : {
+          timeout: operation === 'inspect-project' ? 30_000 : operation === 'dispatch-project' ? 15_000 :
+            operation === 'verify-brokered-project' ? 10_000 :
+            ['runner-quota', 'local-quota'].includes(operation) ? 7000 : 2500,
+        }),
+      },
       (error, stdout) => {
         if (error) return reject(new Error('Captain state unavailable'));
         try { resolve(JSON.parse(stdout)); } catch { reject(new Error('Invalid captain state')); }
@@ -53,21 +60,25 @@ export function localState(operation, payload = {}, script = stateScript) {
   });
 }
 
-export async function integrationCI(pr, read) {
-  const path = repo + '/pulls/' + pr;
+export function integrationCI(pr, read) {
+  return projectCI(repo, pr, required, read);
+}
+
+export async function projectCI(repository, pr, expectedChecks, read) {
+  const path = repository + '/pulls/' + pr;
   const pull = await read(path);
   const identity = (row) => row?.number === pr && row.state === 'open' &&
-    row.base?.repo?.full_name?.toLowerCase() === repo.slice(6).toLowerCase() &&
+    row.base?.repo?.full_name?.toLowerCase() === repository.slice(6).toLowerCase() &&
     sha.test(row.head?.sha ?? '');
-  if (!identity(pull)) throw new Error('Open integration PR identity unavailable');
+  if (!identity(pull)) throw new Error('Open project PR identity unavailable');
   const head = pull.head.sha;
-  const checks = await read(repo + '/commits/' + head + '/check-runs?per_page=100&filter=latest');
+  const checks = await read(repository + '/commits/' + head + '/check-runs?per_page=100&filter=latest');
   const final = await read(path);
   if (!identity(final) || final.head.sha !== head) return { head, ci: 'changed' };
   if (!Array.isArray(checks?.check_runs) || checks.total_count !== checks.check_runs.length) {
     return { head, ci: 'unavailable' };
   }
-  const valid = required.map((name) =>
+  const valid = expectedChecks.map((name) =>
     checks.check_runs.filter((row) => row.app?.slug === 'github-actions' && row.name === name && row.head_sha === head));
   if (valid.some((rows) => rows.length !== 1)) return { head, ci: 'unavailable' };
   const statuses = valid.flat().map((row) => row.status === 'completed' ? row.conclusion : 'pending');
@@ -123,22 +134,72 @@ function jobText(job) {
   return identity + ' ' + terminal[job.state];
 }
 
-function decisions(view) {
-  const needs = [];
-  if (view.lease.holder === 'first-officer' && view.lease.state === 'held' &&
-      (!view.armed || view.grant?.epoch !== view.lease.epoch || view.grant.paused)) {
-    needs.push('Jeff needs to grant or resume the named scope for this epoch before dispatch.');
-  }
-  if (view.lease.state === 'handback-pending') needs.push('Wait for the shared fence to finish transferring authority.');
-  if (view.active?.overtime) needs.push(jobText(view.active));
-  if (view.blocked && view.blocked.reason !== 'ci-pending') needs.push('Last blocked review · Integration PR #' + view.blocked.pr + '. ' +
-    blockers[view.blocked.reason]);
-  for (const job of view.jobs.filter((row) => row.delivery === 'delivery-unverified' ||
-      row.state in terminal && row.state !== 'verified')) needs.push(jobText(job));
-  return needs.length ? needs.join('\n') : 'No captain decisions are waiting for Jeff.';
+const noDecisions = 'You don’t need to do anything right now.';
+const activeProjectPollSeconds = 30;
+const recentVerdictPollSeconds = 300;
+const needsVerdictCheck = (job) => ['verified', 'ci-failed'].includes(job?.state);
+
+function dailyProjectText(receipt) {
+  if (!receipt) return '';
+  const next = receipt.recommended;
+  return 'Last saved project briefing · ' + receipt.date + ' CT' +
+    (next ? ' · ' + next.repository + ' #' + next.issue + ' · ' + next.action : '') + '.';
 }
 
-export function createCaptain({ registry, get, state = localState, admit = fleetAdmission, now = Date.now }) {
+function projectWork(job) {
+  const { repository, issue, head } = job.request;
+  const identity = repository + ' #' + issue + ' · ' + head.slice(0, 8) + '.';
+  const status = {
+    running: 'Hatchet accepted the coding job. Awaiting its outcome.',
+    retired: 'Jeff closed the reviewed run. Its receipt is archived.',
+    'patch-ready': 'The worker returned a candidate. Jeff can review the patch and authorize publication for exact-commit CI.',
+    'ci-pending': 'Independent CI evidence is pending for the candidate.',
+    'ci-unavailable': 'I couldn’t verify current GitHub CI for the candidate.',
+    'ci-failed': 'The last verification found a failing required check. Review CI before another attempt.',
+    verified: 'The last verification matched all required CI checks.',
+    refused: 'Hatchet refused the job. Check the coding worker.',
+    'worker-failed': 'Hatchet reports that the worker failed or was cancelled. Check the worker before authorizing another attempt.',
+    'worker-evidence-unavailable': 'I couldn’t verify the original worker’s result. Wait for a verified update before retrying.',
+    'invalid-artifact': 'The worker returned an invalid or inconsistent artifact. Inspect the isolated worktree.',
+    'stale-base': 'The issue or approved base changed. Review the current scope.',
+    'stale-candidate': 'The PR head or its base changed. Review the candidate against current GitHub evidence.',
+  };
+  return [identity, job.commit ? 'Candidate ' + job.commit.slice(0, 8) + '.' : '',
+    job.pr ? 'PR #' + job.pr + '.' : '', status[job.state] ?? 'Coding submission is unresolved. Check the original Hatchet receipt before another attempt.'].filter(Boolean).join(' ');
+}
+
+function decisions(view, currentDelivery) {
+  const needs = [];
+  const unresolved = (view.unconfirmedProjectDelivery ?? []).filter((key) => key !== currentDelivery).length;
+  if (unresolved) {
+    const status = unresolved === 1 ? '1 Captain Telegram delivery is unconfirmed.' :
+      unresolved + ' Captain Telegram deliveries are unconfirmed.';
+    needs.push(status + ' Check the original conversation and reconcile the private receipts.');
+  }
+  if (view.projectTelegramLedgerFull) needs.push('The Captain Telegram receipt journal is full. Review it before continuing.');
+  if (view.sharedProjectStatus === 'unavailable') needs.push('I couldn’t verify the coding jobs. Wait for a verified update before retrying.');
+  if (view.lease.state === 'handback-pending') needs.push('Wait for the shared fence to finish transferring authority.');
+  if (view.active?.overtime) needs.push(jobText(view.active));
+  for (const job of view.activeProjectJobs ?? []) {
+    if (job.state !== 'running' && job.state !== 'ci-pending') needs.push(projectWork(job));
+  }
+  for (const job of view.recentProjectResults ?? []) {
+    if (job.state !== 'verified') needs.push(projectWork(job));
+  }
+  if (view.blocked && view.blocked.reason !== 'ci-pending') needs.push('Last blocked review · Integration PR #' + view.blocked.pr + '. ' +
+    blockers[view.blocked.reason]);
+  for (const job of view.jobs) {
+    if (job.delivery === 'delivery-unverified') {
+      needs.push(jobText(job) + ' Delivery could not be confirmed. Check Telegram for the final review reply.');
+    } else if (job.state in terminal && job.state !== 'verified') {
+      needs.push(jobText(job));
+    }
+  }
+  return needs.length ? needs.join('\n') : noDecisions;
+}
+
+export function createCaptain({ registry, get, state = localState, admit = fleetAdmission, now = Date.now,
+  projectBrief = async () => null, dailyProjects = false, inspectProjectJobs = true }) {
   const runnerQuota = () => state('runner-quota').catch(() => null);
   async function status(kind, turn) {
     const source = registry[kind];
@@ -201,9 +262,42 @@ export function createCaptain({ registry, get, state = localState, admit = fleet
       'I delegated one exact-head CI review to the configured runner. ') + jobText(placed.job);
   }
 
+  function inspectProject(job) {
+    const { repository, issue, head, epoch } = job.request;
+    return state('inspect-project', { repository, issue, head, epoch });
+  }
+
   async function run(request, turn) {
     const action = request.action;
     if (action === 'help') return 'Use “captain status”, “brief me”, “what needs me?”, “handoff”, or “captain this: verify CI for PR #33”.';
+    if (action === 'advance-project') {
+      turn.signal.throwIfAborted();
+      const placed = await state('dispatch-project', { repository: request.repository, issue: request.issue }, turn);
+      if (placed.result === 'duplicate') {
+        const prefix = 'This approved coding run already has a receipt. ';
+        if (!needsVerdictCheck(placed.job)) return prefix + projectWork(placed.job);
+        const current = await bounded(6500, () => inspectProject(placed.job)).catch(() => null);
+        if (!current?.job || current.result !== current.job.state) {
+          return prefix + 'I couldn’t verify the current PR head and CI. Check GitHub before using the previous result.';
+        }
+        return prefix + projectWork(current.job);
+      }
+      if (placed.job) return projectWork(placed.job);
+      const blocker = {
+        'scope-denied': 'Jeff needs to approve the exact issue, base commit, and authority epoch.',
+        stale: 'The Captain authority epoch changed. Check “captain status”.',
+        'stale-github': 'The approved issue or base commit changed. Check GitHub before requesting a fresh grant.',
+        'github-unavailable': 'Live GitHub evidence is unavailable. The run did not start.',
+        active: 'This repository already has an active coding job. Ask for “handoff”.',
+        'runner-unconfigured': 'The scoped coding worker or Hatchet policy is unavailable.',
+        'admission-unconfirmed': 'I couldn’t confirm Hatchet admission. Check the original receipt in “handoff” before retrying.',
+        'admission-unavailable': 'The local gate or capacity could not be verified.',
+        'admission-blocked': 'The local gate or capacity is blocking the run.',
+        'existing-queue-receipt': 'Hatchet already has a receipt. Verify it before requesting another run.',
+        'ledger-full': 'Jeff needs to review the full project ledger before dispatch.',
+      };
+      return blocker[placed.result] ?? 'The project admission result is unavailable. Check “handoff” before retrying.';
+    }
     if (['grant', 'pause', 'handback'].includes(action)) {
       const outcome = await state(action, {
         owner: turn.owner, epoch: request.epoch, message: Number(turn.ctx.messageId),
@@ -218,24 +312,45 @@ export function createCaptain({ registry, get, state = localState, admit = fleet
       }[outcome.result];
     }
     const viewPromise = state(action === 'handoff' ? 'handoff' : 'view');
+    const projectEvidence = () => bounded(11_000, (signal) =>
+      viewPromise.catch(() => null).then((view) =>
+        projectBrief(AbortSignal.any([signal, turn.signal]), view?.activeProjectJobs ?? [])))
+      .catch(() => ({ summary: 'Project evidence is unavailable.', decisions: ['Project decisions could not be verified.'] }));
     if (action === 'brief') {
-      const [view, quota, ...evidence] = await Promise.all([
-        viewPromise.catch(() => null), runnerQuota(),
+      const [view, quota, projects, ...evidence] = await Promise.all([
+        viewPromise.catch(() => null), runnerQuota(), projectEvidence(),
         ...['fleet', 'gate', 'github-open', 'quota'].map((kind) => status(kind, turn)),
       ]);
       return [view ? role(view) + '\n' + decisions(view).split('\n')[0] +
         (view.active ? '\n' + jobText(view.active) : '') :
-        'Captain authority and decisions are unavailable.', ...evidence,
+        'Captain authority and decisions are unavailable.',
+        ...(view?.activeProjectJobs ?? []).filter((job) => ['running', 'ci-pending'].includes(job.state)).map(projectWork),
+        ...(projects ? [projects.summary] : []), dailyProjectText(view?.lastProjectDaily), ...evidence,
         quota?.modelFree ? 'Captain CI review uses a model-free worker.' :
           quota ? 'Captain runner quota · ' + quota.session.used + '% of 5-hour window · ' + quota.weekly.used + '% of weekly window.'
-          : 'The captain runner’s subscription quota is unavailable.'].join('\n\n');
+          : 'The captain runner’s subscription quota is unavailable.'].filter(Boolean).join('\n\n');
+    }
+    if (action === 'decisions') {
+      const [view, projects] = await Promise.all([viewPromise, projectEvidence()]);
+      const captainDecisions = decisions(view);
+      if (!projects) return captainDecisions;
+      return [...projects.decisions,
+        captainDecisions === noDecisions && projects.decisions.length ? null : captainDecisions].filter(Boolean).join('\n');
     }
     const view = await viewPromise;
-    if (action === 'role' || action === 'decisions') return role(view) + '\n' + decisions(view);
+    if (action === 'role') return role(view) + '\n' + decisions(view);
+    const recommendation = view.lastProjectRecommendation;
     if (action === 'handoff') return [role(view), 'Work owner · OpenClaw. Decisions · Jeff.',
-      'Handoff recorded at ' + new Date(view.recorded * 1000).toISOString() + '.', decisions(view),
+      view.observed !== undefined ? 'Brokered handoff checked at ' + new Date(view.observed * 1000).toISOString() + '.' :
+        'Handoff recorded at ' + new Date(view.recorded * 1000).toISOString() + '.',
+      decisions(view, turn.delivery),
+      recommendation ? 'Last recorded project recommendation · ' + recommendation.repo + ' #' +
+        recommendation.issue + ' · ' + recommendation.action + ' · epoch ' + recommendation.epoch + '.' : '',
       view.blocked?.reason === 'ci-pending' ? 'Integration PR #' + view.blocked.pr + ' · ' +
         view.blocked.head.slice(0, 8) + ' · awaiting required CI.' : '',
+      ...(view.activeProjectJobs ?? []).filter((job) => ['running', 'ci-pending'].includes(job.state)).map(projectWork),
+      ...(view.recentProjectResults ?? []).filter((job) => job.state === 'verified').map(projectWork),
+      dailyProjectText(view.lastProjectDaily),
       ...view.jobs.map(jobText)].filter(Boolean).join('\n');
     return task(request.pr, view, turn);
   }
@@ -284,5 +399,41 @@ export function createCaptain({ registry, get, state = localState, admit = fleet
       await state('reported', { lane: job.lane });
     }
   }
-  return { run, tick };
+  let lastDailyCheck = -Infinity;
+  async function saveDailyProject(view) {
+    const started = now();
+    if (!dailyProjects || started - lastDailyCheck < 60_000) return;
+    lastDailyCheck = started;
+    const due = await state('project-daily-due');
+    if (!due) return;
+    const projects = await bounded(11_000, (signal) => projectBrief(signal, view.activeProjectJobs ?? []));
+    if (projects?.snapshot) await state('save-project-daily', { ...due, snapshot: projects.snapshot });
+  }
+
+  let checkingProject = false;
+  async function tickProject() {
+    if (checkingProject) return;
+    checkingProject = true;
+    try {
+      const view = await state('view');
+      if (view.lease?.holder !== 'first-officer' || view.lease.state !== 'held') return;
+      if (!inspectProjectJobs) {
+        await saveDailyProject(view);
+        return;
+      }
+      const check = (job, interval) => ({ job, due: (job.observed ?? job.checked ?? 0) + interval });
+      const active = (view.activeProjectJobs ?? []).filter((job) =>
+        ['running', 'patch-ready', 'ci-pending'].includes(job.state));
+      const recent = (view.recentProjectResults ?? []).filter(needsVerdictCheck);
+      const [next] = [
+        ...active.map((job) => check(job, activeProjectPollSeconds)),
+        ...recent.map((job) => check(job, recentVerdictPollSeconds)),
+      ].sort((left, right) => left.due - right.due);
+      if (next && next.due <= now() / 1000) await inspectProject(next.job);
+      await saveDailyProject(view);
+    } finally {
+      checkingProject = false;
+    }
+  }
+  return { run, tick, tickProject };
 }

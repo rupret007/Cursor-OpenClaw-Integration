@@ -23,6 +23,8 @@ Steps 1 through 3 are already implemented and proven offline. Leave them. The re
 
 The split that keeps this cheap and safe: LiteLLM meters extra-spend API calls in dollars. `track.py` meters subscription windows in percent. Hatchet runs one review lane. Phoenix records metadata for those calls. The gateway on bobserver stays the only Telegram speaker. The Nuc runs lanes and drills. WSL is a bad always-on standby because it sleeps and its clock drifts.
 
+Test-only Postgres driver: `asyncpg` 0.32.0 (Apache-2.0, no runtime dependencies on Python 3.12) in `requirements-litellm-test.txt`. It replaced `psycopg[binary]` 3.3.4, which is LGPL-3.0 and outside the allowed MIT, BSD, Apache and ISC set. The acceptance script uses it only to read `LiteLLM_VerificationToken.spend`.
+
 Licenses that matter: LiteLLM, Hatchet, Temporal, Playwright, and OpenLLMetry are OSI-style (MIT or Apache-2.0). The Restate **server** is Business Source License 1.1; its SDKs are MIT. Phoenix’s current distribution is Elastic License 2.0, which allows this self-hosted use and forbids offering Phoenix itself as a service. Confirm the `LICENSE` file inside `arizephoenix/phoenix:22.0.0` before the first install. Llama Prompt Guard 2 is under the Llama community license, so it is a local classifier, not a general-purpose dependency.
 
 ## Recommended build order

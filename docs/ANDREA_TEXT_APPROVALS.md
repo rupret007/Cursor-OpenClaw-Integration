@@ -95,3 +95,23 @@ that isolated service context only after approval.
 On any failure leave the existing reader selected. Stop only approved pilot
 components, confirm the port is closed and recheck production health. Preserve
 all databases, nonce records, receipts and approvals. Never retry a send.
+
+### Optional paired OpenClaw summary after operator acceptance
+
+This is a separate routing change requiring approval. Keep the approved Mac
+pilot and scoped settings. In the isolated Telegram relay only, set
+ANDREA_SELF_READ_ONLY=1 and supply the existing paired ANDREA_TEXT_OWNER for
+inbox verification. Keep ANDREA_BRIDGE_SEND=0 and the approval key absent.
+The owner identifier stays local to the relay. Do not give the OpenClaw
+process the service environment. Retain a single Telegram poller.
+
+A verified private owner request such as `@andrea summarize my texts`
+can produce one summary task for the existing private turn renderer. No
+recipient lookup from user input, draft cards, or iMessage sends are
+supported in this mode. The relay can reply on Telegram, so do not activate
+it until that communication and scoped processing by the pinned Pro model
+are expressly authorized. During validation use fake adapters only. Check
+unrelated requests still route normally. On failure revert the paired
+OpenClaw routing and service definitions together per the release plan.
+Keep the replay and audit stores intact. Never fall back to general write
+mode to troubleshoot a read failure.

@@ -3996,6 +3996,10 @@ class SyncServer:
                 elapsed_ms=round((time.monotonic() - started_at) * 1000),
                 timeout_seconds=self.openclaw_lookup_timeout_seconds,
             )
+        if isinstance(result, dict) and result.get("status") == "disabled":
+            # Display only the local boundary's fixed explanation, never failed model output.
+            explanation = self._lookup_boundary().DISABLED.get(route_reason, failure_reply)
+            return explanation, failure_reason.removesuffix("_failed") + "_disabled"
         if not isinstance(result, dict) or result.get("ok") is not True:
             return failure_reply, failure_reason
         for candidate in (
@@ -4004,6 +4008,8 @@ class SyncServer:
             result.get("raw_text"),
         ):
             raw_preview = _lookup_visible_text(candidate)
+            if raw_preview.lower() in {"completed", "aborted", "failed"}:
+                continue
             if raw_preview and is_stale_openclaw_narrative(raw_preview):
                 return failure_reply, contaminated_reason
             sanitized = shared_sanitize_user_surface_text(

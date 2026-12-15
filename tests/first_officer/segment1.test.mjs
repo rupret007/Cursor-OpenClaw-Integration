@@ -624,3 +624,30 @@ test('Dallas weather uses Central dates, rejects stale data and never sends chat
   await assert.rejects(dallasForecast('today', signal, read, now), /No forecast/);
   await assert.rejects(dallasForecast('today', signal, read, now + 86400000), /Stale/);
 });
+
+test('shortcut observation is private, registration scoped and transparent', async () => {
+  const { bindDirectReceipts, observeDirectReplies } = await import('../../first-officer/segment1/direct-receipts.mjs');
+  const api = {};
+  const recorded = [];
+  const trace = { start(text, intent) {
+    assert.deepEqual([text, intent], ['', 'direct']);
+    return {};
+  } };
+  const dispatch = async event => event.result;
+  bindDirectReceipts(api, ctx => ctx.owner, trace, (turn, text) => recorded.push([turn.direct, text]));
+  const run = observeDirectReplies(api, dispatch);
+  assert.equal(observeDirectReplies({}, dispatch), dispatch);
+  const result = { handled: true, text: 'synthetic' };
+  const owner = { owner: true };
+  for (const silent of [undefined, {}, { handled: true }, { handled: true, text: ' ' }]) {
+    assert.equal(await run({ result: silent }, owner), silent);
+  }
+  await run({ result }, {});
+  await run({ result, isGroup: true }, owner);
+  await run({ result }, { ...owner, threadId: 1 });
+  assert.deepEqual(recorded, []);
+  bindDirectReceipts(api, () => true, { start() { throw Error('unavailable'); } }, () => {});
+  assert.equal(await observeDirectReplies(api, dispatch)({ result }, owner), result);
+  assert.equal(await run({ result }, owner), result);
+  assert.deepEqual(recorded, [[true, 'synthetic']]);
+});

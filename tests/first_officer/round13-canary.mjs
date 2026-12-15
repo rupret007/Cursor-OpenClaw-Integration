@@ -1,6 +1,6 @@
 // Run against a private, inventory-verified copy of the gateway release.
 import assert from 'node:assert/strict';
-import { mkdir, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -11,6 +11,7 @@ const home = homedir();
 assert.equal(process.env.FO_CANARY_HOME, home, 'Use a new private test home');
 assert.deepEqual(await readdir(home), [], 'The test home must start empty');
 process.umask(0o077);
+process.env.OPENCLAW_STATE_DIR = join(home, '.openclaw');
 const { default: conductor } = await import(pathToFileURL(
   join(release, 'round6/runtime/first-officer-conductor.mjs'),
 ));
@@ -214,3 +215,56 @@ assert.equal(sent.filter(({ text }) => text === 'On it.').length, 0, 'No interim
 assert.ok(typing > 0, 'Typing stays visible while the work runs');
 assert.equal(sent.length, 1, 'Only the approval card is sent directly; every other final answer is the returned reply');
 assert.ok(sent[0].payload, 'The only direct send is the memory approval card');
+
+// Synthetic private turns use the installed hook chain, never the Telegram API.
+const receipts = async () => (await readFile(join(home, '.openclaw/logs/conductor/exchanges.jsonl'), 'utf8'))
+  .trim().split('\n').map(line => JSON.parse(line));
+const notifySend = async (text, success, to = owner) => {
+  for (const { handler } of hooks.get('message_sent')) {
+    await handler({ content: text, to, success }, context);
+  }
+};
+// Settle the earlier model fixture before queuing two identical responses.
+await notifySend('A branch is a movable reference to a commit.', true);
+const before = (await receipts()).length;
+const [one, two] = await Promise.all([dispatch('Hi'), dispatch('Hi')]);
+assert.ok(one.text && one.text === two.text);
+await notifySend(one.text, true, '8');
+await notifySend('unrelated acknowledgement', true);
+const direct = (await receipts()).slice(before);
+const starts = direct.filter(row => row.event === 'inbound' && row.intent === 'direct');
+assert.equal(starts.length, 2);
+assert.notEqual(starts[0].exchange, starts[1].exchange);
+assert.equal(direct.filter(row => row.event === 'delivery').length, 0);
+await notifySend(one.text, false);
+await new Promise(resolve => setTimeout(resolve, 25));
+await notifySend(two.text, true);
+await notifySend(two.text, true);
+const complete = (await receipts()).slice(before);
+const deliveries = complete.filter(row => row.event === 'delivery');
+assert.deepEqual(deliveries.map(row => row.exchange), starts.map(row => row.exchange));
+assert.deepEqual(deliveries.map(row => row.error), ['TELEGRAM_SEND', undefined]);
+assert.ok(complete.every(row => !row.firstLine && !row.inbound));
+
+const priorWeatherFetch = globalThis.fetch;
+try {
+  globalThis.fetch = async url => {
+    assert.equal(String(url), 'https://api.weather.gov/gridpoints/FWD/89,104/forecast');
+    const now = Date.now();
+    const day = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Chicago' }).format(now);
+    return Response.json({ properties: { updateTime: new Date(now).toISOString(), periods: [{
+      startTime: day + 'T00:00:00Z', endTime: new Date(now + 3600000).toISOString(),
+      temperatureUnit: 'F', temperature: 67, shortForecast: 'Sunny', isDaytime: true,
+    }] } });
+  };
+  const offset = (await receipts()).length;
+  const forecast = await dispatch('Weather in Dallas today');
+  assert.match(forecast.text, /Sunny, high 67/);
+  await notifySend(forecast.text, true);
+  const weather = (await receipts()).slice(offset);
+  assert.deepEqual(weather.map(row => row.event), ['inbound', 'reply', 'delivery']);
+  assert.equal(new Set(weather.map(row => row.exchange)).size, 1);
+  assert.ok(weather.every(row => !row.error && !row.firstLine && !row.inbound));
+} finally {
+  globalThis.fetch = priorWeatherFetch;
+}

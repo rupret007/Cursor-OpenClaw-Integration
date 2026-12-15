@@ -1685,14 +1685,25 @@ class TestAndreaSyncHTTPWebhookHeader(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             marker = Path(directory) / "lookup-started"
-            executable = Path(directory) / "openclaw"
-            executable.write_text('#!/bin/sh\n: > "$ANDREA_TEST_LOOKUP_MARKER"\nexec sleep 30\n')
-            executable.chmod(0o700)
+            # Fenced lookups no longer launch the OpenClaw CLI. Stall the wrapper itself.
+            wrapper = Path(directory) / "scripts" / "andrea_sync_openclaw_hybrid.py"
+            wrapper.parent.mkdir()
+            wrapper.write_text(
+                "import pathlib, sys, time\n"
+                "assert '--allowed-tools' in sys.argv\n"
+                "assert sys.argv[sys.argv.index('--timeout-seconds') + 1] == '1'\n"
+                "pathlib.Path(__file__).parents[1].joinpath('lookup-started').touch()\n"
+                "time.sleep(30)\n"
+            )
+            run = self._srv._run_json_subprocess
+
+            def stalled_wrapper(args, **kwargs):
+                if args[1].endswith("andrea_sync_openclaw_hybrid.py"):
+                    args = [args[0], str(wrapper), *args[2:]]
+                return run(args, **kwargs)
+
             with (
-                mock.patch.dict(os.environ, {
-                    "PATH": directory + os.pathsep + os.environ.get("PATH", ""),
-                    "ANDREA_TEST_LOOKUP_MARKER": str(marker),
-                }),
+                mock.patch.object(self._srv, "_run_json_subprocess", stalled_wrapper),
                 mock.patch.object(self._srv, "openclaw_lookup_timeout_seconds", 1),
                 mock.patch.object(
                     self._srv,

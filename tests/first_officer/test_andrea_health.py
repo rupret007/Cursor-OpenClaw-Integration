@@ -300,3 +300,32 @@ def test_private_rotation_and_partial_write(health, tmp_path, capsys):
     with pytest.raises(OSError):
         list(health.trace_rows(tmp_path))
     assert capsys.readouterr() == ("", "")
+
+@pytest.mark.skipif(not hasattr(os, "O_NOFOLLOW"), reason="Linux gateway")
+def test_packaged_receipt_canary_rejects_protocol_drift(tmp_path):
+    import subprocess
+    import sys
+
+    directory = tmp_path / ".openclaw/logs/conductor"
+    directory.mkdir(parents=True)
+    path = directory / "exchanges.jsonl"
+    keys = ["first", "second", "forecast"]
+    rows = [{"at": 1000, "event": "inbound", "exchange": key} for key in keys]
+    rows += [{"at": 2000, "event": "delivery", "exchange": key} for key in keys]
+    rows[3]["error"] = "TELEGRAM_SEND"
+
+    def check(events):
+        path.write_text("".join(json.dumps(row) + "\n" for row in events))
+        path.chmod(0o600)
+        return subprocess.run(
+            [sys.executable, "-ESB", str(Path(__file__).with_name("receipt_canary.py"))],
+            env={**os.environ, "HOME": str(tmp_path)}, input=json.dumps(keys),
+            capture_output=True, text=True, timeout=10,
+        ).returncode
+
+    assert check(rows) == 0
+    assert check(rows[:-1]) != 0
+    rows[4]["error"] = rows[3].pop("error")
+    assert check(rows) != 0  # Identical totals, wrong exchange.
+    rows[4].pop("error")
+    assert check(rows) != 0

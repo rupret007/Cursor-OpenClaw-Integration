@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const release = process.env.FO_RELEASE_ROOT;
 assert.ok(release, 'Set FO_RELEASE_ROOT to the release under test');
@@ -268,3 +269,11 @@ try {
 } finally {
   globalThis.fetch = priorWeatherFetch;
 }
+
+// Feed only synthetic correlation keys to the offline monitor. It reads the
+// actual temporary trace and never connects to the gateway or Telegram.
+const monitor = spawnSync('python3', ['-ESB', fileURLToPath(new URL('./receipt_canary.py', import.meta.url))], {
+  input: JSON.stringify([...starts.map(row => row.exchange), (await receipts()).at(-1).exchange]),
+  stdio: ['pipe', 'ignore', 'ignore'], timeout: 10000,
+});
+assert.equal(monitor.status, 0, 'Packaged shortcut receipts must agree with the offline health monitor');

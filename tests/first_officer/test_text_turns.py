@@ -74,7 +74,7 @@ def test_failed_edit_cannot_revive_old_draft(session):
 
 def test_read_only_and_forwarded_send(session):
     turn, render, bridge = session
-    assert turn(1, "read Test Group") == "Morning!"
+    assert turn(1, "read chat Test Group") == "Morning!"
     assert render.await_args.args[0] == "summary"
     assert "Nothing was sent" in turn(3, "send")
     turn(5, PROMPT)

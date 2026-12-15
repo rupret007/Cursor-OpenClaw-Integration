@@ -8,7 +8,7 @@ import { sshAndreaSummary } from './andrea-ssh.mjs';
 import { createCaptain, localState, projectCI, resolveCaptainStateScript } from './captain.mjs';
 import { createProjectBrief } from './project-brief.mjs';
 import { classifyRequest, createDispatch, dallasForecast } from './dispatch.mjs';
-import { createQuickChat, isLocalQuickChat, quickFollowUp, standaloneSimple } from './model-router.mjs';
+import { renderPrivateText, createQuickChat, isLocalQuickChat, quickFollowUp, standaloneSimple } from './model-router.mjs';
 import { fleetStatus, localFleetNode, openPullRequests, readIntegrationGithub, readProjectGithub, standaloneGateStatus, standaloneQuotaStatus, summarizeAndrea } from './tools.mjs';
 
 const account = 'default';
@@ -265,6 +265,31 @@ async function prepareTelegramSessionRecorder(api, cfg) {
   }
 }
 
+export async function privateTextTurn(api, owner, liveConfig, ctx, call = telegramDirect) {
+  const cfg = liveConfig(owner);
+  if (cfg.channels?.telegram?.apiRoot !== 'http://127.0.0.1:38742') throw new Error('Private relay missing');
+  const fields = { fo_message_id: brokerMessage(ctx) };
+  const signal = AbortSignal.timeout(64000);
+  const request = async (extra) => {
+    signal.throwIfAborted();
+    return call(owner, () => cfg, 'foPrivateText', { ...fields, ...extra }, signal);
+  };
+  let result = await request({});
+  if (result?.task && /^[0-9a-f]{32}$/.test(result.challenge)) {
+    let prose = '';
+    try {
+      prose = await renderPrivateText(api.runtime, result.task,
+        AbortSignal.any([signal, AbortSignal.timeout(30000)]));
+    } catch {
+      // Resolve the waiting turn without supplying a usable draft.
+    }
+    result = await request({ challenge: result.challenge, prose });
+  }
+  if (result?.handled === false) return;
+  if (result?.handled !== true || result.uncertain) throw new Error('Private reply unconfirmed');
+  return { handled: true };
+}
+
 export function registerSegmentOne(api, commands, services) {
   const { incomingOwner, telegramOwner, statusTopic, parseRequest, controlIntent, routeFor } = services;
   const brokered = process.env.FO_STANDBY_TELEGRAM === '1';
@@ -429,5 +454,24 @@ export function registerSegmentOne(api, commands, services) {
   });
   // The existing inbound safety hook runs at 250. Guarded operations retain
   // their handlers because control requests pass through to them.
-  api.on('before_dispatch', observeDirectReplies(api, dispatch), { priority: 240, timeoutMs: 65_000 });
+  const ordinary = observeDirectReplies(api, dispatch);
+  if (!brokered && localFleetNode() === 'bobserver' && cfg.channels?.telegram?.apiRoot === 'http://127.0.0.1:38742') {
+    api.on('before_dispatch', async (event, ctx) => {
+      const config = currentConfig();
+      if ((ctx.accountId ?? account) !== account || ctx.threadId != null || event.isGroup ||
+          !incomingOwner(config, event, ctx) || typeof event.content !== 'string' || !event.content.trim() ||
+          event.media?.length || event.mediaStagingPending) return ordinary(event, ctx);
+      const owner = telegramOwner(config, account);
+      try {
+        const result = await privateTextTurn(api, owner, liveConfig, ctx);
+        if (result) return result;
+      } catch {
+        api.logger.warn('Private Telegram turn could not be verified.');
+        return { handled: true, text: 'I couldn’t verify the request. Check Messages before trying again.' };
+      }
+      return ordinary(event, ctx);
+    }, { priority: 240, timeoutMs: 135_000 });
+  } else {
+    api.on('before_dispatch', ordinary, { priority: 240, timeoutMs: 65_000 });
+  }
 }

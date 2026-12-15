@@ -1,0 +1,167 @@
+from pathlib import Path
+import sys
+import time
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "first-officer"))
+from text_gateway import Gateway, TelegramInbox, TextApprovals, TextTurns, cycle
+from text_approvals import SIGNATURE
+
+
+def update(mid, text, **flags):
+    return dict(update_id=mid, message={"message_id": mid, "text": text, "date": int(time.time()),
+                "from": dict(id=7, is_bot=False), "chat": dict(id=7, type="private"), **flags})
+
+
+def call(mid, **kwargs):
+    return dict(chat_id="7", fo_message_id=mid) | kwargs
+
+
+@pytest.fixture
+def session(tmp_path):
+    sent = []
+    def echo(owner, text, mid):
+        sent.append(text)
+        return dict(message_id=mid+1, chat=dict(id=owner, type="private"), text=text)
+    cycle.initialize(tmp_path / "audit")
+    box = TextApprovals(tmp_path / "box", 7, tmp_path / "audit")
+    inbox = TelegramInbox(tmp_path, 7, 8)
+    item = dict(name="Room", chatJid="bb:iMessage;+;fixture", isGroup=True)
+    bridge = SimpleNamespace(owner=7, find_chat=AsyncMock(return_value=[item]), read_chat=AsyncMock(return_value=[]),
+                             submit=AsyncMock(return_value="bb:fixture"),
+                             lookup=AsyncMock(return_value=dict(chat=item["chatJid"], guid="bb:fixture",
+                                                text="Hi!\n"+SIGNATURE, isFromMe=True)))
+    turns = TextTurns(inbox, box, bridge)
+    return Gateway(turns, SimpleNamespace(send_message=echo)), sent, bridge
+
+
+def test_real_update_to_fake_mac_and_back(session):
+    gateway, sent, bridge = session
+    gateway.observe([update(1, "look at Room and send a greeting")])
+    answer = gateway.request(call(1))
+    assert answer["task"]["mode"] == "draft"
+    with pytest.raises(ValueError):
+        gateway.request(call(1, challenge="wrong", prose="other"))
+    response = call(1, challenge=answer["challenge"], prose="Hi!")
+    assert gateway.request(response) == {"handled": True}
+    assert sent == ["To Room\n\nHi!\n"+SIGNATURE]
+    bridge.submit.assert_not_awaited()
+    with pytest.raises(ValueError):
+        gateway.request(response)
+    gateway.observe([update(3, "send", forward_origin={})])
+    assert gateway.request(call(3)) == {"handled": False}
+    bridge.submit.assert_not_awaited()
+    gateway.observe([update(4, "send")])
+    assert gateway.request(call(4)) == {"handled": True}
+    assert sent[-1] == "sent"
+    gateway.observe([update(4, "send")])
+    with pytest.raises(ValueError):
+        gateway.request(call(4))
+    bridge.submit.assert_awaited_once()
+
+
+def test_model_cannot_invent_an_owner_update(session):
+    gateway, sent, bridge = session
+    with pytest.raises(ValueError):
+        gateway.request(call(3))
+    gateway.observe([update(3, "what is the weather?")])
+    with pytest.raises(ValueError):
+        gateway.request(call(3, chat_id=8))
+    with pytest.raises(ValueError):
+        gateway.request(call(3, text="send"))
+    assert gateway.request(call(3)) == {"handled": False}
+    assert not sent
+    bridge.submit.assert_not_awaited()
+
+
+def test_altered_echo_never_arms_card(session):
+    gateway, sent, bridge = session
+    gateway.prepare = gateway.inbox.reply_adapter(
+        lambda owner, text, mid: dict(message_id=mid+1, chat=dict(id=owner, type="private"), text="different"),
+        on_receipt=gateway.turns.receipt)
+    gateway.observe([update(1, "text Room: morning")])
+    challenge = gateway.request(call(1))["challenge"]
+    gateway.request(call(1, challenge=challenge, prose="Hi!"))
+    gateway.observe([update(3, "send")])
+    gateway.request(call(3))
+    bridge.submit.assert_not_awaited()
+
+
+def test_http_boundary_single_fixed_upstream_and_private_route(session, monkeypatch):
+    from http.client import HTTPConnection
+    from http.server import ThreadingHTTPServer
+    import json
+    from threading import Thread
+    import text_gateway
+
+    gateway, _, _ = session
+    observed = []
+
+    class Upstream:
+        status = 200
+
+        def __init__(self, host, port, **kwargs):
+            assert (host, port) == ("api.telegram.org", 443)
+
+        def request(self, method, path, data, headers):
+            assert path.startswith("/botfake-upstream/")
+            observed.append(path.rsplit("/", 1)[-1])
+
+        def getresponse(self):
+            return self
+
+        def getheader(self, key, default):
+            return default
+
+        def read(self, limit):
+            return json.dumps(dict(ok=True, result=[update(1, "weather?")])).encode()
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(text_gateway.http.client, "HTTPSConnection", Upstream)
+    with ThreadingHTTPServer(("127.0.0.1", 0), text_gateway.Request) as server:
+        server.api = SimpleNamespace(_token="fake-upstream", tls=None)
+        server.local = "fixture"
+        server.gateway = gateway
+        worker = Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        def post(path, fields):
+            conn = HTTPConnection(*server.server_address, timeout=3)
+            try:
+                conn.request("POST", path, json.dumps(fields), {"Content-Type": "application/json"})
+                response = conn.getresponse()
+                return response.status, json.loads(response.read())
+            finally:
+                conn.close()
+        try:
+            assert post("/botwrong/getUpdates", {})[0] == 503
+            assert post("/botfixture/getUpdates", {})[0] == 200
+            assert post("/botfixture/foPrivateText", call(1)) == (200, dict(ok=True, result={"handled": False}))
+            assert post("/botfixture/foPrivateText", call(1))[0] == 503
+            assert observed == ["getUpdates"]
+        finally:
+            server.shutdown()
+            worker.join(timeout=2)
+
+
+def test_restart_before_owner_approval_retires_card(session):
+    gateway, sent, bridge = session
+    gateway.observe([update(1, "text Room: morning")])
+    challenge = gateway.request(call(1))["challenge"]
+    gateway.request(call(1, challenge=challenge, prose="Good morning"))
+    assert len(sent) == 1
+    box = gateway.turns.approvals
+    inbox = TelegramInbox(gateway.inbox.directory, 7, 8)
+    restarted = TextApprovals(box.directory, 7, box.audit_root)
+    def echo(owner, text, mid):
+        sent.append(text)
+        return dict(message_id=mid+1, chat=dict(id=owner, type="private"), text=text)
+    fresh = Gateway(TextTurns(inbox, restarted, bridge), SimpleNamespace(send_message=echo))
+    fresh.observe([update(3, "send")])
+    assert fresh.request(call(3)) == {"handled": True}
+    assert "Nothing was sent" in sent[-1]
+    bridge.submit.assert_not_awaited()

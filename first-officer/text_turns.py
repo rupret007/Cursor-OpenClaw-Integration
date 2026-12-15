@@ -5,7 +5,7 @@ import re
 
 from text_approvals import SIGNATURE, clean, cycle, send_text
 
-TARGET = re.compile(r"(?:look at|read|summarize|check)\s+(.+?)(?:\s+and\s+((?:send|draft|write)\s+.+))?[.!?]?", re.I)
+TARGET = re.compile(r"(?:look at|read|summarize)\s+(.+?)(?:\s+and\s+((?:send|draft|write)\s+.+))?[.!?]?", re.I)
 DIRECT = re.compile(r"(?:text|message|draft a text to)\s+(.+?)\s*:\s*(.+)", re.I)
 EDIT = re.compile(r"(?:edit|change|rewrite|make|replace|shorten|add|remove|say|try again)\b.*", re.I)
 UNAVAILABLE = "I couldn’t verify that request. Nothing was sent."
@@ -57,6 +57,8 @@ class TextTurns:
             self.current = None
             return "Cancelled."
         match = TARGET.fullmatch(raw) or DIRECT.fullmatch(raw)
+        if match and match[2] is None and not re.match(r"(?:read|summarize|look at)\s+(?:the\s+)?(?:texts? (?:from|with|in)|messages? (?:from|with|in)|chat(?: with)?|thread(?: with)?)\s+", raw, re.I):
+            match = None
         prior = self.current
         selected = self.choices
         editing = prior and (cmd == "send as me" or EDIT.fullmatch(raw))
@@ -70,6 +72,7 @@ class TextTurns:
         self.prepared = self.choices = self.current = None
         if match:
             query, instruction = match.groups()
+            query = re.sub(r"^(?:the\s+)?(?:texts? (?:from|with|in)|messages? (?:from|with|in)|chat(?: with)?|thread(?: with)?)\s+", "", query, flags=re.I)
             options = await self.bridge.find_chat(query.strip(' "“”'))
             if not options:
                 return "I couldn’t find an exact match in your approved chats."

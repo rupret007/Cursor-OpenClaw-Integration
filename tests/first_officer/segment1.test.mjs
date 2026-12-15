@@ -675,3 +675,21 @@ test('private drafts receive only bounded prose context, require Pro and reject 
   await assert.rejects(renderPrivateText(runtime, { ...task, history: Array(31).fill(task.history[0]) }, signal));
   assert.equal(calls.length, 3);
 });
+
+test('private relay requires loopback and returns only prose for a single challenge', async () => {
+  const { privateTextTurn } = await import('../../first-officer/segment1/register.mjs');
+  const cfg = () => ({ channels: { telegram: { apiRoot: 'http://127.0.0.1:38742' } } });
+  const calls = [];
+  const challenge = 'a'.repeat(32);
+  const call = async (owner, current, method, fields) => {
+    assert.equal(method, 'foPrivateText');
+    calls.push(fields);
+    if (calls.length === 1) return { challenge, task: { mode: 'draft', instruction: 'Greet', history: [], previous: '' } };
+    return { handled: true };
+  };
+  const api = { runtime: { llm: { complete: async () => ({ provider: 'openai', model: 'gpt-6-astra', text: 'Hi!' }) } } };
+  const ctx = { messageId: '712' };
+  await assert.rejects(privateTextTurn(api, '7', () => ({ channels: {} }), ctx, call));
+  assert.deepEqual(await privateTextTurn(api, '7', cfg, ctx, call), { handled: true });
+  assert.deepEqual(calls, [{ fo_message_id: 712 }, { fo_message_id: 712, challenge, prose: 'Hi!' }]);
+});

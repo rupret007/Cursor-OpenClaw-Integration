@@ -1,0 +1,192 @@
+"""Opt-in loopback sidecar. One OpenClaw poller, no independent getUpdates loop."""
+
+import asyncio
+from concurrent.futures import Future
+import hmac
+import http.client
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+from threading import Lock, Thread
+
+from standby import private_directory
+from standby_telegram import BotAPI, TelegramInbox, positive_id
+from text_approvals import TextApprovals, cycle
+from text_bridge import TextBridge, require
+from text_turns import TextTurns
+
+
+class Gateway:
+    """Only Telegram supplies a command. The LLM yields prose once per challenge."""
+
+    def __init__(self, turns, api):
+        turns.approvals.retire_pending()
+        self.turns = turns
+        self.inbox = turns.inbox
+        self.prepare = self.inbox.reply_adapter(api.send_message, on_receipt=turns.receipt)
+        self.lock = Lock()
+        self.pending = None
+
+    def observe(self, updates):
+        self.inbox.ingest(updates)
+
+    def request(self, fields):
+        mid = fields.get("fo_message_id")
+        require(str(fields.get("chat_id")) == str(self.inbox.owner) and positive_id(mid))
+        with self.lock:
+            if fields.keys() == {"chat_id", "fo_message_id"}:
+                require(self.pending is None)
+                # An older abandoned turn cannot be revived by a later poll.
+                while (head := self.inbox.next()) and head["message_id"] < mid:
+                    self.turns.approvals.retire_pending()
+                    self.turns.current = self.turns.prepared = self.turns.choices = None
+                    self.inbox.complete(head["message_id"], "unconfirmed")
+                require(head and head["message_id"] == mid)
+                output, prose = Future(), Future()
+                challenge = secrets.token_hex(16)
+                self.pending = (mid, challenge, output, prose)
+                Thread(target=self._run, args=(mid, challenge, output, prose), daemon=True).start()
+                response = output
+            else:
+                require(fields.keys() == {"chat_id", "fo_message_id", "challenge", "prose"} and self.pending)
+                current, challenge, output, prose = self.pending
+                require(current == mid and isinstance(fields["challenge"], str)
+                        and hmac.compare_digest(challenge, fields["challenge"])
+                        and output.done() and not prose.done() and output.result().get("task")
+                        and isinstance(fields["prose"], str) and len(fields["prose"].encode()) <= 2800)
+                response = Future()
+                prose.set_result((fields["prose"], response))
+        return response.result(timeout=64)
+
+    def _run(self, mid, challenge, output, prose):
+        response = output
+
+        async def render(mode, instruction, history, previous):
+            nonlocal response
+            task = dict(mode=mode, instruction=instruction, history=history, previous=previous)
+            require(len(json.dumps(task).encode()) <= 64000)
+            output.set_result(dict(task=task, challenge=challenge))
+            body, response = await asyncio.wait_for(asyncio.wrap_future(prose), 35)
+            return body
+
+        outcome = "unconfirmed"
+        result = {"handled": True}
+        try:
+            text = asyncio.run(self.turns.handle(mid, render))
+            if text is None:
+                result = {"handled": False}
+            else:
+                _, send = self.prepare(dict(message_id=mid, phase="final", text=text))
+                send()
+                outcome = "confirmed"
+        except Exception:
+            # A failed Telegram echo cannot authorize an iMessage or trigger a retry.
+            result = {"handled": True, "uncertain": True}
+        finally:
+            with self.lock:
+                try:
+                    self.inbox.complete(mid, outcome)
+                finally:
+                    self.pending = None
+                    if not response.done():
+                        response.set_result(result)
+
+
+class Loopback(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(self, api, gateway, local):
+        require(re.fullmatch(r"[1-9][0-9]{5,15}:[A-Za-z0-9_-]{40,}", local)
+                and local.partition(":")[0] == str(api.bot_id) and not hmac.compare_digest(api._token, local))
+        self.api, self.gateway, self.local = api, gateway, local
+        super().__init__(("127.0.0.1", 38742), Request)
+
+    def handle_error(self, request, client_address):
+        # Do not log request URLs, headers, bodies or tracebacks.
+        pass
+
+
+class Request(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        self.do_POST()
+
+    def do_POST(self):
+        try:
+            status, content_type, data = self.dispatch()
+        except Exception:
+            status, content_type, data = 503, "application/json", b'{"ok":false}'
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def dispatch(self):
+        self.connection.settimeout(10)
+        if self.path == "/readyz" and self.command == "GET":
+            return 200, "application/json", b'{"ready":true}'
+        api, gateway = self.server.api, self.server.gateway
+        path = self.path.partition("?")[0]
+        prefix = "/file/bot" if path.startswith("/file/bot") else "/bot"
+        token_path, _, method = path[len(prefix):].partition("/")
+        require(path.startswith(prefix) and hmac.compare_digest(token_path, self.server.local))
+        lengths = self.headers.get_all("Content-Length", [])
+        require(len(lengths) <= 1 and not self.headers.get("Transfer-Encoding"))
+        size = int(lengths[0]) if lengths else 0
+        require(0 <= size <= 20_000_000)
+        data = self.rfile.read(size)
+        require(len(data) == size)
+        if method == "foPrivateText":
+            require(prefix == "/bot" and self.command == "POST" and size <= 16384)
+            result = gateway.request(json.loads(data))
+            return 200, "application/json", json.dumps(dict(ok=True, result=result)).encode()
+        if prefix == "/file/bot":
+            require(self.command == "GET" and re.fullmatch(r"[A-Za-z0-9_./-]+", method) and ".." not in method)
+        else:
+            require(re.fullmatch("[A-Za-z]{1,80}", method))
+        # No upstream hostname or authentication material is supplied by a model.
+        conn = http.client.HTTPSConnection("api.telegram.org", 443, context=api.tls, timeout=65)
+        try:
+            target = prefix + api._token + self.path[len(prefix) + len(token_path):]
+            conn.request(self.command, target, data,
+                         {"Content-Type": self.headers.get("Content-Type", "application/json")})
+            resp = conn.getresponse()
+            raw = resp.read(20_000_001)
+            require(len(raw) <= 20_000_000 and not 300 <= resp.status < 400)
+            if method.lower() == "getupdates" and resp.status == 200:
+                packet = json.loads(raw)
+                require(packet.get("ok") is True)
+                gateway.observe(packet["result"])
+            return resp.status, resp.getheader("Content-Type", "application/json"), raw
+        finally:
+            conn.close()
+
+
+def main():
+    require(os.environ.get("ANDREA_BRIDGE_ENABLED") == "1")
+    owner = int(os.environ["ANDREA_TEXT_OWNER"])
+    bot = int(os.environ["ANDREA_TELEGRAM_BOT_ID"])
+    state = Path(os.environ["ANDREA_TEXT_STATE"])
+    audit = Path(os.environ["ANDREA_AUDIT_ROOT"])
+    private_directory(state)
+    cycle.verify(audit)
+    api = BotAPI(os.environ["TELEGRAM_BOT_TOKEN"], bot)
+    api.verify()
+    inbox = TelegramInbox(state, owner, bot)
+    turns = TextTurns(inbox, TextApprovals(state, owner, audit), TextBridge(owner))
+    with Loopback(api, Gateway(turns, api), os.environ["ANDREA_TELEGRAM_LOCAL"]) as server:
+        server.serve_forever()
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception:
+        raise SystemExit("Private text service unavailable") from None

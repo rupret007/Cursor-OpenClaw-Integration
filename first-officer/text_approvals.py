@@ -100,6 +100,12 @@ class TextApprovals:
         db.execute("""UPDATE drafts SET state=?, chat=NULL, title=NULL, body=NULL
                       WHERE state IN ('preparing','shown')""", (state,))
 
+    def retire_pending(self):
+        """No in-flight card or model response survives a relay restart."""
+        with self.transaction() as db:
+            self._close(db, "interrupted")
+            db.execute("DELETE FROM composing")
+
     def begin_change(self, message):
         """Invalidate the card before doing any asynchronous lookup or revision."""
         with self.transaction() as db:

@@ -1,3 +1,4 @@
+import { observeDirectReplies } from './direct-receipts.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import { isIP } from 'node:net';
@@ -428,5 +429,5 @@ export function registerSegmentOne(api, commands, services) {
   });
   // The existing inbound safety hook runs at 250. Guarded operations retain
   // their handlers because control requests pass through to them.
-  api.on('before_dispatch', dispatch, { priority: 240, timeoutMs: 65_000 });
+  api.on('before_dispatch', observeDirectReplies(api, dispatch), { priority: 240, timeoutMs: 65_000 });
 }

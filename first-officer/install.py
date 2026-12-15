@@ -35,14 +35,14 @@ def pin_line(digest):
     return PIN_PREFIX + digest + " " + ROLLBACK_SLOT
 
 
-def systemctl(*args, capture=False):
+def systemctl(*args, capture=False, timeout=45):
     result = subprocess.run(
         ["systemctl", "--user", *args],
         check=True,
         stdout=subprocess.PIPE if capture else subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         text=True,
-        timeout=45,
+        timeout=timeout,
     )
     return result.stdout
 
@@ -400,13 +400,13 @@ def healthy(payload):
             and payload.get("eventLoop", {}).get("degraded") is not True)
 
 
-def probe_ready(gateway):
+def probe_ready(gateway, *, timeout=2):
     port = gateway["port"]
     if type(port) is not int or not 1 <= port <= 65535:
         raise ValueError("The OpenClaw readiness port is unavailable")
     # Connect directly to loopback. Never follow redirects or inherit proxies.
     client = HTTPSConnection if gateway.get("tls", {}).get("enabled") is True else HTTPConnection
-    conn = client("localhost", port, timeout=2)
+    conn = client("localhost", port, timeout=timeout)
     try:
         conn.request("GET", "/readyz")
         response = conn.getresponse()
@@ -417,19 +417,41 @@ def probe_ready(gateway):
         conn.close()
 
 
+def active_invocation(deadline):
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        return None
+    output = systemctl("show", SERVICE, "-p", "ActiveState", "-p", "InvocationID",
+                       capture=True, timeout=min(45, remaining))
+    fields = dict(line.split("=", 1) for line in output.splitlines() if "=" in line)
+    invocation = fields.get("InvocationID", "")
+    if (fields.get("ActiveState") == "active" and re.fullmatch("[a-f0-9]{32}", invocation)
+            and invocation != "0" * 32):
+        return invocation
+    return None
+
+
 def wait_ready(config):
     gateway = json.loads(config)["gateway"]
     deadline = time.monotonic() + 120
-    consecutive = 0
+    previous = None
     while time.monotonic() < deadline:
+        current = None
         try:
-            systemctl("is-active", "--quiet", SERVICE)
-            consecutive = consecutive + 1 if probe_ready(gateway) else 0
-            if consecutive >= 2:
-                return
+            before = active_invocation(deadline)
+            remaining = deadline - time.monotonic()
+            if (before and remaining > 0 and probe_ready(gateway, timeout=min(2, remaining))
+                    and active_invocation(deadline) == before):
+                current = before
         except (OSError, subprocess.SubprocessError):
-            consecutive = 0
-        time.sleep(2)
+            pass
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        if current and current == previous:
+            return
+        previous = current
+        time.sleep(min(2, remaining))
     raise ValueError("OpenClaw did not reach readiness within 120 seconds")
 
 

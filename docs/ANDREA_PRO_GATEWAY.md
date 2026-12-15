@@ -8,7 +8,7 @@ Use the release workflow in first-officer/release.py with a reviewed commit, the
 
 ## Health and recovery
 
-As rupret007 on bobserver, check the user service and loopback readiness. The installer waits up to 120 seconds for two consecutive probes two seconds apart showing active service, ready core, no failing components and no reported event loop degradation. A failed switch restores the saved config and pin, reloads systemd, starts the old release and checks readiness again. A failed recovery needs operator attention. This guard runs during activation only. During warm-up the top-level readiness flag can turn true while eventLoop.degraded is still true. Wait for both complete samples before checking Telegram transport.
+As rupret007 on bobserver, check the user service and loopback readiness. The installer waits up to 120 seconds for two consecutive probes two seconds apart showing active service, ready core, no failing components and no reported event loop degradation. A failed switch restores the saved config and pin, reloads systemd, starts the old release and checks readiness again. A failed recovery needs operator attention. Activation and rollback require the same active systemd invocation before and after both probes. A restart or failed probe resets the streak. Results arriving at or after the 120-second deadline cannot pass. During warm-up the top-level readiness flag can turn true while eventLoop.degraded is still true. Wait for both complete samples before checking Telegram transport.
 
 ```sh
 python3 -B first-officer/andrea_health.py --transport

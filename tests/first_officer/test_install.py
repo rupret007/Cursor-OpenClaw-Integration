@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import shutil
 import stat
+import subprocess
 import sys
 from types import SimpleNamespace
 
@@ -895,3 +896,84 @@ def test_health_requires_ready_core_channels_and_event_loop(controller):
     for drift in ({"ready": False}, {"coreReady": False}, {"failing": ["telegram"]},
                   {"eventLoop": {"degraded": True}}):
         assert not installer.healthy({**ready, **drift})
+
+
+@pytest.fixture
+def readiness(monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "first-officer"))
+    installer = importlib.import_module("install")
+    clock = SimpleNamespace(now=0, calls=[], probes=[])
+    clock.monotonic = lambda: clock.now
+
+    def advance(seconds):
+        clock.now += seconds
+
+    clock.sleep = advance
+    monkeypatch.setattr(installer, "time", clock)
+    return installer, clock
+
+
+@pytest.mark.parametrize("states,probes,elapsed", [
+    ("aaaa", [True, True], 2),
+    ("aabbbb", [True, True, True], 4),  # Restart between samples.
+    ("aaabbbbb", [True] * 4, 6),  # Restart during the second HTTP probe.
+    ("aaxaaaa", [True] * 3, 6),  # Inactive between two good samples.
+    ("aa0aaaa", [True] * 3, 6),  # No invocation yet.
+    ("aa?aaaa", [True] * 3, 6),  # Invalid invocation.
+    ("aa!aaaa", [True] * 3, 6),  # Transient systemctl timeout.
+    ("aaaaaaa", [True, False, True, True], 6),  # Event loop still warming up.
+])
+def test_two_ready_samples_must_share_one_active_invocation(readiness, monkeypatch, states, probes, elapsed):
+    installer, clock = readiness
+    statuses = iter(states)
+
+    def service(*args, capture, timeout):
+        assert args == ("show", installer.SERVICE, "-p", "ActiveState", "-p", "InvocationID")
+        assert capture and 0 < timeout <= 45
+        status = next(statuses)
+        if status == "!":
+            raise subprocess.TimeoutExpired("systemctl", timeout)
+        active = "activating" if status == "x" else "active"
+        return f"InvocationID={status * 32}\nActiveState={active}\n"
+
+    def probe(gateway, *, timeout):
+        assert timeout == 2
+        clock.probes.append(clock.now)
+        return probes[len(clock.probes) - 1]
+
+    monkeypatch.setattr(installer, "systemctl", service)
+    monkeypatch.setattr(installer, "probe_ready", probe)
+    installer.wait_ready('{"gateway": {}}')
+    assert clock.now == elapsed
+    assert len(clock.probes) == len(probes)
+    assert next(statuses, None) is None
+
+
+@pytest.mark.parametrize("slow", ["systemctl", "http", "final", "sleep"])
+def test_readiness_rejects_late_success(readiness, monkeypatch, slow):
+    installer, clock = readiness
+
+    def service(*args, capture, timeout):
+        assert 0 < timeout <= min(45, 120 - clock.now)
+        clock.calls.append(clock.now)
+        if len(clock.calls) == 2:
+            clock.now = 119 if slow == "sleep" else 117
+        elif len(clock.calls) == 3 and slow == "systemctl":
+            clock.sleep(timeout)
+        elif len(clock.calls) == 4 and slow == "final":
+            clock.sleep(timeout)
+        return "ActiveState=active\nInvocationID=" + "a" * 32
+
+    def probe(gateway, *, timeout):
+        assert 0 < timeout <= min(2, 120 - clock.now)
+        clock.probes.append(clock.now)
+        if len(clock.probes) == 2 and slow == "http":
+            clock.sleep(timeout)
+        return True
+
+    monkeypatch.setattr(installer, "systemctl", service)
+    monkeypatch.setattr(installer, "probe_ready", probe)
+    with pytest.raises(ValueError, match="120 seconds"):
+        installer.wait_ready('{"gateway": {}}')
+    assert clock.now == 120
+    assert len(clock.probes) == (1 if slow in ("systemctl", "sleep") else 2)

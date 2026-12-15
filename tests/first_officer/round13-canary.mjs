@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const release = process.env.FO_RELEASE_ROOT;
 assert.ok(release, 'Set FO_RELEASE_ROOT to the release under test');
@@ -247,6 +248,7 @@ assert.deepEqual(deliveries.map(row => row.error), ['TELEGRAM_SEND', undefined])
 assert.ok(complete.every(row => !row.firstLine && !row.inbound));
 
 const priorWeatherFetch = globalThis.fetch;
+let forecastExchange;
 try {
   globalThis.fetch = async url => {
     assert.equal(String(url), 'https://api.weather.gov/gridpoints/FWD/89,104/forecast');
@@ -264,7 +266,16 @@ try {
   const weather = (await receipts()).slice(offset);
   assert.deepEqual(weather.map(row => row.event), ['inbound', 'reply', 'delivery']);
   assert.equal(new Set(weather.map(row => row.exchange)).size, 1);
+  forecastExchange = weather[0].exchange;
   assert.ok(weather.every(row => !row.error && !row.firstLine && !row.inbound));
 } finally {
   globalThis.fetch = priorWeatherFetch;
 }
+
+// Feed only synthetic correlation keys to the offline monitor. It reads the
+// actual temporary trace and never connects to the gateway or Telegram.
+const monitor = spawnSync('python3', ['-ESB', fileURLToPath(new URL('./receipt_canary.py', import.meta.url))], {
+  input: JSON.stringify([...starts.map(row => row.exchange), forecastExchange]),
+  stdio: ['pipe', 'ignore', 'ignore'], timeout: 10000,
+});
+assert.equal(monitor.status, 0, 'Packaged shortcut receipts must agree with the offline health monitor');

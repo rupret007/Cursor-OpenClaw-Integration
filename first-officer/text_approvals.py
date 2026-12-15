@@ -2,7 +2,7 @@
 
 import asyncio
 from contextlib import closing, contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import hashlib
 import re
 import secrets
@@ -37,6 +37,9 @@ class Draft:
     title: str = field(repr=False)
     text: str = field(repr=False)
     expires: int
+    card_id: int = field(default=0, compare=False, repr=False)
+    message: int = field(default=0, compare=False, repr=False)
+    approved_at: int = field(default=0, compare=False, repr=False)
 
     def card(self):
         return f"To {self.title}\n\n{self.text}"
@@ -165,6 +168,7 @@ class TextApprovals:
             if draft.binding() != row["binding"]:
                 self._close(db, "invalid")
                 return None
+            draft = replace(draft, card_id=row["card_id"], message=message["message_id"], approved_at=message["date"])
             self._close(db, "consumed")
         cycle.record_text_attempt(self.audit_root, draft.approval, digest(draft.chat), digest(draft.text), now)
         return draft if now <= int(self.clock()) < draft.expires else None

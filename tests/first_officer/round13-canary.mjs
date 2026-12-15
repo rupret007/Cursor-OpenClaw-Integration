@@ -70,9 +70,10 @@ const api = {
     },
     llm: { async complete(params) {
       models += 1;
-      assert.equal(params.model, flashModel);
+      assert.equal(params.model, 'openai/gpt-6-astra@openai:jeff-pro');
+      assert.equal(params.reasoning, 'low');
       assert.equal(params.messages.length, 1);
-      return { text: 'A branch is a movable reference to a commit.', stopReason: 'stop' };
+      return { provider: 'openai', model: 'gpt-6-astra', text: 'A branch is a movable reference to a commit.', stopReason: 'stop' };
     } },
   },
 };
@@ -94,21 +95,13 @@ globalThis.fetch = async () => {
   assert.fail('Model selection must not call a provider');
 };
 try {
-  assert.deepEqual(await modelHook({ prompt: 'Review this synthetic design' }, context), {
-    providerOverride: 'litellm',
-    modelOverride: 'minimax-m3',
-    fallbacksOverride: [researchModel, flashModel, alternateModel],
-  });
-  assert.deepEqual(await modelHook({ prompt: 'Research the sample problem' }, context), {
-    providerOverride: 'litellm',
-    modelOverride: 'gemini-3.1-pro',
-    fallbacksOverride: [deliberateModel, flashModel, alternateModel],
-  });
-  assert.deepEqual(await modelHook({ prompt: 'Define a branch' }, context), {
-    providerOverride: 'litellm',
-    modelOverride: 'minimax-m3.1-flash',
-    fallbacksOverride: [],
-  });
+  for (const prompt of ['Review this synthetic design', 'Research the sample problem', 'Define a branch']) {
+    assert.deepEqual(await modelHook({ prompt }, context), {
+      providerOverride: 'openai',
+      modelOverride: 'gpt-6-astra',
+      fallbacksOverride: [],
+    });
+  }
   assert.equal(providerFetches, 0);
 } finally {
   globalThis.fetch = savedProviderFetch;

@@ -1,0 +1,37 @@
+# Andrea on bobserver
+
+The Telegram backup runs as rupret007's openclaw-gateway user unit. First Officer uses openai/gpt-6-astra with the openai:jeff-pro subscription profile and low reasoning. The owner hook discards all fallback suggestions. The installer restricts gateway policy and both plugin model lists. The independent local standby keeps its loopback Qwen route. Never run Codex with the shared login, enable API billing, or copy credentials.
+
+## Before switching
+
+Use the release workflow in first-officer/release.py with a reviewed commit, the installed inventory digest as --from-release and a fresh private backup directory. The December 14 weather release starts with 74a18ac1. Verify the entire digest against the approved inventory in stage.py. Keep the old immutable release and the matching config and systemd pin together. Validate the candidate before stopping the unit. For a Pro-only rollback, start from a known working Pro release. Never activate an old LiteLLM plan.
+
+## Health and recovery
+
+As rupret007 on bobserver, check the user service and loopback readiness. The installer waits up to 120 seconds for active service, ready core, no failing components and no reported event loop degradation. A failed switch restores the saved config and pin, reloads systemd, starts the old release and checks readiness again. A failed recovery needs operator attention. This guard runs during activation only.
+
+```sh
+systemctl --user is-active openclaw-gateway
+curl -fsS --max-time 3 http://127.0.0.1:18789/readyz
+journalctl --user -u openclaw-gateway --since '5 minutes ago' -o cat |
+  grep -oE 'spooled updateId=[0-9]+|quick-answer completed model=openai/gpt-6-astra|model overridden to gpt-6-astra|isolated polling ingress started|keeping for retry'
+```
+
+Ask Jeff to send Hi to @andrea_nanobot. Match the update timestamp with the completion log and one final reply. Typing is expected. If delivery is unclear, inspect only status, attempts and completion time in channel_ingress_events. Leave completed markers intact. Check delivery_queue_entries before taking any recovery action. Never replay the whole queue.
+
+Ask for the weather in Dallas tomorrow. This read-only handler uses the fixed downtown Dallas National Weather Service grid FWD/89,104 and Central dates. It sends no chat content, rejects redirects and refuses data aged 24 hours or more. Other cities are outside this handler. A source outage should produce an explicit unavailable response.
+
+For a manual rollback of an installer-managed release, supply the exact private preparation directory. The installer checks both live files against that plan before replacing either.
+
+```sh
+python3 first-officer/install.py rollback "$BACKUP"
+```
+
+The December 14 emergency copies predate installer plans. Use the root-owned switch.sh rollback supplied with that specific copy instead. Recheck readiness and Telegram after any restore. Never restore the pre-Pro provider configuration to resolve a weather outage.
+
+## Offline checks
+
+```sh
+node --test tests/first_officer/segment1.test.mjs
+python3 -m pytest -q tests/first_officer/test_install.py tests/first_officer/test_release.py
+```

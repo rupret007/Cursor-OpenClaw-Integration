@@ -50,6 +50,9 @@ export function classifyRequest(input, { legacyStatus, legacyRequest, isControl,
     return { kind: raw.length <= textLimit && (textSummaryRequest.test(operation) || andreaRecentRequest.test(operation))
       ? 'texts' : 'andrea-help' };
   }
+  const weather = /^(?:(?:what's|what is|how's|how is|show me|check) (?:the )?)?(?:weather|forecast|weather forecast) (?:in |for )?dallas(?:,? (?:tx|texas))?(?: (today|tomorrow))?$/.exec(ask)
+    ?? /^dallas (?:weather|forecast)(?: (today|tomorrow))?$/.exec(ask);
+  if (weather && raw.length <= textLimit) return { kind: 'weather', day: weather[1] ?? 'today' };
   const captain = captainRequest(raw);
   if (captain) return captain;
   if (/^confirm memory [0-9a-f]{16}$/.test(text)) return { kind: 'memory-confirm' };
@@ -101,7 +104,7 @@ export function classifyRequest(input, { legacyStatus, legacyRequest, isControl,
   if (isSimple(raw)) return { kind: 'simple', prompt: raw };
 }
 
-export const budgets = Object.freeze({ acknowledgment: 1500, simple: 11_000, status: 18_000 });
+export const budgets = Object.freeze({ acknowledgment: 1500, simple: 60_000, status: 18_000 });
 
 export async function bounded(ms, work) {
   const controller = new AbortController();
@@ -163,4 +166,31 @@ export function createDispatch({ authorize, classify, acknowledge, registry, war
     }
     return { handled: true, ...final };
   };
+}
+
+// Downtown Dallas. Only the fixed NWS grid is contacted, never a user-supplied URL.
+export async function dallasForecast(day, signal, read = fetch, now = Date.now()) {
+  const response = await read('https://api.weather.gov/gridpoints/FWD/89,104/forecast', {
+    headers: { 'User-Agent': 'Andrea-forecast/1.0 (github.com/rupret007/Cursor-OpenClaw-Integration)' },
+    redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]),
+  });
+  if (!response.ok) throw new Error('Forecast unavailable');
+  const { updateTime, periods } = (await response.json()).properties;
+  const age = now - Date.parse(updateTime);
+  if (!(age >= -300000 && age < 86400000)) throw new Error('Stale forecast');
+  const today = new Intl.DateTimeFormat('sv-SE', {
+    timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).format(now);
+  const target = new Date(today + 'T12:00:00Z');
+  if (day === 'tomorrow') target.setUTCDate(target.getUTCDate() + 1);
+  const date = target.toISOString().slice(0, 10);
+  const parts = periods.filter(p => p.startTime.startsWith(date + 'T') && Date.parse(p.endTime) > now)
+    .map(p => {
+      if (p.temperatureUnit !== 'F' || !Number.isFinite(p.temperature) ||
+          !/^[a-zA-Z0-9 ,.'()/-]{1,120}$/.test(p.shortForecast)) throw new Error('Invalid forecast');
+      return p.shortForecast + (p.isDaytime ? ', high ' : ', overnight low ') + p.temperature + '°F';
+    });
+  if (!parts.length) throw new Error('No forecast for date');
+  const label = target.toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'long', month: 'short', day: 'numeric' });
+  return 'Dallas, ' + label + ' — ' + parts.join('. ') + '. Source: National Weather Service.';
 }

@@ -23,7 +23,9 @@ from stage import BASELINE, ROLLBACK_SLOT, SUPPORTED_BASES, verify_inventory
 STORE = Path("/opt/openclaw-fo")
 SERVICE = "openclaw-gateway.service"
 PLUGIN = "first-officer-conductor"
-FAST_MODEL = "litellm/minimax-m3.1-flash"
+FAST_MODEL = "openai/gpt-6-astra"
+PRO_PROFILE = "openai:jeff-pro"
+LEGACY_MODEL = "litellm/minimax-m3.1-flash"
 LANE_KEY_REF = "${OPENCLAW_LITELLM_API_KEY}"
 PIN_PREFIX = f"ExecStartPre=/usr/bin/python3 -I -B {STORE / 'verify-install.py'} %h/.openclaw/openclaw.json "
 DIGEST = re.compile(r"[0-9a-f]{64}")
@@ -213,7 +215,7 @@ def verify_config(path, release, candidate=None, *, enforce_anchor=True):
         raise ValueError(f"OpenClaw rejected the {label} configuration using the running gateway launcher")
 
 
-def candidate_config(original, release, previous=BASELINE, *, budgeted_litellm=True):
+def candidate_config(original, release, previous=BASELINE, *, budgeted_litellm=None):
     cfg = json.loads(original)
     paths = cfg["plugins"]["load"]["paths"]
     base = STORE / f"first-officer-{previous}"
@@ -222,19 +224,31 @@ def candidate_config(original, release, previous=BASELINE, *, budgeted_litellm=T
     if paths != expected:
         raise ValueError("The active plugin paths do not match the requested prior release")
     entry = cfg["plugins"]["entries"][PLUGIN]
-    policy = {"allowModelOverride": True, "allowedModels": [FAST_MODEL], "allowedCompletionModels": [FAST_MODEL]}
-    prior_policy = entry.get("llm")
-    custom_policy = bool(prior_policy) if previous == BASELINE else prior_policy != policy
-    if entry.get("enabled") is not True or custom_policy:
+
+    def allow_only(model):
+        return {"allowModelOverride": True, "allowedModels": [model], "allowedCompletionModels": [model]}
+
+    policy = allow_only(FAST_MODEL)
+    legacy = allow_only(LEGACY_MODEL)
+    prior = entry.get("llm")
+    custom = bool(prior) if previous == BASELINE else prior not in (policy, legacy)
+    if entry.get("enabled") is not True or custom:
         raise ValueError("The conductor has a custom model policy or is disabled")
-    provider = cfg["models"]["providers"]["litellm"]
-    if not any(row.get("id") == FAST_MODEL.split("/")[1] for row in provider.get("models", [])):
-        raise ValueError("The existing fast model is unavailable in the gateway config")
-    if budgeted_litellm:
-        if any(name.lower() in {"authorization", "x-litellm-api-key", "x-api-key"}
-               for name in provider.get("headers", {})):
-            raise ValueError("A custom LiteLLM authorization header would bypass the gateway lane key")
-        provider["apiKey"] = LANE_KEY_REF
+    if budgeted_litellm is None:
+        agents = cfg.setdefault("agents", {})
+        defaults = agents.setdefault("defaults", {})
+        defaults["model"] = {"primary": FAST_MODEL, "fallbacks": []}
+        defaults.setdefault("modelPolicy", {})["allow"] = [FAST_MODEL]
+        main = agents.setdefault("entries", {}).setdefault("main", {})
+        main["thinkingDefault"] = "low"
+        if "model" in main:
+            main["model"] = defaults["model"]
+        cfg.setdefault("auth", {}).setdefault("order", {})["openai"] = [PRO_PROFILE]
+    else:
+        # Reconstruct pre-Pro saved bytes solely for validating legacy rollback plans.
+        policy = legacy
+        if budgeted_litellm:
+            cfg["models"]["providers"]["litellm"]["apiKey"] = LANE_KEY_REF
     cfg["plugins"]["load"]["paths"] = [path.replace(previous, release, 1) for path in expected]
     entry["llm"] = policy
     return (json.dumps(cfg, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
@@ -275,7 +289,7 @@ def prepare(release, backup, config, previous=BASELINE, candidate=None):
     verify_config(backup / "candidate-openclaw.json", release, root)
     (backup / "plan.json").write_text(
         json.dumps({"release": release, "previous": previous, "pin": str(path), "pin_identity": identity,
-                    "budgeted_litellm": True}) + "\n",
+                    "routing": "jeff-pro"}) + "\n",
         encoding="utf-8",
     )
 
@@ -304,7 +318,9 @@ def _saved_pair(backup, name):
 
 def _expected_candidate(original, release, previous, plan):
     return (
-        candidate_config(original[0], release, previous, budgeted_litellm=plan.get("budgeted_litellm") is True),
+        candidate_config(original[0], release, previous,
+                         budgeted_litellm=None if plan.get("routing") == "jeff-pro" else
+                         plan.get("budgeted_litellm") is True),
         patch_pin(original[1], release, previous),
     )
 
@@ -377,6 +393,12 @@ def replace_pin(path, payload, identity):
             sudo_pin("/usr/bin/rm", "-f", "--", str(temporary))
 
 
+def healthy(payload):
+    return (isinstance(payload, dict) and payload.get("ready") is True
+            and payload.get("coreReady") is True and payload.get("failing") == []
+            and payload.get("eventLoop", {}).get("degraded") is not True)
+
+
 def wait_ready(config):
     gateway = json.loads(config)["gateway"]
     port = gateway["port"]
@@ -389,7 +411,7 @@ def wait_ready(config):
         try:
             systemctl("is-active", "--quiet", SERVICE)
             with reader.open(f"{scheme}://localhost:{port}/readyz", timeout=2) as response:
-                if response.status == 200 and json.loads(response.read(16_384)).get("ready") is True:
+                if response.status == 200 and healthy(json.loads(response.read(16_384))):
                     return
         except (OSError, ValueError, subprocess.SubprocessError):
             pass
@@ -479,6 +501,8 @@ def switch(backup, config, restore):
         raise ValueError("The installation backup must be a private operator directory")
     plan = json.loads(owner_file(backup / "plan.json", 4096, private=True))
     release = plan["release"]
+    if not restore and plan.get("routing") != "jeff-pro":
+        raise ValueError("Prepare a new Pro-only activation plan")
     previous = plan.get("previous", BASELINE)
     pin = Path(plan["pin"])
     identity = plan["pin_identity"]

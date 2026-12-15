@@ -1,10 +1,13 @@
-export const fastProvider = 'litellm';
-export const fastModel = 'minimax-m3.1-flash';
-export const fastModelRef = fastProvider + '/' + fastModel;
-const localModel = 'qwen-local-fast';
-const localModelRef = fastProvider + '/' + localModel;
+import { localFleetNode } from './tools.mjs';
 
-const quickPrompt = 'Answer the current standalone question in plain language and at most three short sentences. ' +
+const standalone = localFleetNode() !== 'bobserver';
+const localModel = 'qwen-local-fast';
+export const fastProvider = standalone ? 'litellm' : 'openai';
+export const fastModel = standalone ? localModel : 'gpt-6-astra';
+export const fastModelRef = fastProvider + '/' + fastModel;
+const localModelRef = 'litellm/' + localModel;
+
+const quickPrompt = 'You are Andrea, Jeff’s personal assistant. Reply directly without a progress preamble. Answer the current standalone question in plain language and at most three short sentences. ' +
   'You have no tools or current operational evidence. Say when an answer would require a live source. ' +
   'Use Central Time for time references and omit credentials, private contacts, addresses, and private message excerpts.';
 
@@ -22,22 +25,13 @@ export function standaloneSimple(text, routeFor, event) {
     );
 }
 
-function configuredFastModel(config) {
-  const allowed = config?.plugins?.entries?.['first-officer-conductor']?.llm?.allowedCompletionModels;
-  if (!Array.isArray(allowed) || allowed.length !== 1) return fastModelRef;
-  const [reference] = allowed;
-  if (typeof reference !== 'string' || !/^litellm\/[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(reference)) {
-    return fastModelRef;
-  }
-  const models = config?.models?.providers?.[fastProvider]?.models;
-  if (!Array.isArray(models) || !models.some((model) => reference === fastProvider + '/' + model?.id)) return fastModelRef;
-  return reference;
-}
-
 export function isLocalQuickChat(config) {
+  const allowed = config?.plugins?.entries?.['first-officer-conductor']?.llm?.allowedCompletionModels;
+  const models = config?.models?.providers?.litellm?.models;
   const url = config?.models?.providers?.litellm?.baseUrl;
   const selected = config?.agents?.defaults?.model;
-  return configuredFastModel(config) === localModelRef && selected?.primary === localModelRef &&
+  return Array.isArray(allowed) && allowed.length === 1 && allowed[0] === localModelRef &&
+    Array.isArray(models) && models.some((model) => model?.id === localModel) && selected?.primary === localModelRef &&
     (selected.fallbacks === undefined || Array.isArray(selected.fallbacks) && selected.fallbacks.length === 0) &&
     typeof url === 'string' && /^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\]):[1-9]\d{0,4}\/v1\/?$/.test(url);
 }
@@ -90,27 +84,21 @@ export function createQuickChat(runtime, redact, { now = () => performance.now()
 
 export function routeOwnerModel(event, config, routeFor) {
   const route = routeFor(event.prompt, event.attachments);
-  if (isLocalQuickChat(config)) return { ...route, model: localModel, fallbacks: [] };
-  if (route.reason === 'short-chat') return { ...route, model: configuredFastModel(config).slice(fastProvider.length + 1), fallbacks: [] };
-  const prefix = fastProvider + '/';
-  const primary = prefix + route.model;
-  const aliases = new Set((config?.models?.providers?.[fastProvider]?.models ?? []).map((model) => model.id));
-  const configured = config?.agents?.defaults?.model?.fallbacks ?? [];
-  const preferred = configured.filter((id) => typeof id === 'string' && id.startsWith(prefix + 'gemini-'));
-  const fallbacks = [...new Set([...preferred, ...route.fallbacks, ...configured])].filter((id) =>
-    typeof id === 'string' && id !== primary && id.startsWith(prefix) && aliases.has(id.slice(prefix.length)));
-  return { ...route, fallbacks };
+  return { ...route, model: fastModel, fallbacks: [] };
 }
 
 export async function answerSimple(runtime, prompt, signal, config, history = []) {
   signal.throwIfAborted();
   if (typeof runtime.llm?.complete !== 'function') throw new Error('Gateway completion API unavailable');
+  if (standalone && !isLocalQuickChat(config)) throw new Error('The local Qwen model route is unavailable');
   const messages = history.flatMap(({ prompt, answer }) => [
     { role: 'user', content: prompt }, { role: 'assistant', content: answer },
   ]);
   messages.push({ role: 'user', content: prompt });
   const result = await runtime.llm.complete({
-    model: configuredFastModel(config), purpose: 'first-officer.quick-answer',
+    model: standalone ? localModelRef : fastModelRef + '@openai:jeff-pro',
+    ...(standalone ? {} : { reasoning: 'low' }),
+    purpose: 'first-officer.quick-answer',
     systemPrompt: history.length ? 'Use the recent exchange to resolve references in the last question. ' +
       quickPrompt.replace('standalone ', '') : quickPrompt,
     messages, maxTokens: history.length ? 160 : 384, temperature: 0.2, signal,
@@ -118,5 +106,9 @@ export async function answerSimple(runtime, prompt, signal, config, history = []
   signal.throwIfAborted();
   if (!result || ['error', 'aborted', 'length'].includes(result.stopReason) || typeof result.text !== 'string' ||
       !result.text.trim() || result.text.length > 3200) throw new Error('Fast model did not complete');
+  if (!standalone) {
+    if (result.provider !== fastProvider || result.model !== fastModel) throw new Error('Unexpected quick model');
+    console.info('First Officer quick-answer completed model=' + result.provider + '/' + result.model);
+  }
   return result.text.trim();
 }

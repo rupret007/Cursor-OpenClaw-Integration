@@ -88,8 +88,8 @@ def test_readiness_must_stabilize(health, monkeypatch):
     installer = importlib.import_module("install")
     observations = iter([True, False, True, True])
     delays = []
-    monkeypatch.setattr(installer, "systemctl", lambda *args: None)
-    monkeypatch.setattr(installer, "probe_ready", lambda gateway: next(observations))
+    monkeypatch.setattr(installer, "active_invocation", lambda deadline: "a" * 32)
+    monkeypatch.setattr(installer, "probe_ready", lambda gateway, *, timeout: next(observations))
     monkeypatch.setattr(installer.time, "sleep", delays.append)
     installer.wait_ready('{"gateway": {"port": 18789}}')
     assert delays == [2, 2, 2]

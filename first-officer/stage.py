@@ -301,6 +301,11 @@ def stage_release(baseline, destination, *, reviewed_head=None):
         working = Path(temp) / "bundle"
         shutil.copytree(baseline, working, symlinks=True)
         verify_inventory(working, pin)
+        # copytree preserves the immutable store's 0555 directory modes.
+        # Only the verified private copy may receive new overlay files.
+        for directory in (working, working / RUNTIME, working / RUNTIME / "segment1"):
+            if directory.is_dir():
+                directory.chmod(stat.S_IMODE(directory.stat().st_mode) | stat.S_IWUSR)
         install = working / RUNTIME / "segment1"
         install.mkdir(exist_ok=True)
         for name, source in sources.items():

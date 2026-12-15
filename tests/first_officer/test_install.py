@@ -520,7 +520,12 @@ def test_stage_from_captain_preserves_wiring_and_refreshes_overlay(controller, t
     destination = tmp_path / "staging"
     destination.mkdir()
 
-    release = stage.stage_release(baseline, destination)
+    segment.chmod(0o555)
+    try:
+        release = stage.stage_release(baseline, destination)
+        assert stat.S_IMODE(segment.stat().st_mode) == 0o555
+    finally:
+        segment.chmod(0o755)
 
     candidate = destination / f"first-officer-{release}"
     assert (candidate / stage.RUNTIME / conductor.name).read_bytes() == b"already wired"

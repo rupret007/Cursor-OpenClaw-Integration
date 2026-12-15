@@ -64,3 +64,34 @@ The relay is optional. Do not point a live gateway at it before Jeff approves in
 ### Owner examples
 
 Use “read chat Test Group”, “look at Test Group and send a funny good morning text”, “make it shorter”, “send as me”, “cancel” or “send”. Only the final standalone approval can authorize the currently displayed draft. A new unrelated original message also retires the card. Ask for a fresh draft after any restart.
+
+## Standalone read-only pilot
+
+Use this before any owner or Telegram integration. Do not change the running
+gateway, existing SSH reader, or Mac production release. Require separate
+deployment approval, reviewed pinned builds, the dedicated Mac self-thread
+pilot, and effective tailnet access limited to bobserver on TCP 38741.
+Verify another peer is denied. No proxies, tunnels, or automatic retries.
+
+Use a private service account separate from OpenClaw and the model. Provision
+ANDREA_BRIDGE_KEY only in that service and the Mac pilot. Keep secrets out of
+arguments, service definitions, shell history, shared environments and logs.
+Set ANDREA_BRIDGE_BIND to bobserver's tailnet IPv4 and ANDREA_BRIDGE_PEER to
+the Mini's (the reverse of the Mac configuration). Set ANDREA_BRIDGE_ENABLED=1,
+ANDREA_BRIDGE_SEND=0, one raw canonical self GUID in ANDREA_BRIDGE_CHATS and
+the exact Contacts display name in ANDREA_SELF_CONTACT. Omit ANDREA_TEXT_OWNER
+and ANDREA_TEXT_APPROVAL_KEY. Run the reviewed Python 3.11+ installation in
+that isolated service context only after approval.
+
+1. Run `python3 -B first-officer/text_bridge.py --read-health`. Require authenticated
+   connected=true and writeConfigured=false. Missing or ambiguous status fails.
+2. Run `python3 -B first-officer/text_bridge.py --self-check`. Require one
+   exact direct match and 1–30 unique messages in chronological order.
+   Only the result and count are printed. Empty history is inconclusive.
+3. The structured ReadBridge.self_history() result is private. Only pass it
+   to a separately authorized owner-only workflow. The probe does not change
+   routing or grant a model access to credentials or conversation history.
+
+On any failure leave the existing reader selected. Stop only approved pilot
+components, confirm the port is closed and recheck production health. Preserve
+all databases, nonce records, receipts and approvals. Never retry a send.

@@ -726,6 +726,9 @@ def main() -> int:
             thinking=str(args.thinking or "").strip(),
             allowed_tools=str(args.allowed_tools or "") or None,
         )
+    except subprocess.TimeoutExpired:
+        print(json.dumps({"ok": False, "error": "openclaw_wait_timeout"}))
+        return 1
     except Exception as exc:  # noqa: BLE001
         print(json.dumps({"ok": False, "error": _clip(exc, 2000)}))
         return 1

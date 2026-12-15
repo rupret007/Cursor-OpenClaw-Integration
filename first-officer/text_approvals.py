@@ -30,6 +30,16 @@ def clean(value, limit):
     return value
 
 
+def destination(title, chat, distinguish):
+    if not distinguish:
+        return title
+    kind = "group" if chat.startswith("bb:iMessage;+;") else "contact"
+    suffix = re.sub(r"[^A-Za-z0-9]", "", chat.split(";")[-1])[-4:]
+    if not suffix:
+        raise ValueError("No usable recipient distinction")
+    return f"{title} ({kind} ending {suffix})"
+
+
 @dataclass(frozen=True)
 class Draft:
     approval: str
@@ -40,9 +50,10 @@ class Draft:
     card_id: int = field(default=0, compare=False, repr=False)
     message: int = field(default=0, compare=False, repr=False)
     approved_at: int = field(default=0, compare=False, repr=False)
+    distinguish: bool = False
 
     def card(self):
-        return f"To {self.title}\n\n{self.text}"
+        return f"To {destination(self.title, self.chat, self.distinguish)}\n\n{self.text}"
 
     def binding(self):
         return digest(cycle.canonical([self.approval, self.chat, self.card(), self.expires]))
@@ -63,7 +74,9 @@ class TextApprovals:
             db.execute("CREATE TABLE IF NOT EXISTS composing (binding TEXT PRIMARY KEY)")
             db.execute("""CREATE TABLE IF NOT EXISTS drafts(
                 approval TEXT PRIMARY KEY, state TEXT NOT NULL, chat TEXT, title TEXT, body TEXT,
-                expires INTEGER, binding TEXT, card_id INTEGER UNIQUE)""")
+                expires INTEGER, binding TEXT, card_id INTEGER UNIQUE, distinguish INTEGER NOT NULL DEFAULT 0)""")
+            if "distinguish" not in {row[1] for row in db.execute("PRAGMA table_info(drafts)")}:
+                db.execute("ALTER TABLE drafts ADD COLUMN distinguish INTEGER NOT NULL DEFAULT 0")
 
     @contextmanager
     def transaction(self):
@@ -106,24 +119,34 @@ class TextApprovals:
             self._close(db, "interrupted")
             db.execute("DELETE FROM composing")
 
-    def begin_change(self, message):
+    @staticmethod
+    def _composition(message, selected_request):
+        return digest(cycle.canonical([message, selected_request]))
+
+    def begin_change(self, message, *, selected_request=None):
         """Invalidate the card before doing any asynchronous lookup or revision."""
         with self.transaction() as db:
             if not self._advance(db, message):
                 return False
             self._close(db, "superseded")
+            if selected_request is not None:
+                # A choice may inherit only the immediately preceding owner request.
+                if not db.execute("SELECT 1 FROM composing WHERE binding=?",
+                                  (self._composition(selected_request, None),)).fetchone():
+                    db.execute("DELETE FROM composing")
+                    return False
             db.execute("DELETE FROM composing")
             if not 0 <= int(self.clock()) - message["date"] < TTL:
                 return False
-            db.execute("INSERT INTO composing VALUES (?)", (digest(cycle.canonical(message)),))
+            db.execute("INSERT INTO composing VALUES (?)", (self._composition(message, selected_request),))
             return True
 
-    def propose(self, message, chat, title, body, *, started=False):
+    def propose(self, message, chat, title, body, *, started=False, distinguish=False, selected_request=None):
         """A replacement supersedes the old card even if the new card fails to post."""
         with self.transaction() as db:
             if started:
                 if (db.execute("DELETE FROM composing WHERE binding=?",
-                               (digest(cycle.canonical(message)),)).rowcount != 1
+                               (self._composition(message, selected_request),)).rowcount != 1
                         or db.execute("SELECT watermark FROM inbox").fetchone()[0] != message["message_id"]
                         or db.execute("SELECT 1 FROM drafts WHERE state IN ('preparing','shown')").fetchone()):
                     return None
@@ -142,14 +165,20 @@ class TextApprovals:
             except ValueError:
                 return None
             # Only the owner's instruction can opt out, never the generated prose.
-            unsigned = re.search(r"(?:^|[,.!?;]\s*)send as me[.!]?$", message["text"].strip(), re.I)
+            request = message["text"]
+            if selected_request is not None:
+                # Only the original verified DM can carry an opt-out across a numeric choice.
+                if not (started and distinguish and request.strip().isascii() and request.strip().isdigit()):
+                    return None
+                request = selected_request["text"]
+            unsigned = re.search(r"(?:^|[,.!?;]\s*)send as me[.!]?$", request.strip(), re.I)
             body = body.removesuffix(SIGNATURE).rstrip()
             if not body or SIGNATURE in body:
                 return None
             text = body if unsigned else body + "\n" + SIGNATURE
-            draft = Draft("txt-" + secrets.token_hex(16), chat, title, text, now + TTL)
-            db.execute("INSERT INTO drafts VALUES(?, 'preparing', ?, ?, ?, ?, ?, NULL)",
-                       (draft.approval, chat, title, text, draft.expires, draft.binding()))
+            draft = Draft("txt-" + secrets.token_hex(16), chat, title, text, now + TTL, distinguish=distinguish)
+            db.execute("INSERT INTO drafts VALUES(?, 'preparing', ?, ?, ?, ?, ?, NULL, ?)",
+                       (draft.approval, chat, title, text, draft.expires, draft.binding(), int(draft.distinguish)))
             return draft
 
     def presented(self, draft, card_id, visible_text):
@@ -177,19 +206,22 @@ class TextApprovals:
             if not row["expires"] - TTL <= now < row["expires"]:
                 self._close(db, "expired")
                 return None
+            # Decline is global to the owner's one active draft. A stale reply
+            # target can never authorize a send, but must not defeat cancellation.
+            command = message["text"].strip().casefold()
+            if command in {"no", "cancel", "decline"}:
+                self._close(db, "declined")
+                return None
             reply = message.get("reply_to_message", {})
             if (row["state"] != "shown" or message["message_id"] <= row["card_id"]
                     or not row["expires"] - TTL <= message["date"] <= now
                     or not isinstance(reply, dict) or ("reply_to_message" in message and
                         reply.get("message_id") != row["card_id"])):
                 return None
-            command = message["text"].strip().casefold()
-            if command in {"no", "cancel", "decline"}:
-                self._close(db, "declined")
-                return None
             if command != "send":
                 return None
-            draft = Draft(row["approval"], row["chat"], row["title"], row["body"], row["expires"])
+            draft = Draft(row["approval"], row["chat"], row["title"], row["body"], row["expires"],
+                          distinguish=bool(row["distinguish"]))
             if draft.binding() != row["binding"]:
                 self._close(db, "invalid")
                 return None

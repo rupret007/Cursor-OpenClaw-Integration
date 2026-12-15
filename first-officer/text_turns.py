@@ -3,7 +3,7 @@
 import asyncio
 import re
 
-from text_approvals import SIGNATURE, clean, cycle, send_text
+from text_approvals import SIGNATURE, clean, cycle, destination, send_text
 
 TARGET = re.compile(r"(?:look at|read|summarize)\s+(.+?)(?:\s+and\s+((?:send|draft|write)\s+.+))?[.!?]?", re.I)
 DIRECT = re.compile(r"(?:text|message|draft a text to)\s+(.+?)\s*:\s*(.+)", re.I)
@@ -37,6 +37,9 @@ class TextTurns:
         async with self.lock:
             msg = self.inbox.owner_instruction(mid)
             if not msg:
+                # An unverified update cannot approve or preserve an earlier card.
+                self.approvals.retire_pending()
+                self.prepared = self.choices = self.current = None
                 return None
             try:
                 return await self._turn(msg, render)
@@ -67,9 +70,11 @@ class TextTurns:
             self.approvals.begin_change(msg)
             self.prepared = self.choices = self.current = None
             return None
-        if not self.approvals.begin_change(msg):
+        selected_request = selected[3] if selected and not match and not editing else None
+        if not self.approvals.begin_change(msg, selected_request=selected_request):
             return UNAVAILABLE
         self.prepared = self.choices = self.current = None
+        distinguish = False
         if match:
             query, instruction = match.groups()
             query = re.sub(r"^(?:the\s+)?(?:texts? (?:from|with|in)|messages? (?:from|with|in)|chat(?: with)?|thread(?: with)?)\s+", "", query, flags=re.I)
@@ -79,23 +84,21 @@ class TextTurns:
             if len(options) > 1:
                 if len(options) > 10:
                     return "Please narrow down the name."
-                labels = []
-                for n, item in enumerate(options, 1):
-                    kind = "group" if item["isGroup"] else "contact"
-                    suffix = re.sub(r"[^A-Za-z0-9]", "", item["chatJid"].split(";")[-1])[-4:]
-                    labels.append(f"{display(item)} ({kind} ending {suffix})")
+                labels = [destination(display(item), item["chatJid"], True) for item in options]
                 if len(set(labels)) != len(labels):
                     return "I can’t distinguish those chats safely. Please give them distinct names."
-                self.choices = (options, instruction, self.approvals.clock() + 900)
+                self.choices = (options, instruction, self.approvals.clock() + 900, msg)
                 return "Which chat?\n" + "\n".join(f"{n}. {label}" for n, label in enumerate(labels, 1))
             target = options[0]
         elif editing:
             if self.approvals.clock() >= prior.expires:
                 return "That draft expired. Please request a new one."
+            distinguish = prior.distinguish
             target = dict(chatJid=prior.chat, name=prior.title)
             instruction = raw
         else:
-            options, instruction, deadline = selected
+            distinguish = True
+            options, instruction, deadline, _ = selected
             if self.approvals.clock() >= deadline or not 1 <= int(raw) <= len(options):
                 return "Please request the chat again."
             target = options[int(raw)-1]
@@ -119,7 +122,8 @@ class TextTurns:
             return UNAVAILABLE
         if not instruction:
             return body
-        draft = self.approvals.propose(msg, chat, title, body, started=True)
+        draft = self.approvals.propose(msg, chat, title, body, started=True, distinguish=distinguish,
+                                       selected_request=selected_request)
         if not draft:
             return UNAVAILABLE
         self.prepared = (msg["message_id"], draft)

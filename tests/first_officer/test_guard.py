@@ -391,7 +391,6 @@ def test_normal_lookup_queries_work_through_the_fenced_boundary(monkeypatch, tmp
                 prompt=prompt,
                 route_reason=route,
                 success_reason=success,
-                success_fallback="unused fallback",
                 failure_reason=failure,
                 failure_reply="generic lookup failure",
             )
@@ -575,7 +574,6 @@ def test_an_empty_fetched_page_is_not_a_grounded_success(monkeypatch, tmp_path):
             prompt=prompt,
             route_reason="structured_live_news",
             success_reason="news_summary_ready",
-            success_fallback="I pulled a live news summary for you.",
             failure_reason="news_summary_failed",
             failure_reply="I couldn't pull a grounded live news summary cleanly just now.",
         )
@@ -725,7 +723,6 @@ def test_a_redirect_must_be_an_exact_source_or_it_is_not_fetched(monkeypatch, tm
             prompt=prompt,
             route_reason="structured_live_news",
             success_reason="news_summary_ready",
-            success_fallback="I pulled a live news summary for you.",
             failure_reason="news_summary_failed",
             failure_reply="I couldn't pull a grounded live news summary cleanly just now.",
         )

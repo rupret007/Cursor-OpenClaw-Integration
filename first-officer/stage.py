@@ -18,7 +18,10 @@ BASELINE = "daf8df40c3b03440d69db6b61a271362b4b442551c7d3648b0b87c6f8b046ecf"
 SEGMENT1 = "ed545847333ee1691824cd8e3b0a528882b2b11c7f2479c1f63af9a0e8def456"
 CAPTAIN = "2df63b9d08cb2a6741c626db5469d5fd71add93a31ed87abed9fdfbc061ac802"
 ANDREA_SUMMARY = "61ff4565dd5638a886effefbd720c92a17b7388acbc6eeaffb7779f78d3f1b36"
-SUPPORTED_BASES = (BASELINE, SEGMENT1, CAPTAIN, ANDREA_SUMMARY)
+PRO_PATCH = "5fb3271fb5c59a71d138bd8f7fbbc828a71c9519a6bf1395e310be641feadf83"
+PRO_TYPING = "1faa6a4cdaddc7543b25fc8625979e1911fee5aa1ea37dfaa4ca6f4d44a97bb1"
+PRO_WEATHER = "74a18ac18670ceaf02d2b726e208a504486811b622a261744d63c17ef93ccdc7"
+SUPPORTED_BASES = (BASELINE, SEGMENT1, CAPTAIN, ANDREA_SUMMARY, PRO_PATCH, PRO_TYPING, PRO_WEATHER)
 ROLLBACK_SLOT = "4759047e8a16d1691499d55c4b6656882e67bc2275a3297d2283aa9b01538753"
 RUNTIME = Path("round6/runtime")
 MODULES = ("andrea-mac.mjs", "andrea-ssh.mjs", "captain.mjs", "captain-state.py", "dispatch.mjs",
@@ -141,6 +144,20 @@ def wire_captain(root):
     text = replace_once(text, "snapshot.gate_counts?.running === 0",
                         "snapshot.gate_counts && (snapshot.gate_counts.running ?? 0) === 0")
     write_source(gate, text)
+
+
+def wire_telegram_style(root):
+    """Leave explicit status and approval handlers alone. Keep ordinary answers conversational."""
+    replies = root / "telegram-replies.mjs"
+    text = replies.read_text(encoding="utf-8")
+    text = replace_once(text, "start every final answer with the current acting conductor line below, ",
+                        "you are Andrea, Jeff’s personal assistant. Omit conductor labels and links, ")
+    start = text.index("function cleanFallback(")
+    end = text.index("export function createTelegramReplies", start)
+    body = text[start:end].replace(r"${roleLine(lease)}\n", "")
+    body = replace_once(body, "content.trim().replace(roleStart, '')",
+                        r"content.trim().replace(roleStart, '').replace(/\[([^\]\r\n]+)\]\(https?:\/\/[^\s)]+\)/gi, '$1')")
+    write_source(replies, text[:start] + body + text[end:])
 
 
 def wire_model_router(root, *, already_wired):
@@ -284,6 +301,11 @@ def stage_release(baseline, destination, *, reviewed_head=None):
         working = Path(temp) / "bundle"
         shutil.copytree(baseline, working, symlinks=True)
         verify_inventory(working, pin)
+        # copytree preserves the immutable store's 0555 directory modes.
+        # Only the verified private copy may receive new overlay files.
+        for directory in (working, working / RUNTIME, working / RUNTIME / "segment1"):
+            if directory.is_dir():
+                directory.chmod(stat.S_IMODE(directory.stat().st_mode) | stat.S_IWUSR)
         install = working / RUNTIME / "segment1"
         install.mkdir(exist_ok=True)
         for name, source in sources.items():
@@ -296,6 +318,8 @@ def stage_release(baseline, destination, *, reviewed_head=None):
         if pin == BASELINE:
             wire_dispatch(working)
             wire_memory(working)
+        if pin != PRO_WEATHER and (working / "telegram-replies.mjs").is_file():
+            wire_telegram_style(working)
         wire_model_router(working, already_wired=pin != BASELINE)
         if pin in (BASELINE, SEGMENT1):
             wire_captain(working)

@@ -79,7 +79,7 @@ test('the Andrea address claims only private messaging intents and keeps other p
 
 test('dispatch starts progress and the tool concurrently and stays inside its work budgets', async () => {
   assert.ok(budgets.acknowledgment < 2000);
-  assert.ok(budgets.simple <= 11_000, 'Reserve time for Telegram to deliver a reply before 15 seconds');
+  assert.equal(budgets.simple, 60_000);
   assert.ok(budgets.status <= 18_000, 'Reserve time for Telegram to deliver a reply before 30 seconds');
   const calls = [];
   let finishAck;
@@ -127,7 +127,7 @@ test('all Segment 1 handlers are registered on the private inbound hook', async 
     on(hook, fn, options) {
       assert.equal(hook, 'before_dispatch');
       assert.equal(options.priority, 240);
-      assert.ok(options.timeoutMs > budgets.status);
+      assert.ok(options.timeoutMs > budgets.simple);
       dispatch = fn;
     },
     logger: { warn: (line) => events.push(line) },
@@ -220,7 +220,7 @@ test('all Segment 1 handlers are registered on the private inbound hook', async 
   }
 });
 
-test('short answers use the configured flash model with bounded context and skip the slow fallback probe', async () => {
+test('short answers use the pinned Pro model with bounded context and skip the slow fallback probe', async () => {
   const classify = (prompt) => short(prompt);
   const selection = routeOwnerModel({ prompt: 'hello' }, {}, classify);
   assert.equal(selection.model, fastModelRef.split('/')[1]);
@@ -228,12 +228,13 @@ test('short answers use the configured flash model with bounded context and skip
   const signal = new AbortController().signal;
   const runtime = { llm: {
     async complete(params) {
-      assert.equal(params.model, fastModelRef);
+      assert.equal(params.model, 'openai/gpt-6-astra@openai:jeff-pro');
+      assert.equal(params.reasoning, 'low');
       assert.equal(params.signal, signal);
       assert.equal(params.messages.length, 1);
       assert.equal(params.maxTokens, 384);
       assert.match(params.systemPrompt, /no tools or current operational evidence/i);
-      return { stopReason: 'stop', text: 'A fixture answer.' };
+      return { provider: 'openai', model: 'gpt-6-astra', stopReason: 'stop', text: 'A fixture answer.' };
     },
   } };
   assert.equal(await answerSimple(runtime, 'define a branch', signal), 'A fixture answer.');
@@ -244,25 +245,28 @@ test('short answers use the configured flash model with bounded context and skip
   assert.equal(standaloneSimple('explain complex evidence', strong, {}), false);
 });
 
-test('contextual OpenClaw fallback stays on registered LiteLLM models', () => {
-  const flash = fastModelRef;
-  const strong = 'litellm/minimax-m3';
-  const research = 'litellm/gemini-3.1-pro';
-  const alternate = 'litellm/fixture-fallback';
+test('every bobserver owner route ignores paid aliases, policy drift and configured fallbacks', async () => {
+  const blocked = ['litellm/minimax-m3.1-flash', 'deepseek/chat', 'openai/paid', 'other/arbitrary'];
   const config = {
-    agents: { defaults: { model: { fallbacks: [
-      'minimax/MiniMax-M3', research, flash, 'litellm/unregistered', alternate, strong,
-    ] } } },
-    models: { providers: { litellm: { models: [flash, strong, research, alternate].map((ref) => ({ id: ref.split('/')[1] })) } } },
+    agents: { defaults: { model: { primary: blocked[0], fallbacks: blocked } } },
+    plugins: { entries: { 'first-officer-conductor': { llm: { allowedCompletionModels: [blocked[0]] } } } },
+    models: { providers: { litellm: { models: [{ id: 'minimax-m3.1-flash' }] } } },
   };
-  const route = () => ({
-    model: 'minimax-m3', reason: 'deliberate-task', fallbacks: [flash, 'direct/fixture', strong],
-  });
-  const selected = routeOwnerModel({ prompt: 'review the fixture' }, config, route,
-    () => assert.fail('The direct subscription probe must stay off the routed model path'));
-  assert.equal(selected.model, 'minimax-m3');
-  assert.deepEqual(selected.fallbacks, [research, flash, alternate]);
-  assert.deepEqual(routeOwnerModel({ prompt: 'review the fixture' }, {}, route).fallbacks, []);
+  assert.equal(fastModelRef, 'openai/gpt-6-astra');
+  for (const reason of ['short-chat', 'deliberate-task', 'research', 'attachment', 'unknown']) {
+    for (const model of blocked) {
+      const selected = routeOwnerModel({ prompt: 'Hi', attachments: [{}] }, config,
+        () => ({ reason, model, fallbacks: blocked }));
+      assert.deepEqual(selected, { reason, model: 'gpt-6-astra', fallbacks: [] });
+    }
+  }
+  const calls = [];
+  const runtime = { llm: { complete: async ({ model }) => {
+    calls.push(model);
+    throw new Error('Pro unavailable');
+  } } };
+  await assert.rejects(answerSimple(runtime, 'Hi', new AbortController().signal, config), /Pro unavailable/);
+  assert.deepEqual(calls, ['openai/gpt-6-astra@openai:jeff-pro']);
 });
 
 test('fleet refuses old remote readings and keeps independent local evidence', async () => {
@@ -574,7 +578,16 @@ test('standalone quick chat fails closed when the local model route cannot be ve
     return { text: 'A fixture answer.', stopReason: 'stop' };
   } } };
   const turn = { owner: 'fixture-owner', signal: new AbortController().signal };
-  const chat = createQuickChat(runtime, (value) => value, { requireLocal: true });
+  const prior = process.env.FO_LOCAL_NODE;
+  process.env.FO_LOCAL_NODE = 'nucbox';
+  let local;
+  try {
+    local = await import('../../first-officer/segment1/model-router.mjs?standby');
+  } finally {
+    if (prior === undefined) delete process.env.FO_LOCAL_NODE;
+    else process.env.FO_LOCAL_NODE = prior;
+  }
+  const chat = local.createQuickChat(runtime, (value) => value, { requireLocal: true });
   for (const invalid of [
     { ...config, models: {} },
     { ...config, agents: { defaults: { model: { primary: reference, fallbacks: [fastModelRef] } } } },
@@ -587,26 +600,27 @@ test('standalone quick chat fails closed when the local model route cannot be ve
   const classify = () => ({ reason: 'deliberate-task', model: 'minimax-m3',
     fallbacks: [fastModelRef, 'litellm/gemini-3.1-pro'] });
   const context = { prompt: 'Explain the longer context', attachments: [] };
-  const selection = routeOwnerModel(context, config, classify);
+  const selection = local.routeOwnerModel(context, config, classify);
   assert.equal(selection.model, alias);
   assert.deepEqual(selection.fallbacks, []);
 });
 
-test('the approved LiteLLM alias can serve simple turns from an independent local proxy', async () => {
-  const alias = 'qwen-local-fast';
-  const reference = 'litellm/' + alias;
-  const routeFor = () => ({ reason: 'short-chat' });
-  const config = {
-    plugins: { entries: { 'first-officer-conductor': { llm: { allowedCompletionModels: [reference] } } } },
-    models: { providers: { litellm: { models: [{ id: alias }] } } },
+test('Dallas weather uses Central dates, rejects stale data and never sends chat content', async () => {
+  const { dallasForecast, classifyRequest } = await import('../../first-officer/segment1/dispatch.mjs');
+  const request = classifyRequest('What’s the weather in Dallas tomorrow?', {});
+  assert.deepEqual(request, { kind: 'weather', day: 'tomorrow' });
+  const now = Date.parse('2026-12-15T01:40:00Z');
+  const signal = new AbortController().signal;
+  const data = { updateTime: '2026-12-14T23:00:00Z', periods: [
+    { startTime: '2026-12-15T06:00:00-06:00', endTime: '2026-12-15T18:00:00-06:00',
+      isDaytime: true, temperature: 57, temperatureUnit: 'F', shortForecast: 'Sunny' },
+  ] };
+  const read = async (url, options) => {
+    assert.equal(url, 'https://api.weather.gov/gridpoints/FWD/89,104/forecast');
+    assert.equal(options.redirect, 'error');
+    return { ok: true, json: async () => ({ properties: data }) };
   };
-  const requests = [];
-  const runtime = { llm: { complete: async ({ model }) => {
-    requests.push(model);
-    return { text: 'A fixture answer.', stopReason: 'stop' };
-  } } };
-  assert.equal(routeOwnerModel({ prompt: 'define a branch' }, config, routeFor).model, alias);
-  await answerSimple(runtime, 'define a branch', new AbortController().signal, config);
-  await answerSimple(runtime, 'define a branch', new AbortController().signal, { ...config, models: {} });
-  assert.deepEqual(requests, [reference, fastModelRef]);
+  assert.match(await dallasForecast(request.day, signal, read, now), /Dec 15.*Sunny.*57°F/);
+  await assert.rejects(dallasForecast('today', signal, read, now), /No forecast/);
+  await assert.rejects(dallasForecast('today', signal, read, now + 86400000), /Stale/);
 });

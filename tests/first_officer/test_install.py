@@ -60,7 +60,11 @@ def test_install_switch_and_rollback_preserve_prior_config_and_pin(controller):
     installer.switch(backup, config, restore=False)
     activated = json.loads(config.read_bytes())
     assert activated["tools"] == {"deny": ["write", "message"]}
-    assert activated["models"]["providers"]["litellm"]["apiKey"] == "${OPENCLAW_LITELLM_API_KEY}"
+    assert activated["models"] == json.loads(original[0])["models"]
+    assert activated["agents"]["defaults"]["model"] == {"primary": "openai/gpt-6-astra", "fallbacks": []}
+    assert activated["agents"]["defaults"]["modelPolicy"]["allow"] == ["openai/gpt-6-astra"]
+    assert activated["agents"]["entries"]["main"]["thinkingDefault"] == "low"
+    assert activated["auth"]["order"]["openai"] == ["openai:jeff-pro"]
     auth = activated["plugins"]["entries"][installer.PLUGIN]
     assert auth["hooks"] == {"allowConversationAccess": True}
     assert auth["llm"]["allowedCompletionModels"] == [installer.FAST_MODEL]
@@ -74,7 +78,7 @@ def test_legacy_rollback_accepts_a_plan_without_the_lane_key_marker(controller):
     installer, release, config, pin, backup, _ = controller
     plan_path = backup / "plan.json"
     plan = json.loads(plan_path.read_bytes())
-    plan.pop("budgeted_litellm")
+    plan.pop("routing")
     plan_path.write_text(json.dumps(plan), encoding="utf-8")
     prior = config.read_bytes()
     old_candidate = installer.candidate_config(prior, release, budgeted_litellm=False)
@@ -516,7 +520,12 @@ def test_stage_from_captain_preserves_wiring_and_refreshes_overlay(controller, t
     destination = tmp_path / "staging"
     destination.mkdir()
 
-    release = stage.stage_release(baseline, destination)
+    segment.chmod(0o555)
+    try:
+        release = stage.stage_release(baseline, destination)
+        assert stat.S_IMODE(segment.stat().st_mode) == 0o555
+    finally:
+        segment.chmod(0o755)
 
     candidate = destination / f"first-officer-{release}"
     assert (candidate / stage.RUNTIME / conductor.name).read_bytes() == b"already wired"
@@ -877,3 +886,12 @@ def test_standalone_service_pins_the_same_guard_on_both_hosts(tmp_path, monkeypa
     config.write_text(json.dumps(settings))
     with pytest.raises(ValueError, match="token-free"):
         standalone.prepare("nucbox", *standby_args, standby_profile=profile)
+
+
+def test_health_requires_ready_core_channels_and_event_loop(controller):
+    installer = controller[0]
+    ready = {"ready": True, "coreReady": True, "failing": []}
+    assert installer.healthy(ready)
+    for drift in ({"ready": False}, {"coreReady": False}, {"failing": ["telegram"]},
+                  {"eventLoop": {"degraded": True}}):
+        assert not installer.healthy({**ready, **drift})

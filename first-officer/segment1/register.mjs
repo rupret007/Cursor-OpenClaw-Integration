@@ -6,7 +6,7 @@ import { readMacAndrea } from './andrea-mac.mjs';
 import { sshAndreaSummary } from './andrea-ssh.mjs';
 import { createCaptain, localState, projectCI, resolveCaptainStateScript } from './captain.mjs';
 import { createProjectBrief } from './project-brief.mjs';
-import { classifyRequest, createDispatch } from './dispatch.mjs';
+import { classifyRequest, createDispatch, dallasForecast } from './dispatch.mjs';
 import { createQuickChat, isLocalQuickChat, quickFollowUp, standaloneSimple } from './model-router.mjs';
 import { fleetStatus, localFleetNode, openPullRequests, readIntegrationGithub, readProjectGithub, standaloneGateStatus, standaloneQuotaStatus, summarizeAndrea } from './tools.mjs';
 
@@ -229,6 +229,10 @@ function toolRegistry(api, commands, liveConfig, services, state, chat) {
     'andrea-help': {
       run: () => plain('Andrea’s messaging access here is read-only. Try “@andrea summarize my texts” for recent activity in your approved chats.'),
     },
+    weather: {
+      run: async ({ day }, { signal }) => plain(await dallasForecast(day, signal)),
+      failure: 'I couldn’t verify the Dallas forecast from the National Weather Service. Please try again shortly.',
+    },
     simple: {
       run: async (request, turn) => {
         const answer = await chat.answer(request, turn, liveConfig(turn.owner));
@@ -424,5 +428,5 @@ export function registerSegmentOne(api, commands, services) {
   });
   // The existing inbound safety hook runs at 250. Guarded operations retain
   // their handlers because control requests pass through to them.
-  api.on('before_dispatch', dispatch, { priority: 240, timeoutMs: 27_000 });
+  api.on('before_dispatch', dispatch, { priority: 240, timeoutMs: 65_000 });
 }

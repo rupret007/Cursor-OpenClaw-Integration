@@ -262,7 +262,16 @@ def test_a_report_level_error_or_a_short_inventory_fails_the_gate():
     assert flaky.evaluate(clean, [], TODAY, wrong_project)["ok"] is False
 
 
-def test_cli_exits_green_only_when_nothing_is_quarantined_or_failing(tmp_path, capsys):
+def test_cli_exits_green_only_when_nothing_is_quarantined_or_failing(tmp_path, capsys, monkeypatch):
+    # Match the fixed quarantine window regardless of the CI runner's date.
+    from datetime import datetime
+
+    class FixtureClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 11, 20, tzinfo=tz)
+
+    monkeypatch.setattr(flaky, "datetime", FixtureClock)
     report_path = tmp_path / "results.json"
     events_path = tmp_path / "flaky-events.json"
     quarantine_path = tmp_path / "quarantine.json"

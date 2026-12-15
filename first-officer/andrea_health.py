@@ -4,9 +4,11 @@
 from contextlib import closing
 import argparse
 import json
+import os
 from pathlib import Path
 import re
 import sqlite3
+import stat
 import subprocess
 import time
 
@@ -112,6 +114,65 @@ def invocation_id():
     return invocation
 
 
+def trace_rows(directory):
+    # Follow the conductor's four-file rotation. Only retain correlation metadata.
+    for suffix in ("", ".1", ".2", ".3"):
+        path = directory / ("exchanges.jsonl" + suffix)
+        try:
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        except FileNotFoundError:
+            continue  # No model turns yet, or unused rotation.
+        with os.fdopen(fd, "rb") as stream:
+            info = os.fstat(fd)
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+                    or info.st_mode & 0o077 or info.st_size > 1024 * 1024):
+                raise ValueError("Invalid exchange trace")
+            for line in stream.read(info.st_size).split(b"\n")[:-1]:
+                row = json.loads(line)
+                event = row.get("event")
+                if event in ("inbound", "delivery"):
+                    yield row["at"], row["exchange"], event, row.get("error")
+
+
+def reply_counts(rows, now_ms):
+    """Only a matched final send can clear an admitted owner exchange."""
+    starts = {}
+    delivered = {}
+    failed = {}
+    for stamp, key, event, error in rows:
+        if type(stamp) is not int or stamp > now_ms or not isinstance(key, str) or not key:
+            raise ValueError("Invalid exchange metadata")
+        if now_ms - stamp > 7_200_000:
+            continue
+        if event == "inbound":
+            starts[key] = min(starts.get(key, stamp), stamp)
+        elif event == "delivery":
+            receipts = failed if error is not None else delivered
+            receipts[key] = max(receipts.get(key, stamp), stamp)
+    counts = {"unconfirmed_replies": 0, "failed_replies": 0}
+    for key, start in starts.items():
+        if delivered.get(key, -1) >= start:
+            continue
+        if failed.get(key, -1) >= start:
+            counts["failed_replies"] += 1
+        elif now_ms - start > 180_000:
+            counts["unconfirmed_replies"] += 1
+    return counts
+
+
+def reply_activity(account, now_ms):
+    # Direct handlers can bypass the trace. Channel activity is only a hint.
+    inbound = account.get("lastInboundAt")
+    outbound = account.get("lastOutboundAt")
+    started = account.get("lastStartAt")
+    if inbound is None:
+        return True
+    if type(inbound) is not int or not 0 < inbound <= now_ms or type(started) is not int:
+        return False
+    return (inbound < started or now_ms - inbound <= 180_000
+            or (type(outbound) is int and inbound <= outbound <= now_ms))
+
+
 def transport_checks(status, now_ms):
     """Only a successful polling cycle advances the idle transport timestamp."""
     accounts = status["channelAccounts"]["telegram"]
@@ -121,6 +182,7 @@ def transport_checks(status, now_ms):
     started = account.get("lastStartAt")
     activity = account.get("lastTransportActivityAt")
     return {
+        "telegram_reply_activity": reply_activity(account, now_ms),
         "telegram_connected": (
             account.get("accountId") == "default"
             and account.get("mode") == "polling"
@@ -177,6 +239,12 @@ def check(*, transport=False):
         counts.update(pending_counts(db, int(time.time() * 1000)))
     if transport:
         checks.update(live_transport(cfg["gateway"]))
+        try:
+            rows = list(trace_rows(home / "logs/conductor"))
+            counts.update(reply_counts(rows, int(time.time() * 1000)))
+            checks["reply_trace_readable"] = True
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
+            checks["reply_trace_readable"] = False
     checks["active"] = command("systemctl", "--user", "is-active", SERVICE).strip() == "active"
     checks["consistent"] = invocation_id() == invocation and config_path.read_bytes() == snapshot
     return {"ok": all(checks.values()) and not any(counts.values()), "checks": checks,

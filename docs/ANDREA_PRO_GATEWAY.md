@@ -28,6 +28,17 @@ The latest polling event in the current service invocation wins. Failure, stall,
 
 The timer uses the flag. A false `telegram_status_available` means the CLI failed or returned an unusable account list. A false `telegram_connected` means the expected default polling account is not ready. A false `telegram_fresh` means the last transport activity is missing, predates the account start, is in the future or exceeds three minutes. Check the clock, current service logs and next sample before restarting anything. At five-minute intervals, detection can take roughly eight minutes. A healthy poll still does not prove model access or message delivery.
 
+### Detecting missing replies
+
+With `--transport`, the timer reads the four local First Officer exchange logs and reports counts for the last two hours. A matched final Telegram send clears an exchange, including a late success. A generated answer, typing indicator, completed ingress or another exchange's success cannot clear it. No message content or identifiers appear in the report.
+
+- `failed_replies` counts exchanges with an explicit send error and no success.
+- `unconfirmed_replies` counts other admitted turns older than three minutes without a matching receipt. A missing receipt can also mean lost telemetry. Check again before taking action.
+- A false `reply_trace_readable` indicates bad trace data or permissions. Missing rotations are normal. An empty or absent trace supplies no per-turn evidence.
+- A false `telegram_reply_activity` flags invalid inbound timing or a current-account inbound older than three minutes with no subsequent outbound activity. This covers the latest untraced shortcut such as weather. Intentional silence can trigger it and later traffic can mask a missed shortcut. It resets on account restart. Never use it as proof of delivery.
+
+Inspect the next sample and current gateway errors locally. Confirm the owner still needs an answer before responding. Never replay a queued message automatically. The monitor neither sends messages nor changes gateway state. To roll back the monitor, restore the backed-up script and run `systemctl --user start andrea-pro-health.service`.
+
 To update the monitor, test the three Python files (andrea_health.py, install.py and stage.py) in a private directory against the live read-only checks. Back up the installed files first. Replace only changed files atomically, run `systemctl --user start andrea-pro-health.service` and verify the journal result. If it fails, restore the saved files and repeat the check. Leave the gateway running.
 
 Ask Jeff to send Hi to @andrea_nanobot. Match the update timestamp with the completion log and one final reply. Typing is expected. If delivery is unclear, inspect only status, attempts and completion time in channel_ingress_events. Leave completed markers intact. Check delivery_queue_entries before taking any recovery action. Never replay the whole queue.

@@ -15,7 +15,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from urllib.request import ProxyHandler, build_opener
+from http.client import HTTPConnection, HTTPException, HTTPSConnection
 
 from stage import BASELINE, ROLLBACK_SLOT, SUPPORTED_BASES, verify_inventory
 
@@ -396,25 +396,39 @@ def replace_pin(path, payload, identity):
 def healthy(payload):
     return (isinstance(payload, dict) and payload.get("ready") is True
             and payload.get("coreReady") is True and payload.get("failing") == []
+            and isinstance(payload.get("eventLoop", {}), dict)
             and payload.get("eventLoop", {}).get("degraded") is not True)
+
+
+def probe_ready(gateway):
+    port = gateway["port"]
+    if type(port) is not int or not 1 <= port <= 65535:
+        raise ValueError("The OpenClaw readiness port is unavailable")
+    # Connect directly to loopback. Never follow redirects or inherit proxies.
+    client = HTTPSConnection if gateway.get("tls", {}).get("enabled") is True else HTTPConnection
+    conn = client("localhost", port, timeout=2)
+    try:
+        conn.request("GET", "/readyz")
+        response = conn.getresponse()
+        return response.status == 200 and healthy(json.loads(response.read(16_384)))
+    except (OSError, HTTPException, ValueError):
+        return False
+    finally:
+        conn.close()
 
 
 def wait_ready(config):
     gateway = json.loads(config)["gateway"]
-    port = gateway["port"]
-    if type(port) is not int or not 1 <= port <= 65535:
-        raise ValueError("The OpenClaw readiness port is unavailable")
-    scheme = "https" if gateway.get("tls", {}).get("enabled") is True else "http"
-    reader = build_opener(ProxyHandler({}))
     deadline = time.monotonic() + 120
+    consecutive = 0
     while time.monotonic() < deadline:
         try:
             systemctl("is-active", "--quiet", SERVICE)
-            with reader.open(f"{scheme}://localhost:{port}/readyz", timeout=2) as response:
-                if response.status == 200 and healthy(json.loads(response.read(16_384))):
-                    return
-        except (OSError, ValueError, subprocess.SubprocessError):
-            pass
+            consecutive = consecutive + 1 if probe_ready(gateway) else 0
+            if consecutive >= 2:
+                return
+        except (OSError, subprocess.SubprocessError):
+            consecutive = 0
         time.sleep(2)
     raise ValueError("OpenClaw did not reach readiness within 120 seconds")
 

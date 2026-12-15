@@ -8,14 +8,17 @@ Use the release workflow in first-officer/release.py with a reviewed commit, the
 
 ## Health and recovery
 
-As rupret007 on bobserver, check the user service and loopback readiness. The installer waits up to 120 seconds for active service, ready core, no failing components and no reported event loop degradation. A failed switch restores the saved config and pin, reloads systemd, starts the old release and checks readiness again. A failed recovery needs operator attention. This guard runs during activation only.
+As rupret007 on bobserver, check the user service and loopback readiness. The installer waits up to 120 seconds for two consecutive probes two seconds apart showing active service, ready core, no failing components and no reported event loop degradation. A failed switch restores the saved config and pin, reloads systemd, starts the old release and checks readiness again. A failed recovery needs operator attention. This guard runs during activation only.
 
 ```sh
+python3 -B first-officer/andrea_health.py
 systemctl --user is-active openclaw-gateway
 curl -fsS --max-time 3 http://127.0.0.1:18789/readyz
 journalctl --user -u openclaw-gateway --since '5 minutes ago' -o cat |
   grep -oE 'spooled updateId=[0-9]+|quick-answer completed model=openai/gpt-6-astra|model overridden to gpt-6-astra|isolated polling ingress started|keeping for retry'
 ```
+
+The read-only diagnostic exits nonzero if evidence is missing, the current service invocation lacks the verified bundle, expected model or polling startup, policy drifts, or a Telegram queue has a failure or work older than three minutes. It reads only queue counts and emits no chat text, sender IDs or credentials. A resume warning flags a skipped session restore for investigation. Check recent deliveries before considering a restart. A healthy result alone cannot prove a reply reached Telegram.
 
 Ask Jeff to send Hi to @andrea_nanobot. Match the update timestamp with the completion log and one final reply. Typing is expected. If delivery is unclear, inspect only status, attempts and completion time in channel_ingress_events. Leave completed markers intact. Check delivery_queue_entries before taking any recovery action. Never replay the whole queue.
 

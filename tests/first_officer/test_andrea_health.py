@@ -21,10 +21,22 @@ def test_policy_fails_closed_for_drift(health):
         "auth": {"order": {"openai": ["openai:jeff-pro"]}},
         "plugins": {"entries": {health.PLUGIN: {"enabled": True, "llm": {
             "allowModelOverride": True, "allowedModels": [model], "allowedCompletionModels": [model]}}}},
-        "channels": {"telegram": {"enabled": True, "dmPolicy": "allowlist",
+        "commands": {"ownerAllowFrom": ["telegram:7"]},
+        "channels": {"telegram": {"execApprovals": {"enabled": True, "approvers": ["7"]},
+                                  "enabled": True, "dmPolicy": "allowlist",
                                   "groupPolicy": "disabled", "allowFrom": ["7"]}},
     }
     assert all(health.policy_checks(cfg).values())
+    telegram = cfg["channels"]["telegram"]
+    telegram["allowFrom"] = ["8"]
+    assert not health.policy_checks(cfg)["private"]
+    telegram["allowFrom"] = ["7"]
+    telegram["execApprovals"]["approvers"] = ["8"]
+    assert not health.policy_checks(cfg)["private"]
+    telegram["execApprovals"]["approvers"] = ["7"]
+    cfg["commands"]["ownerAllowFrom"] = ["telegram:8"]
+    assert not health.policy_checks(cfg)["private"]
+    cfg["commands"]["ownerAllowFrom"] = ["telegram:7"]
     cfg["agents"]["defaults"]["model"]["fallbacks"].append("litellm/minimax-m3")
     cfg["auth"]["order"]["openai"].append("another")
     cfg["plugins"]["entries"][health.PLUGIN]["llm"]["allowedCompletionModels"].append("deepseek/chat")
@@ -100,3 +112,69 @@ def test_completed_transport_can_still_have_an_interrupted_session_input(health)
         assert not any(health.pending_counts(db, 300000).values())
     finally:
         db.close()
+
+
+def event(message):
+    return f"2026-12-14T19:46:32.383-06:00 [telegram] [diag] isolated polling ingress {message}"
+
+
+@pytest.mark.parametrize("end", [
+    "failed: Telegram getUpdates conflict",
+    "stopped outcome=error",
+    "finished reason=polling stall detected",
+    "restart requested; restarting in 5s.",
+    "stop timed out after 10s",
+    "started account=default-other",
+])
+def test_polling_needs_a_new_start_after_interruption(health, end):
+    cfg = {"plugins": {"load": {"paths": []}}}
+    start = event("started account=default")
+    interrupted = start + "\n" + event(end)
+    assert not health.startup_checks(cfg, interrupted)["polling_started"]
+    forged = "error detail: isolated polling ingress started account=default"
+    assert not health.startup_checks(cfg, interrupted + "\n" + forged)["polling_started"]
+    assert health.startup_checks(cfg, interrupted + "\n" + start)["polling_started"]
+
+
+def test_latest_model_and_release_must_match(health):
+    pin = "a" * 64
+    root = health.STORE / ("first-officer-" + pin)
+    cfg = {"plugins": {"load": {"paths": [str(root / "first-officer-exec-guard.mjs"),
+                                          str(root / "round6/runtime/first-officer-conductor.mjs")]}}}
+    good = f"First Officer installation verified {pin}\n[gateway] agent model: openai/gpt-6-astra (thinking=low, fast=off)"
+    bad = good.replace(pin, "b" * 64).replace("thinking=low", "thinking=high")
+    current = health.startup_checks(cfg, good + "\n" + bad)
+    assert not current["verified_bundle"] and not current["runtime_model"]
+    recovered = health.startup_checks(cfg, bad + "\n" + good)
+    assert recovered["verified_bundle"] and recovered["runtime_model"]
+
+
+@pytest.mark.parametrize("change", ["none", "restart", "config"])
+def test_no_mixed_health_snapshots(health, tmp_path, monkeypatch, change):
+    config = tmp_path / ".openclaw/openclaw.json"
+    config.parent.mkdir()
+    config.write_text('{"gateway": {}}')
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(health, "policy_checks", lambda cfg: {})
+    monkeypatch.setattr(health, "probe_ready", lambda gateway: True)
+    monkeypatch.setattr(health, "startup_checks", lambda cfg, log: {})
+    monkeypatch.setattr(health, "queue_counts", lambda db, now: {})
+    monkeypatch.setattr(health, "pending_counts", lambda db, now: {})
+    connect = sqlite3.connect
+    monkeypatch.setattr(health.sqlite3, "connect", lambda *a, **kw: connect(":memory:"))
+    ids = iter(["a" * 32, ("b" if change == "restart" else "a") * 32])
+
+    def command(*args):
+        if "InvocationID" in args:
+            return next(ids)
+        if args[0] == "journalctl":
+            assert "_SYSTEMD_INVOCATION_ID=" + "a" * 32 in args
+            assert "[Ii]solated polling ingress " in args[-1]
+            if change == "config":
+                config.write_text('{"gateway": {"port": 1234}}')
+            return ""
+        return "active"
+
+    monkeypatch.setattr(health, "command", command)
+    result = health.check()
+    assert result["ok"] == result["checks"]["consistent"] == (change == "none")

@@ -20,6 +20,14 @@ journalctl --user -u openclaw-gateway --since '5 minutes ago' -o cat |
 
 The read-only diagnostic exits nonzero if evidence is missing, the current service invocation lacks the verified bundle, expected model or polling startup, policy drifts, or a Telegram queue has a failure or work older than three minutes. It also counts stale main-session inputs and restart references without a matching queued input in the current session. It emits no chat text, sender IDs or credentials. A resume warning records a skipped restore earlier in the current boot. It remains visible after recovery. Use the live counts to distinguish a leftover marker from the historical warning. Never replay a cancelled input or clear unrelated session data. Check recent deliveries before considering a restart. A healthy result alone cannot prove a reply reached Telegram.
 
+### Five-minute monitor
+
+On bobserver the per-user andrea-pro-health.timer runs the read-only check from ~/.local/share/andrea-pro-health. Inspect its last report with `journalctl --user -u andrea-pro-health.service -n 5 -o cat`. It never restarts the gateway. A failed check warrants investigation.
+
+The latest polling event in the current service invocation wins. Failure, stall, stop or a different account require a new default-account start. The latest model and verified bundle must match configuration. A mid-probe restart or configuration edit invalidates the sample. This single-account monitor expects one private sender matching both the Telegram owner and the approval list. Verify that identity separately when provisioning. A silent worker or an expired login can still require a real Telegram test.
+
+To update the monitor, test the three Python files (andrea_health.py, install.py and stage.py) in a private directory against the live read-only checks. Back up the installed files first. Replace only changed files atomically, run `systemctl --user start andrea-pro-health.service` and verify the journal result. If it fails, restore the saved files and repeat the check. Leave the gateway running.
+
 Ask Jeff to send Hi to @andrea_nanobot. Match the update timestamp with the completion log and one final reply. Typing is expected. If delivery is unclear, inspect only status, attempts and completion time in channel_ingress_events. Leave completed markers intact. Check delivery_queue_entries before taking any recovery action. Never replay the whole queue.
 
 Ask for the weather in Dallas tomorrow. This read-only handler uses the fixed downtown Dallas National Weather Service grid FWD/89,104 and Central dates. It sends no chat content, rejects redirects and refuses data aged 24 hours or more. Other cities are outside this handler. A source outage should produce an explicit unavailable response.

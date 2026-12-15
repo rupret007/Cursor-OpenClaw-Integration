@@ -121,13 +121,18 @@ def _rows(file):
         if canonical(body) != payload or body.get("prev") != previous or body.get("seq") != seq:
             raise ValueError("The audit chain was altered")
         keys = {"action", "at", "digest", "kind", "nonce", "prev", "seq"}
-        if body.get("kind") == "refused":
+        if body.get("action") == "send-text":
+            keys.add("chat_hash")
+            if (body.get("kind") != "accepted" or not DIGEST.fullmatch(str(body.get("chat_hash")))
+                    or not re.fullmatch(r"txt-[0-9a-f]{32}", str(body.get("nonce")))):
+                raise ValueError("Invalid text audit binding")
+        elif body.get("kind") == "refused":
             keys.add("reason")
         elif body.get("action") == "routine-dry-run":
             keys.add("next_run")
         if set(body) != keys or body.get("kind") not in {"accepted", "refused"}:
             raise ValueError("The audit line was altered")
-        if body.get("action") not in {"save-memory", "routine-dry-run"} or type(body.get("at")) is not int:
+        if body.get("action") not in {"save-memory", "routine-dry-run", "send-text"} or type(body.get("at")) is not int:
             raise ValueError("The audit line was altered")
         if body["kind"] == "refused" and body.get("reason") not in {"credential", "unusable", "not-pending", "digest", "expired"}:
             raise ValueError("The audit line was altered")
@@ -794,6 +799,22 @@ def initialize(root):
             _pending_binding(pending)
         _checkpoint(root, -1, GENESIS)
         _write_identity(root, _read_key(root))
+
+
+def record_text_attempt(root, approval, chat_hash, text_hash, now):
+    """Seal the one-use dispatch authorization before contacting the Mac."""
+    root = _root(root)
+    if not re.fullmatch(r"txt-[0-9a-f]{32}", approval) or not all(
+            DIGEST.fullmatch(value) for value in (chat_hash, text_hash)):
+        raise ValueError("Invalid text audit binding")
+    with _locked(root / "audit.log") as audit:
+        rows, previous = _mutation_rows(root, audit)
+        if any(row["nonce"] == approval for _, row in rows):
+            raise ValueError("Text approval was already consumed")
+        _append(root, audit, previous, len(rows), {
+            "action": "send-text", "kind": "accepted", "at": _clock(now),
+            "nonce": approval, "chat_hash": chat_hash, "digest": text_hash,
+        })
 
 
 def propose(root, text, now):

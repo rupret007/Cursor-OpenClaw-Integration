@@ -12,12 +12,25 @@ import time
 from install import FAST_MODEL, PLUGIN, PRO_PROFILE, SERVICE, STORE, probe_ready
 
 
+def private_owner(cfg):
+    telegram = cfg["channels"]["telegram"]
+    allowed = telegram.get("allowFrom")
+    if not isinstance(allowed, list) or len(allowed) != 1:
+        return False
+    owner = str(allowed[0])
+    approvals = telegram.get("execApprovals", {})
+    return (telegram.get("enabled") is True and telegram.get("dmPolicy") == "allowlist"
+            and telegram.get("groupPolicy") == "disabled" and not telegram.get("accounts")
+            and bool(re.fullmatch("[1-9][0-9]*", owner))
+            and cfg.get("commands", {}).get("ownerAllowFrom") == ["telegram:" + owner]
+            and approvals.get("enabled") is True and approvals.get("approvers") == allowed)
+
+
 def policy_checks(cfg):
     agents = cfg["agents"]
     defaults = agents["defaults"]
     main = agents["entries"]["main"]
     conductor = cfg["plugins"]["entries"][PLUGIN]
-    telegram = cfg["channels"]["telegram"]
     model = {"primary": FAST_MODEL, "fallbacks": []}
     return {
         "model": defaults["model"] == model and main.get("model", model) == model
@@ -27,10 +40,7 @@ def policy_checks(cfg):
         "plugin": conductor["enabled"] is True and conductor["llm"] == {
             "allowModelOverride": True, "allowedModels": [FAST_MODEL],
             "allowedCompletionModels": [FAST_MODEL]},
-        "private": telegram["enabled"] is True and telegram["dmPolicy"] == "allowlist"
-                   and telegram["groupPolicy"] == "disabled"
-                   and isinstance(telegram["allowFrom"], list) and len(telegram["allowFrom"]) == 1
-                   and bool(re.fullmatch(r"[1-9]\d*", str(telegram["allowFrom"][0]))),
+        "private": private_owner(cfg),
     }
 
 
@@ -50,14 +60,27 @@ def queue_counts(db, now_ms):
 
 def startup_checks(cfg, log):
     paths = cfg["plugins"]["load"]["paths"]
-    match = re.search(r"First Officer installation verified ([a-f0-9]{64})\b", log)
-    root = STORE / ("first-officer-" + match[1]) if match else None
+    # journalctl emits these records in order. A stop supersedes a start,
+    # even when systemd did not restart the gateway itself.
+    root = None
+    model_ok = polling = False
+    for line in log.splitlines():
+        message = re.sub(r"^\d{4}-\d\d-\d\dT\S+ ", "", line)
+        if message.startswith("First Officer installation verified "):
+            pin = message.removeprefix("First Officer installation verified ")
+            root = STORE / ("first-officer-" + pin) if re.fullmatch("[a-f0-9]{64}", pin) else None
+        elif message.removeprefix("[gateway] ").startswith("agent model:"):
+            model_ok = message.removeprefix("[gateway] ").startswith(f"agent model: {FAST_MODEL} (thinking=low,")
+        else:
+            event = re.sub(r"^\[telegram\]\s*(?:\[diag\]\s*)?", "", message)
+            if event.lower().startswith("isolated polling ingress "):
+                polling = event == "isolated polling ingress started account=default"
     return {
         "verified_bundle": bool(root) and paths == [
             str(root / "first-officer-exec-guard.mjs"),
             str(root / "round6/runtime/first-officer-conductor.mjs")],
-        "runtime_model": f"agent model: {FAST_MODEL} (thinking=low," in log,
-        "polling_started": "isolated polling ingress started account=default" in log,
+        "runtime_model": model_ok,
+        "polling_started": polling,
     }
 
 
@@ -81,18 +104,24 @@ def command(*args):
     return subprocess.run(args, capture_output=True, check=True, text=True, timeout=8).stdout
 
 
-def check():
-    home = Path.home() / ".openclaw"
-    cfg = json.loads((home / "openclaw.json").read_bytes())
-    checks = policy_checks(cfg)
-    checks["ready"] = probe_ready(cfg["gateway"])
-    checks["active"] = command("systemctl", "--user", "is-active", SERVICE).strip() == "active"
+def invocation_id():
     invocation = command("systemctl", "--user", "show", SERVICE, "-p", "InvocationID", "--value").strip()
     if not re.fullmatch("[a-f0-9]{32}", invocation):
         raise ValueError("No current invocation")
+    return invocation
+
+
+def check():
+    invocation = invocation_id()
+    home = Path.home() / ".openclaw"
+    config_path = home / "openclaw.json"
+    snapshot = config_path.read_bytes()
+    cfg = json.loads(snapshot)
+    checks = policy_checks(cfg)
+    checks["ready"] = probe_ready(cfg["gateway"])
     log = command("journalctl", "--user", "--no-pager", "-o", "cat",
                   "_SYSTEMD_INVOCATION_ID=" + invocation, "--grep",
-                  "First Officer installation verified|agent model:|isolated polling ingress started|Skipped restart resume")
+                  "First Officer installation verified|agent model:|[Ii]solated polling ingress |Skipped restart resume")
     checks.update(startup_checks(cfg, log))
     database = home / "state/openclaw.sqlite"
     with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True, timeout=2)) as db:
@@ -100,6 +129,8 @@ def check():
     agent_db = home / "agents/main/agent/openclaw-agent.sqlite"
     with closing(sqlite3.connect(agent_db.as_uri() + "?mode=ro", uri=True, timeout=2)) as db:
         counts.update(pending_counts(db, int(time.time() * 1000)))
+    checks["active"] = command("systemctl", "--user", "is-active", SERVICE).strip() == "active"
+    checks["consistent"] = invocation_id() == invocation and config_path.read_bytes() == snapshot
     return {"ok": all(checks.values()) and not any(counts.values()), "checks": checks,
             "resume_warning": "Skipped restart resume" in log, **counts}
 

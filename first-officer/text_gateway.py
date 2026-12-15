@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import time
 from threading import Lock, Thread
 
 from standby import private_directory
@@ -29,9 +30,11 @@ class Gateway:
         self.prepare = self.inbox.reply_adapter(api.send_message, on_receipt=turns.receipt)
         self.lock = Lock()
         self.pending = None
+        self.last_poll = None
 
     def observe(self, updates):
         self.inbox.ingest(updates)
+        self.last_poll = time.monotonic()
 
     def request(self, fields):
         mid = fields.get("fo_message_id")
@@ -131,7 +134,9 @@ class Request(BaseHTTPRequestHandler):
     def dispatch(self):
         self.connection.settimeout(10)
         if self.path == "/readyz" and self.command == "GET":
-            return 200, "application/json", b'{"ready":true}'
+            last = self.server.gateway.last_poll
+            recent = last is not None and time.monotonic() - last < 75
+            return 200, "application/json", json.dumps(dict(ready=True, polling=recent)).encode()
         api, gateway = self.server.api, self.server.gateway
         path = self.path.partition("?")[0]
         prefix = "/file/bot" if path.startswith("/file/bot") else "/bot"

@@ -11,7 +11,7 @@ Use the release workflow in first-officer/release.py with a reviewed commit, the
 As rupret007 on bobserver, check the user service and loopback readiness. The installer waits up to 120 seconds for two consecutive probes two seconds apart showing active service, ready core, no failing components and no reported event loop degradation. A failed switch restores the saved config and pin, reloads systemd, starts the old release and checks readiness again. A failed recovery needs operator attention. This guard runs during activation only.
 
 ```sh
-python3 -B first-officer/andrea_health.py
+python3 -B first-officer/andrea_health.py --transport
 systemctl --user is-active openclaw-gateway
 curl -fsS --max-time 3 http://127.0.0.1:18789/readyz
 journalctl --user -u openclaw-gateway --since '5 minutes ago' -o cat |
@@ -24,7 +24,9 @@ The read-only diagnostic exits nonzero if evidence is missing, the current servi
 
 On bobserver the per-user andrea-pro-health.timer runs the read-only check from ~/.local/share/andrea-pro-health. Inspect its last report with `journalctl --user -u andrea-pro-health.service -n 5 -o cat`. It never restarts the gateway. A failed check warrants investigation.
 
-The latest polling event in the current service invocation wins. Failure, stall, stop or a different account require a new default-account start. The latest model and verified bundle must match configuration. A mid-probe restart or configuration edit invalidates the sample. This single-account monitor expects one private sender matching both the Telegram owner and the approval list. Verify that identity separately when provisioning. A silent worker or an expired login can still require a real Telegram test.
+The latest polling event in the current service invocation wins. Failure, stall, stop or a different account require a new default-account start. The latest model and verified bundle must match configuration. A mid-probe restart or configuration edit invalidates the sample. This single-account monitor expects one private sender matching both the Telegram owner and the approval list. Verify that identity separately when provisioning. The optional `--transport` check on bobserver detects a silent polling stall even when no one has sent a message. It reads recorded channel state through the local CLI in a transient user unit with the existing gateway credential reference. The monitor never reads credentials, starts another poller, probes Telegram or displays raw responses. Omit this flag on hosts lacking that installation.
+
+The timer uses the flag. A false `telegram_status_available` means the CLI failed or returned an unusable account list. A false `telegram_connected` means the expected default polling account is not ready. A false `telegram_fresh` means the last transport activity is missing, predates the account start, is in the future or exceeds three minutes. Check the clock, current service logs and next sample before restarting anything. At five-minute intervals, detection can take roughly eight minutes. A healthy poll still does not prove model access or message delivery.
 
 To update the monitor, test the three Python files (andrea_health.py, install.py and stage.py) in a private directory against the live read-only checks. Back up the installed files first. Replace only changed files atomically, run `systemctl --user start andrea-pro-health.service` and verify the journal result. If it fails, restore the saved files and repeat the check. Leave the gateway running.
 

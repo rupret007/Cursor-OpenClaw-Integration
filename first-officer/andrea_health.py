@@ -2,6 +2,7 @@
 """Read-only bobserver check. Only fixed labels and counts may reach stdout."""
 
 from contextlib import closing
+import argparse
 import json
 from pathlib import Path
 import re
@@ -111,7 +112,52 @@ def invocation_id():
     return invocation
 
 
-def check():
+def transport_checks(status, now_ms):
+    """Only a successful polling cycle advances the idle transport timestamp."""
+    accounts = status["channelAccounts"]["telegram"]
+    if not isinstance(accounts, list) or len(accounts) != 1:
+        raise ValueError("Expected one Telegram account")
+    account = accounts[0]
+    started = account.get("lastStartAt")
+    activity = account.get("lastTransportActivityAt")
+    return {
+        "telegram_connected": (
+            account.get("accountId") == "default"
+            and account.get("mode") == "polling"
+            and account.get("lifecycle") == "ready"
+            and all(account.get(key) is True for key in ("enabled", "configured", "running", "connected"))
+        ),
+        "telegram_fresh": (
+            type(started) is int and type(activity) is int
+            and 0 < started <= activity <= now_ms and now_ms - activity <= 180_000
+        ),
+    }
+
+
+def live_transport(gateway):
+    """Read recorded channel status locally. Never launch getUpdates or use --probe."""
+    try:
+        if gateway.get("mode") != "local":
+            raise ValueError("Local gateway required")
+        home = Path.home()
+        node = home / ".local/node24/bin"
+        # Only the native CLI gets the existing gateway credential from systemd.
+        # Use a fixed RPC and discard stderr. Never log the raw status document.
+        result = subprocess.run([
+            "systemd-run", "--user", "--quiet", "--wait", "--collect", "--pipe",
+            "-p", f"EnvironmentFile={home}/.config/openclaw-firstofficer/gateway-token.env",
+            "-p", "NoNewPrivileges=yes", "-p", "RuntimeMaxSec=15s",
+            f"--setenv=PATH={node}:/usr/bin:/bin", str(node / "openclaw"),
+            "gateway", "call", "channels.status", "--json", "--timeout", "6000",
+        ], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+           check=True, timeout=18)
+        checks = transport_checks(json.loads(result.stdout), int(time.time() * 1000))
+        return {"telegram_status_available": True, **checks}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError):
+        return {"telegram_status_available": False}
+
+
+def check(*, transport=False):
     invocation = invocation_id()
     home = Path.home() / ".openclaw"
     config_path = home / "openclaw.json"
@@ -129,15 +175,17 @@ def check():
     agent_db = home / "agents/main/agent/openclaw-agent.sqlite"
     with closing(sqlite3.connect(agent_db.as_uri() + "?mode=ro", uri=True, timeout=2)) as db:
         counts.update(pending_counts(db, int(time.time() * 1000)))
+    if transport:
+        checks.update(live_transport(cfg["gateway"]))
     checks["active"] = command("systemctl", "--user", "is-active", SERVICE).strip() == "active"
     checks["consistent"] = invocation_id() == invocation and config_path.read_bytes() == snapshot
     return {"ok": all(checks.values()) and not any(counts.values()), "checks": checks,
             "resume_warning": "Skipped restart resume" in log, **counts}
 
 
-def main():
+def main(*, transport=False):
     try:
-        result = check()
+        result = check(transport=transport)
     except (OSError, ValueError, KeyError, TypeError, AttributeError, sqlite3.Error, subprocess.SubprocessError):
         result = {"ok": False, "error": "health evidence unavailable"}
     print(json.dumps(result, sort_keys=True))
@@ -145,4 +193,6 @@ def main():
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--transport", action="store_true", help="Check recorded Telegram poll freshness on bobserver")
+    raise SystemExit(main(transport=parser.parse_args().transport))

@@ -21,7 +21,8 @@ ANDREA_SUMMARY = "61ff4565dd5638a886effefbd720c92a17b7388acbc6eeaffb7779f78d3f1b
 PRO_PATCH = "5fb3271fb5c59a71d138bd8f7fbbc828a71c9519a6bf1395e310be641feadf83"
 PRO_TYPING = "1faa6a4cdaddc7543b25fc8625979e1911fee5aa1ea37dfaa4ca6f4d44a97bb1"
 PRO_WEATHER = "74a18ac18670ceaf02d2b726e208a504486811b622a261744d63c17ef93ccdc7"
-SUPPORTED_BASES = (BASELINE, SEGMENT1, CAPTAIN, ANDREA_SUMMARY, PRO_PATCH, PRO_TYPING, PRO_WEATHER)
+PRO_RECEIPTS = "74f17ed0abc9a421f065860aa9b3ea39bf263653674a8eec3dfdcc3cbc8e509a"
+SUPPORTED_BASES = (BASELINE, SEGMENT1, CAPTAIN, ANDREA_SUMMARY, PRO_PATCH, PRO_TYPING, PRO_WEATHER, PRO_RECEIPTS)
 ROLLBACK_SLOT = "4759047e8a16d1691499d55c4b6656882e67bc2275a3297d2283aa9b01538753"
 RUNTIME = Path("round6/runtime")
 MODULES = ("andrea-mac.mjs", "andrea-ssh.mjs", "captain.mjs", "captain-state.py", "direct-receipts.mjs", "dispatch.mjs",
@@ -332,9 +333,9 @@ def stage_release(baseline, destination, *, reviewed_head=None):
         if pin == BASELINE:
             wire_dispatch(working)
             wire_memory(working)
-        if pin != PRO_WEATHER and (working / "telegram-replies.mjs").is_file():
+        if pin not in (PRO_WEATHER, PRO_RECEIPTS) and (working / "telegram-replies.mjs").is_file():
             wire_telegram_style(working)
-        if (working / "telegram-replies.mjs").is_file():
+        if pin != PRO_RECEIPTS and (working / "telegram-replies.mjs").is_file():
             wire_direct_receipts(working)
         wire_model_router(working, already_wired=pin != BASELINE)
         if pin in (BASELINE, SEGMENT1):

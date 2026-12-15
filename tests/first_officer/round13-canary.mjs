@@ -245,3 +245,26 @@ const deliveries = complete.filter(row => row.event === 'delivery');
 assert.deepEqual(deliveries.map(row => row.exchange), starts.map(row => row.exchange));
 assert.deepEqual(deliveries.map(row => row.error), ['TELEGRAM_SEND', undefined]);
 assert.ok(complete.every(row => !row.firstLine && !row.inbound));
+
+const priorWeatherFetch = globalThis.fetch;
+try {
+  globalThis.fetch = async url => {
+    assert.equal(String(url), 'https://api.weather.gov/gridpoints/FWD/89,104/forecast');
+    const now = Date.now();
+    const day = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Chicago' }).format(now);
+    return Response.json({ properties: { updateTime: new Date(now).toISOString(), periods: [{
+      startTime: day + 'T00:00:00Z', endTime: new Date(now + 3600000).toISOString(),
+      temperatureUnit: 'F', temperature: 67, shortForecast: 'Sunny', isDaytime: true,
+    }] } });
+  };
+  const offset = (await receipts()).length;
+  const forecast = await dispatch('Weather in Dallas today');
+  assert.match(forecast.text, /Sunny, high 67/);
+  await notifySend(forecast.text, true);
+  const weather = (await receipts()).slice(offset);
+  assert.deepEqual(weather.map(row => row.event), ['inbound', 'reply', 'delivery']);
+  assert.equal(new Set(weather.map(row => row.exchange)).size, 1);
+  assert.ok(weather.every(row => !row.error && !row.firstLine && !row.inbound));
+} finally {
+  globalThis.fetch = priorWeatherFetch;
+}

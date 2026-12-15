@@ -218,3 +218,26 @@ def test_isolated_self_summary(session, monkeypatch):
     assert turns.prepared is None
     gateway.observe([update(7, "look at the weather")])
     assert gateway.request(call(7)) == {"handled": False}
+
+
+@pytest.mark.parametrize("configured", [False, True])
+def test_relay_refuses_unsealed_state_before_network(tmp_path, monkeypatch, configured):
+    import text_gateway as relay
+
+    state = tmp_path / "service"
+    state.mkdir(mode=0o700)
+    audit = tmp_path / "audit"
+    monkeypatch.setattr(cycle, "PRODUCTION_ANCHOR_DIR", tmp_path / "absent")
+    monkeypatch.delenv("FO_PRODUCTION_AUDIT_ANCHOR", raising=False)
+    cycle.initialize(audit)
+    assert cycle.verify(audit) == 0
+    if configured:
+        monkeypatch.setenv("FO_PRODUCTION_AUDIT_ANCHOR", str(tmp_path / "missing"))
+    for key, value in dict(ANDREA_BRIDGE_ENABLED="1", ANDREA_TEXT_OWNER="7",
+                           ANDREA_TELEGRAM_BOT_ID="8", ANDREA_TEXT_STATE=str(state),
+                           ANDREA_AUDIT_ROOT=str(audit), TELEGRAM_BOT_TOKEN="fictional").items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setattr(relay, "BotAPI", lambda *args: pytest.fail("unexpected Bot API"))
+    with pytest.raises(ValueError):
+        relay.main()
+    assert not list(state.iterdir())

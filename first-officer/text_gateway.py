@@ -196,6 +196,9 @@ def main():
     state = Path(os.environ["ANDREA_TEXT_STATE"])
     audit = Path(os.environ["ANDREA_AUDIT_ROOT"])
     private_directory(state)
+    # Unsealed chains are valid offline fixtures only. Require a production
+    # anchor before any Bot API operation or inbound listener.
+    require(cycle.production_anchor_targets())
     cycle.verify(audit)
     api = BotAPI(os.environ["TELEGRAM_BOT_TOKEN"], bot)
     api.verify()

@@ -51,9 +51,6 @@ def test_real_update_to_fake_mac_and_back(session):
     bridge.submit.assert_not_awaited()
     with pytest.raises(ValueError):
         gateway.request(response)
-    gateway.observe([update(3, "send", forward_origin={})])
-    assert gateway.request(call(3)) == {"handled": False}
-    bridge.submit.assert_not_awaited()
     gateway.observe([update(4, "send")])
     assert gateway.request(call(4)) == {"handled": True}
     assert sent[-1] == "sent"
@@ -163,5 +160,17 @@ def test_restart_before_owner_approval_retires_card(session):
     fresh = Gateway(TextTurns(inbox, restarted, bridge), SimpleNamespace(send_message=echo))
     fresh.observe([update(3, "send")])
     assert fresh.request(call(3)) == {"handled": True}
+    assert "Nothing was sent" in sent[-1]
+    bridge.submit.assert_not_awaited()
+
+def test_forwarded_send_retires_card_without_approving_it(session):
+    gateway, sent, bridge = session
+    gateway.observe([update(1, "text Room: morning")])
+    challenge = gateway.request(call(1))["challenge"]
+    gateway.request(call(1, challenge=challenge, prose="Hi!"))
+    gateway.observe([update(3, "send", forward_origin={})])
+    assert gateway.request(call(3)) == {"handled": False}
+    gateway.observe([update(4, "send")])
+    assert gateway.request(call(4)) == {"handled": True}
     assert "Nothing was sent" in sent[-1]
     bridge.submit.assert_not_awaited()

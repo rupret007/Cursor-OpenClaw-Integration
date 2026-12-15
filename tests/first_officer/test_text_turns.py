@@ -58,7 +58,7 @@ def test_ambiguous_target_requires_owner_choice(session):
     bridge.find_chat.return_value = [TARGET, {**TARGET, "chatJid": "bb:iMessage;+;other"}]
     assert "Which chat" in turn(1, PROMPT)
     bridge.read_chat.assert_not_awaited()
-    assert "Morning!" in turn(3, "2")
+    assert "To Test Group (group ending ther)" in turn(3, "2")
     bridge.read_chat.assert_awaited_once_with("bb:iMessage;+;other")
     bridge.submit.assert_not_awaited()
 
@@ -82,3 +82,31 @@ def test_read_only_and_forwarded_send(session):
     assert turn(9, "cancel") == "Cancelled."
     assert "Nothing was sent" in turn(11, "send")
     bridge.submit.assert_not_awaited()
+
+
+@pytest.mark.parametrize("word", ["no", "decline", "cancel"])
+def test_decline_replying_to_previous_card_cannot_leave_replacement_armed(session, word):
+    turn, _, bridge = session
+    turn(1, PROMPT)
+    turn(3, "send as me")
+    assert turn(5, word, reply_to_message={"message_id": 2}) == "Cancelled."
+    assert "Nothing was sent" in turn(7, "send")
+    bridge.submit.assert_not_awaited()
+
+
+def test_quoted_edit_cannot_leave_old_card_armed(session):
+    turn, _, bridge = session
+    turn(1, PROMPT)
+    assert turn(3, "make it warmer", quote={"text": "Morning!"}) is None
+    assert "Nothing was sent" in turn(5, "send")
+    bridge.submit.assert_not_awaited()
+
+def test_same_name_choice_and_opt_out_stay_bound_through_approval(session):
+    turn, _, bridge = session
+    bridge.find_chat.return_value = [TARGET, {**TARGET, "chatJid": "bb:iMessage;+;other"}]
+    assert "Which chat" in turn(1, PROMPT + " Send as me.")
+    assert turn(3, "1") == "To Test Group (group ending ture)\n\nMorning!"
+    assert turn(5, "send") == "sent"
+    draft = bridge.submit.await_args.args[0]
+    assert draft.chat == TARGET["chatJid"]
+    assert draft.card() == "To Test Group (group ending ture)\n\nMorning!"

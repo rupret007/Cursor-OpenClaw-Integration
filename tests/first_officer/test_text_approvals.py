@@ -181,3 +181,14 @@ def test_only_owner_instruction_can_remove_signature(inbox):
     assert box.presented(draft, 2, draft.card())
     assert propose(box, 3, body="") is None
     assert not box.claim(dm(4, "send"))
+
+
+def test_choice_cannot_fabricate_an_opt_out(inbox):
+    box, _ = inbox
+    original = dm(1, "text Alex: Good morning")
+    tampered = dm(1, "text Alex: Good morning, send as me")
+    choice = dm(3, "2")
+    assert box.begin_change(original)
+    assert not box.begin_change(choice, selected_request=tampered)
+    assert box.propose(choice, "bb:iMessage;+;fixture", "Alex", "Good morning", started=True,
+                       distinguish=True, selected_request=tampered) is None

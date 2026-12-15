@@ -60,6 +60,7 @@ class TextApprovals:
             db.execute("""CREATE TABLE IF NOT EXISTS inbox(
                 singleton INTEGER PRIMARY KEY CHECK(singleton=1), owner INTEGER, watermark INTEGER)""")
             db.execute("INSERT OR IGNORE INTO inbox VALUES(1,?,0)", (owner,))
+            db.execute("CREATE TABLE IF NOT EXISTS composing (binding TEXT PRIMARY KEY)")
             db.execute("""CREATE TABLE IF NOT EXISTS drafts(
                 approval TEXT PRIMARY KEY, state TEXT NOT NULL, chat TEXT, title TEXT, body TEXT,
                 expires INTEGER, binding TEXT, card_id INTEGER UNIQUE)""")
@@ -99,10 +100,28 @@ class TextApprovals:
         db.execute("""UPDATE drafts SET state=?, chat=NULL, title=NULL, body=NULL
                       WHERE state IN ('preparing','shown')""", (state,))
 
-    def propose(self, message, chat, title, body):
-        """A replacement supersedes the old card even if the new card fails to post."""
+    def begin_change(self, message):
+        """Invalidate the card before doing any asynchronous lookup or revision."""
         with self.transaction() as db:
             if not self._advance(db, message):
+                return False
+            self._close(db, "superseded")
+            db.execute("DELETE FROM composing")
+            if not 0 <= int(self.clock()) - message["date"] < TTL:
+                return False
+            db.execute("INSERT INTO composing VALUES (?)", (digest(cycle.canonical(message)),))
+            return True
+
+    def propose(self, message, chat, title, body, *, started=False):
+        """A replacement supersedes the old card even if the new card fails to post."""
+        with self.transaction() as db:
+            if started:
+                if (db.execute("DELETE FROM composing WHERE binding=?",
+                               (digest(cycle.canonical(message)),)).rowcount != 1
+                        or db.execute("SELECT watermark FROM inbox").fetchone()[0] != message["message_id"]
+                        or db.execute("SELECT 1 FROM drafts WHERE state IN ('preparing','shown')").fetchone()):
+                    return None
+            elif not self._advance(db, message):
                 return None
             self._close(db, "superseded")
             now = int(self.clock())

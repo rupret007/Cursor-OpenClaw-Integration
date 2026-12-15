@@ -1,0 +1,123 @@
+"""Serial private text turns. The model can supply prose, never a recipient or a command."""
+
+import asyncio
+import re
+
+from text_approvals import SIGNATURE, clean, cycle, send_text
+
+TARGET = re.compile(r"(?:look at|read|summarize|check)\s+(.+?)(?:\s+and\s+((?:send|draft|write)\s+.+))?[.!?]?", re.I)
+DIRECT = re.compile(r"(?:text|message|draft a text to)\s+(.+?)\s*:\s*(.+)", re.I)
+EDIT = re.compile(r"(?:edit|change|rewrite|make|replace|shorten|add|remove|say|try again)\b.*", re.I)
+UNAVAILABLE = "I couldn’t verify that request. Nothing was sent."
+
+
+def display(match):
+    name = clean(match["name"], 256)
+    if "\n" in name:
+        raise ValueError("Invalid name")
+    return name
+
+
+class TextTurns:
+    def __init__(self, inbox, approvals, bridge):
+        if inbox.owner != approvals.owner or bridge.owner != inbox.owner:
+            raise ValueError("Owner mismatch")
+        self.inbox, self.approvals, self.bridge = inbox, approvals, bridge
+        self.current = self.choices = self.prepared = None
+        self.lock = asyncio.Lock()
+
+    def receipt(self, mid, card, text):
+        if self.prepared and self.prepared[0] == mid:
+            _, draft = self.prepared
+            self.prepared = None
+            if self.approvals.presented(draft, card, text):
+                self.current = draft
+
+    async def handle(self, mid, render):
+        async with self.lock:
+            msg = self.inbox.owner_instruction(mid)
+            if not msg:
+                return None
+            try:
+                return await self._turn(msg, render)
+            except Exception:
+                return "not confirmed" if msg["text"].strip().casefold() == "send" else UNAVAILABLE
+
+    async def _turn(self, msg, render):
+        raw = msg["text"].strip()
+        cmd = raw.casefold()
+        if cmd in ("send", "no", "cancel", "decline"):
+            self.prepared = self.choices = None
+            if cmd == "send":
+                result = await send_text(self.approvals, msg, self.bridge)
+                if result:
+                    self.current = None
+                return result or "No matching approval. Nothing was sent."
+            self.approvals.claim(msg)
+            self.current = None
+            return "Cancelled."
+        match = TARGET.fullmatch(raw) or DIRECT.fullmatch(raw)
+        prior = self.current
+        selected = self.choices
+        editing = prior and (cmd == "send as me" or EDIT.fullmatch(raw))
+        if not match and not editing and not (selected and raw.isascii() and raw.isdigit()):
+            # Never let an unrecognized edit leave a stale card armed.
+            self.approvals.begin_change(msg)
+            self.prepared = self.choices = self.current = None
+            return None
+        if not self.approvals.begin_change(msg):
+            return UNAVAILABLE
+        self.prepared = self.choices = self.current = None
+        if match:
+            query, instruction = match.groups()
+            options = await self.bridge.find_chat(query.strip(' "“”'))
+            if not options:
+                return "I couldn’t find an exact match in your approved chats."
+            if len(options) > 1:
+                if len(options) > 10:
+                    return "Please narrow down the name."
+                labels = []
+                for n, item in enumerate(options, 1):
+                    kind = "group" if item["isGroup"] else "contact"
+                    suffix = re.sub(r"[^A-Za-z0-9]", "", item["chatJid"].split(";")[-1])[-4:]
+                    labels.append(f"{display(item)} ({kind} ending {suffix})")
+                if len(set(labels)) != len(labels):
+                    return "I can’t distinguish those chats safely. Please give them distinct names."
+                self.choices = (options, instruction, self.approvals.clock() + 900)
+                return "Which chat?\n" + "\n".join(f"{n}. {label}" for n, label in enumerate(labels, 1))
+            target = options[0]
+        elif editing:
+            if self.approvals.clock() >= prior.expires:
+                return "That draft expired. Please request a new one."
+            target = dict(chatJid=prior.chat, name=prior.title)
+            instruction = raw
+        else:
+            options, instruction, deadline = selected
+            if self.approvals.clock() >= deadline or not 1 <= int(raw) <= len(options):
+                return "Please request the chat again."
+            target = options[int(raw)-1]
+        title = display(target)
+        chat = target["chatJid"]
+        if not re.fullmatch(r"bb:iMessage;[+-];[^;\s/\\]+", chat):
+            return UNAVAILABLE
+        previous = prior.text.removesuffix(SIGNATURE).rstrip() if editing else ""
+        if cmd == "send as me":
+            body = previous
+        else:
+            rows = await self.bridge.read_chat(chat)
+            history = [{"author": row["author"], "text": row["text"], "timestamp": row["timestamp"]}
+                       for row in rows[-30:]]
+            if any(cycle.SECRET.search(value) for row in history for value in row.values() if isinstance(value, str)):
+                return "This thread contains sensitive data. I skipped it."
+            if cycle.SECRET.search(instruction or raw):
+                return UNAVAILABLE
+            body = clean(await render("draft" if instruction else "summary", instruction or raw, history, previous), 2800)
+        if cycle.SECRET.search(body):
+            return UNAVAILABLE
+        if not instruction:
+            return body
+        draft = self.approvals.propose(msg, chat, title, body, started=True)
+        if not draft:
+            return UNAVAILABLE
+        self.prepared = (msg["message_id"], draft)
+        return draft.card()

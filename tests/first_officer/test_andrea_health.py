@@ -1,5 +1,6 @@
 import importlib
 import json
+import os
 from pathlib import Path
 import sqlite3
 
@@ -248,5 +249,54 @@ def test_transport_command_accepts_idle_connected_account(health, monkeypatch):
     monkeypatch.setattr(health.subprocess, "run", lambda args, **kwargs:
                         health.subprocess.CompletedProcess(args, 0, stdout=json.dumps(telegram_status())))
     assert health.live_transport({"mode": "local"}) == {
-        "telegram_status_available": True, "telegram_connected": True, "telegram_fresh": True,
+        "telegram_status_available": True, "telegram_connected": True, "telegram_fresh": True, "telegram_reply_activity": True,
     }
+
+
+@pytest.mark.parametrize("incoming,outgoing,ok", [
+    (None, None, True), (99999, None, True), (200000, None, True),
+    (199999, None, False), (199999, 199998, False), (199999, 200000, True),
+    (199999, 380001, False), (True, None, False), (380001, None, False),
+])
+def test_latest_activity_hint(health, incoming, outgoing, ok):
+    status = telegram_status()
+    status["channelAccounts"]["telegram"][0].update(lastInboundAt=incoming, lastOutboundAt=outgoing)
+    assert health.transport_checks(status, 380000)["telegram_reply_activity"] is ok
+
+
+def test_only_matching_final_delivery_clears_a_turn(health):
+    rows = [(1000, "a", "inbound", None), (1000, "a", "inbound", None),
+            (1100, "a", "reply", None), (1200, "a", "model", None),
+            (900, "a", "delivery", None), (1500, "b", "inbound", None),
+            (2000, "b", "delivery", None)]
+    assert not any(health.reply_counts(rows, 181000).values())
+    assert health.reply_counts(rows, 181001) == {"failed_replies": 0, "unconfirmed_replies": 1}
+    assert not any(health.reply_counts(rows, 7201001).values())
+    rows.append((2500, "a", "delivery", "TELEGRAM_SEND"))
+    assert health.reply_counts(rows, 3000) == {"failed_replies": 1, "unconfirmed_replies": 0}
+    rows.append((190000, "a", "delivery", None))
+    assert not any(health.reply_counts(reversed(rows), 200000).values())
+
+
+@pytest.mark.skipif(not hasattr(os, "O_NOFOLLOW"), reason="Linux gateway")
+def test_private_rotation_and_partial_write(health, tmp_path, capsys):
+    old = tmp_path / "exchanges.jsonl.3"
+    current = tmp_path / "exchanges.jsonl"
+    old.write_text('{"event":"inbound","at":100,"exchange":"a","inbound":"private"}\n')
+    current.write_text('{"event":"reply","at":200,"exchange":"a","text":"private"}\n'
+                       '{"event":"delivery","at":300,"exchange":"a"}')
+    for path in (old, current):
+        path.chmod(0o600)
+    assert list(health.trace_rows(tmp_path)) == [(100, "a", "inbound", None)]
+    assert health.reply_counts(health.trace_rows(tmp_path), 200000)["unconfirmed_replies"] == 1
+    with current.open("a") as stream:
+        stream.write("\n")
+    assert not any(health.reply_counts(health.trace_rows(tmp_path), 200000).values())
+    current.write_text("private\n")
+    with pytest.raises(ValueError):
+        list(health.trace_rows(tmp_path))
+    current.unlink()
+    current.symlink_to(old)
+    with pytest.raises(OSError):
+        list(health.trace_rows(tmp_path))
+    assert capsys.readouterr() == ("", "")

@@ -1,0 +1,105 @@
+import asyncio
+import json
+from pathlib import Path
+import sys
+import time
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "first-officer"))
+import text_bridge as bridge
+from text_approvals import TextApprovals, cycle, send_text
+
+LOCAL = str(bridge.TAILNET[2])
+PEER = str(bridge.TAILNET[1])
+OUTSIDE = str(bridge.TAILNET.broadcast_address + 1)
+ENV = dict(ANDREA_BRIDGE_ENABLED="1", ANDREA_BRIDGE_BIND=LOCAL,
+           ANDREA_BRIDGE_PEER=PEER, ANDREA_BRIDGE_KEY="01" * 32,
+           ANDREA_TEXT_APPROVAL_KEY="02" * 32)
+
+
+@pytest.mark.parametrize("change", [
+    dict(ANDREA_BRIDGE_ENABLED="0"), dict(ANDREA_BRIDGE_PEER="localhost"),
+    dict(ANDREA_BRIDGE_BIND=OUTSIDE), dict(ANDREA_BRIDGE_PEER=LOCAL),
+    dict(ANDREA_TEXT_APPROVAL_KEY="01" * 32), dict(ANDREA_BRIDGE_KEY=""),
+])
+def test_closed(change):
+    with pytest.raises(ValueError):
+        bridge.TextBridge(7, {**ENV, **change})
+
+
+@pytest.mark.parametrize("failure", ["", "mac", "redirect", "size", "uncertain"])
+def test_node_vector_and_no_retry(monkeypatch, failure):
+    calls = []
+    monkeypatch.setattr(bridge.secrets, "token_hex", lambda count: "ab" * count)
+    monkeypatch.setattr(bridge.time, "time", lambda: 1800000000)
+
+    class Fake:
+        status = 307 if failure == "redirect" else 200
+
+        def __init__(self, host, port, **kwargs):
+            assert (host, port) == (PEER, 38741)
+            assert kwargs["source_address"] == (LOCAL, 0)
+
+        def request(self, method, path, body, headers):
+            calls.append(method)
+            assert path == "/v1/texts" and body == b'{"op":"health"}'
+            assert headers["X-Andrea-Mac"] == "04d1c289bb76b5cabd3aa0930cd0877bda8461fb786fef3f7cbb1f865e9d316c"
+            if failure == "uncertain":
+                raise OSError("sensitive diagnostics")
+
+        def getresponse(self):
+            return self
+
+        def read(self, limit):
+            if failure == "size":
+                return b" " * limit
+            return b'{"value":{"connected":true,"writeConfigured":false}}'
+
+        def getheader(self, name, default):
+            return default if failure == "mac" else "9827480d8f2504d533af61f31451e37828b8b495098eb22a34a0b5f2d71060c9"
+
+        def close(self):
+            calls.append("closed")
+
+    monkeypatch.setattr(bridge, "TailnetConnection", Fake)
+    client = bridge.TextBridge(7, ENV)
+    if failure:
+        with pytest.raises(RuntimeError, match="^Private bridge unavailable$"):
+            client._exchange({"op": "health"})
+    else:
+        assert client._exchange({"op": "health"}) == dict(connected=True, writeConfigured=False)
+    assert calls == ["POST", "closed"]
+
+
+@pytest.mark.parametrize("as_me", [True, False])
+def test_consumed_owner_card_only(tmp_path, monkeypatch, as_me):
+    root = tmp_path / "audit"
+    cycle.initialize(root)
+    box = TextApprovals(tmp_path / "private", 7, root)
+    def dm(mid, text):
+        return dict(chat=dict(type="private", id=7), date=int(time.time()), message_id=mid, text=text,
+                    **{"from": dict(id=7, is_bot=False)})
+    client = bridge.TextBridge(7, ENV)
+    draft = box.propose(dm(1, "send as me" if as_me else "hello"),
+                        "bb:iMessage;+;fixture", "Fixture", "Morning ☀")
+    calls = []
+    def exchange(request):
+        calls.append(request["op"])
+        if request["op"] == "send_text":
+            payload = request["payload"]
+            assert request["proof"] == bridge.sign("02" * 32, "andrea/send/v1", payload)
+            item = json.loads(payload)
+            assert item["owner"] == "7" and item["card"] == 2 and item["message"] == 3
+            assert item["asMe"] is as_me and item["text"] == draft.text
+            assert item["chat"] == draft.chat and item["approval"] == draft.approval
+            return "bb:fixture"
+        assert request == dict(op="read_chat", chat=draft.chat)
+        return [dict(id="bb:fixture", fromMe=True, text=draft.text)]
+    monkeypatch.setattr(client, "_exchange", exchange)
+    with pytest.raises(ValueError):
+        asyncio.run(client.submit(draft))
+    assert not calls and box.presented(draft, 2, draft.card())
+    assert asyncio.run(send_text(box, dm(3, "send"), client)) == "sent"
+    assert asyncio.run(send_text(box, dm(4, "send"), client)) is None
+    assert calls == ["send_text", "read_chat"]

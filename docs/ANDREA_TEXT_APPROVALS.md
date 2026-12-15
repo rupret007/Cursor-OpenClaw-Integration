@@ -49,9 +49,9 @@ The relay is optional. Do not point a live gateway at it before Jeff approves in
 ### Private prerequisites
 
 - On the Mini verify SSH host identity through a trusted admin channel, check BlueBubbles loopback, Contacts permissions and Tailscale ACL, then use the Mac runbook. Do not repurpose the restricted summary SSH identity. Keep writes disabled and allow only Jeff’s own self-thread.
-- On bobserver use the reviewed Python checkout and a dedicated non-model service running `python3 -B first-officer/text_gateway.py` as the existing gateway user. Supply the bridge settings described above, ANDREA_TELEGRAM_BOT_ID, an empty private 0700 ANDREA_TEXT_STATE directory for the first run and the established sealed ANDREA_AUDIT_ROOT. Reuse the existing local service credential for TELEGRAM_BOT_TOKEN without exporting it to a chat, model or another host. The credential for the separate test bot is unsuitable.
+- On bobserver use the reviewed Python checkout and a dedicated non-model service running `python3 -B first-officer/text_gateway.py` under a dedicated non-root OS identity distinct from the gateway and model users. Supply the bridge settings described above, ANDREA_TELEGRAM_BOT_ID, an empty private 0700 ANDREA_TEXT_STATE directory for the first run and the established sealed ANDREA_AUDIT_ROOT. Reuse the existing local service credential for TELEGRAM_BOT_TOKEN without exporting it to a chat, model or another host. The credential for the separate test bot is unsuitable.
 - ANDREA_TELEGRAM_LOCAL is an independent local-only Bot API shaped identifier with the real bot’s numeric prefix and at least 40 random URL-safe characters. Supply this to the gateway and relay via private service configuration. Only the relay needs the real bot credential for this route. Keep the Mac approval and bridge keys outside the OpenClaw plugin and agent environments. Never echo or commit any value.
-- Verify both service identities and the paired owner before activation. The relay checks the real bot identity, absence of a webhook, private storage and the audit chain at startup. On restart, draft cards and interrupted approvals become unusable.
+- Verify both service identities and the paired owner before activation. Require a root-owned production audit seal matching the relay’s own chain. The relay refuses to start with only an offline chain. Verify the service account owns its private state and audit directory. Never move, re-own or reset an existing audit chain to make the check pass. If the existing seal belongs to a different service, stop for an approved audit plan. The relay checks the real bot identity, absence of a webhook, private storage and the audit chain at startup. On restart, draft cards and interrupted approvals become unusable.
 
 ### Switch checklist
 
@@ -95,3 +95,23 @@ that isolated service context only after approval.
 On any failure leave the existing reader selected. Stop only approved pilot
 components, confirm the port is closed and recheck production health. Preserve
 all databases, nonce records, receipts and approvals. Never retry a send.
+
+### Optional paired OpenClaw summary after operator acceptance
+
+This is a separate routing change requiring approval. Keep the approved Mac
+pilot and scoped settings. In the isolated Telegram relay only, set
+ANDREA_SELF_READ_ONLY=1 and supply the existing paired ANDREA_TEXT_OWNER for
+inbox verification. Keep ANDREA_BRIDGE_SEND=0 and the approval key absent.
+The owner identifier stays local to the relay. Do not give the OpenClaw
+process the service environment. Retain a single Telegram poller.
+
+A verified private owner request such as `@andrea summarize my texts`
+can produce one summary task for the existing private turn renderer. No
+recipient lookup from user input, draft cards, or iMessage sends are
+supported in this mode. The relay can reply on Telegram, so do not activate
+it until that communication and scoped processing by the pinned Pro model
+are expressly authorized. During validation use fake adapters only. Check
+unrelated requests still route normally. On failure revert the paired
+OpenClaw routing and service definitions together per the release plan.
+Keep the replay and audit stores intact. Never fall back to general write
+mode to troubleshoot a read failure.

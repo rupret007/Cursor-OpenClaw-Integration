@@ -174,3 +174,70 @@ def test_forwarded_send_retires_card_without_approving_it(session):
     assert gateway.request(call(4)) == {"handled": True}
     assert "Nothing was sent" in sent[-1]
     bridge.submit.assert_not_awaited()
+
+
+def test_isolated_self_summary(session, monkeypatch):
+    from text_bridge import TAILNET
+    from text_gateway import build_turns
+    gateway, sent, _ = session
+    env = dict(ANDREA_SELF_READ_ONLY="1", ANDREA_TEXT_OWNER="7",
+               ANDREA_BRIDGE_ENABLED="1", ANDREA_BRIDGE_SEND="0",
+               ANDREA_BRIDGE_BIND=str(TAILNET[2]), ANDREA_BRIDGE_PEER=str(TAILNET[1]),
+               ANDREA_BRIDGE_KEY="01" * 32, ANDREA_SELF_CONTACT="Fixture Name",
+               ANDREA_BRIDGE_CHATS="iMessage;-;fixture")
+    for patch in (dict(ANDREA_TEXT_OWNER="8"), dict(ANDREA_BRIDGE_SEND="1"),
+                  dict(ANDREA_TEXT_APPROVAL_KEY="02" * 32), dict(ANDREA_SELF_READ_ONLY="0"),
+                  dict(ANDREA_BRIDGE_CHATS="iMessage;+;other")):
+        with pytest.raises(ValueError):
+            build_turns(gateway.inbox, gateway.turns.approvals, {**env, **patch})
+    turns = build_turns(gateway.inbox, gateway.turns.approvals, env)
+    assert not hasattr(turns.bridge, "submit")
+    rows = [dict(author="Me", text="Synthetic note", timestamp="2026-01-01T00:00:00Z",
+                 fromMe=True, id="bb:fixture")]
+    history = AsyncMock(return_value=rows)
+    monkeypatch.setattr(turns.bridge, "self_history", history)
+    def echo(owner, text, mid):
+        sent.append(text)
+        return dict(message_id=mid+1, chat=dict(id=owner, type="private"), text=text)
+
+    gateway = Gateway(turns, SimpleNamespace(send_message=echo))
+    with pytest.raises(ValueError):
+        gateway.request(call(1))
+    gateway.observe([update(1, "@andrea summarize my texts")])
+    task = gateway.request(call(1))
+    assert task["task"]["mode"] == "summary"
+    assert task["task"]["history"] == [{k: v for k, v in rows[0].items() if k != "id"}]
+    assert "Fixture Name" not in str(task)
+    assert gateway.request(call(1, challenge=task["challenge"], prose="One note.")) == {"handled": True}
+    assert sent == ["One note."]
+    for mid, text in enumerate(["send", "summarize messages from Other", "text Other: hello"], 3):
+        gateway.observe([update(mid, text)])
+        assert gateway.request(call(mid)) == {"handled": True}
+        assert "Nothing was sent" in sent[-1]
+    history.assert_awaited_once()
+    assert turns.prepared is None
+    gateway.observe([update(7, "look at the weather")])
+    assert gateway.request(call(7)) == {"handled": False}
+
+
+@pytest.mark.parametrize("configured", [False, True])
+def test_relay_refuses_unsealed_state_before_network(tmp_path, monkeypatch, configured):
+    import text_gateway as relay
+
+    state = tmp_path / "service"
+    state.mkdir(mode=0o700)
+    audit = tmp_path / "audit"
+    monkeypatch.setattr(cycle, "PRODUCTION_ANCHOR_DIR", tmp_path / "absent")
+    monkeypatch.delenv("FO_PRODUCTION_AUDIT_ANCHOR", raising=False)
+    cycle.initialize(audit)
+    assert cycle.verify(audit) == 0
+    if configured:
+        monkeypatch.setenv("FO_PRODUCTION_AUDIT_ANCHOR", str(tmp_path / "missing"))
+    for key, value in dict(ANDREA_BRIDGE_ENABLED="1", ANDREA_TEXT_OWNER="7",
+                           ANDREA_TELEGRAM_BOT_ID="8", ANDREA_TEXT_STATE=str(state),
+                           ANDREA_AUDIT_ROOT=str(audit), TELEGRAM_BOT_TOKEN="fictional").items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setattr(relay, "BotAPI", lambda *args: pytest.fail("unexpected Bot API"))
+    with pytest.raises(ValueError):
+        relay.main()
+    assert not list(state.iterdir())

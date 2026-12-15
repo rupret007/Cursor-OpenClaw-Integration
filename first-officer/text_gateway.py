@@ -16,8 +16,8 @@ from threading import Lock, Thread
 from standby import private_directory
 from standby_telegram import BotAPI, TelegramInbox, positive_id
 from text_approvals import TextApprovals, cycle
-from text_bridge import TextBridge, require
-from text_turns import TextTurns
+from text_bridge import ReadBridge, TextBridge, require
+from text_turns import SelfSummaryTurns, TextTurns
 
 
 class Gateway:
@@ -174,6 +174,21 @@ class Request(BaseHTTPRequestHandler):
             conn.close()
 
 
+def build_turns(inbox, approvals, env):
+    mode = env.get("ANDREA_SELF_READ_ONLY", "0")
+    require(mode in ("0", "1"))
+    if mode == "1":
+        # The local pairing identifies the inbox. Never pass it to the read client.
+        require(str(inbox.owner) == env.get("ANDREA_TEXT_OWNER")
+                and env.get("ANDREA_SELF_CONTACT", "").strip()
+                and re.fullmatch(r"iMessage;-;[^,;\s/\\]+", env.get("ANDREA_BRIDGE_CHATS", "")))
+        bridge = ReadBridge({k: v for k, v in env.items() if k != "ANDREA_TEXT_OWNER"})
+        bridge.owner = inbox.owner
+        return SelfSummaryTurns(inbox, approvals, bridge)
+    require(not env.get("ANDREA_SELF_CONTACT"))
+    return TextTurns(inbox, approvals, TextBridge(inbox.owner, env))
+
+
 def main():
     require(os.environ.get("ANDREA_BRIDGE_ENABLED") == "1")
     owner = int(os.environ["ANDREA_TEXT_OWNER"])
@@ -181,11 +196,14 @@ def main():
     state = Path(os.environ["ANDREA_TEXT_STATE"])
     audit = Path(os.environ["ANDREA_AUDIT_ROOT"])
     private_directory(state)
+    # Unsealed chains are valid offline fixtures only. Require a production
+    # anchor before any Bot API operation or inbound listener.
+    require(cycle.production_anchor_targets())
     cycle.verify(audit)
     api = BotAPI(os.environ["TELEGRAM_BOT_TOKEN"], bot)
     api.verify()
     inbox = TelegramInbox(state, owner, bot)
-    turns = TextTurns(inbox, TextApprovals(state, owner, audit), TextBridge(owner))
+    turns = build_turns(inbox, TextApprovals(state, owner, audit), os.environ)
     with Loopback(api, Gateway(turns, api), os.environ["ANDREA_TELEGRAM_LOCAL"]) as server:
         server.serve_forever()
 

@@ -4,12 +4,13 @@
 
 | Capability | Verified boundary | Remaining work |
 | --- | --- | --- |
-| Find a chat | Andrea_NanoBot has Contacts resolution and thread lookup | Restrict to exact matches, disambiguate and enforce approved scope |
-| Read a chat | Existing gateway can read bounded summaries | Wire the last 30 messages and author names through the scoped Mac bridge |
-| Draft | Local ledger binds recipient and exact signed text to a Telegram receipt | Generate from thread context and register the actual Telegram presentation |
-| Approve | Synthetic private-owner tests cover expiry, replay, decline and replacement | Verify real Telegram input on the owner account |
-| Send and verify | Injected transport proves one attempt and exact outgoing message matching | Integrate the Mac message-action engine and test with a self-thread |
-| Audit | Existing First Officer chain records authorization time, chat hash, exact text hash and approval ID | Verify against the deployed audit root before activation |
+| Find a chat | Mac tests cover exact title, Contacts and scope. Ambiguity requires a choice | Confirm self-thread lookup on the Mini |
+| Read a chat | Last 30 normalized messages with Contacts names and no attachment hydration | Check real ordering and contact permissions |
+| Draft | Fake Pro runtime and synthetic thread verify prose-only model contract and receipt binding | Check tone and visible signature in Jeff’s Telegram |
+| Approve | Original private owner evidence, expiry, replay, decline, edit and restart covered | Verify actual Telegram metadata |
+| Send and verify | Fake provider and exact outgoing Mac receipt tests pass | Jeff-approved self-thread only |
+| Audit | First Officer chain records authorization time, chat hash, exact text hash and approval ID | Verify deployed anchor and live audit |
+| Other integrations | Deferred until Jeff verifies texts | Inventory before extending permissions |
 
 ## Contract
 
@@ -23,7 +24,7 @@ Run `python3 -m pytest -q tests/first_officer/test_text_approvals.py tests/first
 
 ## Release boundary
 
-This module has no live entry point. It must stay disconnected until the bridge, Telegram adapter and rollback rehearsal are complete and Jeff authorizes installation. Before writing the first send entry, upgrade every reader of the First Officer audit chain to understand the new action. Keep the updated audit reader available on rollback. Never truncate the journal or restore an earlier approval database to retry an attempt.
+The optional relay must stay disconnected until Jeff authorizes installation. No background poller is started by the relay. Before writing the first send entry, upgrade every reader of the First Officer audit chain to understand the new action. Keep the updated audit reader available on rollback. Never truncate the journal or restore an earlier approval database to retry an attempt.
 
 
 ## Mini connection and health
@@ -39,3 +40,27 @@ After installation approval, run `python3 first-officer/text_bridge.py` as the s
 3. Ask for another draft and change its wording. Reply “send” to the old card. Verify nothing arrives. Let the replacement expire for 15 minutes and check that “send” still does nothing.
 4. After explicitly enabling the self-thread test, request a fresh draft, approve once with “send”, and compare the one outgoing bubble to the card. Check the audit record. Repeat “send” and verify there is no second bubble. A “not confirmed” result requires manual inspection before any new draft.
 5. Request a new draft with “send as me”. Verify the signature disappears and that this alone sends nothing. Cancel it. Disable writes if any check fails.
+
+
+## Pilot release and recovery
+
+The relay is optional. Do not point a live gateway at it before Jeff approves installation. The original OpenClaw long poller continues to own Telegram updates. The local service verifies their original metadata because the normalized hook does not expose forwarding evidence. Messages unrelated to the text workflow go back to ordinary dispatch. This pilot supports fixed-length requests and responses up to 20 MB. Streaming uploads are unsupported. If normal bot traffic depends on streaming, defer the pilot.
+
+### Private prerequisites
+
+- On the Mini verify SSH host identity through a trusted admin channel, check BlueBubbles loopback, Contacts permissions and Tailscale ACL, then use the Mac runbook. Do not repurpose the restricted summary SSH identity. Keep writes disabled and allow only Jeff’s own self-thread.
+- On bobserver use the reviewed Python checkout and a dedicated non-model service running `python3 -B first-officer/text_gateway.py` as the existing gateway user. Supply the bridge settings described above, ANDREA_TELEGRAM_BOT_ID, an empty private 0700 ANDREA_TEXT_STATE directory for the first run and the established sealed ANDREA_AUDIT_ROOT. Reuse the existing local service credential for TELEGRAM_BOT_TOKEN without exporting it to a chat, model or another host. The credential for the separate test bot is unsuitable.
+- ANDREA_TELEGRAM_LOCAL is an independent local-only Bot API shaped identifier with the real bot’s numeric prefix and at least 40 random URL-safe characters. Supply this to the gateway and relay via private service configuration. Only the relay needs the real bot credential for this route. Keep the Mac approval and bridge keys outside the OpenClaw plugin and agent environments. Never echo or commit any value.
+- Verify both service identities and the paired owner before activation. The relay checks the real bot identity, absence of a webhook, private storage and the audit chain at startup. On restart, draft cards and interrupted approvals become unusable.
+
+### Switch checklist
+
+1. Record current health and release inventory. Back up the current local service configuration before each change. Rehearse restoration with disposable copies and fake service control. Keep the old release available. Never revert either one-use ledger or the audit log.
+2. Start the relay only after approval. Check `http://127.0.0.1:38742/readyz` on bobserver. Before the switch expect ready true and polling false. Run the signed Mini probe. Verify the read-only result before proceeding.
+3. Build with `first-officer/stage.py` from the verified active inventory and reviewed Git head. Use `first-officer/install.py prepare` with a new private backup path, `--text-relay`, `--from-release`, `--release` and `--candidate`. This binds the local API root and a local credential reference into the saved candidate. Use the normal verified release publication and `verify-candidate` steps. Do not bypass a verifier failure.
+4. With approval, use `install.py activate` on that backup. It refuses to stop the gateway if relay preflight fails. It needs two healthy samples in one gateway invocation and recent upstream polling. Failed startup automatically restores the prior config and service pin. After activation verify polling true, a normal Telegram greeting, the correct model and the read-only self-thread check. Enable writes separately only for Jeff’s authorized test.
+5. On a wrong owner, duplicate, unexpected provider, loss of polling or unverified receipt, disable Mac writes first. Run `python3 first-officer/install.py rollback BACKUP_DIRECTORY` with this release’s saved backup, even when the relay is unavailable. Confirm the previous gateway is ready and receiving Telegram updates before stopping the relay and restoring prior service environment settings. Preserve delivery evidence and inspect Messages for any uncertain send. Do not reissue it.
+
+### Owner examples
+
+Use “read chat Test Group”, “look at Test Group and send a funny good morning text”, “make it shorter”, “send as me”, “cancel” or “send”. Only the final standalone approval can authorize the currently displayed draft. A new unrelated original message also retires the card. Ask for a fresh draft after any restart.

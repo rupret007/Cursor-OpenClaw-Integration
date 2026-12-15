@@ -977,3 +977,36 @@ def test_readiness_rejects_late_success(readiness, monkeypatch, slow):
         installer.wait_ready('{"gateway": {}}')
     assert clock.now == 120
     assert len(clock.probes) == (1 if slow in ("systemctl", "sleep") else 2)
+
+
+def test_private_relay_preflight_and_automatic_recovery(controller, monkeypatch):
+    installer, release, config, pin, _, calls = controller
+    baseline = json.loads(config.read_bytes())
+    baseline["channels"] = {"telegram": dict(enabled=True, dmPolicy="allowlist", groupPolicy="disabled",
+                                             allowFrom=[7], tokenFile="fixture")}
+    config.write_text(json.dumps(baseline))
+    original = config.read_bytes(), pin.read_bytes()
+    backup = config.parent / "text-backup"
+    installer.prepare(release, backup, config, text_relay=True)
+    for member in backup.iterdir():
+        member.chmod(0o600)
+    candidate = json.loads((backup / "candidate-openclaw.json").read_bytes())["channels"]["telegram"]
+    assert candidate["apiRoot"] == installer.TEXT_ROOT
+    assert candidate["botToken"] == "${ANDREA_TELEGRAM_LOCAL}" and "tokenFile" not in candidate
+    monkeypatch.setattr(installer, "relay_ready", lambda **kw: False)
+    with pytest.raises(ValueError, match="before shutdown"):
+        installer.switch(backup, config, restore=False)
+    assert "stop" not in calls
+    monkeypatch.setattr(installer, "relay_ready", lambda **kw: True)
+    def unhealthy(data):
+        if data != original[0]:
+            raise ValueError("poll missing")
+    monkeypatch.setattr(installer, "wait_ready", unhealthy)
+    with pytest.raises(ValueError, match="prior configuration and service were restored"):
+        installer.switch(backup, config, restore=False)
+    assert (config.read_bytes(), pin.read_bytes()) == original
+    monkeypatch.setattr(installer, "wait_ready", lambda *_: None)
+    installer.switch(backup, config, restore=False)
+    monkeypatch.setattr(installer, "relay_ready", lambda **kw: False)
+    installer.switch(backup, config, restore=True)
+    assert (config.read_bytes(), pin.read_bytes()) == original

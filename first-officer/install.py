@@ -215,8 +215,21 @@ def verify_config(path, release, candidate=None, *, enforce_anchor=True):
         raise ValueError(f"OpenClaw rejected the {label} configuration using the running gateway launcher")
 
 
-def candidate_config(original, release, previous=BASELINE, *, budgeted_litellm=None):
+TEXT_ROOT = "http://127.0.0.1:38742"
+
+
+def candidate_config(original, release, previous=BASELINE, *, budgeted_litellm=None, text_relay=False):
     cfg = json.loads(original)
+    if text_relay:
+        channel = cfg["channels"]["telegram"]
+        owners = channel.get("allowFrom")
+        if (budgeted_litellm is not None or channel.get("enabled") is not True
+                or channel.get("dmPolicy") != "allowlist" or channel.get("groupPolicy") != "disabled"
+                or not isinstance(owners, list) or len(owners) != 1 or not re.fullmatch(r"[1-9]\d{0,15}", str(owners[0]))
+                or any(channel.get(key) for key in ("accounts", "proxy", "webhookUrl", "apiRoot"))):
+            raise ValueError("Private text pilot requires one direct Telegram owner")
+        channel.pop("tokenFile", None)
+        channel.update(apiRoot=TEXT_ROOT, botToken="${ANDREA_TELEGRAM_LOCAL}")
     paths = cfg["plugins"]["load"]["paths"]
     base = STORE / f"first-officer-{previous}"
     expected = [str(base / "first-officer-exec-guard.mjs"),
@@ -254,7 +267,7 @@ def candidate_config(original, release, previous=BASELINE, *, budgeted_litellm=N
     return (json.dumps(cfg, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
 
 
-def prepare(release, backup, config, previous=BASELINE, candidate=None):
+def prepare(release, backup, config, previous=BASELINE, candidate=None, *, text_relay=False):
     if previous not in SUPPORTED_BASES or not DIGEST.fullmatch(release) or release in (*SUPPORTED_BASES, ROLLBACK_SLOT):
         raise ValueError("Expected a distinct, full candidate digest")
     root = Path(candidate) if candidate is not None else STORE / f"first-officer-{release}"
@@ -277,7 +290,7 @@ def prepare(release, backup, config, previous=BASELINE, candidate=None):
         raise ValueError("Could not find the service pin for the requested prior release")
     path, old_pin, new_pin, identity = pins[0]
     original = owner_file(config, 512 * 1024, private=True)
-    updated = candidate_config(original, release, previous)
+    updated = candidate_config(original, release, previous, text_relay=text_relay)
     backup.mkdir(mode=0o700)
     files = {
         "original-openclaw.json": original, "candidate-openclaw.json": updated,
@@ -289,7 +302,7 @@ def prepare(release, backup, config, previous=BASELINE, candidate=None):
     verify_config(backup / "candidate-openclaw.json", release, root)
     (backup / "plan.json").write_text(
         json.dumps({"release": release, "previous": previous, "pin": str(path), "pin_identity": identity,
-                    "routing": "jeff-pro"}) + "\n",
+                    "routing": "jeff-pro", **({"text_relay": True} if text_relay else {})}) + "\n",
         encoding="utf-8",
     )
 
@@ -318,7 +331,7 @@ def _saved_pair(backup, name):
 
 def _expected_candidate(original, release, previous, plan):
     return (
-        candidate_config(original[0], release, previous,
+        candidate_config(original[0], release, previous, text_relay=plan.get("text_relay") is True,
                          budgeted_litellm=None if plan.get("routing") == "jeff-pro" else
                          plan.get("budgeted_litellm") is True),
         patch_pin(original[1], release, previous),
@@ -431,8 +444,24 @@ def active_invocation(deadline):
     return None
 
 
+def relay_ready(*, polling):
+    conn = HTTPConnection("127.0.0.1", 38742, timeout=1)
+    try:
+        conn.request("GET", "/readyz")
+        response = conn.getresponse()
+        payload = json.loads(response.read(1024))
+        return (response.status == 200 and isinstance(payload, dict) and payload.get("ready") is True
+                and (not polling or payload.get("polling") is True))
+    except (OSError, HTTPException, ValueError):
+        return False
+    finally:
+        conn.close()
+
+
 def wait_ready(config):
-    gateway = json.loads(config)["gateway"]
+    cfg = json.loads(config)
+    gateway = cfg["gateway"]
+    relay = cfg.get("channels", {}).get("telegram", {}).get("apiRoot") == TEXT_ROOT
     deadline = time.monotonic() + 120
     previous = None
     while time.monotonic() < deadline:
@@ -441,6 +470,7 @@ def wait_ready(config):
             before = active_invocation(deadline)
             remaining = deadline - time.monotonic()
             if (before and remaining > 0 and probe_ready(gateway, timeout=min(2, remaining))
+                    and (not relay or relay_ready(polling=True))
                     and active_invocation(deadline) == before):
                 current = before
         except (OSError, subprocess.SubprocessError):
@@ -564,6 +594,8 @@ def switch(backup, config, restore):
         if not restore:
             _discard_inactive_candidate(backup, config, plan)
         raise
+    if not restore and plan.get("text_relay") and not relay_ready(polling=False):
+        raise ValueError("Private relay unavailable before shutdown")
     _write_journal(backup, "original" if restore else "candidate")
     if live_identity[0] != os.getuid():
         authorize_root_pin()
@@ -606,6 +638,7 @@ def main():
     parser.add_argument("action", choices=("prepare", "verify-candidate", "activate", "rollback"))
     parser.add_argument("backup", type=Path)
     parser.add_argument("--release")
+    parser.add_argument("--text-relay", action="store_true", help="Include private Telegram relay in preparation")
     parser.add_argument("--from-release", choices=SUPPORTED_BASES, default=BASELINE)
     parser.add_argument("--candidate", type=Path,
                         help="Unpacked candidate to validate before it is published")
@@ -616,7 +649,7 @@ def main():
         with (config.parent / ".fo-segment1-install.lock").open("ab") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             if args.action == "prepare":
-                prepare(args.release or "", args.backup, config, args.from_release, args.candidate)
+                prepare(args.release or "", args.backup, config, args.from_release, args.candidate, text_relay=args.text_relay)
             elif args.action == "verify-candidate":
                 verify_installed_candidate(args.backup, config)
             else:

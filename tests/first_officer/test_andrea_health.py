@@ -75,7 +75,7 @@ def test_current_boot_requires_pinned_paths_and_polling(health):
 
 
 def test_probe_errors_cannot_disclose_details(health, monkeypatch, capsys):
-    def fail():
+    def fail(**kwargs):
         raise ValueError("sensitive test value")
 
     monkeypatch.setattr(health, "check", fail)
@@ -178,3 +178,75 @@ def test_no_mixed_health_snapshots(health, tmp_path, monkeypatch, change):
     monkeypatch.setattr(health, "command", command)
     result = health.check()
     assert result["ok"] == result["checks"]["consistent"] == (change == "none")
+
+
+def telegram_status():
+    return {"channelAccounts": {"telegram": [{
+        "enabled": True, "configured": True, "accountId": "default", "mode": "polling",
+        "running": True, "connected": True, "lifecycle": "ready",
+        "lastStartAt": 100000, "lastTransportActivityAt": 200000,
+    }]}}
+
+
+@pytest.mark.parametrize("stamp,expected", [
+    (200000, True), (199999, False), (380001, False), (None, False), ("200000", False), (True, False),
+])
+def test_transport_freshness_boundary(health, stamp, expected):
+    status = telegram_status()
+    status["channelAccounts"]["telegram"][0]["lastTransportActivityAt"] = stamp
+    assert health.transport_checks(status, 380000)["telegram_fresh"] is expected
+
+
+def test_idle_poll_must_be_from_this_account_start(health):
+    status = telegram_status()
+    account = status["channelAccounts"]["telegram"][0]
+    account["lastStartAt"] = 200001
+    assert not health.transport_checks(status, 220000)["telegram_fresh"]
+    account["lastStartAt"] = 200000
+    assert all(health.transport_checks(status, 220000).values())
+
+
+@pytest.mark.parametrize("change", [
+    {"connected": False}, {"running": 1}, {"mode": "webhook"}, {"accountId": "other"},
+    {"lifecycle": "recovering"}, {"configured": False}, {"enabled": False},
+])
+def test_recent_activity_does_not_hide_disconnect(health, change):
+    status = telegram_status()
+    status["channelAccounts"]["telegram"][0].update(change)
+    assert not health.transport_checks(status, 220000)["telegram_connected"]
+
+
+@pytest.mark.parametrize("failure", ["missing", "extra", "malformed", "timeout", "nonzero", "remote"])
+def test_transport_probe_never_leaks_output(health, monkeypatch, capsys, failure):
+    status = telegram_status()
+    rows = status["channelAccounts"]["telegram"]
+    if failure == "missing":
+        rows.clear()
+    if failure == "extra":
+        rows.append(rows[0])
+
+    def run(args, **kwargs):
+        assert failure != "remote"
+        assert args[-6:] == ["gateway", "call", "channels.status", "--json", "--timeout", "6000"]
+        assert kwargs["timeout"] == 18 and kwargs["check"]
+        assert kwargs["stderr"] == health.subprocess.DEVNULL
+        if failure == "timeout":
+            raise health.subprocess.TimeoutExpired("fixture", 18, output="private")
+        if failure == "nonzero":
+            raise health.subprocess.CalledProcessError(1, "fixture", stderr="private")
+        return health.subprocess.CompletedProcess(args, 0, stdout="private" if failure == "malformed"
+                                                  else json.dumps(status))
+
+    monkeypatch.setattr(health.subprocess, "run", run)
+    gateway = {"mode": "remote" if failure == "remote" else "local"}
+    assert health.live_transport(gateway) == {"telegram_status_available": False}
+    assert capsys.readouterr() == ("", "")
+
+
+def test_transport_command_accepts_idle_connected_account(health, monkeypatch):
+    monkeypatch.setattr(health.time, "time", lambda: 220)
+    monkeypatch.setattr(health.subprocess, "run", lambda args, **kwargs:
+                        health.subprocess.CompletedProcess(args, 0, stdout=json.dumps(telegram_status())))
+    assert health.live_transport({"mode": "local"}) == {
+        "telegram_status_available": True, "telegram_connected": True, "telegram_fresh": True,
+    }

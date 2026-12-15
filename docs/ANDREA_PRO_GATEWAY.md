@@ -4,11 +4,11 @@ The Telegram backup runs as rupret007's openclaw-gateway user unit. First Office
 
 ## Before switching
 
-Use the release workflow in first-officer/release.py with a reviewed commit, the installed inventory digest as --from-release and a fresh private backup directory. The December 14 weather release starts with 74a18ac1. Verify the entire digest against the approved inventory in stage.py. Keep the old immutable release and the matching config and systemd pin together. Validate the candidate before stopping the unit. For a Pro-only rollback, start from a known working Pro release. Never activate an old LiteLLM plan.
+Use the release workflow in first-officer/release.py with a reviewed commit, the installed inventory digest as --from-release and a fresh private backup directory. The December 14 weather release starts with 74a18ac1. The narrow summary and receipt release starts with 452489ce. It already tracks direct replies but still needs the router adapter upgrade when staging the next full bundle. Keep its receipt hooks intact. Verify the entire digest against the approved inventory in stage.py. Keep the old immutable release and the matching config and systemd pin together. Validate the candidate before stopping the unit. For a Pro-only rollback, start from a known working Pro release. Never activate an old LiteLLM plan.
 
 ## Health and recovery
 
-As rupret007 on bobserver, check the user service and loopback readiness. The installer waits up to 120 seconds for two consecutive probes two seconds apart showing active service, ready core, no failing components and no reported event loop degradation. A failed switch restores the saved config and pin, reloads systemd, starts the old release and checks readiness again. A failed recovery needs operator attention. This guard runs during activation only.
+As rupret007 on bobserver, check the user service and loopback readiness. The installer waits up to 120 seconds for two consecutive probes two seconds apart showing active service, ready core, no failing components and no reported event loop degradation. A failed switch restores the saved config and pin, reloads systemd, starts the old release and checks readiness again. A failed recovery needs operator attention. This guard runs during activation only. During warm-up the top-level readiness flag can turn true while eventLoop.degraded is still true. Wait for both complete samples before checking Telegram transport.
 
 ```sh
 python3 -B first-officer/andrea_health.py --transport

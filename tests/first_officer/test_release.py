@@ -823,3 +823,27 @@ def test_no_release_step_pushes_merges_or_sends_telegram_traffic(monkeypatch):
             text = " ".join(entry["argv"])
             assert not any(word in text for word in ("push", "merge", "telegram", "sendMessage"))
             assert "sudo" not in text or entry["argv"][0] == "sudo"
+
+
+def test_summary_receipt_baseline_preserves_hooks_and_upgrades_router(tmp_path, monkeypatch):
+    stage = importlib.import_module("stage")
+    assert stage.PRO_SUMMARY_RECEIPTS in stage.SUPPORTED_BASES
+    baseline, _ = _stage_synthetic_prior(tmp_path, monkeypatch, {"round6/runtime/owner.mjs": ""}, "fixture")
+    hooks = baseline / "telegram-replies.mjs"
+    hooks.write_text("// Already wired for private receipts\n", encoding="utf-8")
+    inventory = baseline / stage.INVENTORY
+    inventory.write_bytes(inventory.read_bytes() +
+                          f"{stage.digest(hooks.read_bytes())}  telegram-replies.mjs\n".encode())
+    pin = stage.digest(inventory.read_bytes())
+    monkeypatch.setattr(stage, "PRO_SUMMARY_RECEIPTS", pin)
+    monkeypatch.setattr(stage, "SUPPORTED_BASES", (*stage.SUPPORTED_BASES, pin))
+    dest = tmp_path / "next"
+    dest.mkdir()
+    candidate = dest / ("first-officer-" + stage.stage_release(baseline, dest))
+    assert (candidate / hooks.name).read_bytes() == hooks.read_bytes()
+    conductor = (candidate / "first-officer-conductor.mjs").read_text()
+    assert "ownerFallbacks" not in conductor
+    assert "routeOwnerModel(event, api.config, routeFor)" in conductor
+    hooks.write_text("changed", encoding="utf-8")
+    with pytest.raises(ValueError, match="inventory|checksum|match"):
+        stage.stage_release(baseline, dest)

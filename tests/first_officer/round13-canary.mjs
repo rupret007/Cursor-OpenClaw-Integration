@@ -224,6 +224,8 @@ const notifySend = async (text, success, to = owner) => {
     await handler({ content: text, to, success }, context);
   }
 };
+// Settle the earlier model fixture before queuing two identical responses.
+await notifySend('A branch is a movable reference to a commit.', true);
 const before = (await receipts()).length;
 const [one, two] = await Promise.all([dispatch('Hi'), dispatch('Hi')]);
 assert.ok(one.text && one.text === two.text);

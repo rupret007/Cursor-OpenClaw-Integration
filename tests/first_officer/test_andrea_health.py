@@ -80,3 +80,23 @@ def test_readiness_must_stabilize(health, monkeypatch):
     monkeypatch.setattr(installer.time, "sleep", delays.append)
     installer.wait_ready('{"gateway": {"port": 18789}}')
     assert delays == [2, 2, 2]
+
+
+def test_completed_transport_can_still_have_an_interrupted_session_input(health):
+    db = sqlite3.connect(":memory:")
+    try:
+        db.executescript("""
+            CREATE TABLE session_nodes(session_key, current_session_id, entry_json);
+            CREATE TABLE session_pending_inputs(input_id, session_key, session_id, state, accepted_at);
+            INSERT INTO session_nodes VALUES ('agent:main:main','s','{"resumeAfterRestart":{"queuedInputIds":["a"]}}');
+            INSERT INTO session_pending_inputs VALUES ('a','agent:main:main','s','queued',0);
+            INSERT INTO session_pending_inputs VALUES ('b','other','s','queued',0);
+        """)
+        assert not any(health.pending_counts(db, 30000).values())
+        assert health.pending_counts(db, 300000) == {"stalled_session_inputs": 1, "orphaned_resume_ids": 0}
+        db.execute("UPDATE session_pending_inputs SET state='cancelled' WHERE input_id='a'")
+        assert health.pending_counts(db, 300000) == {"stalled_session_inputs": 0, "orphaned_resume_ids": 1}
+        db.execute("UPDATE session_nodes SET entry_json='{}'")
+        assert not any(health.pending_counts(db, 300000).values())
+    finally:
+        db.close()

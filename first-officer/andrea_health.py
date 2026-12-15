@@ -61,6 +61,22 @@ def startup_checks(cfg, log):
     }
 
 
+def pending_counts(db, now_ms):
+    # A Telegram event can be complete while OpenClaw still holds a restart input.
+    queued = db.execute(
+        "SELECT count(*) FROM session_pending_inputs WHERE session_key='agent:main:main' "
+        "AND state='queued' AND accepted_at < ?", (now_ms - 180_000,)
+    ).fetchone()[0]
+    orphaned = db.execute("""
+        SELECT count(*) FROM session_nodes n, json_each(n.entry_json, '$.resumeAfterRestart.queuedInputIds') x
+        WHERE n.session_key='agent:main:main' AND NOT EXISTS (
+            SELECT 1 FROM session_pending_inputs p WHERE p.input_id=x.value AND p.state='queued'
+            AND p.session_key=n.session_key AND p.session_id=n.current_session_id
+        )
+    """).fetchone()[0]
+    return {"stalled_session_inputs": queued, "orphaned_resume_ids": orphaned}
+
+
 def command(*args):
     return subprocess.run(args, capture_output=True, check=True, text=True, timeout=8).stdout
 
@@ -81,6 +97,9 @@ def check():
     database = home / "state/openclaw.sqlite"
     with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True, timeout=2)) as db:
         counts = queue_counts(db, int(time.time() * 1000))
+    agent_db = home / "agents/main/agent/openclaw-agent.sqlite"
+    with closing(sqlite3.connect(agent_db.as_uri() + "?mode=ro", uri=True, timeout=2)) as db:
+        counts.update(pending_counts(db, int(time.time() * 1000)))
     return {"ok": all(checks.values()) and not any(counts.values()), "checks": checks,
             "resume_warning": "Skipped restart resume" in log, **counts}
 

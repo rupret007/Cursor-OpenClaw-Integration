@@ -555,3 +555,39 @@ with --verify under the same fences. Require success before seeding.
 If setup fails before the pilot has polled, preserve any staged files,
 verify no competing consumer, and restore the original unit and enablement
 from the protected backup. After polling use the full reconciliation process.
+
+### Pre-poll recovery window on Linux
+
+Install andrea_window.py read-only as /opt/andrea-window/andrea_window.py
+in a root-controlled directory. Create /var/lib/andrea-window root-only
+mode 0700. Run with python3 -IB as root. Keep the legacy unit enabled.
+Use --check with the source account to validate the current gateway and
+closed pilot. This check does not prove that an outage is safe. Confirm
+independent recovery access, drained ingress and delivery, operator presence
+and all other preflight gates before invoking --arm with the same account.
+
+The helper writes a pending record and arms a separate four-minute system
+timer before requesting a graceful stop. It abandons setup if the gateway
+does not become inactive within 35 seconds. No forced termination. It
+atomically exchanges the unit for a persistent mask as its owner, retaining
+the original inode in a hidden sibling with the window ID. It leaves the
+enablement link intact. Keep the pending record and original unit private.
+The timer survives terminal loss but not a host reboot. Its deadline starts
+recovery, which also waits for any running credential operation and normal
+gateway startup. The timer cannot bound an unresponsive system manager.
+
+Only run the local Telegram credential step within this window. Never
+create the cutover directory, install a reader credential or seed the new
+consumer while recovery is pending. Allow the timer to restore the original
+unit, or run --recover with the window ID to recover early. After a reboot
+check the pending record locally and use the same recovery command if still
+eligible. Confirm enabled, active, HTTP readiness and actual polling.
+
+For an attended handoff only, --hold with the window ID checks the mask and
+re-verifies the bot binding before retiring the pending record under lock.
+Confirm the hold record exists and no pending record remains before proceeding.
+This ends automatic restoration. The legacy service stays masked. Proceed
+only with an independent recovery path. The helper refuses automatic
+restoration when pilot state or activation markers exist. Preserve all state
+and reconcile manually after any possible poll. Never delete the evidence to
+force a restore.

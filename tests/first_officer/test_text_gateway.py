@@ -242,6 +242,52 @@ def test_isolated_self_summary(session, monkeypatch, credential):
     assert gateway.request(call(7)) == {"handled": False}
 
 
+@pytest.mark.parametrize("case", ["expired", "future", "inflight", "restart", "unknown", "interrupted"])
+def test_self_reader_replayed_or_unobserved_turn(session, case):
+    from text_turns import SelfSummaryTurns
+    from text_approvals import TTL
+
+    old, sent, bridge = session
+    bridge.self_history = AsyncMock(return_value=[
+        dict(author="Me", text="Fixture", timestamp="2026-01-01T00:00:00Z", fromMe=True)])
+    turns = SelfSummaryTurns(old.inbox, old.turns.approvals, bridge)
+    def echo(owner, text, mid):
+        sent.append(text)
+        return dict(message_id=mid+1, chat=dict(id=owner, type="private"), text=text)
+
+    api = SimpleNamespace(send_message=echo)
+    gateway = Gateway(turns, api)
+    update1 = update(1, "@andrea summarize my texts")
+    if case in ("expired", "future"):
+        update1["message"]["date"] += -TTL if case == "expired" else 120
+    gateway.observe([update1])
+    if case == "unknown":
+        with pytest.raises(ValueError):
+            gateway.request(call(10))
+        assert old.inbox.next()["message_id"] == 1
+        return
+    if case == "interrupted":
+        assert turns.approvals.begin_change(old.inbox.owner_instruction(1))
+        gateway = Gateway(turns, api)
+    if case in ("expired", "future", "interrupted"):
+        assert gateway.request(call(1)) == {"handled": True}
+        assert old.inbox.next() is None
+        with old.inbox.database() as db:
+            assert db.execute("SELECT outcome, text FROM inbox WHERE message_id=1").fetchone() == ("unconfirmed", None)
+        assert not sent
+        bridge.self_history.assert_not_awaited()
+        return
+    task = gateway.request(call(1))
+    if case == "inflight":
+        assert gateway.request(call(1)) == {"handled": True}
+    gateway.request(call(1, challenge=task["challenge"], prose="Once"))
+    gateway = Gateway(turns, api)
+    gateway.observe([update1])
+    assert gateway.request(call(1)) == {"handled": True}
+    assert sent == ["Once"]
+    bridge.self_history.assert_awaited_once()
+
+
 @pytest.mark.parametrize("configured", [False, True])
 def test_relay_refuses_unsealed_state_before_network(tmp_path, monkeypatch, configured):
     import text_gateway as relay

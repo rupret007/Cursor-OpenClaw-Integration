@@ -15,7 +15,7 @@ from threading import Lock, Thread
 
 from standby import private_directory
 from standby_telegram import BotAPI, TelegramInbox, positive_id
-from text_approvals import TextApprovals, cycle
+from text_approvals import TTL, TextApprovals, cycle
 from text_bridge import ReadBridge, TextBridge, require
 from text_turns import SelfSummaryTurns, TextTurns
 
@@ -41,6 +41,14 @@ class Gateway:
         require(str(fields.get("chat_id")) == str(self.inbox.owner) and positive_id(mid))
         with self.lock:
             if fields.keys() == {"chat_id", "fo_message_id"}:
+                if isinstance(self.turns, SelfSummaryTurns):
+                    # Verify the target before retiring anything in the queue.
+                    # A handled turn suppresses fallback text, not a delivery receipt.
+                    with self.inbox.database() as db:
+                        row = db.execute("SELECT outcome FROM inbox WHERE message_id=?", (mid,)).fetchone()
+                    require(row is not None)
+                    if row[0] is not None or (self.pending and self.pending[0] == mid):
+                        return {"handled": True}
                 require(self.pending is None)
                 # An older abandoned turn cannot be revived by a later poll.
                 while (head := self.inbox.next()) and head["message_id"] < mid:
@@ -48,6 +56,14 @@ class Gateway:
                     self.turns.current = self.turns.prepared = self.turns.choices = None
                     self.inbox.complete(head["message_id"], "unconfirmed")
                 require(head and head["message_id"] == mid)
+                if isinstance(self.turns, SelfSummaryTurns):
+                    # A crash can leave a consumed turn without a reply receipt.
+                    approvals = self.turns.approvals
+                    with approvals.transaction() as db:
+                        watermark = db.execute("SELECT watermark FROM inbox").fetchone()[0]
+                    if mid <= watermark or not 0 <= int(approvals.clock()) - head["date"] < TTL:
+                        self.inbox.complete(mid, "unconfirmed")
+                        return {"handled": True}
                 output, prose = Future(), Future()
                 challenge = secrets.token_hex(16)
                 self.pending = (mid, challenge, output, prose)

@@ -446,3 +446,32 @@ and service, then the model socket after any request finishes. Preserve
 all databases, receipt evidence and the last accepted offset. Reconcile
 pending or uncertain work before resuming a single prior consumer. Never
 replay an ambiguous message or revert to a stale state directory.
+
+### Poller health supervision
+
+Install andrea_supervisor.py under /opt/andrea-supervisor as root-owned
+read-only code. Install andrea-supervisor.service, andrea-revoke.service
+and the matching andrea-read-poller.service together. Verify unit loading,
+the installed relay health helper and the poll permit bind before cutover.
+Keep all units static. Do not start this stack for an existing consumer.
+
+The poller requires an armed watchdog in the private socket network.
+The watchdog receives no credentials or inbox access. Its initial READY
+notification permits gateway startup. Require the subsequent "Gateway and
+polling ready" status and a fresh private receipt for acceptance. An
+initial 120-second deadline bounds startup, with probes every five seconds
+plus HTTP latency. After readiness, three consecutive failures end the
+monitor. A stuck process misses its 20-second systemd watchdog deadline.
+
+A separate oneshot service removes the two host admission markers on
+watchdog failure or normal exit. Verify both files disappeared and the
+relay reports drained. A private /run inside the watchdog cannot provide
+that host cleanup. Check the result of andrea-revoke.service separately.
+If either marker persists, invoke the manual rollback above. For planned
+shutdown revoke first, drain, reconcile, then stop the poller before
+stopping its supervisor. Verify no pending revocation job remains before
+creating a fresh gate directory for a future attempt.
+
+This fail-safe stops new polls. It does not transfer the cursor, resolve
+uncertain delivery or restart the previous consumer. Keep the old consumer
+fenced until that reconciliation succeeds.

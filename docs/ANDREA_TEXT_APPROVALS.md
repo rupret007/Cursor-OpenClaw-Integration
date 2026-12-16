@@ -153,3 +153,45 @@ access failures stop initialization before Telegram verification. No write
 client is constructed. This change covers the bridge credential only.
 Telegram authentication, host isolation, audit sealing and authorization
 for a live reply remain separate deployment requirements.
+
+## Check the isolated Telegram pilot
+
+Use `andrea_pilot_health.py` inside the paired gateway and relay network
+namespace. Run it as the unprivileged relay UID with a clean environment.
+Set `PILOT_GATEWAY_PORT` to the gateway's HTTP loopback port. For an
+acceptance test set `ANDREA_TEXT_STATE` to the absolute, resolved private
+relay state directory. Neither mode requires a bot token or a bridge key.
+
+```sh
+python3 -IB first-officer/andrea_pilot_health.py
+python3 -IB first-officer/andrea_pilot_health.py --watch-one
+```
+
+The first command requires gateway readiness and a recent upstream poll
+reported by the relay on loopback port 38742. A fresh poll can contain
+zero updates. A successful check says nothing about the Mac connection
+or whether a particular request got a reply. Check signed read health
+separately and require connected true and writeConfigured false.
+
+Use the second command only during a quiet acceptance window. Confirm
+the host clock is synchronized. Wait for the watching prompt. The owner
+can then request one self-thread summary in the private bot conversation.
+Allow 120 seconds for a new owner inbox row and a confirmed final Telegram
+receipt. The check revalidates both endpoints and requires cleared inbox
+text. It queries metadata and a null predicate without retrieving the
+message body. It writes no receipts and never sends or retries a message.
+
+- Exit 0 means the selected check passed. Confirm answer quality with the
+  owner. A Telegram receipt cannot prove iMessage delivery.
+- Exit 1 means unavailable, missing, uncertain or ambiguous evidence. If
+  polling is stale, inspect the single poller before touching offsets.
+  If an owner turn lacks a final receipt, reconcile its outcome without
+  resending. Multiple new turns invalidate the single-turn check.
+- Exit 2 means invalid arguments or an unsupported port. Keep the gateway
+  port distinct from the relay port.
+
+Ordinary commands can bypass the private handler. Do not use this test
+as a general per-message delivery metric. During rollback, drain the new
+poller and keep the bridge credential inaccessible to the prior gateway
+before restoring its consumer. Preserve the inbox, audit, consumed
+approvals and replay records.

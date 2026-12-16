@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import sys
 import time
 from threading import Lock, Thread
 
@@ -220,7 +221,25 @@ def build_turns(inbox, approvals, env):
     return TextTurns(inbox, approvals, TextBridge(inbox.owner, env))
 
 
-def main():
+def isolated_tokens(bot):
+    from andrea_read_probe import service_credential
+    require(os.environ.get("ANDREA_READER_CREDENTIAL") == "1"
+            and os.environ.get("ANDREA_SELF_READ_ONLY") == "1"
+            and os.environ.get("ANDREA_BRIDGE_SEND") == "0"
+            and os.environ.get("CREDENTIALS_DIRECTORY")
+            and "TELEGRAM_BOT_TOKEN" not in os.environ
+            and "ANDREA_TELEGRAM_LOCAL" not in os.environ)
+    upstream, local = (service_credential(name).decode("ascii").removesuffix("\n")
+                       for name in ("telegram-upstream", "telegram-local"))
+    require(re.fullmatch(r"[1-9][0-9]{5,11}:[A-Za-z0-9_-]{30,}", upstream)
+            and re.fullmatch(r"[1-9][0-9]{5,11}:[A-Za-z0-9_-]{40,}", local)
+            and upstream.partition(":")[0] == local.partition(":")[0] == str(bot)
+            and not hmac.compare_digest(upstream, local))
+    return upstream, local
+
+
+def main(args=()):
+    require(tuple(args) in ((), ("--isolated",)))
     require(os.environ.get("ANDREA_BRIDGE_ENABLED") == "1")
     owner = int(os.environ["ANDREA_TEXT_OWNER"])
     bot = int(os.environ["ANDREA_TELEGRAM_BOT_ID"])
@@ -231,16 +250,20 @@ def main():
     # anchor before any Bot API operation or inbound listener.
     require(cycle.production_anchor_targets())
     cycle.verify(audit)
+    if args:
+        upstream, local = isolated_tokens(bot)
+    else:
+        upstream, local = os.environ["TELEGRAM_BOT_TOKEN"], os.environ["ANDREA_TELEGRAM_LOCAL"]
     inbox = TelegramInbox(state, owner, bot)
     turns = build_turns(inbox, TextApprovals(state, owner, audit), os.environ)
-    api = BotAPI(os.environ["TELEGRAM_BOT_TOKEN"], bot)
+    api = BotAPI(upstream, bot)
     api.verify()
-    with Loopback(api, Gateway(turns, api), os.environ["ANDREA_TELEGRAM_LOCAL"]) as server:
+    with Loopback(api, Gateway(turns, api), local) as server:
         server.serve_forever()
 
 
 if __name__ == "__main__":
     try:
-        main()
+        main(sys.argv[1:])
     except Exception:
         raise SystemExit("Private text service unavailable") from None

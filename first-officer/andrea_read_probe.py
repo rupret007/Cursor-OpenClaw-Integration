@@ -48,7 +48,8 @@ def service_config():
     return reader_credential()
 
 
-def reader_credential():
+def service_credential(name):
+    require(name in ("reader.json", "telegram-upstream", "telegram-local"))
     require(sys.platform == "linux" and os.getuid() == os.geteuid() != 0)
     directory = os.environ["CREDENTIALS_DIRECTORY"]
     require(re.fullmatch(r"/run/credentials/[a-zA-Z0-9_.@-]+\.service", directory))
@@ -56,14 +57,20 @@ def reader_credential():
     parent = os.open(directory, flags | os.O_DIRECTORY)
     try:
         require(private_access(parent, os.fstat(parent), os.getuid(), 5))
-        fd = os.open("reader.json", flags | os.O_NONBLOCK, dir_fd=parent)
+        fd = os.open(name, flags | os.O_NONBLOCK, dir_fd=parent)
     finally:
         os.close(parent)
     with os.fdopen(fd, "rb") as stream:
         info = os.fstat(fd)
         require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1)
         require(private_access(fd, info, os.getuid(), 4))
-        return settings(stream.read(4097))
+        data = stream.read(4097)
+        require(0 < len(data) <= 4096)
+        return data
+
+
+def reader_credential():
+    return settings(service_credential("reader.json"))
 
 
 def main(args):

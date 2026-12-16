@@ -195,3 +195,38 @@ as a general per-message delivery metric. During rollback, drain the new
 poller and keep the bridge credential inaccessible to the prior gateway
 before restoring its consumer. Preserve the inbox, audit, consumed
 approvals and replay records.
+
+## Isolated relay startup
+
+Use the explicit `--isolated` option with the systemd reader settings above.
+The legacy invocation without this flag still expects environment tokens.
+Do not use that invocation in the private pilot. The following fragment
+describes credential names only. It is not a complete service unit.
+
+```ini
+[Service]
+LoadCredential=reader.json:/etc/andrea-pilot/reader.json
+LoadCredential=telegram-upstream:/etc/andrea-pilot/telegram-upstream
+LoadCredential=telegram-local:/etc/andrea-pilot/telegram-local
+ExecStart=/usr/bin/python3 -B /opt/andrea-relay/current/first-officer/text_gateway.py --isolated
+```
+
+Use a clean service environment and a root-owned package directory.
+Adjust the absolute executable path to the verified release. Source
+files must be individually protected. Use a dedicated non-root service
+identity and systemd credential mounts. Never point LoadCredential at
+a combined environment file or export real tokens through shell commands.
+Do not set TELEGRAM_BOT_TOKEN or ANDREA_TELEGRAM_LOCAL on the isolated
+relay, even to an empty value. It requires both credentials, accepts at
+most one trailing LF, and validates the pinned bot identity and distinct
+values before Telegram verification. Missing or conflicting inputs stop
+startup. No fallback to environment tokens occurs.
+
+Only the relay gets the upstream credential and reader.json. The isolated
+poller needs the separate local credential for its authenticated loopback
+adapter. Keep that adapter inaccessible to other identities and tools.
+The model worker gets none of the three. Verify the sealed audit chain,
+private state and trust paths before starting. Ensure the previous
+poller has drained and cannot restart before permitting live polling.
+On failure withdraw the new consumer before restoring the old one.
+Never replay a turn with uncertain delivery.

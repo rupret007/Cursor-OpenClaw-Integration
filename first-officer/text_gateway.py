@@ -11,6 +11,7 @@ from pathlib import Path
 import re
 import secrets
 import socket
+import stat
 import sys
 import time
 from contextlib import contextmanager, nullcontext
@@ -158,14 +159,42 @@ def activation_socket():
         raise
 
 
+def poll_permitted():
+    """Only the empty root-created permit is visible inside the relay."""
+    try:
+        directory = Path("/run/andrea-poll")
+        parent = directory.lstat()
+        marker = (directory / "permit").lstat()
+        return (stat.S_ISDIR(parent.st_mode) and parent.st_uid == 0
+                and stat.S_IMODE(parent.st_mode) == 0o711
+                and stat.S_ISREG(marker.st_mode) and marker.st_uid == 0
+                and stat.S_IMODE(marker.st_mode) == 0o600
+                and marker.st_size == 0 and marker.st_nlink == 1)
+    except OSError:
+        return False
+
+
 class PollFence:
     """A new poll acknowledges only an offset already observed by this relay."""
 
-    def __init__(self, first):
+    def __init__(self, first, permit=None):
         require(isinstance(first, str) and re.fullmatch(r"[1-9][0-9]{0,15}", first)
                 and int(first) < 2**53)
         self.next_offsets = {int(first)}
         self.lock = Lock()
+        self.permit = permit
+        self.draining = False
+        require(self.enabled())
+
+    def enabled(self):
+        if self.permit is not None and not self.permit():
+            self.draining = True
+        return not self.draining
+
+    def status(self, recent):
+        if self.enabled():
+            return dict(ready=True, polling=recent)
+        return dict(ready=False, polling=False, draining=True, pollInFlight=self.lock.locked())
 
     @contextmanager
     def enter(self, method, command, path, content_types, data):
@@ -181,6 +210,7 @@ class PollFence:
         fields = json.loads(data.decode("utf-8"), object_pairs_hook=unique_fields)
         require(isinstance(fields, dict))
         if method == "deletewebhook":
+            require(self.enabled())
             require(set(fields) <= {"drop_pending_updates"} and fields.get("drop_pending_updates", False) is False)
             yield None
             return
@@ -188,7 +218,7 @@ class PollFence:
         offset = fields.get("offset")
         require(type(offset) is int and self.lock.acquire(blocking=False))
         try:
-            require(offset in self.next_offsets)
+            require(self.enabled() and offset in self.next_offsets)
             # If the upstream times out it may already have accepted this
             # acknowledgement. Never regress to an earlier cursor.
             self.next_offsets = {offset}
@@ -251,7 +281,9 @@ class Request(BaseHTTPRequestHandler):
         if self.path == "/readyz" and self.command == "GET":
             last = self.server.gateway.last_poll
             recent = last is not None and time.monotonic() - last < 75
-            return 200, "application/json", json.dumps(dict(ready=True, polling=recent)).encode()
+            fence = getattr(self.server, "poll_fence", None)
+            status = fence.status(recent) if fence else dict(ready=True, polling=recent)
+            return 200, "application/json", json.dumps(status).encode()
         api, gateway = self.server.api, self.server.gateway
         path = self.path.partition("?")[0]
         prefix = "/file/bot" if path.startswith("/file/bot") else "/bot"
@@ -356,7 +388,7 @@ def main(args=()):
 
 
 def run(isolated, listener):
-    fence = PollFence(os.environ.get("PILOT_START_OFFSET")) if listener is not None else None
+    fence = PollFence(os.environ.get("PILOT_START_OFFSET"), poll_permitted) if listener is not None else None
     require(fence or "PILOT_START_OFFSET" not in os.environ)
     require(os.environ.get("ANDREA_BRIDGE_ENABLED") == "1")
     owner = int(os.environ["ANDREA_TEXT_OWNER"])

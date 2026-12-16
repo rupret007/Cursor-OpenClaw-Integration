@@ -41,6 +41,7 @@ RestrictNamespaces=yes
 RestrictSUIDSGID=yes
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 TemporaryFileSystem=/run:ro
+BindReadOnlyPaths=/run/andrea-cutover/poll:/run/andrea-poll
 BindReadOnlyPaths=/run/systemd/resolve/stub-resolv.conf
 IPAddressDeny=any
 IPAddressAllow=127.0.0.53/32

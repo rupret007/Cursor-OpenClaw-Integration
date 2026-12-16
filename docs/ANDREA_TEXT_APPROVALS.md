@@ -284,7 +284,12 @@ identity file as root mode 0600 with exactly three verified decimal
 values, ANDREA_TEXT_OWNER, ANDREA_TELEGRAM_BOT_ID and PILOT_START_OFFSET.
 No credentials belong in this file. The offset must equal one plus the
 last completed update from the verified, drained default account. Never
-guess or reuse an earlier cutover value. Create the ready marker last.
+guess or reuse an earlier cutover value. Under the cutover directory
+create a root-owned poll directory mode 0711 and an empty, regular
+root-owned poll/permit mode 0600 with one link. Create the ready marker last.
+The relay mounts only the poll subdirectory read-only. Bind the directory
+so removing the permit on the host is visible inside the service.
+Upgrade the unit and relay together. A missing permit prevents startup.
 This marker guards against accidental startup and cannot establish
 exclusive poller ownership by itself.
 
@@ -425,7 +430,17 @@ network. Never run the generated config on the host network.
    Require a recent poll and a fresh confirmed private receipt. Plugin
    discovery or getUpdates success alone cannot prove direct replies.
 
-For rollback, prevent new polls and drain dispatch before stopping the
+For rollback, remove /run/andrea-cutover/ready to block reactivation,
+then unlink /run/andrea-cutover/poll/permit without replacing its parent.
+This closes admission on the next check. A poll already admitted can
+still finish. Check relay /readyz inside the private network. Require
+ready=false, polling=false, draining=true and pollInFlight=false within
+90 seconds. Missing evidence or timeout requires reconciliation with both
+consumers fenced. Revocation latches until the relay exits. Never recreate
+the permit to resume a running relay. A drained poll can still have
+queued work. Check ingress, inbox and reply receipts independently.
+
+Drain dispatch before stopping the
 gateway. Verify the poller process has exited. Stop the relay socket
 and service, then the model socket after any request finishes. Preserve
 all databases, receipt evidence and the last accepted offset. Reconcile

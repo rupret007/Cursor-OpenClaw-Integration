@@ -522,3 +522,36 @@ policy, remove only the pilot inet andrea_private table before releasing
 the dedicated slices or restarting. If cleanup fails keep both consumers
 fenced. Never reuse rules referencing a removed cgroup. Reconcile receipts
 and the cursor before resuming a previous consumer.
+
+### Local Telegram credential setup
+
+Install andrea_provision_telegram.py alongside the matching andrea_handoff.py
+as root-owned, read-only code. Run only in a trusted operator terminal on
+the service host, with recording disabled. Never paste credentials in chat,
+a command, a config file, a log or a remote support session.
+
+Before setup, back up the original user unit and enablement metadata in
+protected storage. Confirm the old consumer has drained. Require an effective
+persistent /dev/null mask at the original user unit path and no listener on
+the old gateway port. Keep independent model and privileged account isolation
+in place. These checks cannot prove that all other privileged workloads are
+safe. Do not create either admission marker. Under the cutover supervisor
+run python3 -IB with this tool, --check and the source account name. It
+requires empty credential slots. It does not stop or mask a service.
+
+Only during attended cutover, repeat with --provision. At the hidden prompt
+the owner supplies the existing production bot credential. The tool refuses
+a mismatch with the drained source and creates a different local token with
+the same bot identity. It uses systemd-creds with the host key and separate
+credential names. This protects files at rest from ordinary accounts. It
+cannot protect against host administrators. On first use systemd may create
+a persistent host key. Keep that key on this host and preserve it for recovery.
+
+The tool refuses replacement and verifies both encrypted values before
+publishing them. A crash can leave a partial pair. On any error leave
+admission closed and check presence only. Never replace or remove an existing
+credential automatically. With both files present run the handoff helper
+with --verify under the same fences. Require success before seeding.
+If setup fails before the pilot has polled, preserve any staged files,
+verify no competing consumer, and restore the original unit and enablement
+from the protected backup. After polling use the full reconciliation process.

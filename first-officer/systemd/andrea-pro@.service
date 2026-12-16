@@ -1,0 +1,36 @@
+[Unit]
+Description=Andrea single Pro completion
+After=network-online.target
+
+[Service]
+Type=exec
+DynamicUser=yes
+User=andrea-pro-iso
+StateDirectory=andrea-pro-pilot
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/andrea-pro-pilot
+UMask=0077
+StandardInput=socket
+StandardOutput=null
+StandardError=null
+ExecStart=/usr/bin/env -i FO_LOCAL_NODE=bobserver HOME=/var/lib/andrea-pro-pilot OPENCLAW_STATE_DIR=/var/lib/andrea-pro-pilot/state3 OPENCLAW_CONFIG_PATH=/var/lib/andrea-pro-pilot/state3/openclaw.json OPENCLAW_NO_RESPAWN=1 PATH=/opt/andrea-read-7f46f979:/usr/bin:/bin /opt/andrea-read-7f46f979/node /opt/andrea-pro/first-officer/andrea-pro-worker.mjs
+Restart=no
+RuntimeMaxSec=65
+LimitCORE=0
+NoNewPrivileges=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ProtectProc=invisible
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+CapabilityBoundingSet=
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+TemporaryFileSystem=/run:ro
+BindReadOnlyPaths=/run/systemd/resolve/stub-resolv.conf
+IPAddressDeny=any
+IPAddressAllow=127.0.0.53/32

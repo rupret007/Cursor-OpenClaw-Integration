@@ -89,6 +89,11 @@ export function routeOwnerModel(event, config, routeFor) {
 
 export async function answerSimple(runtime, prompt, signal, config, history = []) {
   signal.throwIfAborted();
+  if (process.env.FO_ANDREA_PRO_SOCKET !== undefined) {
+    if (standalone || history.length) throw new Error('Isolated quick chat unavailable');
+    const { requestPro } = await import('./pro-socket.mjs');
+    return requestPro({ mode: 'quick', prompt }, signal);
+  }
   if (typeof runtime.llm?.complete !== 'function') throw new Error('Gateway completion API unavailable');
   if (standalone && !isLocalQuickChat(config)) throw new Error('The local Qwen model route is unavailable');
   const messages = history.flatMap(({ prompt, answer }) => [
@@ -116,12 +121,16 @@ export async function answerSimple(runtime, prompt, signal, config, history = []
 // Private text generation has no tool surface, provider selection, or conversation cache.
 export async function renderPrivateText(runtime, task, signal) {
   signal.throwIfAborted();
+  if (process.env.FO_ANDREA_PRO_SOCKET !== undefined) {
+    const { requestPro } = await import('./pro-socket.mjs');
+    return requestPro(task, signal);
+  }
   const { mode, instruction, history, previous } = task;
   if (!['summary', 'draft'].includes(mode) || !Array.isArray(history) || history.length > 30 ||
       typeof instruction !== 'string' || typeof previous !== 'string') throw new Error('Invalid text task');
-  const context = JSON.stringify({ instruction, previous, history: history.map(({ author, text, timestamp }) => {
+  const context = JSON.stringify({ instruction, previous, history: history.map(({ author, text, timestamp, fromMe }) => {
     if (![author, text, timestamp].every((entry) => typeof entry === 'string')) throw new Error('Invalid history');
-    return { author, text, timestamp };
+    return { author, text, timestamp, ...(typeof fromMe === 'boolean' ? { fromMe } : {}) };
   }) });
   if (Buffer.byteLength(context) > 64000) throw new Error('History exceeds private context budget');
   const result = await runtime.llm.complete({

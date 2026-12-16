@@ -1,5 +1,7 @@
 import { observeDirectReplies } from './direct-receipts.mjs';
 import { createHash, randomUUID } from 'node:crypto';
+import { constants } from 'node:fs';
+import fs from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { isIP } from 'node:net';
 import { join } from 'node:path';
@@ -29,6 +31,29 @@ async function telegramSend(api, owner, liveConfig, text, signal, buttons) {
   }
 }
 
+async function directToken(channel) {
+  if (process.env.FO_ANDREA_PRO_SOCKET === undefined) return channel.botToken;
+  const dir = process.env.CREDENTIALS_DIRECTORY;
+  if (process.env.FO_ANDREA_PRO_SOCKET !== '1' ||
+      channel.apiRoot !== 'http://127.0.0.1:38742' || channel.botToken !== undefined ||
+      !/^\/run\/credentials\/[A-Za-z0-9_.@-]+\.service$/.test(dir) ||
+      channel.tokenFile !== dir + '/telegram-local') throw new Error('Invalid relay configuration');
+  try {
+    const file = await fs.open(channel.tokenFile, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    try {
+      const info = await file.stat();
+      if (info.isFile() && info.nlink === 1 && info.size <= 256 && !(info.mode & 0o027) &&
+          (info.uid === 0 || (info.uid === process.getuid() && !(info.mode & 0o077)))) {
+        const token = (await file.readFile('utf8')).replace(/\n$/, '');
+        if (/^[1-9]\d{5,11}:[A-Za-z0-9_-]{40,}$/.test(token)) return token;
+      }
+    } finally { await file.close(); }
+  } catch {
+    // Never include the path or credential in transport errors.
+  }
+  throw new Error('Private relay credential unavailable');
+}
+
 async function telegramDirect(owner, liveConfig, method, fields, signal) {
   const channel = liveConfig(owner).channels.telegram;
   const root = new URL(channel.apiRoot ?? 'https://api.telegram.org');
@@ -37,11 +62,14 @@ async function telegramDirect(owner, liveConfig, method, fields, signal) {
     isIP(root.hostname) === 4 && root.hostname.startsWith('127.'));
   if ((!official && !loopback) || (process.env.FO_STANDBY_TELEGRAM === '1' && !loopback) ||
       root.username || root.password || root.search || root.hash ||
-      root.pathname !== '/' || channel.proxy || typeof channel.botToken !== 'string' ||
-      !/^\d{6,12}:[A-Za-z0-9_-]{30,}$/.test(channel.botToken)) {
+      root.pathname !== '/' || channel.proxy) {
     throw new Error('Direct Telegram transport is unavailable');
   }
-  const response = await fetch(new URL('/bot' + channel.botToken + '/' + method, root), {
+  const token = await directToken(channel);
+  if (typeof token !== 'string' || !/^\d{6,12}:[A-Za-z0-9_-]{30,}$/.test(token)) {
+    throw new Error('Direct Telegram transport is unavailable');
+  }
+  const response = await fetch(new URL('/bot' + token + '/' + method, root), {
     method: 'POST', redirect: 'error', signal,
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ ...fields, chat_id: owner }),

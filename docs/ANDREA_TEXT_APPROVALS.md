@@ -659,3 +659,39 @@ with no recording or forwarding. Never enter identifiers in shell commands.
    For any interruption, mismatch or existing partial state, keep both pilots
    off, preserve all files and use the documented legacy rollback. Never promote
    a one-sided configuration or overwrite an existing pair.
+
+### Linux peer setup and recovery after a hold
+
+Install andrea_attended.py beside the matching audit, pair, confirm, handoff
+and window modules in /opt/andrea-attended. Use a root-only directory and
+read-only code. Keep the pinned /opt/andrea-window/andrea_window.py installed
+for the unit owner. Provision a new root-owned endpoints file in the attended
+directory, mode 0600, with the approved local and remote private IPv4 addresses
+on separate lines. Independently verify device identity and effective ACLs.
+The helper checks local routing and pins. It cannot verify the remote screen.
+
+Run /usr/bin/python3 -IB /opt/andrea-attended/andrea_attended.py as root
+with one of these options in an unrecorded trusted operator terminal.
+
+- Before maintenance, --check checks the closed gates, worker and route.
+- After the hold and successful audit initialization, --peers installs the
+  pins in the pilot directory under the maintenance lock. Running it again
+  verifies the existing file without replacing it.
+- For a failed held window **before seeding or admitting any poll**, unload
+  the Mini pilot and verify the listener is absent. Leave the provider and
+  receipt service running. Confirm no cutover, polling or in-flight work has
+  occurred. Run --restore-before-poll WINDOW_ID with the original window ID.
+  Type OFFLINE only after independent verification. The command refuses
+  missing or ambiguous holds, active workers, an existing cutover directory
+  or poller state. Never remove these gates to force a restore.
+
+Recovery retires the hold first, moves any encrypted reader to a hidden
+window-specific sibling and restores the saved legacy unit through the
+existing owner helper. It retains the audit, pending keys, scope receipts
+and encrypted files. If interrupted, inspect the retiring record and resume
+with the same command and ID only if the same pre-poll conditions still hold.
+A completed record cannot be used twice. Do not reuse the retired credentials
+for a new window. Check legacy readiness, unique polling and fresh reply
+evidence separately. If seeding, admission or delivery may have happened,
+use supervised drain and offset reconciliation instead. Never rewind offsets
+or retry uncertain sends.

@@ -370,7 +370,7 @@ It does not stop services or prove exclusive poll ownership.
 2. Use --check-source for a non-mutating check even before the outage.
    The snapshot stage mounts only the source database and existing WAL
    and SHM sidecars read-only under its original owner, with no credentials.
-   A live snapshot is diagnostic only. For --verify and --seed the user
+   A live snapshot is diagnostic only. For verification and seeding the user
    manager must report the legacy gateway masked, inactive and PID zero,
    both pilot markers must be absent and the pilot services stopped.
    Confirm the effective mask survives reboot. Run --verify to repeat the
@@ -378,7 +378,8 @@ It does not stop services or prove exclusive poll ownership.
    with telegram-upstream and telegram-local but no source mount. The
    binding checks consistency, not the provenance of an untrusted database.
    Never log, persist or accept a caller-supplied packet.
-3. Run the wrapper with --seed once. It repeats verification, then gives
+3. Use the attended andrea_seed.py --prepare procedure below once.
+   It repeats verification, then gives
    the seeder only telegram-local and a new private state directory.
    The seeder initializes the schema through the pinned OpenClaw runtime.
    It authenticates the cursor, checks freshness, fences concurrent
@@ -695,3 +696,37 @@ for a new window. Check legacy readiness, unique polling and fresh reply
 evidence separately. If seeding, admission or delivery may have happened,
 use supervised drain and offset reconciliation instead. Never rewind offsets
 or retry uncertain sends.
+
+### Commit the first checkpoint
+
+Use the same reviewed versions of andrea_seed, andrea_handoff, andrea_attended,
+andrea_audit, andrea_window, andrea_confirm and andrea_pair together in a
+root-controlled directory. Pin its endpoints file as above. Do not invoke
+an older handoff script with --seed. That command bypasses the hold transition.
+
+Complete both receipt comparisons before starting the Mini read-only job.
+Keep the trusted fingerprints available on both operator consoles. Verify
+the approved and denied peer paths, replay and scope denial, isolation and
+rollback independently. Confirm no unprocessed legacy turn. Do not create
+the cutover directory or start the relay yet.
+
+Run sudo /usr/bin/python3 -IB /opt/andrea-seed/andrea_seed.py --prepare
+in the trusted Linux terminal. Compare both fingerprints again. Enter the
+independently verified owner ID twice without echo. Repetition catches
+typos only. The helper obtains the bot ID from the local credential in a
+separate offline service. A second transient service gets only the reader
+credential and verifies the signed read-only response, exact Contacts match
+and 1 to 30 ordered self-thread rows. No row or owner ID is printed.
+
+SEED commits the transition after fresh cursor verification. The helper
+holds the maintenance and provisioning locks. It renames hold-ID to
+seeding-ID and syncs the directory before the first seed write. On success,
+identity-ID in /var/lib/andrea-window contains only the owner, bot ID and
+next offset, mode 0600. The final record is seeded-ID. This step grants no
+poll permit. The launch procedure must require a unique completed record,
+revalidate the legacy mask and installed checkpoint, and publish the
+admission gates last.
+
+If hold-ID still exists and no polling state exists, the pre-poll recovery
+procedure applies. After seeding-ID or seeded-ID exists, preserve everything.
+Do not recreate a hold or rerun seeding. Use manual offset reconciliation.

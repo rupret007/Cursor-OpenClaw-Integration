@@ -49,7 +49,9 @@ def test_separate_service_credentials(monkeypatch):
     monkeypatch.setattr(handoff, "stage", stage)
     monkeypatch.setattr(handoff, "snapshot", lambda _: b"fixture")
     monkeypatch.setattr(handoff, "fenced", Mock())
-    handoff.transfer(123, True)
+    before = Mock()
+    handoff.transfer(123, True, before_seed=before)
+    before.assert_called_once_with()
     verify, seed = stage.call_args_list
     assert verify.args[0] == "--attest" and seed.args[0] == "--seed"
     assert handoff.credential("telegram-upstream") in verify.args[1]

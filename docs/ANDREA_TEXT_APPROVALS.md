@@ -96,6 +96,25 @@ On any failure leave the existing reader selected. Stop only approved pilot
 components, confirm the port is closed and recheck production health. Preserve
 all databases, nonce records, receipts and approvals. Never retry a send.
 
+### Linux operator probe with service credentials
+
+Prefer `first-officer/andrea_read_probe.py` for an isolated one-shot Linux
+service. Use the same two probe flags above. Never supply a key in argv,
+the environment, a unit definition or logs. After separate provisioning
+approval use systemd LoadCredential for a private `reader.json` containing
+only the five string fields `bind`, `peer`, `key`, `chat` and `contact`.
+Use the same addresses, raw self GUID and exact Contacts name as above.
+The probe fixes sending off and rejects inherited Andrea or BlueBubbles
+settings. It accepts a private service-owned credential or a root-owned
+credential with an exact named service UID ACL. Unexpected layouts fail closed.
+
+Keep the reviewed Python modules on a read-only path outside user homes.
+Use a separate DynamicUser, NoNewPrivileges, ProtectHome and a strict
+filesystem policy. Verify the gateway and model cannot gain administrator
+access before provisioning. A successful synthetic service run does not
+establish this. Keep the service disabled pending approval. On failure
+let the one-shot process exit and retain the original reader.
+
 ### Optional paired OpenClaw summary after operator acceptance
 
 This is a separate routing change requiring approval. Keep the approved Mac

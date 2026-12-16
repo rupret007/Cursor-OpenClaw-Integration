@@ -635,3 +635,27 @@ interfaces, tailnet access policy and a denied peer before pairing.
    Preserve both sides for separate recovery. No automatic retry,
    replacement, configuration publication, permanent listener or send
    is part of pairing. This operation does not prove live bridge health.
+
+### Confirm read scope before activation
+
+Use the same reviewed revision of andrea_confirm.py and andrea_pair.py in a
+root-controlled directory. Keep the Linux gateway fenced and the Mini pilot
+unloaded. Verify both pair receipts as above. Use independent trusted terminals
+with no recording or forwarding. Never enter identifiers in shell commands.
+
+1. On Linux run sudo /usr/bin/python3 -IB /opt/andrea-confirm/andrea_confirm.py --confirm.
+   Enter the canonical self handle locally with the country prefix or exact
+   email spelling. Pause at the Contacts prompt.
+2. On the Mini run sudo /usr/bin/python3 -IB /Library/AndreaPilot/andrea_confirm.py --confirm.
+   Complete the hidden Contacts name prompt on Linux within 75 seconds.
+   The Mini derives the single canonical direct thread from the owner configuration
+   and checks provider health. Contacts resolution still requires a live probe.
+3. Each side verifies the other's proof over fresh challenges, pairing receipt,
+   endpoints and scope before creating its local read configuration. Linux uses
+   host encryption. The Mini writes as the signer. Neither starts a service.
+4. Require success on both. Repeat both commands with --status replacing
+   --confirm. Compare all 64 scope fingerprint characters directly. Status checks
+   file metadata and a completion marker. It does not establish live health.
+   For any interruption, mismatch or existing partial state, keep both pilots
+   off, preserve all files and use the documented legacy rollback. Never promote
+   a one-sided configuration or overwrite an existing pair.

@@ -176,7 +176,8 @@ def test_forwarded_send_retires_card_without_approving_it(session):
     bridge.submit.assert_not_awaited()
 
 
-def test_isolated_self_summary(session, monkeypatch):
+@pytest.mark.parametrize("credential", [False, True])
+def test_isolated_self_summary(session, monkeypatch, credential):
     from text_bridge import TAILNET
     from text_gateway import build_turns
     gateway, sent, _ = session
@@ -190,6 +191,27 @@ def test_isolated_self_summary(session, monkeypatch):
                   dict(ANDREA_BRIDGE_CHATS="iMessage;+;other")):
         with pytest.raises(ValueError):
             build_turns(gateway.inbox, gateway.turns.approvals, {**env, **patch})
+    if credential:
+        from unittest.mock import Mock
+        config = {k: env.pop(k) for k in ("ANDREA_BRIDGE_BIND", "ANDREA_BRIDGE_PEER",
+                  "ANDREA_BRIDGE_KEY", "ANDREA_SELF_CONTACT", "ANDREA_BRIDGE_CHATS")}
+        config.update(ANDREA_BRIDGE_ENABLED="1", ANDREA_BRIDGE_SEND="0")
+        loader = Mock(return_value=config)
+        monkeypatch.setattr("andrea_read_probe.reader_credential", loader)
+        env.update(CREDENTIALS_DIRECTORY="/run/credentials/mock.service", ANDREA_READER_CREDENTIAL="1")
+        for key in ("ANDREA_READER_CREDENTIAL", "CREDENTIALS_DIRECTORY", "ANDREA_SELF_READ_ONLY",
+                    "ANDREA_BRIDGE_ENABLED", "ANDREA_BRIDGE_SEND", "ANDREA_TEXT_OWNER"):
+            with pytest.raises(ValueError):
+                build_turns(gateway.inbox, gateway.turns.approvals, {k:v for k,v in env.items() if k != key})
+        for key in ("ANDREA_BRIDGE_KEY", "ANDREA_TEXT_APPROVAL_KEY", "ANDREA_SELF_CONTACT",
+                    "ANDREA_BRIDGE_CHATS", "BLUEBUBBLES_PASSWORD", "ANDREA_BRIDGE_SEND"):
+            with pytest.raises(ValueError):
+                build_turns(gateway.inbox, gateway.turns.approvals, {**env, key: "1"})
+        loader.assert_not_called()
+        loader.side_effect = PermissionError
+        with pytest.raises(PermissionError):
+            build_turns(gateway.inbox, gateway.turns.approvals, env)
+        loader.side_effect = None
     turns = build_turns(gateway.inbox, gateway.turns.approvals, env)
     assert not hasattr(turns.bridge, "submit")
     rows = [dict(author="Me", text="Synthetic note", timestamp="2026-01-01T00:00:00Z",

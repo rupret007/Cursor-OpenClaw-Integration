@@ -386,3 +386,48 @@ inhibit. After polling starts, drain and reconcile fresh receipts and
 acknowledgements before rollback. This helper cannot rewind an existing
 store or perform reverse migration. Never resume an old snapshot or
 automatically replay an uncertain turn.
+
+### Isolated poller launch and recovery
+
+Use andrea-read-poller.service only under the cutover supervisor. It has
+no boot target and no automatic restart. The gateway starts with one
+allowlisted private owner, no groups, no tools, no execution approvals,
+no provider login and no fallback. The model service handles Pro requests
+separately. The gateway binds loopback in the relay socket's private
+network. Never run the generated config on the host network.
+
+1. Install the reviewed launcher under /opt/andrea-poller. Stage the
+   gateway overlay from this revision with the pinned baseline. Verify
+   the complete SHA256SUMS inventory against MANIFEST in andrea_poller.py.
+   Install it in the root-protected location in the service template.
+   Never edit a release in place. Update pins and test the full path on
+   any Node, OpenClaw or plugin change.
+2. Require the verified model socket and read-only relay preflight.
+   Check that andrea-poller has no permanent account members, including
+   primary group assignments. Only the transient gateway should receive
+   this supplementary group. Never add the interactive account.
+3. Stop and fence the prior consumer. Complete the cursor transfer under
+   the poller's identity before starting the unit. Use StateDirectory
+   andrea-poller with mode 0700. Set OPENCLAW_STATE_DIR for the seeder
+   to /var/lib/private/andrea-poller/state. Verify the state owner after
+   systemd applies its private directory mapping. Preserve the directory
+   on restart. A stale, mismatched or undrained store requires inspection.
+4. Supply the local encrypted credential to the poller and relay. Both
+   OpenClaw tokenFile and First Officer direct requests must resolve the
+   same telegram-local file. In pilot mode the latter refuse inline
+   tokens, alternate files or other destinations. Verify the startup
+   credential directory contains only that file. The upstream credential
+   and reader remain with the relay. The launcher passes a clean process
+   environment and writes only a temporary config under PrivateTmp.
+5. Start the socket before the gateway. Check the poller namespace has
+   only loopback and the host cannot reach either listener. Port 39743
+   provides gateway readiness, 38742 provides relay polling status.
+   Require a recent poll and a fresh confirmed private receipt. Plugin
+   discovery or getUpdates success alone cannot prove direct replies.
+
+For rollback, prevent new polls and drain dispatch before stopping the
+gateway. Verify the poller process has exited. Stop the relay socket
+and service, then the model socket after any request finishes. Preserve
+all databases, receipt evidence and the last accepted offset. Reconcile
+pending or uncertain work before resuming a single prior consumer. Never
+replay an ambiguous message or revert to a stale state directory.

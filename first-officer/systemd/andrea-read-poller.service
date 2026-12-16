@@ -1,0 +1,44 @@
+[Unit]
+Description=Andrea isolated read-only Telegram gateway
+AssertPathExists=/run/andrea-cutover/ready
+BindsTo=andrea-read-relay.socket andrea-pro.socket
+After=andrea-read-relay.socket andrea-pro.socket
+JoinsNamespaceOf=andrea-read-relay.socket
+
+[Service]
+Type=exec
+DynamicUser=yes
+User=andrea-read-poller
+SupplementaryGroups=andrea-poller
+StateDirectory=andrea-poller
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/andrea-poller
+UMask=0077
+Environment=HOME=/nonexistent
+EnvironmentFile=/run/andrea-cutover/identity
+LoadCredentialEncrypted=telegram-local:/etc/credstore.encrypted/andrea-telegram-local
+ExecStart=/usr/bin/python3 -IB -c "import sys; sys.path.insert(0, '/opt/andrea-relay/first-officer'); sys.path.insert(0, '/opt/andrea-poller'); import andrea_poller; andrea_poller.main()"
+StandardOutput=null
+StandardError=null
+Restart=no
+TimeoutStopSec=90
+LimitCORE=0
+NoNewPrivileges=yes
+PrivateDevices=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+ProtectHome=yes
+ProtectSystem=strict
+ProtectProc=invisible
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+CapabilityBoundingSet=
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+TemporaryFileSystem=/run:ro
+BindReadOnlyPaths=/run/andrea-model
+BindReadOnlyPaths=/opt/andrea-gateway-10577328/first-officer-105773282257c02c960751d090c5d1a3bf7bdd84f71d6cd1fc38a8f4d0862cb1:/opt/andrea-first-officer
+IPAddressDeny=any
+IPAddressAllow=localhost

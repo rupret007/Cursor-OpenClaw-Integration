@@ -693,3 +693,50 @@ test('private relay requires loopback and returns only prose for a single challe
   assert.deepEqual(await privateTextTurn(api, '7', cfg, ctx, call), { handled: true });
   assert.deepEqual(calls, [{ fo_message_id: 712 }, { fo_message_id: 712, challenge, prose: 'Hi!' }]);
 });
+
+test('isolated private replies use only the local service credential and the pinned relay', async t => {
+  const { privateTextTurn } = await import('../../first-officer/segment1/register.mjs');
+  const { default: fs } = await import('node:fs/promises');
+  const { randomBytes } = await import('node:crypto');
+  const directory = '/run/credentials/fixture.service';
+  const file = directory + '/telegram-local';
+  const token = '123456:' + randomBytes(32).toString('hex');
+  const root = 'http://127.0.0.1:38742';
+  const previous = [process.env.FO_ANDREA_PRO_SOCKET, process.env.CREDENTIALS_DIRECTORY];
+  process.env.FO_ANDREA_PRO_SOCKET = '1';
+  process.env.CREDENTIALS_DIRECTORY = directory;
+  t.after(() => {
+    for (const [index, name] of ['FO_ANDREA_PRO_SOCKET', 'CREDENTIALS_DIRECTORY'].entries()) {
+      if (previous[index] === undefined) delete process.env[name];
+      else process.env[name] = previous[index];
+    }
+  });
+  let reads = 0, calls = 0, closes = 0, mode = 0o440;
+  t.mock.method(fs, 'open', async path => {
+    assert.equal(path, file);
+    return {
+      stat: async () => ({ isFile: () => true, nlink: 1, mode, uid: 0, size: token.length }),
+      readFile: async () => { reads++; return token; },
+      close: async () => { closes++; },
+    };
+  });
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.ok(url.href === root + '/bot' + token + '/foPrivateText');
+    assert.equal(options.redirect, 'error');
+    assert.deepEqual(JSON.parse(options.body), { fo_message_id: 102, chat_id: '7' });
+    calls++;
+    return { ok: true, json: async () => ({ ok: true, result: { handled: true } }) };
+  });
+  const send = overrides => privateTextTurn({}, '7', () => ({ channels: { telegram: {
+    apiRoot: root, tokenFile: file, ...overrides,
+  } } }), { messageId: '102' });
+  for (const bad of [{ apiRoot: 'https://api.telegram.org' }, { tokenFile: directory + '/telegram-upstream' },
+    { tokenFile: '/tmp/telegram-local' }, { botToken: token }, { proxy: 'other' }]) {
+    await assert.rejects(send(bad));
+  }
+  assert.equal(closes, 0);
+  assert.deepEqual(await send({}), { handled: true });
+  mode = 0o444;
+  await assert.rejects(send({}));
+  assert.deepEqual([reads, calls, closes], [1, 1, 2]);
+});

@@ -233,20 +233,24 @@ Never replay a turn with uncertain delivery.
 
 ### Private socket activation on Linux
 
-Run the relay directly with Python and the arguments `--isolated --socket`.
-Use a matching systemd socket unit with the following settings, replacing
-the namespace path with the pinned, administrator-owned poller namespace.
+Run the relay with Python and the arguments `--isolated --socket`.
+The static andrea-read-relay.socket and andrea-read-relay.service
+templates in first-officer/systemd keep polling on a private loopback.
+They have no automatic boot target. Supply these settings to the
+poller unit so it joins the socket's network before opening a connection.
 
 ```ini
-[Socket]
-Accept=no
-ListenStream=127.0.0.1:38742
-FileDescriptorName=andrea-private
-NetworkNamespacePath=/run/netns/andrea-poller
+[Unit]
+BindsTo=andrea-read-relay.socket
+After=andrea-read-relay.socket
+JoinsNamespaceOf=andrea-read-relay.socket
+
+[Service]
+PrivateNetwork=yes
 ```
 
-Start the namespace first. Pin the same namespace for the poller and
-socket, and recreate both if the namespace changes. Keep the unprivileged
+Start the socket first and recreate both if the namespace changes.
+Keep the unprivileged
 relay in the host network with restricted Telegram and Tailscale egress.
 The relay requires exactly one named listening TCP descriptor on fd 3.
 Linux network cookies detect accidental use of the relay's own network.
@@ -259,6 +263,40 @@ For rollback first stop admitting polls, drain outstanding work and record
 the last confirmed offset. Stop the socket and service together to prevent
 reactivation. Check both are inactive before restoring the previous poller.
 Reconcile interrupted requests against durable receipts before continuing.
+
+#### Preflight for the static relay
+
+Keep the socket stopped until the previous consumer is fenced. The
+supervisor must hold the exclusive cutover lock through startup and
+rollback. It must verify hashes and ownership of /opt/andrea-relay and
+the installed Python modules. Initialize the empty private audit state
+under the relay UID and independently install its root-owned seal at
+/etc/andrea-pilot/anchor. Preserve all existing state across restarts.
+Supply the three encrypted service credentials named in the unit.
+Encryption must bind to the credential names used by LoadCredentialEncrypted.
+Require an authenticated, read-only self-thread health check first.
+Allow egress to the approved Telegram destinations and Mini through a
+protected local drop-in and restrict ports separately. The default only
+permits the stub resolver. Do not grant the relay a model credential.
+
+Use a new root-owned mode 0700 directory /run/andrea-cutover. Write its
+identity file as root mode 0600 with exactly three verified decimal
+values, ANDREA_TEXT_OWNER, ANDREA_TELEGRAM_BOT_ID and PILOT_START_OFFSET.
+No credentials belong in this file. The offset must equal one plus the
+last completed update from the verified, drained default account. Never
+guess or reuse an earlier cutover value. Create the ready marker last.
+This marker guards against accidental startup and cannot establish
+exclusive poller ownership by itself.
+
+The activated relay refuses startup without that offset. It rejects
+unverified jumps, overlapping polls, duplicate JSON fields, webhook
+replacement, logout and queue purges before forwarding. It allows a
+repeat of the current offset after transport uncertainty. Later offsets
+must follow an update observed in a successfully ingested batch. A
+polling acknowledgement alone does not prove delivery. Check both
+the gateway and the fresh receipt before accepting the cutover.
+Remove the ephemeral gate on shutdown. After a failed relay, drain the
+poller, reconcile receipts and derive a fresh offset before restarting.
 
 ### Optional isolated Pro worker for the read pilot
 

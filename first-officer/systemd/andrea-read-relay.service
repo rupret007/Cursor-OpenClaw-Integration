@@ -1,0 +1,46 @@
+[Unit]
+Description=Andrea private Telegram relay with self-thread reads only
+AssertPathExists=/run/andrea-cutover/ready
+BindsTo=andrea-read-relay.socket
+After=andrea-read-relay.socket
+
+[Service]
+Type=exec
+DynamicUser=yes
+User=andrea-read-relay
+StateDirectory=andrea-relay
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/andrea-relay
+UMask=0077
+Environment=HOME=/nonexistent
+Environment=ANDREA_READER_CREDENTIAL=1 ANDREA_SELF_READ_ONLY=1 ANDREA_BRIDGE_ENABLED=1 ANDREA_BRIDGE_SEND=0
+Environment=ANDREA_TEXT_STATE=/var/lib/private/andrea-relay/state
+Environment=ANDREA_AUDIT_ROOT=/var/lib/private/andrea-relay/records/audit
+Environment=FO_AUDIT_TRUST_BASE=/var/lib/private/andrea-relay/trust
+Environment=FO_PRODUCTION_AUDIT_ANCHOR=/etc/andrea-pilot/anchor
+EnvironmentFile=/run/andrea-cutover/identity
+LoadCredentialEncrypted=telegram-local:/etc/credstore.encrypted/andrea-telegram-local
+LoadCredentialEncrypted=telegram-upstream:/etc/credstore.encrypted/andrea-telegram-upstream
+LoadCredentialEncrypted=reader.json:/etc/credstore.encrypted/andrea-reader
+ExecStart=/usr/bin/python3 -IB -c "import sys; sys.path.insert(0, '/opt/andrea-relay/first-officer'); import text_gateway; text_gateway.main(['--isolated','--socket'])"
+StandardOutput=null
+StandardError=null
+Restart=no
+LimitCORE=0
+NoNewPrivileges=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ProtectProc=invisible
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+CapabilityBoundingSet=
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+TemporaryFileSystem=/run:ro
+BindReadOnlyPaths=/run/systemd/resolve/stub-resolv.conf
+IPAddressDeny=any
+IPAddressAllow=127.0.0.53/32

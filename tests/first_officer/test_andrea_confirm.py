@@ -110,6 +110,14 @@ def test_status_rejects_incomplete_or_replaced_files(tmp_path):
         check()
 
 
+def test_readback_before_acknowledgment(tmp_path, monkeypatch):
+    confirm.publish_verified(tmp_path/"ok", b"original", 0o400)
+    real = confirm.write_once
+    monkeypatch.setattr(confirm, "write_once", lambda path, data, mode: real(path, b"modified", mode))
+    with pytest.raises(ValueError):
+        confirm.publish_verified(tmp_path/"bad", b"original", 0o600)
+
+
 def test_no_secret_in_command(monkeypatch):
     payload = secrets.token_bytes(48)
     run = Mock(side_effect=[Mock(stdout=b"encrypted"), Mock(stdout=payload)])

@@ -114,6 +114,17 @@ def write_once(dest, payload, mode):
         os.close(fd)
 
 
+def publish_verified(dest, payload, mode):
+    write_once(dest, payload, mode)
+    fd = os.open(dest, os.O_NOFOLLOW | os.O_NONBLOCK | os.O_RDONLY)
+    with os.fdopen(fd, "rb") as stream:
+        info = os.fstat(fd)
+        require(stat.S_ISREG(info.st_mode) and info.st_uid == os.geteuid()
+                and info.st_nlink == 1 and stat.S_IMODE(info.st_mode) == mode
+                and info.st_size == len(payload))
+        require(hmac.compare_digest(stream.read(len(payload) + 1), payload))
+
+
 def encrypted(data):
     def operation(mode, blob):
         args = ["/usr/bin/systemd-creds", mode, "--name=reader.json"]
@@ -208,11 +219,11 @@ def main(args):
         data = config(role, local, peer, key, chat, contact)
         def publish():
             if role == "bob":
-                write_once(dest, encrypted(data), 0o400)
+                publish_verified(dest, encrypted(data), 0o400)
             else:
-                write_once(dest, data, 0o600)
+                publish_verified(dest, data, 0o600)
         proof = handshake(role, conn, key, receipt, chat, local, peer, publish)
-        write_once(marker, proof + b"\n", 0o600)
+        publish_verified(marker, proof + b"\n", 0o600)
     print("Read-only configuration confirmed. No service started.")
 
 

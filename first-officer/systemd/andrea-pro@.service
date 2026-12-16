@@ -2,7 +2,11 @@
 Description=Andrea single Pro completion
 After=network-online.target
 
+BindsTo=andrea-egress.service
+After=andrea-egress.service
+
 [Service]
+Slice=andreamodel.slice
 Type=exec
 DynamicUser=yes
 User=andrea-pro-iso

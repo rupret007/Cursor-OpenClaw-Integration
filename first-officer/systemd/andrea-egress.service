@@ -1,0 +1,35 @@
+[Unit]
+Description=Andrea private endpoint address refresh
+AssertPathExists=/run/andrea-cutover/ready
+AssertPathExists=/run/andrea-cutover/poll/permit
+BindsTo=andreamodel.slice andrearelay.slice
+After=andreamodel.slice andrearelay.slice network-online.target
+OnFailure=andrea-revoke.service
+OnSuccess=andrea-revoke.service
+
+[Service]
+Type=notify
+NotifyAccess=main
+ExecStart=/usr/bin/python3 -IB /opt/andrea-egress/andrea_egress.py --serve
+ExecStopPost=/usr/bin/python3 -IB /opt/andrea-egress/andrea_egress.py --clear-grants
+TimeoutStartSec=45
+TimeoutStopSec=12
+WatchdogSec=45
+Restart=no
+StandardOutput=null
+StandardError=null
+LimitCORE=0
+NoNewPrivileges=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+CapabilityBoundingSet=CAP_NET_ADMIN
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+IPAddressDeny=any
+IPAddressAllow=127.0.0.53/32

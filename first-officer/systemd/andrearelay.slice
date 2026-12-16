@@ -1,0 +1,5 @@
+[Unit]
+Description=Andrea dedicated relay network boundary
+
+[Slice]
+IPAddressDeny=any

@@ -44,8 +44,12 @@ def private_access(fd, info, uid, perm):
 
 
 def service_config():
-    require(sys.platform == "linux" and os.getuid() == os.geteuid() != 0)
     require(not any(k.startswith(("ANDREA_", "BLUEBUBBLES_")) for k in os.environ))
+    return reader_credential()
+
+
+def reader_credential():
+    require(sys.platform == "linux" and os.getuid() == os.geteuid() != 0)
     directory = os.environ["CREDENTIALS_DIRECTORY"]
     require(re.fullmatch(r"/run/credentials/[a-zA-Z0-9_.@-]+\.service", directory))
     flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC

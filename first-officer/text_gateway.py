@@ -15,7 +15,7 @@ from threading import Lock, Thread
 
 from standby import private_directory
 from standby_telegram import BotAPI, TelegramInbox, positive_id
-from text_approvals import TextApprovals, cycle
+from text_approvals import TTL, TextApprovals, cycle
 from text_bridge import ReadBridge, TextBridge, require
 from text_turns import SelfSummaryTurns, TextTurns
 
@@ -41,6 +41,14 @@ class Gateway:
         require(str(fields.get("chat_id")) == str(self.inbox.owner) and positive_id(mid))
         with self.lock:
             if fields.keys() == {"chat_id", "fo_message_id"}:
+                if isinstance(self.turns, SelfSummaryTurns):
+                    # Verify the target before retiring anything in the queue.
+                    # A handled turn suppresses fallback text, not a delivery receipt.
+                    with self.inbox.database() as db:
+                        row = db.execute("SELECT outcome FROM inbox WHERE message_id=?", (mid,)).fetchone()
+                    require(row is not None)
+                    if row[0] is not None or (self.pending and self.pending[0] == mid):
+                        return {"handled": True}
                 require(self.pending is None)
                 # An older abandoned turn cannot be revived by a later poll.
                 while (head := self.inbox.next()) and head["message_id"] < mid:
@@ -48,6 +56,14 @@ class Gateway:
                     self.turns.current = self.turns.prepared = self.turns.choices = None
                     self.inbox.complete(head["message_id"], "unconfirmed")
                 require(head and head["message_id"] == mid)
+                if isinstance(self.turns, SelfSummaryTurns):
+                    # A crash can leave a consumed turn without a reply receipt.
+                    approvals = self.turns.approvals
+                    with approvals.transaction() as db:
+                        watermark = db.execute("SELECT watermark FROM inbox").fetchone()[0]
+                    if mid <= watermark or not 0 <= int(approvals.clock()) - head["date"] < TTL:
+                        self.inbox.complete(mid, "unconfirmed")
+                        return {"handled": True}
                 output, prose = Future(), Future()
                 challenge = secrets.token_hex(16)
                 self.pending = (mid, challenge, output, prose)
@@ -177,6 +193,21 @@ class Request(BaseHTTPRequestHandler):
 def build_turns(inbox, approvals, env):
     mode = env.get("ANDREA_SELF_READ_ONLY", "0")
     require(mode in ("0", "1"))
+    if "CREDENTIALS_DIRECTORY" in env or "ANDREA_READER_CREDENTIAL" in env:
+        from andrea_read_probe import reader_credential
+        require(env.get("ANDREA_READER_CREDENTIAL") == "1" and mode == "1"
+                and env.get("ANDREA_BRIDGE_ENABLED") == "1"
+                and env.get("ANDREA_BRIDGE_SEND") == "0"
+                and str(inbox.owner) == env.get("ANDREA_TEXT_OWNER")
+                and env.get("CREDENTIALS_DIRECTORY"))
+        allowed = {"ANDREA_READER_CREDENTIAL", "ANDREA_SELF_READ_ONLY",
+                   "ANDREA_BRIDGE_ENABLED", "ANDREA_BRIDGE_SEND", "ANDREA_TEXT_OWNER",
+                   "ANDREA_TELEGRAM_BOT_ID", "ANDREA_TEXT_STATE", "ANDREA_AUDIT_ROOT",
+                   "ANDREA_TELEGRAM_LOCAL"}
+        require(all(k in allowed or not k.startswith(("ANDREA_", "BLUEBUBBLES_")) for k in env))
+        bridge = ReadBridge(reader_credential())
+        bridge.owner = inbox.owner
+        return SelfSummaryTurns(inbox, approvals, bridge)
     if mode == "1":
         # The local pairing identifies the inbox. Never pass it to the read client.
         require(str(inbox.owner) == env.get("ANDREA_TEXT_OWNER")
@@ -200,10 +231,10 @@ def main():
     # anchor before any Bot API operation or inbound listener.
     require(cycle.production_anchor_targets())
     cycle.verify(audit)
-    api = BotAPI(os.environ["TELEGRAM_BOT_TOKEN"], bot)
-    api.verify()
     inbox = TelegramInbox(state, owner, bot)
     turns = build_turns(inbox, TextApprovals(state, owner, audit), os.environ)
+    api = BotAPI(os.environ["TELEGRAM_BOT_TOKEN"], bot)
+    api.verify()
     with Loopback(api, Gateway(turns, api), os.environ["ANDREA_TELEGRAM_LOCAL"]) as server:
         server.serve_forever()
 

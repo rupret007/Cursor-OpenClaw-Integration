@@ -134,3 +134,22 @@ unrelated requests still route normally. On failure revert the paired
 OpenClaw routing and service definitions together per the release plan.
 Keep the replay and audit stores intact. Never fall back to general write
 mode to troubleshoot a read failure.
+
+### Systemd credential mode for the summary relay
+
+Use a dedicated unprivileged relay service separate from the model and
+poller. Give only the relay the same reader.json credential format and
+permissions as the offline probe. Set ANDREA_READER_CREDENTIAL=1,
+ANDREA_SELF_READ_ONLY=1, ANDREA_BRIDGE_ENABLED=1 and ANDREA_BRIDGE_SEND=0.
+Keep the paired owner, bot ID, state, audit root and local endpoint settings.
+Omit all other ANDREA_ and BLUEBUBBLES_ variables, including empty ones.
+The key, contact, chat and addresses come only from the service credential.
+Never pass the credential directory or its contents to OpenClaw.
+
+Either the opt-in flag or systemd's CREDENTIALS_DIRECTORY selects this
+strict path. Both must be present. Existing services with unrelated systemd
+credentials must be reviewed before upgrade. Invalid settings or credential
+access failures stop initialization before Telegram verification. No write
+client is constructed. This change covers the bridge credential only.
+Telegram authentication, host isolation, audit sealing and authorization
+for a live reply remain separate deployment requirements.

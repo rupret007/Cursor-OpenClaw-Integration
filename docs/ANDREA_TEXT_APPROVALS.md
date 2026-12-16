@@ -591,3 +591,47 @@ only with an independent recovery path. The helper refuses automatic
 restoration when pilot state or activation markers exist. Preserve all state
 and reconcile manually after any possible poll. Never delete the evidence to
 force a restore.
+
+### Audit bootstrap and attended endpoint pairing
+
+Run the installed helpers with python3 -IB in private, unrecorded terminals.
+Use an independent trusted console on each host. Do not run production
+pairing through the migration SSH session, a bot, a model tool or a relay
+sharing the model account. Keep the Mini provider and receipt service on.
+Verify signed software inventory, the peer device identities, exact local
+interfaces, tailnet access policy and a denied peer before pairing.
+
+1. Before maintenance use andrea_audit.py --check to verify absence of
+   production state for a first installation. The separate --rehearse
+   path creates synthetic state under a unique name. Do not reset a real
+   chain for a retry. Install the Linux tools and matching andrea_handoff.py
+   together as root-owned, read-only files. Install andrea_pair.py on the
+   Mini independently, also root-owned and read-only. On each endpoint
+   --check verifies worker and runtime pins without creating a key.
+2. After the verified hold, run andrea_audit.py --initialize once on
+   Linux. It takes the window lock, checks the legacy mask and bot binding,
+   creates the empty service state offline, records a dry run, exports
+   the initial seal and verifies it in a second isolated invocation.
+   Protect /etc/andrea-pilot/anchor and the private service state together.
+   Run --verify under the same fences to check an existing installation.
+   If installation stops partway, preserve the files and investigate.
+3. The root-owned peers file in /etc/andrea-pilot on Linux or
+   /Library/AndreaPilot on the Mini must contain exactly two ASCII lines,
+   the local and remote verified Tailscale IPv4 addresses in that order.
+   Use a new regular file, mode 0600, no links. Never use a public route.
+   The separate cutover network file still requires the Mini address only.
+4. At the Mini console launch andrea_pair.py --pair, then launch the
+   same command on Linux within 75 seconds. The temporary Mini listener
+   binds its private address and tunnel interface on port 38741. It
+   accepts one peer and closes the listening socket. The signer and Linux
+   worker generate independent ephemeral key material under restricted UIDs.
+   Compare every group of the public transcript fingerprint directly on
+   the two screens. Only for an exact match enter MATCH on both within
+   the worker deadline. Abort on any difference. No keys are displayed.
+5. Require successful exit on both hosts. On each run --receipt and
+   compare the completed fingerprints again. Never accept just one local
+   receipt. A crash can leave one or both pending files. Do not turn a
+   pending key into an active credential after an incomplete exchange.
+   Preserve both sides for separate recovery. No automatic retry,
+   replacement, configuration publication, permanent listener or send
+   is part of pairing. This operation does not prove live bridge health.

@@ -13,7 +13,7 @@ import secrets
 import socket
 import sys
 import time
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 from threading import Lock, Thread
 
 from standby import private_directory
@@ -158,6 +158,57 @@ def activation_socket():
         raise
 
 
+class PollFence:
+    """A new poll acknowledges only an offset already observed by this relay."""
+
+    def __init__(self, first):
+        require(isinstance(first, str) and re.fullmatch(r"[1-9][0-9]{0,15}", first)
+                and int(first) < 2**53)
+        self.next_offsets = {int(first)}
+        self.lock = Lock()
+
+    @contextmanager
+    def enter(self, method, command, path, content_types, data):
+        method = method.lower()
+        require(method not in ("setwebhook", "logout", "close"))
+        if method not in ("getupdates", "deletewebhook"):
+            yield None
+            return
+        require(command == "POST" and "?" not in path and len(data) <= 16384
+                and len(content_types) == 1
+                and content_types[0].partition(";")[0].strip().lower() == "application/json")
+        from andrea_read_probe import unique_fields
+        fields = json.loads(data.decode("utf-8"), object_pairs_hook=unique_fields)
+        require(isinstance(fields, dict))
+        if method == "deletewebhook":
+            require(set(fields) <= {"drop_pending_updates"} and fields.get("drop_pending_updates", False) is False)
+            yield None
+            return
+        require(set(fields) <= {"offset", "timeout", "limit", "allowed_updates"})
+        offset = fields.get("offset")
+        require(type(offset) is int and self.lock.acquire(blocking=False))
+        try:
+            require(offset in self.next_offsets)
+            # If the upstream times out it may already have accepted this
+            # acknowledgement. Never regress to an earlier cursor.
+            self.next_offsets = {offset}
+            yield offset
+        finally:
+            self.lock.release()
+
+    def observe(self, offset, updates, gateway):
+        require(isinstance(updates, list) and len(updates) <= 100)
+        previous = offset - 1
+        confirmed = set()
+        for update in updates:
+            current = update.get("update_id") if isinstance(update, dict) else None
+            require(type(current) is int and previous < current < 2**53 - 1)
+            confirmed.add(current + 1)
+            previous = current
+        gateway.observe(updates)
+        self.next_offsets.update(confirmed)
+
+
 class Loopback(ThreadingHTTPServer):
     daemon_threads = True
 
@@ -220,6 +271,13 @@ class Request(BaseHTTPRequestHandler):
             require(self.command == "GET" and re.fullmatch(r"[A-Za-z0-9_./-]+", method) and ".." not in method)
         else:
             require(re.fullmatch("[A-Za-z]{1,80}", method))
+        fence = getattr(self.server, "poll_fence", None) if prefix == "/bot" else None
+        guard = (fence.enter(method, self.command, self.path, self.headers.get_all("Content-Type", []), data)
+                 if fence else nullcontext())
+        with guard as offset:
+            return self.forward(api, gateway, prefix, token_path, method, data, fence, offset)
+
+    def forward(self, api, gateway, prefix, token_path, method, data, fence, offset):
         # No upstream hostname or authentication material is supplied by a model.
         conn = http.client.HTTPSConnection("api.telegram.org", 443, context=api.tls, timeout=65)
         try:
@@ -229,10 +287,14 @@ class Request(BaseHTTPRequestHandler):
             resp = conn.getresponse()
             raw = resp.read(20_000_001)
             require(len(raw) <= 20_000_000 and not 300 <= resp.status < 400)
-            if method.lower() == "getupdates" and resp.status == 200:
-                packet = json.loads(raw)
+            if prefix == "/bot" and method.lower() == "getupdates" and resp.status == 200:
+                from andrea_read_probe import unique_fields
+                packet = json.loads(raw, object_pairs_hook=unique_fields)
                 require(packet.get("ok") is True)
-                gateway.observe(packet["result"])
+                if fence:
+                    fence.observe(offset, packet["result"], gateway)
+                else:
+                    gateway.observe(packet["result"])
             return resp.status, resp.getheader("Content-Type", "application/json"), raw
         finally:
             conn.close()
@@ -294,6 +356,8 @@ def main(args=()):
 
 
 def run(isolated, listener):
+    fence = PollFence(os.environ.get("PILOT_START_OFFSET")) if listener is not None else None
+    require(fence or "PILOT_START_OFFSET" not in os.environ)
     require(os.environ.get("ANDREA_BRIDGE_ENABLED") == "1")
     owner = int(os.environ["ANDREA_TEXT_OWNER"])
     bot = int(os.environ["ANDREA_TELEGRAM_BOT_ID"])
@@ -313,6 +377,7 @@ def run(isolated, listener):
     api = BotAPI(upstream, bot)
     api.verify()
     with Loopback(api, Gateway(turns, api), local, listener) as server:
+        server.poll_fence = fence
         server.serve_forever()
 
 

@@ -1,0 +1,11 @@
+[Unit]
+Description=Andrea polling adapter in the private poller network
+AssertPathExists=/run/andrea-cutover/ready
+
+[Socket]
+Accept=no
+ListenStream=127.0.0.1:38742
+FileDescriptorName=andrea-private
+PrivateNetwork=yes
+IPAddressDeny=any
+IPAddressAllow=localhost

@@ -26,16 +26,7 @@ if not re.fullmatch(rb"[1-9][0-9]{5,11}:[A-Za-z0-9_-]{30,}", token):
     sys.exit(1)
 sys.stdout.buffer.write(token.split(b":", 1)[0])
 """
-READ = IMPORT + """
-import asyncio
-config = probe.service_config()
-if sys.stdin.read(64).splitlines() != [config["ANDREA_BRIDGE_BIND"],config["ANDREA_BRIDGE_PEER"]]:
-    sys.exit(1)
-rows = asyncio.run(probe.ReadBridge(config).self_history())
-if not 1 <= len(rows) <= 30:
-    sys.exit(1)
-print("verified")
-"""
+READ = IMPORT + Path(__file__).with_name("andrea_read_accept.py").read_text(encoding="utf-8")
 
 
 def isolated(peer=None):
@@ -106,7 +97,7 @@ def prepare():
         owner = getpass.getpass("Verified Telegram owner numeric ID (hidden): ")
         require(owner == getpass.getpass("Repeat owner ID (hidden): "))
         validate_ids(owner, bot)
-        print("Checking read-only health and exact self-thread history. No content will be displayed.")
+        print("Checking health, replay and scope denial, and self-thread history. No content displayed.")
         isolated(peers)
         target = root / ("identity-"+tag)
         require(not os.path.lexists(target))

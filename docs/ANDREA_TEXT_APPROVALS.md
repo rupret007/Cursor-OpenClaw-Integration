@@ -699,7 +699,8 @@ or retry uncertain sends.
 
 ### Commit the first checkpoint
 
-Use the same reviewed versions of andrea_seed, andrea_handoff, andrea_attended,
+Use the same reviewed versions of andrea_seed, andrea_read_accept,
+andrea_handoff, andrea_attended,
 andrea_audit, andrea_window, andrea_confirm and andrea_pair together in a
 root-controlled directory. Pin its endpoints file as above. Do not invoke
 an older handoff script with --seed. That command bypasses the hold transition.
@@ -715,8 +716,15 @@ in the trusted Linux terminal. Compare both fingerprints again. Enter the
 independently verified owner ID twice without echo. Repetition catches
 typos only. The helper obtains the bot ID from the local credential in a
 separate offline service. A second transient service gets only the reader
-credential and verifies the signed read-only response, exact Contacts match
-and 1 to 30 ordered self-thread rows. No row or owner ID is printed.
+credential. It checks authenticated read-only health, repeats the identical
+health request inside the allowed time window, checks a damaged signature
+and requests a fixed fictional address under example.invalid. All three
+negative controls must return an empty 403. A timeout, expired replay window
+or other error fails the check. No arbitrary address or write operation is
+accepted. A fresh signed health response, exact Contacts match and 1 to 30
+ordered self-thread rows must then succeed. No row or owner ID is printed.
+Keep the nonce ledger intact. These checks do not replace the independent
+network denial check.
 
 SEED commits the transition after fresh cursor verification. The helper
 holds the maintenance and provisioning locks. It renames hold-ID to

@@ -93,3 +93,40 @@ def test_no_credentials_loaded_without_handoff(monkeypatch):
     with pytest.raises(ValueError):
         relay.run(True, object())
     relay.isolated_tokens.assert_not_called()
+
+
+def test_revoke_during_long_poll_and_finish_existing_reply():
+    permit = Mock(return_value=True)
+    fence = relay.PollFence("102", permit)
+    gateway = Mock()
+    with poll(fence, 102) as offset:
+        permit.return_value = False
+        assert fence.status(True) == dict(ready=False, polling=False, draining=True, pollInFlight=True)
+        fence.observe(offset, [{"update_id": 102}], gateway)
+    gateway.observe.assert_called_once_with([{"update_id": 102}])
+    permit.return_value = True
+    assert fence.status(True)["pollInFlight"] is False
+    for value in (102, 103):
+        with pytest.raises(ValueError), poll(fence, value):
+            pytest.fail("resumed after drain")
+    with pytest.raises(ValueError), fence.enter("deleteWebhook", "POST", "/", ["application/json"], b"{}"):
+        pytest.fail("webhook mutation during drain")
+    with fence.enter("sendMessage", "POST", "/", ["application/json"], b"{}") as offset:
+        assert offset is None
+
+
+def test_removed_permit_checked_without_health_probe():
+    permit = Mock(side_effect=[True, False])
+    fence = relay.PollFence("102", permit)
+    with pytest.raises(ValueError), poll(fence, 102):
+        pytest.fail("new poll admitted")
+    assert not fence.lock.locked()
+
+
+def test_missing_permit_refuses_before_loading_tokens(monkeypatch):
+    monkeypatch.setenv("PILOT_START_OFFSET", "102")
+    monkeypatch.setattr(relay, "poll_permitted", lambda: False)
+    monkeypatch.setattr(relay, "isolated_tokens", Mock())
+    with pytest.raises(ValueError):
+        relay.run(True, object())
+    relay.isolated_tokens.assert_not_called()

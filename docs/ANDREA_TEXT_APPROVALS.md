@@ -711,7 +711,7 @@ the approved and denied peer paths, replay and scope denial, isolation and
 rollback independently. Confirm no unprocessed legacy turn. Do not create
 the cutover directory or start the relay yet.
 
-Run sudo /usr/bin/python3 -IB /opt/andrea-seed/andrea_seed.py --prepare
+Run sudo /usr/bin/python3 -IB /opt/andrea-admit/andrea_seed.py --prepare
 in the trusted Linux terminal. Compare both fingerprints again. Enter the
 independently verified owner ID twice without echo. Repetition catches
 typos only. The helper obtains the bot ID from the local credential in a
@@ -778,3 +778,51 @@ model, SSH relay or migration key to activate the job.
    the existing provider and inbox. No signer data, replay records or
    launch evidence should be erased. Do not resume a previous Telegram
    consumer without following the appropriate cursor recovery procedure.
+
+### First polling admission and emergency drain
+
+Use the current checkpoint and admission tools together under
+/opt/andrea-admit, root-owned mode 0500. Include the matching audit, pair,
+handoff, confirm, attended, window, seed, read acceptance and admit Python
+files as mode 0400. Install the two approved addresses as endpoints mode
+0600. Create inventory.json mode 0400 from the reviewed Git blobs, mapping
+absolute deployment paths to lowercase SHA-256. Include the eight pilot
+service and socket definitions plus andrea_read_probe, text_gateway,
+text_bridge, andrea_pilot_health, andrea_poller, andrea_supervisor and
+andrea_egress in their installed locations. Never generate trusted pins
+from an unverified deployment.
+
+Use sudo /usr/bin/python3 -IB /opt/andrea-admit/andrea_admit.py with
+one of the following options. Use a trusted terminal for all live steps.
+
+- Before interrupting the legacy gateway, --check verifies pinned files,
+  static inactive definitions, no overrides or pending jobs, the model
+  socket group, route and destination resolution. It opens no gates.
+- Once the Mini has passed its peer checks and retained its read-only job,
+  use the current --prepare checkpoint procedure above. Keep the old
+  consumer masked. Confirm no other Telegram poller or webhook and no
+  unfinished legacy dispatch. Verify the separate Pro login, account
+  separation, egress filtering and healthy provider before proceeding.
+- --admit is for a unique seeded record only. Type POLL once with Jeff
+  present. After that prompt the helper checks the sealed audit,
+  scope markers, signed reader, private route, bot and checkpoint binding,
+  original consumer mask and the exact saved offset under the poller UID.
+  It arms a seven-minute system timer before recording admitting-ID.
+  Network and identity files precede the permit, then ready is published
+  last. The poller starts through its existing systemd dependencies.
+- Wait for the receipt prompt before Jeff asks Andrea in a private Telegram
+  chat to summarize his self-thread. Allow one turn only and keep the
+  summary private. The two-minute receipt check requires a newly confirmed
+  cleared inbox row, fresh polling and the same poller, relay and supervisor
+  invocations. A successful check records admitted-ID. Verify the timer is
+  disarmed and both gates and the watchdog remain healthy. Jeff must still
+  verify the actual summary. No write capability is authorized by a receipt.
+- On failure, expiry, operator loss or any ambiguity, check both gates
+  independently. Use --drain to revoke immediately and wait for a drained
+  poll in the private socket namespace. An unavailable relay or timeout
+  leaves drain unverified. Keep both consumers fenced. The timer only
+  revokes polling. It never starts the prior consumer or reconciles offsets.
+  A remaining admitting-ID or admitted-ID is evidence of possible polling,
+  even if no receipt arrived. Preserve it across reboot and follow the
+  manual drain and reconciliation procedure above. Never recreate markers
+  or force a second admission. The runtime gates do not survive a reboot.

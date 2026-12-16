@@ -82,15 +82,18 @@ def fenced(uid):
     require(sorted(result.stdout.splitlines()) == [b"ActiveState=inactive", b"LoadState=masked", b"MainPID=0"])
 
 
-def transfer(uid, seed=False):
+def transfer(uid, seed=False, before_seed=None):
     fenced(uid)
     packet = attest(snapshot(uid))
     fenced(uid)
     if seed:
+        require(callable(before_seed))
+        before_seed()
         stage("--seed", ["DynamicUser=yes", "User=andrea-read-poller", "StateDirectory=andrea-poller",
                          "StateDirectoryMode=0700", f"Environment=OPENCLAW_STATE_DIR={STATE}",
                          credential("telegram-local")], packet)
         fenced(uid)
+        return packet
 
 
 def main(args):
@@ -102,9 +105,9 @@ def main(args):
         snapshot(uid)
         print("Source checkpoint readable and consistent")
     else:
-        require(mode in ("--verify", "--seed"))
-        transfer(uid, mode == "--seed")
-        print("Cursor seeded and verified" if mode == "--seed" else "Bot binding verified")
+        require(mode == "--verify")
+        transfer(uid)
+        print("Bot binding verified")
 
 
 if __name__ == "__main__":

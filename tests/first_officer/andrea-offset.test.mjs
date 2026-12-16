@@ -5,7 +5,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { issue, authenticate } from '../../first-officer/andrea-offset.mjs';
+import { issue, authenticate, snapshot, attest } from '../../first-officer/andrea-offset.mjs';
 
 const token = (bot = '123456') => bot + ':' + randomBytes(32).toString('hex');
 const upstream = token();
@@ -69,4 +69,23 @@ test('unknown, stale, out-of-order or incomplete ingress is never advanced', t =
     db.exec(sql);
     assert.throws(() => issue(path, upstream, local, now));
   }
+});
+
+test('separate snapshot and verifier preserve the original cursor without exposing identity', t => {
+  const { path, state } = fixture(t);
+  const record = snapshot(path, now);
+  assert.equal(record.split('.')[0], JSON.stringify([now, cursor]));
+  assert.equal(record.split('.')[1].length, 64);
+  assert.equal(record.includes(state.tokenFingerprint), false);
+  assert.equal(attest(record, upstream, local, now), issue(path, upstream, local, now));
+  assert.throws(() => authenticate(record, local, now));
+  assert.throws(() => attest(record, token(), local, now));
+  assert.throws(() => attest(record, upstream, upstream, now));
+  assert.throws(() => attest(record, upstream, token('555555'), now));
+  assert.throws(() => attest(record, upstream, local, now - 1));
+  assert.throws(() => attest(record, upstream, local, now + 60000));
+  assert.throws(() => attest(record.replace(',101]', ',102]'), upstream, local, now));
+  assert.throws(() => attest(record + 'x', upstream, local, now));
+  const packet = attest(record, upstream, local, now + 59999);
+  assert.throws(() => authenticate(packet, local, now + 60000));
 });

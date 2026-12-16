@@ -356,25 +356,31 @@ local relay credential invalidates that binding. Copying the old database
 into the pilot would also disclose unrelated state.
 
 Use first-officer/andrea-offset.mjs only under a trusted cutover supervisor.
-Both helpers run without network access, without a shell pipeline exposed
-to an operator, and under separate non-root service accounts. The helper
-does not stop services or prove exclusive poll ownership.
+Install that file with andrea_handoff.py as root-owned, read-only code in
+/opt/andrea-handoff. Invoke the Python wrapper with python3 -IB, the mode
+and the legacy service account name. It creates private network namespaces
+and passes bounded packets through anonymous pipes between service identities.
+It does not stop services or prove exclusive poll ownership.
 
 1. Pin both releases and verify the source account, backups and recovery
    path. Inhibit automatic restarts, drain the old poller, and hold both
    pollers stopped under one exclusive lock. Verify no outstanding dispatch,
    unresolved delivery, webhook, or pending ingress. A completed ingress
    event alone does not prove receipt. Never reset a pending update.
-2. Give the offline exporter a read-only mount of the stopped source
-   state directory at /run/andrea-source including any WAL sidecars.
-   Provide only the systemd credentials telegram-upstream and telegram-local.
-   Run the pinned Node binary with the helper and --export. Require a
-   direct anonymous pipe from its stdout to the seeder's stdin. Never
-   save, display, or log the packet. Refuse a mismatched bot, stale
-   checkpoint, uncompleted queue, or any gap at the most recent event.
-3. Give the seeder only telegram-local, a new empty private directory
-   owned by the poller as OPENCLAW_STATE_DIR, and the pinned runtime.
-   Use a canonical path without symlinks. Run the helper with --seed.
+2. Use --check-source for a non-mutating check even before the outage.
+   The snapshot stage mounts only the source database and existing WAL
+   and SHM sidecars read-only under its original owner, with no credentials.
+   A live snapshot is diagnostic only. For --verify and --seed the user
+   manager must report the legacy gateway masked, inactive and PID zero,
+   both pilot markers must be absent and the pilot services stopped.
+   Confirm the effective mask survives reboot. Run --verify to repeat the
+   snapshot and compare the bot binding in an isolated dynamic service
+   with telegram-upstream and telegram-local but no source mount. The
+   binding checks consistency, not the provenance of an untrusted database.
+   Never log, persist or accept a caller-supplied packet.
+3. Run the wrapper with --seed once. It repeats verification, then gives
+   the seeder only telegram-local and a new private state directory.
+   The seeder initializes the schema through the pinned OpenClaw runtime.
    It authenticates the cursor, checks freshness, fences concurrent
    initialization, and writes through the installed OpenClaw offset API.
    Verify both exits and the readback before enabling a single poller.

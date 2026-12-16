@@ -259,3 +259,48 @@ For rollback first stop admitting polls, drain outstanding work and record
 the last confirmed offset. Stop the socket and service together to prevent
 reactivation. Check both are inactive before restoring the previous poller.
 Reconcile interrupted requests against durable receipts before continuing.
+
+### Optional isolated Pro worker for the read pilot
+
+The candidate requires Linux, Node 24 and the reviewed OpenClaw runtime
+pinned in `andrea-pro-worker.mjs`. Pin and verify that runtime before
+installing. Stage the worker and its sibling `segment1` directory
+(model-router.mjs, tools.mjs and pro-socket.mjs) together under a new
+root-owned, read-only release. Verify its hashes. Pin /opt/andrea-pro
+to that release before loading the units. Preserve the previous target.
+Keep the worker outside the gateway overlay. The gateway overlay includes
+the socket client and must be rebuilt with stage.py.
+
+1. Confirm the existing isolated OAuth profile, its exclusive use and
+   its protected state directory. Keep the profile on its original host.
+   Never use a model login as a bridge credential. Confirm no API key
+   provider or fallback is configured. Confirm the runtime supports the
+   pinned completion API using only a fictional summary.
+2. Reserve a dedicated andrea-poller group for the confined gateway only.
+   Check all primary and supplementary members. Keep the model, relay,
+   interactive users and unrelated service accounts out of it. Validate
+   the two files in first-officer/systemd with systemd-analyze verify.
+   Load the socket with its matching service template. Keep it disabled
+   until the gateway boundary is proven. The template accepts one
+   connection on descriptor zero. Requests and replies end with a write
+   half-close. No payload belongs in arguments, logs or unit metadata.
+3. Hide the host /run tree in all three services. Give only the gateway
+   a read-only bind mount of /run/andrea-model and membership in the
+   socket group. Set FO_ANDREA_PRO_SOCKET=1 only there. Verify the mode
+   and mount before polling. The gateway needs no provider credentials.
+   The worker needs a read-only mount of the resolver file on this host.
+   Test private network denial and enforce the approved provider egress
+   policy separately. The unit denies network access by default except for
+   the DNS stub address. Use a protected host-local drop-in to permit only approved provider destinations. Verify enforcement and fail closed on address changes.
+4. Prove a 30-row synthetic summary and a quick question. Confirm the
+   provider and returned model, no tools and no fallback. Verify a bad
+   frame, a denied client and a stopped socket fail closed. Test ordinary
+   commands and polling across a restart. Live acceptance still requires
+   a fresh Telegram receipt and owner review. Drafts are unsupported.
+
+To revert, drain the poller first and preserve its offset and receipts.
+Stop andrea-pro.socket and let any active andrea-pro@ instance finish or
+time out. Verify the listener is absent. Restore the previous release
+target and paired gateway configuration as a unit, keeping the isolated
+profile and audit state intact. Never remove the selector on a running
+pilot to recover from a worker failure. Resume only one verified poller.

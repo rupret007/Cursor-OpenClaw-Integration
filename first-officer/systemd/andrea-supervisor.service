@@ -1,0 +1,41 @@
+[Unit]
+Description=Andrea private poller health watchdog
+OnFailure=andrea-revoke.service
+OnSuccess=andrea-revoke.service
+AssertPathExists=/run/andrea-cutover/ready
+AssertPathExists=/run/andrea-cutover/poll/permit
+BindsTo=andrea-read-relay.socket
+After=andrea-read-relay.socket
+JoinsNamespaceOf=andrea-read-relay.socket
+
+[Service]
+Type=notify
+NotifyAccess=main
+DynamicUser=yes
+ExecStart=/usr/bin/python3 -IB -c "import sys; sys.path.insert(0, '/opt/andrea-supervisor'); sys.path.insert(0, '/opt/andrea-relay/first-officer'); import andrea_supervisor; sys.exit(andrea_supervisor.main())"
+TimeoutStartSec=10
+TimeoutStopSec=5
+WatchdogSec=20
+WatchdogSignal=SIGKILL
+Restart=no
+StandardOutput=null
+StandardError=null
+LimitCORE=0
+NoNewPrivileges=yes
+PrivateDevices=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+ProtectHome=yes
+ProtectSystem=strict
+ProtectProc=invisible
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+CapabilityBoundingSet=
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET
+TemporaryFileSystem=/run:ro
+BindReadOnlyPaths=/run/systemd/notify
+IPAddressDeny=any
+IPAddressAllow=localhost

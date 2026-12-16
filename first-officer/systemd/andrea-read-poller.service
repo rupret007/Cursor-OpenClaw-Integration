@@ -2,7 +2,8 @@
 Description=Andrea isolated read-only Telegram gateway
 AssertPathExists=/run/andrea-cutover/ready
 BindsTo=andrea-read-relay.socket andrea-pro.socket
-After=andrea-read-relay.socket andrea-pro.socket
+Requires=andrea-supervisor.service
+After=andrea-read-relay.socket andrea-pro.socket andrea-supervisor.service
 JoinsNamespaceOf=andrea-read-relay.socket
 
 [Service]

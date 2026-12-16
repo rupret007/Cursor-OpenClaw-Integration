@@ -1,0 +1,17 @@
+[Unit]
+Description=Revoke Andrea pilot admission after supervisor exit
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/rm -f -- /run/andrea-cutover/ready /run/andrea-cutover/poll/permit
+TimeoutStartSec=5
+ProtectSystem=strict
+ReadWritePaths=/run/andrea-cutover
+ProtectHome=yes
+PrivateNetwork=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes

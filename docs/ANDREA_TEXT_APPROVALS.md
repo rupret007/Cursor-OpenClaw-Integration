@@ -304,3 +304,47 @@ time out. Verify the listener is absent. Restore the previous release
 target and paired gateway configuration as a unit, keeping the isolated
 profile and audit state intact. Never remove the selector on a running
 pilot to recover from a worker failure. Resume only one verified poller.
+
+### Transfer a completed Telegram cursor once
+
+The pinned OpenClaw Telegram runtime binds a v3 cursor to a bot ID and
+a token fingerprint. Changing from the original credential to the
+local relay credential invalidates that binding. Copying the old database
+into the pilot would also disclose unrelated state.
+
+Use first-officer/andrea-offset.mjs only under a trusted cutover supervisor.
+Both helpers run without network access, without a shell pipeline exposed
+to an operator, and under separate non-root service accounts. The helper
+does not stop services or prove exclusive poll ownership.
+
+1. Pin both releases and verify the source account, backups and recovery
+   path. Inhibit automatic restarts, drain the old poller, and hold both
+   pollers stopped under one exclusive lock. Verify no outstanding dispatch,
+   unresolved delivery, webhook, or pending ingress. A completed ingress
+   event alone does not prove receipt. Never reset a pending update.
+2. Give the offline exporter a read-only mount of the stopped source
+   state directory at /run/andrea-source including any WAL sidecars.
+   Provide only the systemd credentials telegram-upstream and telegram-local.
+   Run the pinned Node binary with the helper and --export. Require a
+   direct anonymous pipe from its stdout to the seeder's stdin. Never
+   save, display, or log the packet. Refuse a mismatched bot, stale
+   checkpoint, uncompleted queue, or any gap at the most recent event.
+3. Give the seeder only telegram-local, a new empty private directory
+   owned by the poller as OPENCLAW_STATE_DIR, and the pinned runtime.
+   Use a canonical path without symlinks. Run the helper with --seed.
+   It authenticates the cursor, checks freshness, fences concurrent
+   initialization, and writes through the installed OpenClaw offset API.
+   Verify both exits and the readback before enabling a single poller.
+   The fence remains even after a failed write. Never clear it to retry.
+4. Use the same local credential via Telegram tokenFile for polling.
+   Verify the first getUpdates offset equals the transferred cursor plus
+   one before forwarding it. Never use a negative offset, a queue purge
+   or an arbitrary increment to resolve a mismatch. On normal restarts,
+   use the existing state directory without either helper.
+
+If the transfer fails before polling, leave the failed destination
+isolated. Confirm no pilot is polling before lifting the old supervisor
+inhibit. After polling starts, drain and reconcile fresh receipts and
+acknowledgements before rollback. This helper cannot rewind an existing
+store or perform reverse migration. Never resume an old snapshot or
+automatically replay an uncertain turn.

@@ -10,8 +10,10 @@ import os
 from pathlib import Path
 import re
 import secrets
+import socket
 import sys
 import time
+from contextlib import nullcontext
 from threading import Lock, Thread
 
 from standby import private_directory
@@ -115,14 +117,59 @@ class Gateway:
                         response.set_result(result)
 
 
+ADDRESS = ("127.0.0.1", 38742)
+ACTIVATION = ("LISTEN_PID", "LISTEN_FDS", "LISTEN_FDNAMES")
+
+
+def network_cookie(sock):
+    # SO_NETNS_COOKIE from Linux asm-generic/socket.h on the x86_64 relay.
+    option = getattr(socket, "SO_NETNS_COOKIE", None)
+    if option is None:
+        require(os.uname().machine == "x86_64")
+        option = 71
+    cookie = sock.getsockopt(socket.SOL_SOCKET, option, 8)
+    require(len(cookie) == 8 and any(cookie))
+    return cookie
+
+
+def validate_listener(listener):
+    require(listener.family == socket.AF_INET and listener.type == socket.SOCK_STREAM
+            and listener.proto == socket.IPPROTO_TCP and listener.getsockname() == ADDRESS
+            and listener.getsockopt(socket.SOL_SOCKET, socket.SO_ACCEPTCONN) == 1)
+    # The relay runs in the host network. Never accept its own loopback listener.
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as current:
+        require(network_cookie(listener) != network_cookie(current))
+
+
+def activation_socket():
+    require(sys.platform == "linux" and os.getuid() == os.geteuid() != 0
+            and os.environ.get("LISTEN_PID") == str(os.getpid())
+            and os.environ.get("LISTEN_FDS") == "1"
+            and os.environ.get("LISTEN_FDNAMES") == "andrea-private")
+    listener = socket.socket(fileno=3)
+    try:
+        listener.set_inheritable(False)
+        validate_listener(listener)
+        for name in ACTIVATION:
+            os.environ.pop(name)
+        return listener
+    except BaseException:
+        listener.close()
+        raise
+
+
 class Loopback(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, api, gateway, local):
+    def __init__(self, api, gateway, local, listener=None):
         require(re.fullmatch(r"[1-9][0-9]{5,15}:[A-Za-z0-9_-]{40,}", local)
                 and local.partition(":")[0] == str(api.bot_id) and not hmac.compare_digest(api._token, local))
         self.api, self.gateway, self.local = api, gateway, local
-        super().__init__(("127.0.0.1", 38742), Request)
+        super().__init__(ADDRESS, Request, bind_and_activate=listener is None)
+        if listener is not None:
+            self.socket.close()
+            self.socket = listener
+            self.server_name, self.server_port = ADDRESS
 
     def handle_error(self, request, client_address):
         # Do not log request URLs, headers, bodies or tracebacks.
@@ -239,7 +286,14 @@ def isolated_tokens(bot):
 
 
 def main(args=()):
-    require(tuple(args) in ((), ("--isolated",)))
+    require(tuple(args) in ((), ("--isolated",), ("--isolated", "--socket")))
+    activated = len(args) == 2
+    require(activated or not any(name in os.environ for name in ACTIVATION))
+    with activation_socket() if activated else nullcontext() as listener:
+        run(bool(args), listener)
+
+
+def run(isolated, listener):
     require(os.environ.get("ANDREA_BRIDGE_ENABLED") == "1")
     owner = int(os.environ["ANDREA_TEXT_OWNER"])
     bot = int(os.environ["ANDREA_TELEGRAM_BOT_ID"])
@@ -250,7 +304,7 @@ def main(args=()):
     # anchor before any Bot API operation or inbound listener.
     require(cycle.production_anchor_targets())
     cycle.verify(audit)
-    if args:
+    if isolated:
         upstream, local = isolated_tokens(bot)
     else:
         upstream, local = os.environ["TELEGRAM_BOT_TOKEN"], os.environ["ANDREA_TELEGRAM_LOCAL"]
@@ -258,7 +312,7 @@ def main(args=()):
     turns = build_turns(inbox, TextApprovals(state, owner, audit), os.environ)
     api = BotAPI(upstream, bot)
     api.verify()
-    with Loopback(api, Gateway(turns, api), local) as server:
+    with Loopback(api, Gateway(turns, api), local, listener) as server:
         server.serve_forever()
 
 

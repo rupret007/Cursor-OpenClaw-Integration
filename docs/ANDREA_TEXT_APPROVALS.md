@@ -230,3 +230,32 @@ private state and trust paths before starting. Ensure the previous
 poller has drained and cannot restart before permitting live polling.
 On failure withdraw the new consumer before restoring the old one.
 Never replay a turn with uncertain delivery.
+
+### Private socket activation on Linux
+
+Run the relay directly with Python and the arguments `--isolated --socket`.
+Use a matching systemd socket unit with the following settings, replacing
+the namespace path with the pinned, administrator-owned poller namespace.
+
+```ini
+[Socket]
+Accept=no
+ListenStream=127.0.0.1:38742
+FileDescriptorName=andrea-private
+NetworkNamespacePath=/run/netns/andrea-poller
+```
+
+Start the namespace first. Pin the same namespace for the poller and
+socket, and recreate both if the namespace changes. Keep the unprivileged
+relay in the host network with restricted Telegram and Tailscale egress.
+The relay requires exactly one named listening TCP descriptor on fd 3.
+Linux network cookies detect accidental use of the relay's own network.
+They cannot establish which other namespace was selected. Before handoff,
+verify the listener exists only inside the intended poller namespace,
+that the host and model cannot connect, and that the poller can authenticate.
+Never run a second standalone listener alongside this mode.
+
+For rollback first stop admitting polls, drain outstanding work and record
+the last confirmed offset. Stop the socket and service together to prevent
+reactivation. Check both are inactive before restoring the previous poller.
+Reconcile interrupted requests against durable receipts before continuing.

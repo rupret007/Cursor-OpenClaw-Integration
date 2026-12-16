@@ -4,7 +4,11 @@ AssertPathExists=/run/andrea-cutover/ready
 BindsTo=andrea-read-relay.socket
 After=andrea-read-relay.socket
 
+BindsTo=andrea-egress.service
+After=andrea-egress.service
+
 [Service]
+Slice=andrearelay.slice
 Type=exec
 DynamicUser=yes
 User=andrea-read-relay

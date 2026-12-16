@@ -475,3 +475,44 @@ creating a fresh gate directory for a future attempt.
 This fail-safe stops new polls. It does not transfer the cursor, resolve
 uncertain delivery or restart the previous consumer. Keep the old consumer
 fenced until that reconciliation succeeds.
+
+### Expiring network access
+
+Use the matching andrea-egress.service, andreamodel.slice, andrearelay.slice,
+relay, poller and Pro template together. Each slice is exclusively for the
+named workload. Never attach another service to either slice. Keep the units
+static and the original per-service deny defaults. No controller is needed
+for the offline private-network fixtures.
+
+Before cutover verify the two dedicated slices are unused, no stale runtime
+grants exist, and the inet andrea_private table is absent. Require cgroup v2,
+working systemd address filters, nft socket cgroupv2 support, the local stub
+resolver and dig. Install the reviewed andrea_egress.py read-only under
+/opt/andrea-egress. Run its --check mode to test DNS only. Verify the Mini
+identity and policy independently. Put only the pinned Mini Tailscale IPv4
+address with optional final LF in /run/andrea-cutover/network as root, mode
+0600. Do this before creating the ready marker. Never put keys in this file.
+
+Start the controller as part of the supervised handoff. Its nft output chain
+selects the two dedicated slice ancestors only. Both can query the local
+stub on port 53. Model HTTPS is limited to addresses resolved for chatgpt.com
+and auth.openai.com. Relay HTTPS uses api.telegram.org. Only the relay gets
+the fixed Mini endpoint on tailscale0 TCP 38741. IP filters cannot distinguish
+hostnames on shared addresses. Preserve the fixed application destinations,
+TLS certificate checks and signed bridge authentication.
+
+The service installs the default drops before granting slice addresses.
+Each refresh replaces the sets in one nft transaction, with up to 60 seconds
+of lifetime bounded by address and alias TTLs. The Mini entry expires after
+45 seconds. Rules apply to existing data as well as new connections. Verify
+both slice memberships, host path, approved connections and denials before
+acceptance. Recheck after firewall maintenance. Never flush the host ruleset.
+
+For planned shutdown revoke and drain first. Stop the pilot consumers and
+sockets, then the controller. Check both runtime IPAddressAllow properties
+are empty and no pilot processes remain. The deny chains intentionally
+survive controller exit. After checking ownership against the installed
+policy, remove only the pilot inet andrea_private table before releasing
+the dedicated slices or restarting. If cleanup fails keep both consumers
+fenced. Never reuse rules referencing a removed cgroup. Reconcile receipts
+and the cursor before resuming a previous consumer.

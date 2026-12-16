@@ -730,3 +730,43 @@ admission gates last.
 If hold-ID still exists and no polling state exists, the pre-poll recovery
 procedure applies. After seeding-ID or seeded-ID exists, preserve everything.
 Do not recreate a hold or rerun seeding. Use manual offset reconciliation.
+
+### Supervised Mini startup and shutdown
+
+The attended operator uses the local Mini console. Use the reviewed
+andrea_mini.py, andrea_confirm.py, andrea_pair.py and
+com.andrea.private-read-pilot.plist together in /Library/AndreaPilot,
+root-owned single-link files with mode 0444. Preserve the release, rollback
+tree, existing provider, receipt process and signer state. Keep the plist
+outside automatic launch directories. Never use a general login session,
+model, SSH relay or migration key to activate the job.
+
+1. Run /usr/bin/python3 -IB /Library/AndreaPilot/andrea_mini.py --check-release
+   before the maintenance window. This checks the two 7052-file trees,
+   launcher and absence of a loaded job or visible listener. Verify both
+   peers, effective tailnet policy and isolation separately.
+2. After the attended pairing and both scope receipts succeed, use sudo
+   with the same Python command and --start. Keep the Linux console ready.
+   Verify both full fingerprints independently. The controller checks the
+   signed launcher, current provider scope and health, credential bytes as
+   the signer, route and account isolation. No approval key or write flag
+   is allowed. A changed helper or plist requires a reviewed pin update.
+3. The guard bootstraps only the system job from the private plist. It
+   requires the expected root parent, both worker UIDs and exactly one
+   listener on the configured private address owned by the signer. Within
+   four minutes verify the denied peer and run the Linux --prepare procedure
+   through the successful authenticated self-thread check. Leave SEED pending.
+   Enter KEEP on the Mini only after those checks succeed. Wait for the
+   retention result before continuing on Linux. A local bind alone proves
+   neither peer policy nor a successful read.
+4. On rejection, EOF or timeout the guard unloads the job. A second process
+   watches the guard pipe for termination. A remaining launch.pending blocks
+   another start. Verify the result independently, especially after a crash.
+   A reboot does not automatically load this job. Keep the pilot offline
+   after a failed check. Never remove the pending file by hand.
+5. For manual rollback use the same sudo command with --stop. It verifies
+   the loaded path before bootout and checks that tracked workers and the
+   local listener disappear. Confirm port closure from Linux too. Recheck
+   the existing provider and inbox. No signer data, replay records or
+   launch evidence should be erased. Do not resume a previous Telegram
+   consumer without following the appropriate cursor recovery procedure.

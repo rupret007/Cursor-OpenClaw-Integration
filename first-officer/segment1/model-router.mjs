@@ -138,10 +138,10 @@ export async function answerSimple(runtime, prompt, signal, config, history = []
 }
 
 // Private text generation has no tool surface, provider selection, or conversation cache.
-export async function renderPrivateText(runtime, task, signal) {
+export async function renderPrivateText(runtime, task, signal, quota) {
   signal.throwIfAborted();
   const privateRoute = { model: 'openai/gpt-6-astra@openai:jeff-pro', reasoning: 'low', fallbacks: [] };
-  const privateDecision = approveModelRequest(privateRoute);
+  const privateDecision = approveModelRequest(privateRoute, { quota });
   if (!privateDecision.ok) throw routeRejection(privateDecision.reason);
   if (process.env.FO_ANDREA_PRO_SOCKET !== undefined) {
     const { requestPro } = await import('./pro-socket.mjs');
@@ -171,7 +171,7 @@ export async function renderPrivateText(runtime, task, signal) {
           'Apply requested edits to previous if present. Do not sign the text. The approval service adds the signature.'
         : 'Summarize this thread concisely with names, decisions and open questions. If empty, say so.'),
     messages: [{ role: 'user', content: context }], maxTokens: 480, temperature: 0.3, signal,
-  });
+  }, { quota });
   signal.throwIfAborted();
   if (result?.provider !== 'openai' || result.model !== 'gpt-6-astra' ||
       ['error', 'aborted', 'length', 'toolUse', 'tool_calls'].includes(result.stopReason) ||

@@ -57,3 +57,6 @@ python3 first-officer/install.py rollback "$BACKUP"
 ```
 
 Leave the private bridge unloaded until its own re-entry checklist is ready.
+
+For what the synthetic suite proves, see the
+[standby capability matrix](ANDREA_STANDBY_CAPABILITY_MATRIX.md).

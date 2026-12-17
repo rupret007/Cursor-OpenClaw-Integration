@@ -370,7 +370,7 @@ export function formatAndreaSummary({ groups, failures, complete, counts }, { gr
       groups.filter((group) => group.length).length + ' recent conversations.');
     if (latestIncoming) lines.push('The latest message was incoming in ' + latestIncoming + ' of those conversations.');
     if (tags.length) lines.push('Topics detected in previews · ' + tags.join(', ') + '.');
-  } else if (!complete && !allowEmpty) {
+  } else if ((!complete || failures) && !allowEmpty) {
     lines.push('Private text history could not be read. That is not an empty inbox.');
   } else {
     lines.push('Andrea returned no recent previews in the chats checked.');

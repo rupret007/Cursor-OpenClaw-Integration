@@ -345,7 +345,7 @@ async function prepareTelegramSessionRecorder(api, cfg) {
   }
 }
 
-export async function privateTextTurn(api, owner, liveConfig, ctx, call = telegramDirect) {
+export async function privateTextTurn(api, owner, liveConfig, ctx, call = telegramDirect, quota) {
   const cfg = liveConfig(owner);
   if (cfg.channels?.telegram?.apiRoot !== 'http://127.0.0.1:38742') throw new Error('Private relay missing');
   const fields = { fo_message_id: brokerMessage(ctx) };
@@ -359,7 +359,7 @@ export async function privateTextTurn(api, owner, liveConfig, ctx, call = telegr
     let prose = '';
     try {
       prose = await renderPrivateText(api.runtime, result.task,
-        AbortSignal.any([signal, AbortSignal.timeout(30000)]));
+        AbortSignal.any([signal, AbortSignal.timeout(30000)]), quota);
     } catch {
       // Resolve the waiting turn without supplying a usable draft.
     }
@@ -547,7 +547,8 @@ export function registerSegmentOne(api, commands, services) {
           event.media?.length || event.mediaStagingPending) return ordinary(event, ctx);
       const owner = telegramOwner(config, account);
       try {
-        const result = await privateTextTurn(api, owner, liveConfig, ctx);
+        const quota = typeof services.subscriptionQuota === 'function' ? await services.subscriptionQuota() : undefined;
+        const result = await privateTextTurn(api, owner, liveConfig, ctx, undefined, quota);
         if (result) return result;
       } catch {
         api.logger.warn('Private Telegram turn could not be verified.');

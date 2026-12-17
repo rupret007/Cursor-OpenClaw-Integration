@@ -219,3 +219,25 @@ test('the standby matrix and operator card cover the acceptance table', async ()
   assert.match(card, /Nothing was sent/);
   assert.match(card, /private iMessage pilot/);
 });
+
+test('a partial conversation read with no previews is not described as an empty inbox', () => {
+  const text = formatAndreaSummary({
+    groups: [[], []], failures: 1, complete: true,
+    counts: { selectedChats: 2, eligibleChats: 2 },
+  });
+  assert.match(text, /not an empty inbox/);
+  assert.doesNotMatch(text, /no recent previews/);
+});
+
+test('private text generation rejects exhausted or expired quota before a model call', async () => {
+  const { renderPrivateText } = await import('../../first-officer/segment1/model-router.mjs');
+  let calls = 0;
+  const runtime = { llm: { complete() { calls += 1; throw new Error('model should not run'); } } };
+  const task = { mode: 'summary', instruction: 'Summarize', history: [], previous: '' };
+  const now = Date.now();
+  const quota = { profile: 'openai:jeff-pro', model: 'openai/gpt-6-astra', remaining: 0, observed: now, exhausted: true };
+  await assert.rejects(renderPrivateText(runtime, task, AbortSignal.timeout(1000), quota), /exhausted/);
+  const expired = { ...quota, exhausted: false, remaining: 20, observed: now - 11 * 60 * 1000 };
+  await assert.rejects(renderPrivateText(runtime, task, AbortSignal.timeout(1000), expired), /expired/);
+  assert.equal(calls, 0);
+});

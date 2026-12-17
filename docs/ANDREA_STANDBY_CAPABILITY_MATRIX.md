@@ -23,11 +23,11 @@ runtime overrides are rejected before network access.
 ## Route and delivery rules covered by the suite
 
 - Unavailable Grok: the benchmark fixture throws if Grok access is enabled, and ordinary turns do not call it.
-- Expired quota or repository evidence: rejected or discarded before it is reused. A paid route is not contacted.
+- Expired quota or repository evidence: rejected or discarded before it is reused. A paid route is not contacted. Quota checks run only when a `subscriptionQuota` service supplies evidence; no live service supplies it yet.
 - Denied tools and injected instructions: untrusted text cannot select a provider, send, merge, or deploy.
 - Account isolation: a task or note for one owner is not readable from another account.
-- Duplicate updates: the same update id does not run the tool twice or return a second reply.
-- Process loss after dispatch: a restored dispatch without acceptance raises one missed-reply alert and does not resend.
+- Duplicate updates: the same update id does not run the tool twice or return a second reply. This applies only when the dispatch context carries `updateId`; the installed OpenClaw `before_dispatch` context exposes `messageId`, not `updateId`, so live duplicate suppression still relies on the gateway and is not yet proven.
+- Process loss after dispatch: in the synthetic suite, a restored dispatch without acceptance raises one missed-reply alert and does not resend. The live gateway does not yet restore the in-process ledger or call the missed-reply check, so this is suite-only behavior.
 - Handback: the previous worker must be marked stopped. A second import of the same operation id does not repeat the effect.
 
 ## What this matrix does not claim
@@ -36,3 +36,4 @@ runtime overrides are rejected before network access.
 - The private iMessage pilot is still offline. No live read or send was performed.
 - “My open PRs and CI” remains the live open-PR summary. Job-level scheduled, started, failed, and completed lines require fresh authorized check-run evidence.
 - Telegram acceptance of a final reply is still the conductor send plus the health trace. The continuity ledger records dispatch and result in the process and does not invent a receipt after a crash.
+- Day-to-day prompts and recovery steps are on the [operator card](ANDREA_OPERATOR_CARD.md).

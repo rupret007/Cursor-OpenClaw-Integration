@@ -64,7 +64,8 @@ for f in "${BASE_DIR}/first-officer/litellm/configure.py" "${BASE_DIR}/first-off
          "${BASE_DIR}/first-officer/guard/boundary.py" \
          "${BASE_DIR}/first-officer/mcp_phase1.py" \
          "${BASE_DIR}/first-officer/memory_phase2.py" \
-         "${BASE_DIR}/first-officer/policy_phase3.py"; do
+         "${BASE_DIR}/first-officer/policy_phase3.py" \
+         "${BASE_DIR}/first-officer/browser_phase4.py"; do
   [[ -f "$f" ]] || { echo "Missing file: $f" >&2; exit 1; }
   python3 -m py_compile "$f"
 done

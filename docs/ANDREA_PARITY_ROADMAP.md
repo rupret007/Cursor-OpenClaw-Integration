@@ -18,8 +18,8 @@ plan is the quota-evidence check below, because nothing bundled proves that
 a model call is still inside the included subscription.
 
 This repository change does not restart or reconfigure the live bobserver
-gateway. Phase 0 is source, tests, and the contract the next gateway start
-will use.
+gateway. Phase 0 and Phase 1 are source, tests, and the contract the next
+gateway start will use. Do not restart bobserver to pick up either phase.
 
 ## Order of work
 
@@ -70,6 +70,59 @@ Override them with `FO_CONTINUITY_LEDGER` and `FO_QUOTA_EVIDENCE`.
 `NODE_TEST_CONTEXT` and do not touch those home paths unless a test passes
 its own file.
 
+## Phase 1 — read-only MCP
+
+This revision adds the profile and the preflight. It enables nothing on the
+live gateway, and it does not restart bobserver.
+
+The profile is `first-officer/mcp/phase1-readonly.profile.json`. It turns on
+the bundled `mcp-relay` and `mcp-events` plugins and one stdio server from
+`@modelcontextprotocol/servers`: `mcp-server-time`, with
+`--local-timezone=America/Chicago`. OpenClaw launches that server as `uvx`
+with those arguments. The relay URL is exactly `https://mcp.openclaw.ai`,
+with no user, path, query, or fragment. `mcp-events` is enabled with
+conversation access, prompt modification, and model-request hooks off, and
+with no callback origin. It cannot receive chat text, contact names, or
+message bodies.
+
+The include list is `convert_time`, `get_current_time`, and `get_time_ago`.
+That is the whole catalog of the reference time server, and each tool only
+reads a clock. `toolFilter.exclude` and `tools.deny` name the standby denials
+(`send`, `deploy`, `merge`, `imessage-send`, `grok`, `paid-fallback`,
+`resend`) and the write, filesystem, browser, and messaging tools. A name
+that is not on the include list is denied. A deny pattern wins when a name
+matches both. Filesystem, git, fetch, memory, browser, and the archived
+GitHub server are not configured. Repository status stays on the existing
+read-only evidence reader.
+
+`callModelBehindQuota` in `first-officer/mcp_phase1.mjs` reads the Phase 0
+quota evidence before `approveModelRequest` and before the provider
+function. Missing, unreadable, stale, exhausted, or paid-fallback evidence
+throws `route-rejected` and does not call the model. A provider error that
+names another model is rejected before a retry. The preflight does not start
+`uvx`, `openclaw`, or the gateway.
+
+Verify from this checkout:
+
+```sh
+python3 -B first-officer/mcp_phase1.py check
+python3 -m pytest -q tests/first_officer/test_mcp_phase1.py
+node --test tests/first_officer/mcp-phase1.test.mjs
+```
+
+`check` reads the profile and writes nothing. `overlay --root <absolute-dir>`
+writes `phase1-mcp-overlay.json` only inside that directory. The directory
+must already exist, must not be a symlink, and must not sit under a home
+directory, `~/.ssh`, `~/.openclaw`, `~/.local`, or this repository. The
+overlay contains `plugins`, `mcp`, and `tools` only.
+
+Roll this repository change back with `git revert` of the Phase 1 commit.
+If an operator has already copied the overlay into a gateway config by hand,
+remove `plugins.entries.mcp-relay`, `plugins.entries.mcp-events`,
+`mcp.servers.time`, and the Phase 1 names in `tools.deny`, then reload that
+gateway in its own change window. That cleanup is not part of reverting this
+commit, and it does not restart bobserver by itself.
+
 ## Bundled plugin enablement plan
 
 Do this on the OpenClaw host, as the gateway user, after Phase 0 is the
@@ -82,9 +135,13 @@ Do not enable the whole catalog to “see what happens.”
    paid or fallback model. The standby already refuses those tools in
    `first-officer/segment1/continuity.mjs`. The plugin has to agree with
    that list, not replace it with a looser one.
-3. Enable `mcp-relay` and `mcp-events` with no servers. Then add one
-   read-only server from `@modelcontextprotocol/servers` and run one
-   synthetic read. Stop there if the tool list is broader than the task.
+3. Phase 1 is already the profile and preflight in this revision. Run
+   `python3 -B first-officer/mcp_phase1.py check` and stop if it fails. The
+   profile enables `mcp-relay` and `mcp-events` and the read-only
+   `mcp-server-time` server. Do not add a second server from this step.
+   Copying the overlay onto a host and reloading the gateway are later
+   operator steps. They are not part of this change, and they do not
+   restart bobserver from this repository.
 4. Enable `active-memory` and `memory-wiki` scoped to the private Telegram
    owner. A fact saved for one account stays unreadable from another. Do
    not import Grok’s private memory.

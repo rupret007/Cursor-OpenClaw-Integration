@@ -21,6 +21,7 @@ runtime overrides are rejected before network access.
 | project-pickup | Pick up my project while Grok is down | Accepts the pasteable brief, checks revision, freshness, head, and ownership, and names one next step. Says Grok’s private memory is not visible. A second import does not repeat a write, send, merge, or deploy. | The brief and the conversation task store. | Read-only unless the brief limits and an authorized path allow one idempotent local write. | This path is meant to run while Grok is offline. | `tests/first_officer/continuity.test.mjs` |
 | summarize-texts | Summarize my texts | “Summarize my texts” stays on the private iMessage reader. “Summarize my messages” asks whether you mean Telegram or iMessage. “Summarize my telegram” stays in this chat. An offline or incomplete private read is not called an empty inbox. | The private reader for iMessage. | Read-only. A summary does not authorize sending. | Weather, review, briefs, and ordinary chat continue. | Existing Andrea reader tests plus the continuity suite |
 | draft-reply | Draft a reply | An editable draft in this private chat, prefixed so it is clear nothing was sent. | The instruction in the current message. | Drafting does not authorize sending. | The draft is local text. | `tests/first_officer/continuity.test.mjs` |
+| mcp-time | What time is it, once Phase 1 MCP is the contract | The profile allowlists `convert_time`, `get_current_time`, and `get_time_ago` from `mcp-server-time` in `America/Chicago`. Write, send, filesystem, browser, and paid-fallback tools are denied. A following model call still waits for quota evidence. | Bundled `mcp-relay`, `mcp-events`, and the reference time server. The live gateway is not changed by the profile. | Read-only. No callback origin and no conversation access. | The clock answer still works without MCP. The profile is not loaded on bobserver. | `tests/first_officer/mcp-phase1.test.mjs` and `tests/first_officer/test_mcp_phase1.py` |
 
 ## Route and delivery rules covered by the suite
 
@@ -29,12 +30,13 @@ runtime overrides are rejected before network access.
 - Denied tools and injected instructions: untrusted text cannot select a provider, send, merge, or deploy.
 - Account isolation: a task or note for one owner is not readable from another account.
 - Duplicate updates: the same live `messageId` does not run the tool twice or return a second reply. A context that only has `updateId` still dedupes on that id.
+- Phase 1 MCP: `python3 -B first-officer/mcp_phase1.py check` accepts only the read-only time tools. Write and send names fail closed. The quota-evidence guard runs before a model call. The check writes nothing under a home directory. Roll the repository change back with `git revert` of the Phase 1 commit. The node evidence is `tests/first_officer/mcp-phase1.test.mjs`.
 - Process loss after dispatch: the continuity ledger is stored in a private file and restored on registration. A pending row older than the grace period raises one missed-reply warning and is not resent. This source change does not restart the live gateway.
 - Handback: the previous worker must be marked stopped. A second import of the same operation id does not repeat the effect.
 
 ## What this matrix does not claim
 
-- The live bobserver gateway was not rechecked from the environment that added this file. Treat transport health as unknown until `andrea_health.py --transport` is run as the gateway user.
+- The live bobserver gateway was not rechecked from the environment that added this file. Treat transport health as unknown until `andrea_health.py --transport` is run as the gateway user. The Phase 1 MCP profile was not copied onto that gateway, and this file does not restart bobserver.
 - The private iMessage pilot is still offline. No live read or send was performed.
 - “My open PRs and CI” remains the live open-PR summary. Job-level scheduled, started, failed, and completed lines require fresh authorized check-run evidence.
 - Telegram acceptance of a final reply is still the conductor send plus the health trace. The continuity ledger records dispatch and result in the process and does not invent a receipt after a crash.

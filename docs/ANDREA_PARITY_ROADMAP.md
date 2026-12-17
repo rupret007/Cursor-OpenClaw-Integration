@@ -18,9 +18,9 @@ plan is the quota-evidence check below, because nothing bundled proves that
 a model call is still inside the included subscription.
 
 This repository change does not restart or reconfigure the live bobserver
-gateway. Phase 0, Phase 1, and Phase 2 are source, tests, and the contract
-the next gateway start will use. Do not restart bobserver to pick up any of
-these phases.
+gateway. Phase 0, Phase 1, Phase 2, and Phase 3 are source, tests, and
+the contract the next gateway start will use. Do not restart bobserver to
+pick up any of these phases.
 
 ## Order of work
 
@@ -195,6 +195,75 @@ the Phase 2 name `wiki_apply` in `tools.deny`, then reload that gateway in
 its own change window. That cleanup is not part of reverting this commit,
 and it does not restart bobserver by itself.
 
+## Phase 3 — policy and action
+
+This revision adds the profile and the preflight. It enables nothing on the
+live gateway, and it does not restart bobserver.
+
+The profile is `first-officer/policy/phase3-policy.profile.json`. It turns on
+the bundled `policy` plugin and no others. Plugin config uses the
+2026.11.5 schema: `enabled`, `workspaceRepairs`, and `path`. Repairs stay
+off, so doctor cannot rewrite workspace settings from this profile. The
+policy artifact path is `~/.local/state/openclaw-firstofficer/phase3-policy.jsonc`.
+The preflight does not create that file. The rules embedded in the profile
+are the `policy.jsonc` the plugin already knows how to check: OpenAI is the
+only allowed provider, send and paid fallback stay denied, elevated exec
+stays off, exec approval cannot allow itself, remote gateway control stays
+off, and `system.run` stays denied. The plugin reports configuration drift.
+It does not send, approve, or spend.
+
+Draft, approve, and send stay on the existing `Andrea_NanoBot` bridge in
+`first-officer/text_approvals.py` and `first-officer/text_bridge.py`. The
+stages are `draft`, then `approve`, then `send`, in that order. A draft is
+not an approval. An approval is an explicit owner action for one exact text
+and one exact recipient. A send still needs a fresh approval: the bridge’s
+own 900 second draft life and 60 second approval window. This module does
+not carry the bridge key, does not open the bridge, and does not dispatch.
+`autoSend`, a bypass, a spend, and a paid fallback stay off. A draft does
+not call a model.
+
+Built-in sub-agents and automations may run only inside that policy guard
+and behind the Phase 0 quota evidence. Sub-agents stay at one concurrent
+run. Their tool deny list still includes send, cron, sessions_spawn, and
+paid fallback. Automations use `openai/gpt-6-astra`, an empty fallback
+list, delivery `none`, and no stored job. A candidate run with its own
+fallback, a chat delivery, or a send tool is refused before the provider
+function. `actBehindQuota` in `first-officer/policy_phase3.mjs` reads the
+Phase 0 quota evidence before a sub-agent or automation model call.
+Missing, unreadable, stale, exhausted, or paid-fallback evidence throws
+`route-rejected` and does not call the model.
+
+The preflight does not start `openclaw` or the gateway. Under
+`NODE_TEST_CONTEXT`, every policy path resolves inside an isolated temp
+directory, including when `FO_POLICY_STATE` names a home path. A symlink,
+a mode other than `0700` for a directory or `0600` for a file, or a path
+under `~/.ssh`, `~/.openclaw`, or `~/.local` is refused before a read.
+
+Verify from this checkout:
+
+```sh
+python3 -B first-officer/policy_phase3.py check
+python3 -m pytest -q tests/first_officer/test_policy_phase3.py
+node --test tests/first_officer/policy-phase3.test.mjs
+```
+
+`check` reads the committed profile and writes nothing. That read is allowed
+when the checkout itself sits under the home directory. A `--profile` path
+outside this repository that sits under a home directory, or any path under
+`~/.ssh`, `~/.openclaw`, or `~/.local`, is refused. `overlay --root
+<absolute-dir>` writes `phase3-policy-overlay.json` only inside that
+directory. The directory must already exist, must not be a symlink, and must
+not sit under a home directory, `~/.ssh`, `~/.openclaw`, `~/.local`, or this
+repository. The overlay contains `plugins`, `tools`, `agents`, and
+`cron.sessionRetention` only.
+
+Roll this repository change back with `git revert` of the Phase 3 commit.
+If an operator has already copied the overlay into a gateway config by hand,
+remove `plugins.entries.policy`, the Phase 3 names in `tools.deny` and
+`tools.subagents`, `agents.defaults.subagents`, and `cron.sessionRetention`,
+then reload that gateway in its own change window. That cleanup is not part
+of reverting this commit, and it does not restart bobserver by itself.
+
 ## Bundled plugin enablement plan
 
 Do this on the OpenClaw host, as the gateway user, after Phase 0 is the
@@ -203,10 +272,15 @@ Do not enable the whole catalog to “see what happens.”
 
 1. Record the current set: which of the 77 bundled plugins are enabled, and
    that the MCP server list is empty.
-2. Enable `policy` and confirm it still denies send, deploy, merge, and any
-   paid or fallback model. The standby already refuses those tools in
-   `first-officer/segment1/continuity.mjs`. The plugin has to agree with
-   that list, not replace it with a looser one.
+2. Phase 3 is already the profile and preflight in this revision. Run
+   `python3 -B first-officer/policy_phase3.py check` and stop if it fails.
+   The profile enables the bundled `policy` plugin and keeps send, deploy,
+   merge, and any paid or fallback model denied. The standby already
+   refuses those tools in `first-officer/segment1/continuity.mjs`. The
+   plugin has to agree with that list, not replace it with a looser one.
+   Copying the overlay onto a host and reloading the gateway are later
+   operator steps. They are not part of this change, and they do not
+   restart bobserver from this repository.
 3. Phase 1 is already the profile and preflight in this revision. Run
    `python3 -B first-officer/mcp_phase1.py check` and stop if it fails. The
    profile enables `mcp-relay` and `mcp-events` and the read-only
@@ -222,12 +296,16 @@ Do not enable the whole catalog to “see what happens.”
    add a second store. Copying the overlay onto a host and reloading the
    gateway are later operator steps. They are not part of this change, and
    they do not restart bobserver from this repository.
-5. Point the `Andrea_NanoBot` bridge at draft, then approve, then send.
-   Sending stays off until the bridge requires a fresh approval for the
-   exact text and recipient. A draft is not an approval.
-6. Enable built-in sub-agents and automations/cron only after policy and
-   the quota gate are on. A scheduled run uses the same evidence file as a
-   chat turn. No job gets its own model fallback.
+5. Phase 3 points the existing `Andrea_NanoBot` bridge at draft, then
+   approve, then send. Sending stays off until that bridge requires a
+   fresh approval for the exact text and recipient. A draft is not an
+   approval. This repository does not add a second send bridge.
+6. Phase 3 allows built-in sub-agents and automations only inside the
+   bundled policy guard and the Phase 0 quota gate. A scheduled run uses
+   the same evidence file as a chat turn. No job gets its own model
+   fallback, and the profile stores no job. Copying the overlay onto a
+   host and reloading the gateway are later operator steps. They do not
+   restart bobserver from this repository.
 7. Enable `web-readability` and `document-extract` before `browser` and
    `cua-computer`. The first pair reads. The second pair can act. Keep
    `talk-voice` last.

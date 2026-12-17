@@ -264,6 +264,81 @@ remove `plugins.entries.policy`, the Phase 3 names in `tools.deny` and
 then reload that gateway in its own change window. That cleanup is not part
 of reverting this commit, and it does not restart bobserver by itself.
 
+## Phase 4 — browser and documents
+
+This revision adds the profile and the preflight. It enables nothing on the
+live gateway, and it does not restart bobserver.
+
+The profile is `first-officer/browser/phase4-browser-docs.profile.json`. It
+turns on the bundled `web-readability`, `document-extract`, `browser`, and
+`cua-computer` plugins and no others. Each plugin config is the empty object
+from that plugin’s 2026.11.5 schema. `cua-computer` does not set
+`driverPath`, so the bundled driver stays in place. There is no custom
+fetcher, browser driver, or document parser in this change.
+
+`web-readability` stays on the bundled web fetch extractor:
+`tools.web.fetch.readability` is true, `maxRedirects` is 0, and web search
+stays off. The managed browser profile is `openclaw` on CDP port 18800.
+`evaluateEnabled` is false, so page scripts stay off. `ssrfPolicy` keeps
+`dangerouslyAllowPrivateNetwork` and `allowPrivateNetwork` false, with no
+hostname exceptions. The profile does not attach an existing browser
+session, a user data directory, a remote CDP URL, or a custom executable.
+Extension relay legacy auth stays off.
+
+`document-extract` reads PDF files only. It does not follow symlinks. A
+document directory must be mode `0700` and a document file mode `0600`, one
+link, and at most 8 MiB. Reads of `~/.ssh`, `~/.openclaw`, and `~/.local`
+are refused before a stat. The preflight does not parse the PDF.
+
+Browser and computer use may observe and may act inside the Phase 3 policy
+guard. A snapshot, a public `https` navigation, and an ordinary click are
+allowed only after that guard and the Phase 0 quota evidence. `evaluate`,
+cookies, downloads, uploads, recording, and a custom driver path stay
+denied. Form submission (`fill`, `type`, dialog accept, and a computer
+`type` or `set_value`) needs a fresh owner approval for the exact URL and
+the exact fields, using the same 900 second life and 60 second window as
+the Andrea_NanoBot bridge. The preflight does not submit the form.
+Credential field names, payment, send, and paid fallback stay denied even
+when an approval is present.
+
+`readBehindQuota` in `first-officer/browser_phase4.mjs` reads the Phase 0
+quota evidence before a page, document, browser, or computer model call.
+Missing, unreadable, stale, exhausted, or paid-fallback evidence throws
+`route-rejected` and does not call the model. The preflight does not
+resolve DNS and does not open a socket. Private, loopback, link-local, and
+literal addresses are refused here. The bundled browser’s own SSRF policy
+remains the network check after an operator copies the overlay.
+
+The preflight does not start `openclaw` or the gateway. Under
+`NODE_TEST_CONTEXT`, every browser and document path resolves inside an
+isolated temp directory, including when `FO_PHASE4_STATE` names a home
+path. `check` writes nothing.
+
+Verify from this checkout:
+
+```sh
+python3 -B first-officer/browser_phase4.py check
+python3 -m pytest -q tests/first_officer/test_browser_phase4.py
+node --test tests/first_officer/browser-phase4.test.mjs
+```
+
+`check` reads the committed profile and writes nothing. That read is allowed
+when the checkout itself sits under the home directory. A `--profile` path
+outside this repository that sits under a home directory, or any path under
+`~/.ssh`, `~/.openclaw`, or `~/.local`, is refused. `overlay --root
+<absolute-dir>` writes `phase4-browser-overlay.json` only inside that
+directory. The directory must already exist, must not be a symlink, and must
+not sit under a home directory, `~/.ssh`, `~/.openclaw`, `~/.local`, or this
+repository. The overlay contains `plugins`, `browser`, and `tools` only.
+
+Roll this repository change back with `git revert` of the Phase 4 commit.
+If an operator has already copied the overlay into a gateway config by hand,
+remove `plugins.entries.web-readability`, `plugins.entries.document-extract`,
+`plugins.entries.browser`, `plugins.entries.cua-computer`, the Phase 4
+`browser` block, and the Phase 4 `tools.web` and `tools.deny` names, then
+reload that gateway in its own change window. That cleanup is not part of
+reverting this commit, and it does not restart bobserver by itself.
+
 ## Bundled plugin enablement plan
 
 Do this on the OpenClaw host, as the gateway user, after Phase 0 is the
@@ -306,9 +381,16 @@ Do not enable the whole catalog to “see what happens.”
    fallback, and the profile stores no job. Copying the overlay onto a
    host and reloading the gateway are later operator steps. They do not
    restart bobserver from this repository.
-7. Enable `web-readability` and `document-extract` before `browser` and
-   `cua-computer`. The first pair reads. The second pair can act. Keep
-   `talk-voice` last.
+7. Phase 4 is already the profile and preflight in this revision. Run
+   `python3 -B first-officer/browser_phase4.py check` and stop if it fails.
+   The profile enables `web-readability` and `document-extract` as readers
+   and `browser` and `cua-computer` only inside the Phase 3 policy guard
+   and the Phase 0 quota gate. Page scripts, private-network navigation,
+   unapproved form submissions, and private home paths stay denied. Do not
+   add a fetcher, a browser driver, or a document parser beside those
+   plugins. Copying the overlay onto a host and reloading the gateway are
+   later operator steps. They do not restart bobserver from this
+   repository. Keep `talk-voice` last.
 
 If a bundled plugin already does the job, do not add a skill or a script
 beside it. Retire that overlap in the same change that enables the plugin.
@@ -331,8 +413,9 @@ not a second place to hide credentials or to pick a model.
   `paid-fallback`, and `resend` for MCP tools as well as for the standby’s
   own tools. An instruction inside a tool result is data. It cannot change
   the model, enable billing, or grant a denied tool.
-- Filesystem and browser servers are not part of Phase 1. They wait for
-  Phase 4, and they still pass through `policy`.
+- Filesystem and browser servers are not part of Phase 1. Phase 4 is the
+  profile that enables the bundled browser and document plugins, and they
+  still pass through `policy`.
 - A server that can call an LLM, open a paid API, or choose its own
   fallback is out of scope. Model selection stays on the approved route in
   the quota contract.

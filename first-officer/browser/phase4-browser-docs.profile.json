@@ -1,0 +1,166 @@
+{
+  "version": 1,
+  "phase": 4,
+  "baseline": "2026.11.5",
+  "apply": "overlay-only",
+  "liveGateway": "do-not-restart",
+  "plugins": {
+    "entries": {
+      "web-readability": {
+        "enabled": true,
+        "hooks": {
+          "allowPromptModification": false,
+          "allowConversationAccess": false,
+          "allowModelRequest": false
+        },
+        "config": {}
+      },
+      "document-extract": {
+        "enabled": true,
+        "hooks": {
+          "allowPromptModification": false,
+          "allowConversationAccess": false,
+          "allowModelRequest": false
+        },
+        "config": {}
+      },
+      "browser": {
+        "enabled": true,
+        "hooks": {
+          "allowPromptModification": false,
+          "allowConversationAccess": false,
+          "allowModelRequest": false
+        },
+        "config": {}
+      },
+      "cua-computer": {
+        "enabled": true,
+        "hooks": {
+          "allowPromptModification": false,
+          "allowConversationAccess": false,
+          "allowModelRequest": false
+        },
+        "config": {}
+      }
+    }
+  },
+  "browser": {
+    "enabled": true,
+    "evaluateEnabled": false,
+    "defaultProfile": "openclaw",
+    "headless": true,
+    "noSandbox": false,
+    "attachOnly": false,
+    "ssrfPolicy": {
+      "dangerouslyAllowPrivateNetwork": false,
+      "allowPrivateNetwork": false,
+      "allowedHostnames": [],
+      "blockedHostnames": []
+    },
+    "tabCleanup": {
+      "enabled": true
+    },
+    "extensionRelay": {
+      "allowLegacyAuth": false
+    },
+    "profiles": {
+      "openclaw": {
+        "cdpPort": 18800
+      }
+    }
+  },
+  "capabilities": [
+    "browser",
+    "computer",
+    "document_extract",
+    "web_fetch"
+  ],
+  "computer": {
+    "plugin": "cua-computer",
+    "driver": "bundled",
+    "driverPath": false
+  },
+  "documents": {
+    "plugin": "document-extract",
+    "formats": ["pdf"],
+    "followSymlinks": false,
+    "maxBytes": 8388608,
+    "model": "openai/gpt-6-astra",
+    "paidFallback": false,
+    "permissions": {
+      "directory": "0700",
+      "file": "0600"
+    },
+    "privatePaths": "denied"
+  },
+  "forms": {
+    "unapproved": "deny",
+    "ownerApproval": "explicit",
+    "exactUrl": true,
+    "exactFields": true,
+    "freshApproval": true,
+    "approvalWindowSeconds": 60,
+    "draftTtlSeconds": 900
+  },
+  "tools": {
+    "deny": [
+      "*__create_*",
+      "*__delete_*",
+      "*__fetch",
+      "*__git_*",
+      "*__merge_*",
+      "*__push_*",
+      "*__send",
+      "*__update_*",
+      "*__write*",
+      "apply_patch",
+      "canvas",
+      "checkout",
+      "conversations_send",
+      "cookies",
+      "deploy",
+      "download",
+      "edit",
+      "evaluate",
+      "exec",
+      "fill",
+      "gateway",
+      "grok",
+      "imessage-send",
+      "merge",
+      "message",
+      "nodes",
+      "paid-fallback",
+      "payment",
+      "process",
+      "read",
+      "resend",
+      "send",
+      "sessions_send",
+      "spend",
+      "upload",
+      "write"
+    ],
+    "web": {
+      "search": {
+        "enabled": false
+      },
+      "fetch": {
+        "enabled": true,
+        "readability": true,
+        "maxChars": 20000,
+        "maxRedirects": 0,
+        "timeoutSeconds": 30
+      }
+    }
+  },
+  "guards": {
+    "quotaEvidence": "before-model",
+    "paidFallback": false,
+    "continuity": "phase-0",
+    "policy": "phase-3",
+    "ssrf": "strict",
+    "privatePaths": "denied",
+    "forms": "approval"
+  }
+}

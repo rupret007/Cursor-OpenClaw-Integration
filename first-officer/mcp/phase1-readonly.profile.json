@@ -1,0 +1,108 @@
+{
+  "version": 1,
+  "phase": 1,
+  "baseline": "2026.11.5",
+  "apply": "overlay-only",
+  "liveGateway": "do-not-restart",
+  "plugins": {
+    "entries": {
+      "mcp-relay": {
+        "enabled": true,
+        "hooks": {
+          "allowPromptModification": false,
+          "allowConversationAccess": false,
+          "allowModelRequest": false
+        },
+        "config": {
+          "relayUrl": "https://mcp.openclaw.ai"
+        }
+      },
+      "mcp-events": {
+        "enabled": true,
+        "hooks": {
+          "allowPromptModification": false,
+          "allowConversationAccess": false,
+          "allowModelRequest": false
+        }
+      }
+    }
+  },
+  "mcp": {
+    "servers": {
+      "time": {
+        "enabled": true,
+        "command": "uvx",
+        "args": ["mcp-server-time", "--local-timezone=America/Chicago"],
+        "toolFilter": {
+          "include": ["convert_time", "get_current_time", "get_time_ago"],
+          "exclude": [
+            "add_issue_comment",
+            "create_branch",
+            "create_issue",
+            "create_or_update_file",
+            "create_pull_request",
+            "edit",
+            "fetch",
+            "fork_repository",
+            "git_add",
+            "git_checkout",
+            "git_commit",
+            "git_create_branch",
+            "git_merge",
+            "git_reset",
+            "merge_pull_request",
+            "prompts_get",
+            "prompts_list",
+            "push_files",
+            "resources_list",
+            "resources_read",
+            "send",
+            "write"
+          ]
+        }
+      }
+    }
+  },
+  "tools": {
+    "deny": [
+      "*__create_*",
+      "*__delete_*",
+      "*__fetch",
+      "*__git_*",
+      "*__merge_*",
+      "*__push_*",
+      "*__send",
+      "*__update_*",
+      "*__write*",
+      "apply_patch",
+      "browser",
+      "canvas",
+      "computer",
+      "conversations_send",
+      "cron",
+      "deploy",
+      "edit",
+      "exec",
+      "gateway",
+      "grok",
+      "imessage-send",
+      "merge",
+      "message",
+      "nodes",
+      "paid-fallback",
+      "process",
+      "read",
+      "resend",
+      "send",
+      "sessions_send",
+      "sessions_spawn",
+      "subagents",
+      "write"
+    ]
+  },
+  "guards": {
+    "quotaEvidence": "before-model",
+    "paidFallback": false,
+    "continuity": "phase-0"
+  }
+}

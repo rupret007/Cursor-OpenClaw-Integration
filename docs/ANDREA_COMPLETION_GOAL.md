@@ -1,5 +1,9 @@
 # Finish Andrea without another extended Telegram outage
 
+For the broader backup-assistant project, start with the
+[Grok Bot handoff](GROK_BOT_ANDREA_HANDOFF.md). Use this goal for the
+private messaging workstream. Ordinary Telegram continuity can ship independently.
+
 Execute this goal autonomously from the existing Windows workspace. Use bobserver, the Mini through its approved interfaces, Claude Pro for sanitized independent review, GitHub and relevant connected tools. Handle design, implementation, testing, documentation, green merges and authorized rollout. Do not ask Jeff to run routine commands, retrieve IDs, repeat setup or relay output. Use plain language. Report availability first.
 
 ## Start from the restored gateway

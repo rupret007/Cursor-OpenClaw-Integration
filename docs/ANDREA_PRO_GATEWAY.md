@@ -1,5 +1,8 @@
 # Andrea on bobserver
 
+For development priorities, standby acceptance tests and safe transfer
+between assistants, use the [Grok Bot handoff](GROK_BOT_ANDREA_HANDOFF.md).
+
 After a pre-seed restore, use the [restored gateway handoff](ANDREA_RESTORED_GATEWAY.md) before preparing another maintenance window.
 
 **During a private read handoff**, follow the [pilot recovery procedure](ANDREA_PRIVATE_HANDOFF.md)

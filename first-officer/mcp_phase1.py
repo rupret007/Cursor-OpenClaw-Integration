@@ -59,27 +59,50 @@ class PreflightError(ValueError):
     """The profile or the output path is not safe to use."""
 
 
+def lexical_path(path):
+    return Path(os.path.normpath(Path(path).absolute()))
+
+
 def home_directories():
-    homes = {Path.home().absolute()}
+    homes = {lexical_path(Path.home())}
     try:
-        homes.add(Path(pwd.getpwuid(os.getuid()).pw_dir).absolute())
+        homes.add(lexical_path(pwd.getpwuid(os.getuid()).pw_dir))
     except KeyError:
         pass
     return homes
 
 
+def under_directory(path, root):
+    candidate = lexical_path(path)
+    base = lexical_path(root)
+    return candidate == base or base in candidate.parents
+
+
 def under_home(path):
-    candidate = Path(path).absolute()
-    for home in home_directories():
-        if candidate == home or home in candidate.parents:
-            return True
-    return False
+    return any(under_directory(path, home) for home in home_directories())
 
 
 def under_repo(path):
-    candidate = Path(path).absolute()
-    repo = REPO.absolute()
-    return candidate == repo or repo in candidate.parents
+    return under_directory(path, REPO)
+
+
+def under_sensitive(path):
+    candidate = lexical_path(path)
+    for home in home_directories():
+        for name in (".ssh", ".openclaw", ".local"):
+            root = home / name
+            if candidate == root or root in candidate.parents:
+                return True
+    return False
+
+
+def profile_read_allowed(path):
+    """The committed profile may live under a home checkout. Other home paths may not."""
+    if under_sensitive(path):
+        return False
+    if under_repo(path):
+        return True
+    return not under_home(path)
 
 
 def glob_match(pattern, value):
@@ -213,8 +236,8 @@ def assert_unlinked(candidate):
 
 
 def open_profile(path):
-    candidate = Path(path).absolute()
-    if under_home(candidate):
+    candidate = lexical_path(path)
+    if not profile_read_allowed(candidate):
         raise PreflightError("Refusing a profile path under a home directory")
     candidate = assert_unlinked(candidate)
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
@@ -259,10 +282,11 @@ def openclaw_overlay(profile):
 
 
 def real_directory(root):
-    candidate = Path(root)
-    if not candidate.is_absolute():
+    given = Path(root)
+    if not given.is_absolute():
         raise PreflightError("Overlay root must be absolute")
-    if under_home(candidate) or under_repo(candidate):
+    candidate = lexical_path(given)
+    if under_home(candidate) or under_repo(candidate) or under_sensitive(candidate):
         raise PreflightError("Refusing to write under a home directory or the repository")
     current = Path(candidate.anchor)
     for part in candidate.parts[1:]:
@@ -274,7 +298,7 @@ def real_directory(root):
     if not current.is_dir():
         raise PreflightError("Overlay root must be a directory")
     resolved = current.resolve()
-    if under_home(resolved) or under_repo(resolved):
+    if under_home(resolved) or under_repo(resolved) or under_sensitive(resolved):
         raise PreflightError("Refusing to write under a home directory or the repository")
     return current
 

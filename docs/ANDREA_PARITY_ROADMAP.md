@@ -110,7 +110,11 @@ python3 -m pytest -q tests/first_officer/test_mcp_phase1.py
 node --test tests/first_officer/mcp-phase1.test.mjs
 ```
 
-`check` reads the profile and writes nothing. `overlay --root <absolute-dir>`
+`check` reads the committed profile and writes nothing. That read is allowed
+when the checkout itself sits under the home directory, which is how a GitHub
+runner and a `/home` machine lay the tree out. A `--profile` path outside
+this repository that sits under a home directory, or any path under `~/.ssh`,
+`~/.openclaw`, or `~/.local`, is refused. `overlay --root <absolute-dir>`
 writes `phase1-mcp-overlay.json` only inside that directory. The directory
 must already exist, must not be a symlink, and must not sit under a home
 directory, `~/.ssh`, `~/.openclaw`, `~/.local`, or this repository. The

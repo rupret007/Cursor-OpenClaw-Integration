@@ -152,6 +152,32 @@ def test_check_and_overlay_do_not_touch_home_or_host_state(tmp_path, monkeypatch
     assert repo_write.returncode == 2
 
 
+def test_checkout_inside_home_can_read_the_repo_profile(tmp_path):
+    home = REPO.parent
+    outside = home / "fo-mcp-outside-profile.json"
+    ssh = home / ".ssh" / "phase1-readonly.profile.json"
+    escaped = REPO / ".." / ".ssh" / "id_ed25519"
+    write_root = home / "fo-mcp-write-target"
+    assert mcp.under_repo(mcp.PROFILE)
+    completed = run_cli(tmp_path, "check", "--profile", str(mcp.PROFILE), home=home)
+    assert completed.returncode == 0, completed.stderr
+    assert json.loads(completed.stdout)["writes"] == 0
+    for path in (outside, ssh, escaped):
+        refused = run_cli(tmp_path, "check", "--profile", str(path), home=home)
+        assert refused.returncode == 2
+        assert "home directory" in refused.stderr
+    assert not outside.exists()
+    refused_write = run_cli(tmp_path, "overlay", "--root", str(write_root), home=home)
+    assert refused_write.returncode == 2
+    assert not write_root.exists()
+    root = tmp_path / "overlay-root"
+    root.mkdir()
+    overlay = run_cli(tmp_path, "overlay", "--root", str(root), home=home)
+    assert overlay.returncode == 0, overlay.stderr
+    assert json.loads((root / "phase1-mcp-overlay.json").read_text(encoding="utf-8"))["mcp"]["servers"]["time"]["toolFilter"]["include"] == READ_ONLY
+    assert not (REPO / "phase1-mcp-overlay.json").exists()
+
+
 def test_node_quota_gate_does_not_call_the_model_without_evidence():
     program = r"""
 import { callModelBehindQuota } from './first-officer/mcp_phase1.mjs';

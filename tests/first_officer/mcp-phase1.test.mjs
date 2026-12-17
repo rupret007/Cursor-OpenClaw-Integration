@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { chmod, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { authorizeTool, readQuotaEvidence } from '../../first-officer/segment1/continuity.mjs';
 import {
   auditProfile, authorizeMcpTool, callModelBehindQuota, loadPhase1Profile, phase1ProfilePath,
@@ -187,6 +189,33 @@ test('the preflight writes nothing under a home directory', async (t) => {
   const linked = spawnSync('python3', ['-B', script.pathname, 'overlay', '--root', link], { env, encoding: 'utf8' });
   assert.equal(linked.status, 2);
   assert.deepEqual(await readdir(ssh), ['id_ed25519']);
+});
+
+test('a checkout inside the home directory can still read the repo profile', async (t) => {
+  const script = fileURLToPath(new URL('../../first-officer/mcp_phase1.py', import.meta.url));
+  const repo = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
+  const home = dirname(repo);
+  const root = await mkdtemp(join(tmpdir(), 'fo-mcp-home-checkout-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const env = { ...process.env, HOME: home, PYTHONDONTWRITEBYTECODE: '1' };
+  const profile = join(repo, 'first-officer', 'mcp', 'phase1-readonly.profile.json');
+  const check = spawnSync('python3', ['-B', script, 'check', '--profile', profile], { env, encoding: 'utf8' });
+  assert.equal(check.status, 0, check.stderr);
+  assert.equal(JSON.parse(check.stdout).writes, 0);
+  const outside = join(home, 'fo-mcp-outside-profile.json');
+  for (const path of [outside, join(home, '.ssh', 'phase1-readonly.profile.json'), join(repo, '..', '.ssh', 'id_ed25519')]) {
+    const refused = spawnSync('python3', ['-B', script, 'check', '--profile', path], { env, encoding: 'utf8' });
+    assert.equal(refused.status, 2, path);
+    assert.match(refused.stderr, /home directory/);
+  }
+  assert.equal(existsSync(outside), false);
+  const writeRoot = join(home, 'fo-mcp-write-target');
+  const refusedWrite = spawnSync('python3', ['-B', script, 'overlay', '--root', writeRoot], { env, encoding: 'utf8' });
+  assert.equal(refusedWrite.status, 2);
+  assert.equal(existsSync(writeRoot), false);
+  const overlay = spawnSync('python3', ['-B', script, 'overlay', '--root', root], { env, encoding: 'utf8' });
+  assert.equal(overlay.status, 0, overlay.stderr);
+  assert.equal(existsSync(join(repo, 'phase1-mcp-overlay.json')), false);
 });
 
 async function mkdirAll(path) {

@@ -42,7 +42,7 @@ Transfer does not authorize a send, merge, or deploy.
 - Synthetic tests cover the prompts above. They are not a live Telegram delivery or a live iMessage read.
 - The private iMessage pilot is separate and offline. A bridge outage does not block weather, a diff review, a project brief, or ordinary chat.
 - Weather is downtown Dallas only, from the National Weather Service, and it will say when the forecast is old or unavailable.
-- Model work stays on `openai/gpt-6-astra` with the `openai:jeff-pro` profile at low reasoning. A paid fallback is rejected before it is contacted.
+- Model work stays on `openai/gpt-6-astra` with the `openai:jeff-pro` profile at low reasoning. A paid fallback is rejected before it is contacted. A model call also waits for a current subscription reading; if that reading is missing or used up, Andrea says so and does not switch routes.
 - Nothing in this chat signs or sends an iMessage.
 
 ## If a reply does not show up
@@ -60,3 +60,5 @@ Leave the private bridge unloaded until its own re-entry checklist is ready.
 
 For what the synthetic suite proves, see the
 [standby capability matrix](ANDREA_STANDBY_CAPABILITY_MATRIX.md).
+The longer path to Grok Bot parity, using bundled OpenClaw plugins before
+new code, is the [parity roadmap](ANDREA_PARITY_ROADMAP.md).

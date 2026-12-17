@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFile } from 'node:fs/promises';
+import { chmod, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import { runBenchmark } from '../../first-officer/segment1/benchmark.mjs';
 import {
-  approveModelRequest, capabilityRows, createContinuityLedger, createTaskStore, importTask,
-  readScoped, readUntrusted,
+  approveModelRequest, assessQuotaEvidence, capabilityRows, createContinuityLedger, createTaskStore,
+  importTask, openContinuityLedger, readQuotaEvidence, readScoped, readUntrusted,
 } from '../../first-officer/segment1/continuity.mjs';
 import { bindDirectReceipts, observeDirectReplies } from '../../first-officer/segment1/direct-receipts.mjs';
 import { classifyRequest, createDispatch, dallasForecast } from '../../first-officer/segment1/dispatch.mjs';
@@ -152,7 +154,11 @@ test('duplicate updates and process loss do not resend', async () => {
   const duplicate = await dispatch(event, { updateId: '41' });
   assert.equal(duplicate.handled, true);
   assert.equal(duplicate.text, undefined);
-  assert.equal(runs, 1);
+  assert.equal((await dispatch(event, { messageId: '42' })).text, 'Hi.');
+  const liveDuplicate = await dispatch(event, { messageId: '42', updateId: '99' });
+  assert.equal(liveDuplicate.handled, true);
+  assert.equal(liveDuplicate.text, undefined);
+  assert.equal(runs, 2);
   const lost = createContinuityLedger([{ updateId: '9', phase: 'dispatch', at: clock - 200_000 }]);
   assert.equal(lost.begin('9').fresh, false);
   const missed = lost.correlate(clock);
@@ -213,11 +219,144 @@ test('the fixed fictional benchmark compares full context with compact context',
 test('the standby matrix and operator card cover the acceptance table', async () => {
   const matrix = await readFile(new URL('../../docs/ANDREA_STANDBY_CAPABILITY_MATRIX.md', import.meta.url), 'utf8');
   const card = await readFile(new URL('../../docs/ANDREA_OPERATOR_CARD.md', import.meta.url), 'utf8');
+  const roadmap = await readFile(new URL('../../docs/ANDREA_PARITY_ROADMAP.md', import.meta.url), 'utf8');
   for (const row of capabilityRows) assert.match(matrix, new RegExp(row.id));
   assert.match(matrix, /gpt-6-astra/);
+  assert.match(matrix, /ANDREA_PARITY_ROADMAP\.md/);
   assert.match(card, /@andrea_nanobot/);
   assert.match(card, /Nothing was sent/);
   assert.match(card, /private iMessage pilot/);
+  assert.match(card, /ANDREA_PARITY_ROADMAP\.md/);
+  assert.match(roadmap, /ANDREA_STANDBY_CAPABILITY_MATRIX\.md/);
+  assert.match(roadmap, /ANDREA_OPERATOR_CARD\.md/);
+  assert.match(roadmap, /messageId/);
+  assert.match(roadmap, /paidFallback/);
+  assert.match(roadmap, /mcp-relay/);
+});
+
+function quotaReading(now, extra = {}) {
+  return {
+    version: 1, profile: 'openai:jeff-pro', model: 'openai/gpt-6-astra', remaining: 12, observed: now,
+    exhausted: false, paidFallback: false, source: 'subscription', fallbacks: [], ...extra,
+  };
+}
+
+test('a persisted continuity ledger keeps pending replies and does not replace a damaged file', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'fo-continuity-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await chmod(dir, 0o700);
+  const file = join(dir, 'continuity-ledger.json');
+  const opened = openContinuityLedger(file, { now: () => Date.now() - 200_000 });
+  assert.equal(opened.ledger.begin('15', { source: 'messageId' }).fresh, true);
+  const saved = JSON.parse(await readFile(file, 'utf8'));
+  assert.equal(saved.rows[0].messageId, '15');
+  assert.equal(saved.rows[0].phase, 'dispatch');
+  const names = await readdir(dir);
+  assert.equal(names.some((name) => name.endsWith('.tmp')), false);
+  const restored = openContinuityLedger(file);
+  assert.equal(restored.ledger.begin('15', { source: 'messageId' }).fresh, false);
+  const missed = restored.ledger.correlate(Date.now());
+  assert.equal(missed.length, 1);
+  assert.equal(missed[0].messageId, '15');
+  assert.equal(missed[0].resend, false);
+  assert.equal(restored.ledger.correlate(Date.now()).length, 0);
+  const damaged = '{';
+  await writeFile(file, damaged, { mode: 0o600 });
+  assert.throws(() => openContinuityLedger(file), (error) => error.code === 'continuity-unreadable');
+  assert.equal(await readFile(file, 'utf8'), damaged);
+  await writeFile(file, JSON.stringify(saved));
+  await chmod(file, 0o644);
+  assert.throws(() => openContinuityLedger(file), (error) => error.code === 'continuity-unsafe');
+  assert.equal(JSON.parse(await readFile(file, 'utf8')).rows[0].messageId, '15');
+  const link = join(dir, 'linked.json');
+  await symlink(file, link);
+  assert.throws(() => openContinuityLedger(link), (error) => error.code === 'continuity-unsafe');
+  assert.equal(JSON.parse(await readFile(file, 'utf8')).rows[0].phase, 'dispatch');
+  let fail = true;
+  const memory = createContinuityLedger([], { onChange() { if (fail) throw new Error('disk full'); } });
+  assert.throws(() => memory.begin('4', { source: 'messageId' }), /disk full/);
+  fail = false;
+  assert.equal(memory.begin('4', { source: 'messageId' }).fresh, true);
+  fail = true;
+  assert.doesNotThrow(() => memory.finish('4', { text: 'Hi.' }));
+  assert.equal(memory.begin('4', { source: 'messageId' }).fresh, false);
+});
+
+test('quota evidence fails closed when it is missing, exhausted, or a paid fallback', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'fo-quota-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await chmod(dir, 0o700);
+  const file = join(dir, 'quota-evidence.json');
+  const now = Date.now();
+  assert.match(readQuotaEvidence(file, now).reason, /missing/);
+  assert.equal(assessQuotaEvidence(undefined, now).ok, false);
+  await writeFile(file, JSON.stringify(quotaReading(now)), { mode: 0o600 });
+  const allowed = readQuotaEvidence(file, now);
+  assert.equal(allowed.ok, true);
+  assert.equal(allowed.evidence.paidFallback, false);
+  for (const [label, reading, pattern] of [
+    ['exhausted', quotaReading(now, { remaining: 0, exhausted: true }), /exhausted/],
+    ['expired', quotaReading(now - 11 * 60 * 1000), /expired/],
+    ['paid', quotaReading(now, { paidFallback: true }), /Paid or fallback/],
+    ['route', quotaReading(now, { model: 'openai/paid' }), /approved subscription route/],
+  ]) {
+    assert.match(assessQuotaEvidence(reading, now).reason, pattern, label);
+    assert.equal(assessQuotaEvidence(reading, now).ok, false, label);
+  }
+  await chmod(file, 0o644);
+  assert.match(readQuotaEvidence(file, now).reason, /unreadable/);
+  assert.match(await readFile(file, 'utf8'), /gpt-6-astra/);
+  let calls = 0;
+  const runtime = { llm: { complete() { calls += 1; return { provider: 'openai', model: 'gpt-6-astra', text: 'ok', stopReason: 'stop' }; } } };
+  await assert.rejects(answerSimple(runtime, 'Explain a fixture', AbortSignal.timeout(1000), {}, [], allowed.evidence && { ...allowed.evidence, remaining: 0, exhausted: true }), /exhausted/);
+  assert.equal(calls, 0);
+  assert.equal(await answerSimple(runtime, 'Explain a fixture', AbortSignal.timeout(1000), {}, [], allowed.evidence), 'ok');
+  assert.equal(calls, 1);
+});
+
+test('a restarted ledger reports one missed reply and a live message id is not run twice', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'fo-missed-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await chmod(dir, 0o700);
+  const file = join(dir, 'continuity-ledger.json');
+  await writeFile(file, JSON.stringify({
+    version: 1,
+    rows: [{ updateId: '15', messageId: '15', phase: 'dispatch', at: Date.now() - 200_000 }],
+    alerts: [],
+  }), { mode: 0o600 });
+  const warnings = [];
+  let runs = 0;
+  let dispatch;
+  const owner = '7';
+  const api = {
+    config: { channels: { telegram: {} } },
+    on(hook, fn) { if (hook === 'before_dispatch') dispatch = fn; },
+    logger: { warn: (line) => warnings.push(line) },
+    runtime: {
+      llm: { complete() { runs += 1; throw new Error('model should not run'); } },
+      channel: { telegram: { sendTypingTelegram() {} }, outbound: { loadAdapter() { throw new Error('no interim send'); } } },
+    },
+  };
+  registerSegmentOne(api, new Map(), {
+    statusTopic: hooks.legacyStatus, parseRequest: hooks.legacyRequest, controlIntent: hooks.isControl,
+    routeFor: () => ({ reason: 'short-chat' }), redacted: (text) => text,
+    incomingOwner: (_cfg, event, ctx) => event.isGroup === false && ctx.senderId === owner,
+    telegramOwner: () => owner,
+    continuityFile: file,
+    andreaSshDirectory: join(dir, 'missing-ssh'),
+    quotaEvidenceFile: join(dir, 'missing-quota.json'),
+  });
+  assert.match(warnings.join('\n'), /Missed reply 15 during dispatch\. Not resent\./);
+  const replay = await dispatch({ content: 'Hi', isGroup: false }, { senderId: owner, messageId: '15' });
+  assert.equal(replay.handled, true);
+  assert.equal(replay.text, undefined);
+  const fresh = await dispatch({ content: 'Hi', isGroup: false }, { senderId: owner, messageId: '16' });
+  assert.equal(fresh.text, 'Hi.');
+  const model = await dispatch({ content: 'define an algorithm', isGroup: false }, { senderId: owner, messageId: '17' });
+  assert.match(model.text, /quota evidence is missing/);
+  assert.equal(runs, 0);
+  const again = await dispatch({ content: 'define an algorithm', isGroup: false }, { senderId: owner, messageId: '17' });
+  assert.equal(again.text, undefined);
 });
 
 test('a partial conversation read with no previews is not described as an empty inbox', () => {

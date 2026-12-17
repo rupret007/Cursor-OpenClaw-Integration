@@ -1,4 +1,4 @@
-import { classifyStandby } from './continuity.mjs';
+import { classifyStandby, continuityKey } from './continuity.mjs';
 
 const textLimit = 1800;
 const device = /\b(?:bobserver|mac[ -]?mini|nuc[ -]?box|mac[ -]?book(?: pro)?)\b/;
@@ -144,10 +144,14 @@ export function createDispatch({ authorize, classify, acknowledge, registry, war
       if (!delivery) return { handled: true };
     }
     let trackedId;
-    if (continuity && request && ctx?.updateId != null) {
-      const prior = continuity.begin(ctx.updateId);
-      if (!prior.fresh) return { handled: true };
-      if (prior.tracked) trackedId = String(ctx.updateId);
+    let delivered = false;
+    if (continuity && request) {
+      const key = continuityKey(ctx);
+      if (key) {
+        const prior = continuity.begin(key.id, { source: key.source });
+        if (!prior.fresh) return { handled: true };
+        if (prior.tracked) trackedId = key.id;
+      }
     }
     // Ack and work start together. Only the ack deadline can delay a fast result.
     const ack = bounded(timing.acknowledgment, (signal) => acknowledge(owner, ctx, signal))
@@ -172,14 +176,21 @@ export function createDispatch({ authorize, classify, acknowledge, registry, war
       if (delivery) {
         try {
           await projectDelivery.deliver(delivery, owner, final.text, ctx);
+          delivered = true;
         } catch {
           warn('Project Captain final delivery could not be confirmed. Check the original receipt.');
         }
         return { handled: true };
       }
+      delivered = typeof final?.text === 'string' && Boolean(final.text.trim());
       return { handled: true, ...final };
     } finally {
-      if (trackedId) continuity.finish(trackedId, final);
+      if (trackedId) {
+        continuity.finish(trackedId, final);
+        // Acceptance means this process produced or confirmed the final reply.
+        // A row left in dispatch or result is still pending and must not be resent.
+        if (delivered) continuity.accept(trackedId);
+      }
     }
   };
 }

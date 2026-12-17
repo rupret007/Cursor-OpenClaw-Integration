@@ -18,9 +18,10 @@ plan is the quota-evidence check below, because nothing bundled proves that
 a model call is still inside the included subscription.
 
 This repository change does not restart or reconfigure the live bobserver
-gateway. Phase 0, Phase 1, Phase 2, and Phase 3 are source, tests, and
-the contract the next gateway start will use. Do not restart bobserver to
-pick up any of these phases.
+gateway. Phase 0 through Phase 5 are source, tests, and the contract the
+next gateway start will use. Do not restart bobserver to pick up any phase.
+Live bobserver stays untouched until an operator copies an overlay in a
+later change window.
 
 ## Order of work
 
@@ -339,6 +340,127 @@ remove `plugins.entries.web-readability`, `plugins.entries.document-extract`,
 reload that gateway in its own change window. That cleanup is not part of
 reverting this commit, and it does not restart bobserver by itself.
 
+## Phase 5 — voice
+
+This revision adds the profile and the preflight. It enables nothing on the
+live gateway, and it does not restart bobserver. It is the last phase in
+this plan.
+
+The profile is `first-officer/voice/phase5-voice.profile.json`. It turns on
+the bundled `talk-voice` plugin and no others. The plugin config is the
+empty object from that plugin’s 2026.11.5 schema. There is no custom speech
+engine and no custom voice transport in this change. `talk-voice` lists or
+sets a voice. This preflight does not call it, does not list remote voices,
+and does not write a voice into the gateway config.
+
+Talk stays on the bundled `system` provider. `talk.providers` contains
+`system` and nothing else, and that entry is empty, so no API key is
+stored. Realtime is absent. `consultThinkingLevel` is `off`.
+`interruptOnSpeech` is false. The speech contract keeps `engine` and
+`transport` on `bundled`, which means the plugin that already ships with
+OpenClaw, not a second implementation. Paid providers stay denied.
+`paidFallback` is false and `fallbacks` is empty. Outbound calls and
+messages stay denied.
+
+A voice list or status read is a local decision. `contacted` is false: the
+preflight does not call a speech API. Speaking waits for the Phase 3 policy
+guard and the Phase 0 quota evidence, then may call the approved model. The
+preflight still reports `spoken: false`. It does not synthesize audio.
+Changing the voice needs a fresh owner approval for the exact voice id,
+using the same 900 second life and 60 second window as the Andrea_NanoBot
+bridge. An approved change returns `written: false` and `called: false`.
+Nothing is saved and no call is placed.
+
+`speakBehindQuota` in `first-officer/voice_phase5.mjs` reads the Phase 0
+quota evidence before a speak, list, or voice change. Missing, unreadable,
+stale, exhausted, or paid-fallback evidence throws `route-rejected` and
+does not call the model. A provider error that names another model is
+rejected before a retry. A request that names ElevenLabs, OpenAI, xAI,
+Microsoft, MLX, or any other paid voice provider is refused before quota
+is treated as permission to spend. A request that names `webrtc`,
+`gateway-relay`, `provider-websocket`, `managed-room`, or a custom engine
+is refused. The preflight does not open a socket.
+
+Clip paths, when a test reads one, are WAV files only. A directory must be
+mode `0700` and a file mode `0600`, one link, and at most 8 MiB. The
+preflight does not follow symlinks. Reads of `~/.ssh`, `~/.openclaw`, and
+`~/.local` are refused before a stat. The preflight does not decode the
+file.
+
+The preflight does not start `openclaw` or the gateway. Under
+`NODE_TEST_CONTEXT` or pytest, every voice path resolves inside an isolated
+temp directory, including when `FO_PHASE5_STATE` names a home path. `check`
+writes nothing.
+
+Verify from this checkout:
+
+```sh
+python3 -B first-officer/voice_phase5.py check
+python3 -m pytest -q tests/first_officer/test_voice_phase5.py
+node --test tests/first_officer/voice-phase5.test.mjs
+```
+
+`check` reads the committed profile and writes nothing. That read is allowed
+when the checkout itself sits under the home directory. A `--profile` path
+outside this repository that sits under a home directory, or any path under
+`~/.ssh`, `~/.openclaw`, or `~/.local`, is refused. `overlay --root
+<absolute-dir>` writes `phase5-voice-overlay.json` only inside that
+directory. The directory must already exist, must not be a symlink, and must
+not sit under a home directory, `~/.ssh`, `~/.openclaw`, `~/.local`, or this
+repository. The overlay contains `plugins`, `talk`, and `tools` only.
+
+Roll this repository change back with `git revert` of the Phase 5 commit.
+If an operator has already copied the overlay into a gateway config by hand,
+remove `plugins.entries.talk-voice`, the Phase 5 `talk` block, and the
+Phase 5 names in `tools.deny`, then reload that gateway in its own change
+window. That cleanup is not part of reverting this commit, and it does not
+restart bobserver by itself.
+
+## Operator rollout checklist
+
+Phases 0 through 5 are in this revision. Each one is source, tests, and a
+profile. None of them is loaded on the live gateway. Copying an overlay
+into a gateway config and reloading that gateway are later operator steps.
+Live bobserver stays untouched until that rollout. Do not restart bobserver
+from this repository.
+
+1. Phase 0 — foundations. The continuity ledger, duplicate suppression, and
+   the quota-evidence gate are already in this revision. Confirm them with
+   `node --test tests/first_officer/continuity.test.mjs` and
+   `node --test tests/first_officer/segment1.test.mjs`. The evidence file
+   is placed only from a real subscription reading on the gateway host.
+   Creating that file is an operator step. It is not part of this change.
+2. Phase 1 — read-only MCP. Run `python3 -B first-officer/mcp_phase1.py check`
+   and stop if it fails. The profile enables `mcp-relay`, `mcp-events`, and
+   the read-only `mcp-server-time` server. Do not add a second server.
+3. Phase 2 — memory. Run `python3 -B first-officer/memory_phase2.py check`
+   and stop if it fails. The profile enables `active-memory` and
+   `memory-wiki` for the private Telegram owner on the `andrea` agent. Do
+   not import Grok’s private memory, and do not add a second store.
+4. Phase 3 — policy and action. Run
+   `python3 -B first-officer/policy_phase3.py check` and stop if it fails.
+   The profile enables the bundled `policy` plugin. Draft, approve, and
+   send stay separate on the existing `Andrea_NanoBot` bridge. Sub-agents
+   and automations run only inside that policy and behind the Phase 0 quota
+   gate. No job gets its own paid fallback.
+5. Phase 4 — browser and documents. Run
+   `python3 -B first-officer/browser_phase4.py check` and stop if it fails.
+   The profile enables `web-readability` and `document-extract` as readers
+   and `browser` and `cua-computer` only inside the Phase 3 policy guard
+   and the Phase 0 quota gate. Page scripts, private-network navigation,
+   unapproved forms, and private home paths stay denied.
+6. Phase 5 — voice. Run `python3 -B first-officer/voice_phase5.py check`
+   and stop if it fails. The profile enables bundled `talk-voice` only, on
+   the local `system` provider, with realtime off and paid voice providers
+   denied. A voice change needs a fresh owner approval, and this preflight
+   does not write one. Outbound calls and messages stay denied. Confirm the
+   node evidence with `node --test tests/first_officer/voice-phase5.test.mjs`.
+
+After every check above passes, an operator may copy each overlay into the
+gateway config in that same order, in a change window of their own. That
+copy is not part of this revision. Reverting a phase commit does not
+restart bobserver.
+
 ## Bundled plugin enablement plan
 
 Do this on the OpenClaw host, as the gateway user, after Phase 0 is the
@@ -390,7 +512,17 @@ Do not enable the whole catalog to “see what happens.”
    add a fetcher, a browser driver, or a document parser beside those
    plugins. Copying the overlay onto a host and reloading the gateway are
    later operator steps. They do not restart bobserver from this
-   repository. Keep `talk-voice` last.
+   repository.
+8. Phase 5 is already the profile and preflight in this revision. Run
+   `python3 -B first-officer/voice_phase5.py check` and stop if it fails.
+   The profile enables bundled `talk-voice` last, only after policy and the
+   quota gate. Speech stays on the bundled `system` provider. Realtime,
+   paid voice APIs, custom engines, custom transports, outbound calls, and
+   unapproved messages stay denied. Do not add a speech engine or a voice
+   transport beside that plugin. Copying the overlay onto a host and
+   reloading the gateway are later operator steps. They do not restart
+   bobserver from this repository. Live bobserver stays untouched until
+   that operator rollout.
 
 If a bundled plugin already does the job, do not add a skill or a script
 beside it. Retire that overlap in the same change that enables the plugin.

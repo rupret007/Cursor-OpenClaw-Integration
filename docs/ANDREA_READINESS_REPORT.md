@@ -1,5 +1,7 @@
 # Andrea readiness report
 
+For the private iMessage pilot, see the [December recovery and acceptance record](ANDREA_RESTORED_GATEWAY.md). The historical report below does not certify that deployment.
+
 **Last updated:** 2026-03-20  
 **Repo / branch:** Cursor-OpenClaw-Integration @ `main`  
 **Operator:** _(your name)_

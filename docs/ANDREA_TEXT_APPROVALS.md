@@ -1,5 +1,7 @@
 # Private iMessage approvals
 
+Check the [restored gateway handoff](ANDREA_RESTORED_GATEWAY.md) before using any bootstrap or held-window instructions below. A recovered gateway with occupied credential slots must skip fresh provisioning. The pilot remains read-only until separate write authorization.
+
 [Flow diagram in Paper](https://app.paper.design/file/01M9X3074N96Q09YJ9GF4YQDDD)
 
 | Capability | Verified boundary | Remaining work |

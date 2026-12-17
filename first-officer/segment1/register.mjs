@@ -1,3 +1,4 @@
+import { acceptPickup, ambiguousTextScope, createContinuityLedger, createTaskStore, draftReply, localReply, reviewDiff, runRepoStatus, telegramSummary } from './continuity.mjs';
 import { observeDirectReplies } from './direct-receipts.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
@@ -244,6 +245,56 @@ function toolRegistry(api, commands, liveConfig, services, state, chat) {
     remember: { run: memory, failure: 'The private memory request failed. The fact wasn’t confirmed as saved.' },
     'memory-confirm': { run: () => plain('Use the Remember button on this Captain to confirm a fact.') },
     recall: { run: memory, failure: 'The private memory lookup failed. I couldn’t verify a saved fact.' },
+    local: {
+      run: async (request) => {
+        const text = localReply(request.prompt);
+        if (!text) throw new Error('Local answer unavailable');
+        return plain(text);
+      },
+      failure: 'I couldn’t answer that locally.',
+    },
+    repo: {
+      run: async (_request, { signal }) => {
+        const read = services.readRepoStatus ?? (async () => ({
+          kind: 'pulls',
+          text: await openPullRequests(signal, { expectedLogin: expectedGithubAccount }),
+          observed: Date.now(),
+        }));
+        return plain(await runRepoStatus({ read, signal }));
+      },
+      failure: 'Repository status is unavailable. I did not guess at the head or CI.',
+    },
+    review: {
+      run: async (request) => plain(reviewDiff(request.prompt)),
+      failure: 'I couldn’t review that diff.',
+    },
+    draft: {
+      run: async (request) => plain(draftReply(request.prompt)),
+      failure: 'I couldn’t prepare a draft.',
+    },
+    pickup: {
+      run: async (request, turn) => plain(acceptPickup(request.prompt, {
+        store: services.taskStore,
+        channelOwner: turn.owner,
+        now: Date.now(),
+        head: typeof services.currentHead === 'function' ? services.currentHead() : undefined,
+        activeWorker: services.activeWorker ?? 'stopped',
+        executionPath: services.executionPath,
+      })),
+      failure: 'I couldn’t verify that project brief.',
+    },
+    handback: {
+      run: async () => plain('Handback needs the task id and confirmation that the previous worker has stopped. I did not change ownership.'),
+      failure: 'I could not complete that handback.',
+    },
+    telegram: {
+      run: async () => plain(telegramSummary(typeof services.telegramActivity === 'function' ? await services.telegramActivity() : undefined)),
+      failure: 'Telegram activity is unavailable. That is not an empty inbox.',
+    },
+    'texts-ask': {
+      run: async () => plain(ambiguousTextScope()),
+      failure: 'I couldn’t tell which messages you meant.',
+    },
     texts: {
       run: async (_, { signal }) => {
         const local = localFleetNode();
@@ -253,7 +304,7 @@ function toolRegistry(api, commands, liveConfig, services, state, chat) {
         if (local === 'nucbox') throw new Error('The local Andrea reader route is unavailable');
         return plain(await summarizeAndrea(andreaReader(signal, services)));
       },
-      failure: 'The live read through Andrea failed. Your recent text activity is unavailable.',
+      failure: 'The live read through Andrea failed. Your recent text activity is unavailable. That is not an empty inbox.',
     },
     'andrea-help': {
       run: () => plain('Andrea’s messaging access here is read-only. Try “@andrea summarize my texts” for recent activity in your approved chats.'),
@@ -264,7 +315,8 @@ function toolRegistry(api, commands, liveConfig, services, state, chat) {
     },
     simple: {
       run: async (request, turn) => {
-        const answer = await chat.answer(request, turn, liveConfig(turn.owner));
+        const quota = typeof services.subscriptionQuota === 'function' ? await services.subscriptionQuota() : undefined;
+        const answer = await chat.answer(request, turn, liveConfig(turn.owner), quota);
         if (!answer) throw new Error('Fast answer unavailable');
         return plain(answer);
       },
@@ -378,6 +430,9 @@ export function registerSegmentOne(api, commands, services) {
     }
   };
   const chat = createQuickChat(api.runtime, services.redacted, { requireLocal: localFleetNode() !== 'bobserver' });
+  const taskStore = services.taskStore ?? createTaskStore();
+  services.taskStore = taskStore;
+  const continuity = createContinuityLedger();
   const registry = toolRegistry(api, commands, liveConfig, services, state, chat);
   if (stagedStandby) {
     for (const kind of ['remember', 'recall', 'memory-confirm']) {
@@ -479,6 +534,7 @@ export function registerSegmentOne(api, commands, services) {
       ? projectTelegramDelivery(state, liveConfig, brokered) : undefined,
     registry,
     warn: (line) => api.logger.warn(line),
+    continuity,
   });
   // The existing inbound safety hook runs at 250. Guarded operations retain
   // their handlers because control requests pass through to them.

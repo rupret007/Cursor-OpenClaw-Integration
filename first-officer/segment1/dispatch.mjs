@@ -1,3 +1,5 @@
+import { classifyStandby } from './continuity.mjs';
+
 const textLimit = 1800;
 const device = /\b(?:bobserver|mac[ -]?mini|nuc[ -]?box|mac[ -]?book(?: pro)?)\b/;
 const readQuestion = /^(?:(?:please|first officer)[ ,]+)?(?:what|which|is|are|how|any|show|check|list|give|tell|do i|can you)\b/;
@@ -66,6 +68,8 @@ export function classifyRequest(input, { legacyStatus, legacyRequest, isControl,
   const legacy = raw.length <= textLimit ? legacyRequest(raw) : undefined;
   if (legacy?.kind === 'github') return { ...legacy, kind: 'github-pr' };
   if (legacy?.kind === 'draft' || legacy?.kind === 'draft-help') return;
+  const standby = classifyStandby(raw);
+  if (standby) return standby;
 
   const question = readQuestion.test(text);
   const github = /\b(?:github|prs?|pull requests?|ci|checks)\b/;
@@ -125,7 +129,7 @@ export async function bounded(ms, work) {
   }
 }
 
-export function createDispatch({ authorize, classify, acknowledge, registry, warn, projectDelivery, timing = budgets }) {
+export function createDispatch({ authorize, classify, acknowledge, registry, warn, projectDelivery, timing = budgets, continuity } = {}) {
   return async (event, ctx) => {
     const owner = authorize(event, ctx);
     if (!owner || typeof event.content !== 'string' || !event.content.trim()) return;
@@ -139,6 +143,12 @@ export function createDispatch({ authorize, classify, acknowledge, registry, war
       }
       if (!delivery) return { handled: true };
     }
+    let trackedId;
+    if (continuity && request && ctx?.updateId != null) {
+      const prior = continuity.begin(ctx.updateId);
+      if (!prior.fresh) return { handled: true };
+      if (prior.tracked) trackedId = String(ctx.updateId);
+    }
     // Ack and work start together. Only the ack deadline can delay a fast result.
     const ack = bounded(timing.acknowledgment, (signal) => acknowledge(owner, ctx, signal))
       .catch(() => warn('First Officer Telegram acknowledgment failed or timed out.'));
@@ -149,22 +159,28 @@ export function createDispatch({ authorize, classify, acknowledge, registry, war
 
     const entry = registry[request.kind];
     const deadline = request.kind === 'simple' ? timing.simple : timing.status;
-    const final = entry
-      ? await bounded(deadline, (signal) => entry.run(request, { owner, ctx, signal, delivery })).catch(() => {
-        warn('First Officer request failed or timed out (' + request.kind + ').');
-        return { text: entry.failure ?? 'The live First Officer request failed.' };
-      })
-      : { text: 'The First Officer tool for this request is unavailable.' };
-    await ack;
-    if (delivery) {
-      try {
-        await projectDelivery.deliver(delivery, owner, final.text, ctx);
-      } catch {
-        warn('Project Captain final delivery could not be confirmed. Check the original receipt.');
+    let final;
+    try {
+      final = entry
+        ? await bounded(deadline, (signal) => entry.run(request, { owner, ctx, signal, delivery })).catch((error) => {
+          warn('First Officer request failed or timed out (' + request.kind + ').');
+          if (error?.code === 'route-rejected' && typeof error.message === 'string') return { text: error.message };
+          return { text: entry.failure ?? 'The live First Officer request failed.' };
+        })
+        : { text: 'The First Officer tool for this request is unavailable.' };
+      await ack;
+      if (delivery) {
+        try {
+          await projectDelivery.deliver(delivery, owner, final.text, ctx);
+        } catch {
+          warn('Project Captain final delivery could not be confirmed. Check the original receipt.');
+        }
+        return { handled: true };
       }
-      return { handled: true };
+      return { handled: true, ...final };
+    } finally {
+      if (trackedId) continuity.finish(trackedId, final);
     }
-    return { handled: true, ...final };
   };
 }
 

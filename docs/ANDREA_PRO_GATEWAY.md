@@ -2,6 +2,14 @@
 
 For development priorities, standby acceptance tests and safe transfer
 between assistants, use the [Grok Bot handoff](GROK_BOT_ANDREA_HANDOFF.md).
+Jeff’s short version is the [operator card](ANDREA_OPERATOR_CARD.md). The
+[standby matrix](ANDREA_STANDBY_CAPABILITY_MATRIX.md) lists what synthetic
+tests cover. A private iMessage outage must not block a greeting, a Dallas
+forecast, a diff review, or a pasted project brief. Model calls stay on
+`openai/gpt-6-astra` via `openai:jeff-pro` at low reasoning. Quota expiry,
+an exhausted subscription, and any paid or alternate provider suggestion are
+rejected before another network call. Do not resend a reply when delivery is
+uncertain.
 
 After a pre-seed restore, use the [restored gateway handoff](ANDREA_RESTORED_GATEWAY.md) before preparing another maintenance window.
 

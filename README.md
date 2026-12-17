@@ -9,6 +9,14 @@ It covers independent Telegram operation, low-token work, verified task
 transfer in both directions, tests and release boundaries. The private
 read pilot below is a separate milestone.
 
+For day-to-day use, read the [operator card](docs/ANDREA_OPERATOR_CARD.md).
+The [standby capability matrix](docs/ANDREA_STANDBY_CAPABILITY_MATRIX.md)
+records what the synthetic continuity suite currently proves. Run it with:
+
+```sh
+node --test tests/first_officer/continuity.test.mjs
+```
+
 ## Andrea private read pilot
 
 Start with the [restored gateway handoff](docs/ANDREA_RESTORED_GATEWAY.md).

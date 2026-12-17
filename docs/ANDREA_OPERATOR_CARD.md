@@ -1,0 +1,59 @@
+# Andrea operator card
+
+Open Andrea in the existing private Telegram chat with @andrea_nanobot when
+Grok is unavailable or when you want to avoid spending Grok’s allowance.
+Andrea answers on her own. She does not read Grok’s private memory, and she
+does not send messages because a draft or a summary looked right.
+
+## Prompts that are covered
+
+- `Hi`
+- `What time is it?` — Central time, one reply
+- `What’s the weather in Dallas tomorrow?`
+- `My open PRs and CI`
+- `What changed in this repo?` — needs fresh authorized check evidence for job-level status; otherwise she says the evidence is unavailable
+- `Review this diff:` followed by the diff
+- `Summarize my texts` — iMessage reader. If that bridge is offline, she says so and does not call the inbox empty
+- `Summarize my messages` — she asks whether you mean Telegram or iMessage
+- `Draft a reply: I’ll be there at 6.` — the reply starts with “Draft only. Nothing was sent.”
+
+## Transfer one task
+
+Paste a brief, then wait for Andrea to repeat the next step. Example:
+
+```text
+Task     Fix timezone rollover in the sample forecast formatter
+Owner    Andrea for this task only
+Revision 3, verify the current branch head before editing
+Done     Reproduced the midnight failure with a synthetic fixture
+Evidence Local test failed as expected, no remote changes
+Next     Fix date conversion and rerun the fixture
+Limits   Local changes only, no deployment or outgoing messages
+Unknown  Whether the upstream fix has already landed
+```
+
+She will refuse a stale revision, a different owner, or a second copy of an
+operation that already ran. On the way back, she returns the updated brief.
+The previous worker has to be stopped before that handback is accepted.
+Transfer does not authorize a send, merge, or deploy.
+
+## Verified limitations
+
+- Synthetic tests cover the prompts above. They are not a live Telegram delivery or a live iMessage read.
+- The private iMessage pilot is separate and offline. A bridge outage does not block weather, a diff review, a project brief, or ordinary chat.
+- Weather is downtown Dallas only, from the National Weather Service, and it will say when the forecast is old or unavailable.
+- Model work stays on `openai/gpt-6-astra` with the `openai:jeff-pro` profile at low reasoning. A paid fallback is rejected before it is contacted.
+- Nothing in this chat signs or sends an iMessage.
+
+## If a reply does not show up
+
+Do not send the same request again while the result is unclear. Check the
+gateway with the read-only health command in
+[ANDREA_PRO_GATEWAY.md](ANDREA_PRO_GATEWAY.md). Do not start a second Telegram
+poller. Roll back an installer-managed release only with its saved backup:
+
+```sh
+python3 first-officer/install.py rollback "$BACKUP"
+```
+
+Leave the private bridge unloaded until its own re-entry checklist is ready.

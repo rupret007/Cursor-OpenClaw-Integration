@@ -19,6 +19,7 @@ const lineFormats = [
   /^The latest message was incoming in [1-4] of those conversations\.$/,
   /^Topics detected in previews · (?:scheduling|travel or pickup|payments or orders|follow-up)(?:, (?:scheduling|travel or pickup|payments or orders|follow-up))*\.$/,
   /^Andrea returned no recent previews in the chats checked\.$/,
+  /^Private text history could not be read\. That is not an empty inbox\.$/,
   /^Andrea could not read [1-4] of the selected conversations\.$/,
   /^Checked the four most recent conversations\.$/,
   /^Andrea returned a partial chat list\.$/,

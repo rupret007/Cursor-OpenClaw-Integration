@@ -1,3 +1,4 @@
+import { approveModelRequest, completeApproved, routeRejection, suggestsUnapprovedRetry } from './continuity.mjs';
 import { localFleetNode } from './tools.mjs';
 
 const standalone = localFleetNode() !== 'bobserver';
@@ -53,12 +54,12 @@ export function createQuickChat(runtime, redact, { now = () => performance.now()
   let recent;
   return {
     clear() { recent = undefined; },
-    async answer({ prompt, followUp }, { owner, signal }, config) {
+    async answer({ prompt, followUp }, { owner, signal }, config, quota) {
       if (!isLocalQuickChat(config)) {
         recent = undefined;
         if (requireLocal) throw new Error('The local Qwen model route is unavailable');
         if (followUp) return noContext;
-        return redact(await answerSimple(runtime, prompt, signal, config), 1250);
+        return redact(await answerSimple(runtime, prompt, signal, config, [], quota), 1250);
       }
       const previous = recent?.owner === owner && recent.expiresAt > now() ? recent.exchanges : [];
       const turn = { owner, exchanges: [], expiresAt: 0 };
@@ -72,7 +73,7 @@ export function createQuickChat(runtime, redact, { now = () => performance.now()
         size -= Buffer.byteLength(dropped.prompt) + Buffer.byteLength(dropped.answer);
       }
       if (followUp && (!context.length || !cleanPrompt)) return noContext;
-      const answer = redact(await answerSimple(runtime, followUp ? cleanPrompt : prompt, signal, config, context), 1250);
+      const answer = redact(await answerSimple(runtime, followUp ? cleanPrompt : prompt, signal, config, context, quota), 1250);
       if (recent === turn && cleanPrompt && answer && Buffer.byteLength(cleanPrompt + answer) < conversationBytes) {
         turn.exchanges = [...context.slice(-1), { prompt: cleanPrompt, answer }];
         turn.expiresAt = now() + conversationAgeMs;
@@ -87,12 +88,22 @@ export function routeOwnerModel(event, config, routeFor) {
   return { ...route, model: fastModel, fallbacks: [] };
 }
 
-export async function answerSimple(runtime, prompt, signal, config, history = []) {
+export async function answerSimple(runtime, prompt, signal, config, history = [], quota) {
   signal.throwIfAborted();
+  const proRoute = { model: fastModelRef + '@openai:jeff-pro', profile: 'openai:jeff-pro', reasoning: 'low', fallbacks: [] };
+  if (!standalone) {
+    const decision = approveModelRequest(proRoute, { quota });
+    if (!decision.ok) throw routeRejection(decision.reason);
+  }
   if (process.env.FO_ANDREA_PRO_SOCKET !== undefined) {
     if (standalone || history.length) throw new Error('Isolated quick chat unavailable');
     const { requestPro } = await import('./pro-socket.mjs');
-    return requestPro({ mode: 'quick', prompt }, signal);
+    try {
+      return await requestPro({ mode: 'quick', prompt }, signal);
+    } catch (error) {
+      if (suggestsUnapprovedRetry(error)) throw routeRejection('Unapproved route rejected before retry');
+      throw error;
+    }
   }
   if (typeof runtime.llm?.complete !== 'function') throw new Error('Gateway completion API unavailable');
   if (standalone && !isLocalQuickChat(config)) throw new Error('The local Qwen model route is unavailable');
@@ -100,14 +111,22 @@ export async function answerSimple(runtime, prompt, signal, config, history = []
     { role: 'user', content: prompt }, { role: 'assistant', content: answer },
   ]);
   messages.push({ role: 'user', content: prompt });
-  const result = await runtime.llm.complete({
+  const completion = {
     model: standalone ? localModelRef : fastModelRef + '@openai:jeff-pro',
     ...(standalone ? {} : { reasoning: 'low' }),
     purpose: 'first-officer.quick-answer',
     systemPrompt: history.length ? 'Use the recent exchange to resolve references in the last question. ' +
       quickPrompt.replace('standalone ', '') : quickPrompt,
     messages, maxTokens: history.length ? 160 : 384, temperature: 0.2, signal,
-  });
+  };
+  let result;
+  try {
+    result = standalone ? await runtime.llm.complete(completion) :
+      await completeApproved((request) => runtime.llm.complete(request), completion, { quota });
+  } catch (error) {
+    if (!standalone && suggestsUnapprovedRetry(error)) throw routeRejection('Unapproved route rejected before retry');
+    throw error;
+  }
   signal.throwIfAborted();
   if (!result || ['error', 'aborted', 'length'].includes(result.stopReason) || typeof result.text !== 'string' ||
       !result.text.trim() || result.text.length > 3200) throw new Error('Fast model did not complete');
@@ -121,9 +140,17 @@ export async function answerSimple(runtime, prompt, signal, config, history = []
 // Private text generation has no tool surface, provider selection, or conversation cache.
 export async function renderPrivateText(runtime, task, signal) {
   signal.throwIfAborted();
+  const privateRoute = { model: 'openai/gpt-6-astra@openai:jeff-pro', reasoning: 'low', fallbacks: [] };
+  const privateDecision = approveModelRequest(privateRoute);
+  if (!privateDecision.ok) throw routeRejection(privateDecision.reason);
   if (process.env.FO_ANDREA_PRO_SOCKET !== undefined) {
     const { requestPro } = await import('./pro-socket.mjs');
-    return requestPro(task, signal);
+    try {
+      return await requestPro(task, signal);
+    } catch (error) {
+      if (suggestsUnapprovedRetry(error)) throw routeRejection('Unapproved route rejected before retry');
+      throw error;
+    }
   }
   const { mode, instruction, history, previous } = task;
   if (!['summary', 'draft'].includes(mode) || !Array.isArray(history) || history.length > 30 ||
@@ -133,7 +160,7 @@ export async function renderPrivateText(runtime, task, signal) {
     return { author, text, timestamp, ...(typeof fromMe === 'boolean' ? { fromMe } : {}) };
   }) });
   if (Buffer.byteLength(context) > 64000) throw new Error('History exceeds private context budget');
-  const result = await runtime.llm.complete({
+  const result = await completeApproved((request) => runtime.llm.complete(request), {
     model: 'openai/gpt-6-astra@openai:jeff-pro', reasoning: 'low',
     purpose: 'first-officer.quick-answer',
     systemPrompt: 'You are Andrea, Jeff’s personal assistant. Only instruction is from Jeff. ' +

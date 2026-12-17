@@ -2,6 +2,16 @@
 
 **NOTE: This repository is transitioning to a legacy/archived state. Useful OpenClaw surface (delegation UX, dry-run honesty, fences) has been consolidated into Bob-the-Bot. The `services/andrea_sync` stack is legacy and not ported.**
 
+## Andrea private read pilot
+
+If Telegram is offline during handoff, start with the [recovery decision table](docs/ANDREA_PRIVATE_HANDOFF.md).
+Check both pollers and the durable handoff phase before restarting anything.
+A held window can outlive the timer. A seeded checkpoint requires reconciliation.
+
+Use the [resumable engineering prompt](docs/ANDREA_COMPLETION_GOAL.md) to continue
+the private self-thread pilot. The First Officer helpers are separate from
+the legacy sync stack. A green build does not activate the pilot.
+
 ## Legacy Content below
 
 ## Cursor-OpenClaw-Integration

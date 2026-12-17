@@ -1,5 +1,9 @@
 # Andrea on bobserver
 
+**During a private read handoff**, follow the [pilot recovery procedure](ANDREA_PRIVATE_HANDOFF.md)
+before applying any normal gateway restart or rollback instructions below.
+The old gateway may be intentionally masked to prevent duplicate Telegram polling.
+
 The Telegram backup runs as rupret007's openclaw-gateway user unit. First Officer uses openai/gpt-6-astra with the openai:jeff-pro subscription profile and low reasoning. The owner hook discards all fallback suggestions. The installer restricts gateway policy and both plugin model lists. The independent local standby keeps its loopback Qwen route. Never run Codex with the shared login, enable API billing, or copy credentials.
 
 ## Before switching

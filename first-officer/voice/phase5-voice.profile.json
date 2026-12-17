@@ -1,0 +1,115 @@
+{
+  "version": 1,
+  "phase": 5,
+  "baseline": "2026.11.5",
+  "apply": "overlay-only",
+  "liveGateway": "do-not-restart",
+  "plugins": {
+    "entries": {
+      "talk-voice": {
+        "enabled": true,
+        "hooks": {
+          "allowPromptModification": false,
+          "allowConversationAccess": false,
+          "allowModelRequest": false
+        },
+        "config": {}
+      }
+    }
+  },
+  "talk": {
+    "provider": "system",
+    "providers": {
+      "system": {}
+    },
+    "speechLocale": "en-US",
+    "interruptOnSpeech": false,
+    "consultThinkingLevel": "off",
+    "consultFastMode": false,
+    "silenceTimeoutMs": 700
+  },
+  "speech": {
+    "plugin": "talk-voice",
+    "engine": "bundled",
+    "transport": "bundled",
+    "provider": "system",
+    "providers": ["system"],
+    "paidProviders": "denied",
+    "realtime": false,
+    "outbound": "deny",
+    "messages": "deny",
+    "model": "openai/gpt-6-astra",
+    "paidFallback": false,
+    "fallbacks": [],
+    "followSymlinks": false,
+    "maxBytes": 8388608,
+    "permissions": {
+      "directory": "0700",
+      "file": "0600"
+    },
+    "privatePaths": "denied"
+  },
+  "changes": {
+    "unapproved": "deny",
+    "ownerApproval": "explicit",
+    "exactVoice": true,
+    "freshApproval": true,
+    "approvalWindowSeconds": 60,
+    "draftTtlSeconds": 900
+  },
+  "capabilities": ["talk_voice"],
+  "tools": {
+    "deny": [
+      "*__create_*",
+      "*__delete_*",
+      "*__fetch",
+      "*__git_*",
+      "*__merge_*",
+      "*__push_*",
+      "*__send",
+      "*__update_*",
+      "*__write*",
+      "apply_patch",
+      "call",
+      "canvas",
+      "checkout",
+      "conversations_send",
+      "deploy",
+      "dial",
+      "edit",
+      "elevenlabs",
+      "exec",
+      "gateway",
+      "grok",
+      "imessage-send",
+      "merge",
+      "message",
+      "microsoft",
+      "mlx",
+      "nodes",
+      "paid-fallback",
+      "payment",
+      "phone",
+      "process",
+      "read",
+      "realtime",
+      "resend",
+      "send",
+      "sessions_send",
+      "spend",
+      "webrtc",
+      "write",
+      "xai"
+    ]
+  },
+  "guards": {
+    "quotaEvidence": "before-model",
+    "paidFallback": false,
+    "continuity": "phase-0",
+    "policy": "phase-3",
+    "privatePaths": "denied",
+    "outbound": "deny",
+    "realtime": "off",
+    "voiceChange": "approval"
+  }
+}

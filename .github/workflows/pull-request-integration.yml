@@ -24,7 +24,7 @@ jobs:
         with:
           node-version: "24"
       - name: Check live-tool dispatch and latency budgets
-        run: nice -n 10 node --test tests/first_officer/segment1.test.mjs tests/first_officer/andrea-offset.test.mjs tests/first_officer/pro-socket.test.mjs tests/first_officer/captain.test.mjs tests/first_officer/project-brief.test.mjs tests/first_officer/delivery-pilot.test.mjs tests/first_officer/continuity.test.mjs tests/first_officer/mcp-phase1.test.mjs tests/first_officer/memory-phase2.test.mjs tests/first_officer/policy-phase3.test.mjs tests/first_officer/browser-phase4.test.mjs
+        run: nice -n 10 node --test tests/first_officer/segment1.test.mjs tests/first_officer/andrea-offset.test.mjs tests/first_officer/pro-socket.test.mjs tests/first_officer/captain.test.mjs tests/first_officer/project-brief.test.mjs tests/first_officer/delivery-pilot.test.mjs tests/first_officer/continuity.test.mjs tests/first_officer/mcp-phase1.test.mjs tests/first_officer/memory-phase2.test.mjs tests/first_officer/policy-phase3.test.mjs tests/first_officer/browser-phase4.test.mjs tests/first_officer/voice-phase5.test.mjs
 
   offline-integration:
     runs-on: ubuntu-latest

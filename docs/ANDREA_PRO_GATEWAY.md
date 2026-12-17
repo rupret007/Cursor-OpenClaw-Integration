@@ -1,5 +1,7 @@
 # Andrea on bobserver
 
+After a pre-seed restore, use the [restored gateway handoff](ANDREA_RESTORED_GATEWAY.md) before preparing another maintenance window.
+
 **During a private read handoff**, follow the [pilot recovery procedure](ANDREA_PRIVATE_HANDOFF.md)
 before applying any normal gateway restart or rollback instructions below.
 The old gateway may be intentionally masked to prevent duplicate Telegram polling.

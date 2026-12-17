@@ -4,6 +4,11 @@
 
 ## Andrea private read pilot
 
+Start with the [restored gateway handoff](docs/ANDREA_RESTORED_GATEWAY.md).
+The original gateway resumed service before checkpoint transfer. The private
+iMessage pilot still needs pairing and live acceptance. Preserve the existing
+encrypted slots and audit records.
+
 If Telegram is offline during handoff, start with the [recovery decision table](docs/ANDREA_PRIVATE_HANDOFF.md).
 Check both pollers and the durable handoff phase before restarting anything.
 A held window can outlive the timer. A seeded checkpoint requires reconciliation.

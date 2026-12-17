@@ -1,6 +1,22 @@
-# Goal prompt for the Andrea private messaging integration
+# Finish Andrea without another extended Telegram outage
 
-Copy from the next heading through the end into the engineering session.
+Execute this goal autonomously from the existing Windows workspace. Use bobserver, the Mini through its approved interfaces, Claude Pro for sanitized independent review, GitHub and relevant connected tools. Handle design, implementation, testing, documentation, green merges and authorized rollout. Do not ask Jeff to run routine commands, retrieve IDs, repeat setup or relay output. Use plain language. Report availability first.
+
+## Start from the restored gateway
+
+Start with the [restored gateway handoff](ANDREA_RESTORED_GATEWAY.md). This supersedes the earlier held-window start instructions. Windows 2 previously completed. The original gateway was then restored through the installed pre-poll recovery helper. The original unit digest matched. No checkpoint transition, admission, pairing receipt or pilot activation was observed at restoration. Verify current state privately before relying on this. Never reuse a historical window ID. Do not rerun Windows 2, delete encrypted slots, request the bot token or repeat the offline installations.
+
+Read [the operating guide](ANDREA_PRIVATE_HANDOFF.md) and the latest local deployment notes and attended checklist where available. Local repositories are integration and nano. Inspect upstream main, CI and deployed artifacts. Check the service phase, mask, queue, recovery records, audit, poller ownership, live polling and error counters without viewing content. Verify that the original gateway can serve normal requests. Do not inject live messages for testing. Keep the provider and inbox running. Preserve unrelated services, private worktrees, SSH restrictions, migration account boundaries and all existing state. No Copilot, MiniMax, DeepSeek or Codex with the shared login.
+
+## First engineering objective
+
+Eliminate the current dependency on a long manual maintenance hold. Build and test a resumable, single-operator workflow in the appropriate repository. Keep the working gateway online through all preparation that can safely be done in isolation. Check why an attended action is necessary before asking for it. Never weaken credential isolation just to avoid a prompt.
+
+1. Trace window, provision, audit, pair, confirm, seed, admit, revoke, restore and both local menus against installed versions. Identify which state was intentionally preserved after recovery. Design a narrow recovery path for existing encrypted slots that validates their binding inside the authorized service boundary. No export, credential replacement, model access, manual offset or automatic retry of ambiguous work. Missing, mixed, stale, partially provisioned or mismatched state must refuse before service interruption.
+2. Separate offline preparation from the brief final handoff. Evaluate whether a dedicated restricted bootstrap path can prepare both endpoints while the old consumer is active. Prove isolation from the existing gateway, admin files, reader secrets and messaging capability before moving any key step earlier. If isolation cannot be proven, keep those steps fenced. Never route activation through migration SSH. Do not probe a one-shot listener.
+3. Give the operator one guided session. Automate installation checks, status, safe sequencing, timers, guarded recovery and redacted outcome reporting. Preserve independent trusted endpoint verification. Never generate MATCH, owner consent or a signature on Jeff's behalf. If a local trust decision remains indispensable, consolidate it into one attended window with plain-language instructions before any interruption.
+4. Design bounded pre-seed recovery for loss of either console, loss of connectivity and operator absence. Test crash points, locks, expiry, re-entry and partial state with disposable fixtures. Require proof the Mini pilot is unloaded and no checkpoint transition or dispatch is possible before recovery. Any ambiguity must stay fenced with a precise recovery report. Never restart the old consumer after possible seeding or polling.
+5. Require synthetic cross-host acceptance, regression tests and documented rollback before activating any new code. Verify actual isolation, exact release pins and effective policy again. Preserve the running gateway while waiting for a necessary trusted-device step. Verify the production path only when attended and authorized. Continue through the full acceptance criteria below.
 
 ## Own the integration through verified acceptance
 

@@ -15,7 +15,8 @@ identifiers or message logs. Conflicting evidence takes priority over menu guida
 
 | Observed state | Next safe action |
 | --- | --- |
-| Old consumer healthy, pilot closed, no maintenance in progress | Keep serving. Run offline verification first. Plan an attended interruption only with recovery access ready. |
+| Restored window, old gateway serving, existing credentials or audit | [Follow the recovery handoff](ANDREA_RESTORED_GATEWAY.md). Preserve state. Skip fresh setup and all held-window actions. |
+| Old consumer healthy, pilot closed, no prior setup | Keep serving. Run offline verification first. Plan an attended interruption only with recovery access ready. |
 | Pending window | Check the independent recovery timer. Do not pair, seed or start another window. If interrupted, verify restoration and fresh polling. A missing timer with pending state requires investigation. |
 | Hold with no checkpoint transition, both pollers stopped | Telegram is offline. The timer cannot restore this phase. Continue pairing now if both screens are attended, or use guarded recovery below. Do not wait for CI to restore service. |
 | Pairing partly staged or fingerprints differ | Leave activation off. Preserve both pending objects and receipts. Reconcile the two endpoints before any retry. |

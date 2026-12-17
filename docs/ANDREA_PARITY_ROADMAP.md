@@ -18,8 +18,9 @@ plan is the quota-evidence check below, because nothing bundled proves that
 a model call is still inside the included subscription.
 
 This repository change does not restart or reconfigure the live bobserver
-gateway. Phase 0 and Phase 1 are source, tests, and the contract the next
-gateway start will use. Do not restart bobserver to pick up either phase.
+gateway. Phase 0, Phase 1, and Phase 2 are source, tests, and the contract
+the next gateway start will use. Do not restart bobserver to pick up any of
+these phases.
 
 ## Order of work
 
@@ -127,6 +128,73 @@ remove `plugins.entries.mcp-relay`, `plugins.entries.mcp-events`,
 gateway in its own change window. That cleanup is not part of reverting this
 commit, and it does not restart bobserver by itself.
 
+## Phase 2 — owner memory
+
+This revision adds the profile and the preflight. It enables nothing on the
+live gateway, and it does not restart bobserver.
+
+The profile is `first-officer/memory/phase2-memory.profile.json`. It turns on
+the bundled `active-memory` and `memory-wiki` plugins and no others. Active
+memory is limited to the `andrea` agent and direct chats. Recall uses
+`openai/gpt-6-astra` with `modelFallbackPolicy` set to `resolved-only`. There
+is no `modelFallback`. Mode stays `escalate`, thinking stays off, logging
+stays off, and transcripts are not persisted. The recall tools are
+`memory_search` and `memory_get`.
+
+`memory-wiki` stays in `isolated` mode with `vault.scope` `agent`. The vault
+path is `~/.local/state/openclaw-firstofficer/memory-wiki`. OpenClaw appends
+the agent id under that directory. The path is outside `~/.openclaw`, outside
+the default wiki, and outside `MEMORY.md`. Bridge import, dream reports,
+daily notes, and the memory root index stay off. `unsafeLocal` cannot read
+private memory-core paths, and its path list is empty. URL ingest is off.
+Search uses the local wiki corpus only. The Obsidian CLI stays off, which is
+required for an agent-scoped vault. Compiled digest text is not added to the
+prompt. Dashboard generation stays off.
+
+A read is allowed only for `memory_get`, `memory_search`, `wiki_get`,
+`wiki_lint`, `wiki_search`, and `wiki_status`. The caller and the record must
+share the private Telegram scope, the `andrea` agent, the owner, and the
+account. A different account is refused, and that refusal does not open
+Grok’s memory. `tools.deny` keeps the Phase 1 denials and adds `wiki_apply`.
+Send, deploy, merge, paid fallback, and a wiki edit stay denied. Plugin
+hooks for conversation access, prompt modification, and model requests stay
+off. `recallBehindQuota` in `first-officer/memory_phase2.mjs` reads the Phase
+0 quota evidence before a recall model call. Missing, unreadable, stale,
+exhausted, or paid-fallback evidence throws `route-rejected` and does not
+call the model.
+
+This profile does not add a database, a LanceDB path, or a second memory
+store. The bundled plugins keep the vault. The preflight does not start
+`openclaw` or the gateway, and it does not create the vault. Under
+`NODE_TEST_CONTEXT`, every vault path resolves inside an isolated temp
+directory, including when `FO_MEMORY_VAULT` names a home path. A symlink, a
+mode other than `0700` for a directory or `0600` for a file, or a path under
+`~/.ssh`, `~/.openclaw`, or `~/.local` is refused before a read.
+
+Verify from this checkout:
+
+```sh
+python3 -B first-officer/memory_phase2.py check
+python3 -m pytest -q tests/first_officer/test_memory_phase2.py
+node --test tests/first_officer/memory-phase2.test.mjs
+```
+
+`check` reads the committed profile and writes nothing. That read is allowed
+when the checkout itself sits under the home directory. A `--profile` path
+outside this repository that sits under a home directory, or any path under
+`~/.ssh`, `~/.openclaw`, or `~/.local`, is refused. `overlay --root
+<absolute-dir>` writes `phase2-memory-overlay.json` only inside that
+directory. The directory must already exist, must not be a symlink, and must
+not sit under a home directory, `~/.ssh`, `~/.openclaw`, `~/.local`, or this
+repository. The overlay contains `plugins` and `tools` only.
+
+Roll this repository change back with `git revert` of the Phase 2 commit.
+If an operator has already copied the overlay into a gateway config by hand,
+remove `plugins.entries.active-memory`, `plugins.entries.memory-wiki`, and
+the Phase 2 name `wiki_apply` in `tools.deny`, then reload that gateway in
+its own change window. That cleanup is not part of reverting this commit,
+and it does not restart bobserver by itself.
+
 ## Bundled plugin enablement plan
 
 Do this on the OpenClaw host, as the gateway user, after Phase 0 is the
@@ -146,9 +214,14 @@ Do not enable the whole catalog to “see what happens.”
    Copying the overlay onto a host and reloading the gateway are later
    operator steps. They are not part of this change, and they do not
    restart bobserver from this repository.
-4. Enable `active-memory` and `memory-wiki` scoped to the private Telegram
-   owner. A fact saved for one account stays unreadable from another. Do
-   not import Grok’s private memory.
+4. Phase 2 is already the profile and preflight in this revision. Run
+   `python3 -B first-officer/memory_phase2.py check` and stop if it fails.
+   The profile enables `active-memory` and `memory-wiki` for the private
+   Telegram owner on the `andrea` agent. A fact saved for one account stays
+   unreadable from another. Do not import Grok’s private memory, and do not
+   add a second store. Copying the overlay onto a host and reloading the
+   gateway are later operator steps. They are not part of this change, and
+   they do not restart bobserver from this repository.
 5. Point the `Andrea_NanoBot` bridge at draft, then approve, then send.
    Sending stays off until the bridge requires a fresh approval for the
    exact text and recipient. A draft is not an approval.

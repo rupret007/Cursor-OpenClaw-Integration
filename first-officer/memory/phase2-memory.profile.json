@@ -1,0 +1,146 @@
+{
+  "version": 1,
+  "phase": 2,
+  "baseline": "2026.11.5",
+  "apply": "overlay-only",
+  "liveGateway": "do-not-restart",
+  "owner": {
+    "scope": "private-telegram",
+    "agentId": "andrea",
+    "crossAccountRead": false
+  },
+  "isolation": {
+    "grokMemory": "unreachable",
+    "vaultMode": "isolated",
+    "vaultScope": "agent",
+    "bridge": false,
+    "unsafeLocal": false,
+    "permissions": {
+      "directory": "0700",
+      "file": "0600"
+    }
+  },
+  "plugins": {
+    "entries": {
+      "active-memory": {
+        "enabled": true,
+        "hooks": {
+          "allowPromptModification": false,
+          "allowConversationAccess": false,
+          "allowModelRequest": false
+        },
+        "config": {
+          "agents": ["andrea"],
+          "allowedChatTypes": ["direct"],
+          "enabled": true,
+          "logging": false,
+          "maxSummaryChars": 220,
+          "mode": "escalate",
+          "model": "openai/gpt-6-astra",
+          "modelFallbackPolicy": "resolved-only",
+          "persistTranscripts": false,
+          "promptStyle": "balanced",
+          "queryMode": "recent",
+          "thinking": "off",
+          "timeoutMs": 15000,
+          "toolsAllow": ["memory_search", "memory_get"]
+        }
+      },
+      "memory-wiki": {
+        "enabled": true,
+        "hooks": {
+          "allowPromptModification": false,
+          "allowConversationAccess": false,
+          "allowModelRequest": false
+        },
+        "config": {
+          "vaultMode": "isolated",
+          "vault": {
+            "scope": "agent",
+            "path": "~/.local/state/openclaw-firstofficer/memory-wiki",
+            "renderMode": "native"
+          },
+          "obsidian": {
+            "enabled": false,
+            "useOfficialCli": false,
+            "vaultName": "Andrea First Officer",
+            "openAfterWrites": false
+          },
+          "bridge": {
+            "enabled": false,
+            "readMemoryArtifacts": false,
+            "indexDreamReports": false,
+            "indexDailyNotes": false,
+            "indexMemoryRoot": false,
+            "followMemoryEvents": false
+          },
+          "unsafeLocal": {
+            "allowPrivateMemoryCoreAccess": false,
+            "paths": []
+          },
+          "ingest": {
+            "autoCompile": true,
+            "maxConcurrentJobs": 1,
+            "allowUrlIngest": false
+          },
+          "search": {
+            "backend": "local",
+            "corpus": "wiki"
+          },
+          "context": {
+            "includeCompiledDigestPrompt": false
+          },
+          "render": {
+            "preserveHumanBlocks": true,
+            "createBacklinks": true,
+            "createDashboards": false
+          }
+        }
+      }
+    }
+  },
+  "tools": {
+    "deny": [
+      "*__create_*",
+      "*__delete_*",
+      "*__fetch",
+      "*__git_*",
+      "*__merge_*",
+      "*__push_*",
+      "*__send",
+      "*__update_*",
+      "*__write*",
+      "apply_patch",
+      "browser",
+      "canvas",
+      "computer",
+      "conversations_send",
+      "cron",
+      "deploy",
+      "edit",
+      "exec",
+      "gateway",
+      "grok",
+      "imessage-send",
+      "merge",
+      "message",
+      "nodes",
+      "paid-fallback",
+      "process",
+      "read",
+      "resend",
+      "send",
+      "sessions_send",
+      "sessions_spawn",
+      "subagents",
+      "wiki_apply",
+      "write"
+    ]
+  },
+  "guards": {
+    "quotaEvidence": "before-model",
+    "paidFallback": false,
+    "continuity": "phase-0",
+    "policy": "phase-1-denials"
+  }
+}

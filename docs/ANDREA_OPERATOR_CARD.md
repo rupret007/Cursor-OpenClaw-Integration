@@ -45,6 +45,7 @@ Transfer does not authorize a send, merge, or deploy.
 - Model work stays on `openai/gpt-6-astra` with the `openai:jeff-pro` profile at low reasoning. A paid fallback is rejected before it is contacted. A model call also waits for a current subscription reading; if that reading is missing or used up, Andrea says so and does not switch routes.
 - Nothing in this chat signs or sends an iMessage.
 - Phase 1 MCP is a repository profile only. It allowlists `get_current_time`, `convert_time`, and `get_time_ago` and denies write and send tools. It is not loaded on the live gateway. Confirm it with `python3 -B first-officer/mcp_phase1.py check` and `node --test tests/first_officer/mcp-phase1.test.mjs`. Roll the repository change back with `git revert` of the Phase 1 commit. Do not restart bobserver to undo it.
+- Phase 2 memory is a repository profile only. It enables bundled `active-memory` and `memory-wiki` for the private Telegram owner and keeps Grok’s memory unread. It is not loaded on the live gateway. Confirm it with `python3 -B first-officer/memory_phase2.py check` and `node --test tests/first_officer/memory-phase2.test.mjs`. Roll the repository change back with `git revert` of the Phase 2 commit. Do not restart bobserver to undo it.
 
 ## If a reply does not show up
 

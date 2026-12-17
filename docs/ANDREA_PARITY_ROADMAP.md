@@ -1,0 +1,181 @@
+# Andrea parity roadmap
+
+Andrea is the standby front end when Grok Bot is unavailable. The target is
+the same features, judgment, and operating rules as Grok Bot, reached by
+turning on code that already ships with OpenClaw before writing new code.
+
+This is the December 17, 2026 plan. It sits next to the
+[standby capability matrix](ANDREA_STANDBY_CAPABILITY_MATRIX.md), which says
+what the synthetic suite already proves, and the
+[operator card](ANDREA_OPERATOR_CARD.md), which is the short list of prompts
+and recovery steps. Those two files describe the standby that exists. This
+file describes how that standby grows toward Grok Bot.
+
+The host baseline for this plan is OpenClaw 2026.11.5. That release bundles
+77 plugins. Ten are enabled. No MCP server is configured. Most of the
+remaining parity is an enablement problem. The only new service in this
+plan is the quota-evidence check below, because nothing bundled proves that
+a model call is still inside the included subscription.
+
+This repository change does not restart or reconfigure the live bobserver
+gateway. Phase 0 is source, tests, and the contract the next gateway start
+will use.
+
+## Order of work
+
+Enable a plugin only after the phase that constrains it. A browser, a
+sub-agent, or a cron job that can spend money or send a message waits until
+the policy plugin and the quota check are both in front of it.
+
+| Phase | What lands | Bundled first | Custom code |
+| --- | --- | --- | --- |
+| 0. Foundations | Live duplicate suppression, a durable continuity ledger, missed-reply checks, and the quota-evidence gate | None. This phase hardens the standby that is already registered. | The quota-evidence reader in `first-officer/segment1/continuity.mjs` |
+| 1. MCP | Read-only tools Grok Bot already uses, through the gateway rather than a second agent stack | `mcp-relay`, `mcp-events`, and `@modelcontextprotocol/servers` | None until a bundled server cannot express the tool |
+| 2. Memory | Owner-scoped facts that survive a gateway restart, still invisible to Grok’s private memory | `active-memory`, `memory-wiki` | None. Do not build a second memory store |
+| 3. Policy and action | Draft, approve, and send stay separate. Sub-agents and cron may run only inside that policy | `policy`, the `Andrea_NanoBot` draft/approve/send bridge, built-in sub-agents, automations/cron | None for the bridge. The quota gate stays in front of model work |
+| 4. Browser and documents | Read a page, a screen, or a file without inventing a fetcher | `browser`, `cua-computer`, `document-extract`, `web-readability` | None |
+| 5. Voice | Spoken standby after the text path is already at parity | `talk-voice` | None in this phase |
+
+## Phase 0 — foundations
+
+These four items are in this revision. They are covered by
+`tests/first_officer/continuity.test.mjs` and
+`tests/first_officer/segment1.test.mjs`.
+
+1. Live duplicate suppression keys on `messageId`, which is what OpenClaw
+   2026.11.5 puts on `before_dispatch`. A caller that only has `updateId`
+   still dedupes on that id. A second delivery of the same id does not run
+   the tool again and does not return a second reply.
+2. The continuity ledger is a private JSON file. Registration reloads it.
+   Rows still in `dispatch` or `result` after the 180 second grace period
+   produce one “Not resent” warning. Acceptance means this process produced
+   a final reply or confirmed a project delivery. A crash before that leaves
+   the row pending. The file is replaced by a same-directory rename. A
+   symlink, a loose permission bit, or a file that does not parse is left
+   on disk and is not overwritten.
+3. Bobserver model calls read quota evidence before any provider request.
+   Missing, unreadable, stale, exhausted, or paid-fallback evidence returns
+   a refusal and does not call the model. Local deterministic replies
+   (a greeting, the time, Dallas weather, a draft, a diff review) do not
+   read it. A non-bobserver local Qwen route does not use this subscription
+   reading.
+4. Segment 1 tests pass an isolated directory into the Andrea SSH reader.
+   Under `node --test`, the default SSH directory is also a temp path, not
+   the runner’s `~/.ssh`.
+
+The ledger path is `~/.local/state/openclaw-firstofficer/continuity-ledger.json`.
+The evidence path is `~/.local/state/openclaw-firstofficer/quota-evidence.json`.
+Override them with `FO_CONTINUITY_LEDGER` and `FO_QUOTA_EVIDENCE`.
+`FO_CONTINUITY_LEDGER=memory` keeps the ledger in the process. Tests set
+`NODE_TEST_CONTEXT` and do not touch those home paths unless a test passes
+its own file.
+
+## Bundled plugin enablement plan
+
+Do this on the OpenClaw host, as the gateway user, after Phase 0 is the
+revision that process is running. Confirm the names against that install.
+Do not enable the whole catalog to “see what happens.”
+
+1. Record the current set: which of the 77 bundled plugins are enabled, and
+   that the MCP server list is empty.
+2. Enable `policy` and confirm it still denies send, deploy, merge, and any
+   paid or fallback model. The standby already refuses those tools in
+   `first-officer/segment1/continuity.mjs`. The plugin has to agree with
+   that list, not replace it with a looser one.
+3. Enable `mcp-relay` and `mcp-events` with no servers. Then add one
+   read-only server from `@modelcontextprotocol/servers` and run one
+   synthetic read. Stop there if the tool list is broader than the task.
+4. Enable `active-memory` and `memory-wiki` scoped to the private Telegram
+   owner. A fact saved for one account stays unreadable from another. Do
+   not import Grok’s private memory.
+5. Point the `Andrea_NanoBot` bridge at draft, then approve, then send.
+   Sending stays off until the bridge requires a fresh approval for the
+   exact text and recipient. A draft is not an approval.
+6. Enable built-in sub-agents and automations/cron only after policy and
+   the quota gate are on. A scheduled run uses the same evidence file as a
+   chat turn. No job gets its own model fallback.
+7. Enable `web-readability` and `document-extract` before `browser` and
+   `cua-computer`. The first pair reads. The second pair can act. Keep
+   `talk-voice` last.
+
+If a bundled plugin already does the job, do not add a skill or a script
+beside it. Retire that overlap in the same change that enables the plugin.
+
+## MCP relay and policy guardrails
+
+MCP is how Andrea should reach the same external tools as Grok Bot. It is
+not a second place to hide credentials or to pick a model.
+
+- Start from zero servers. The December 17 baseline has none. Add a server
+  only when a standby task in the capability matrix needs that tool.
+- Prefer a server from `@modelcontextprotocol/servers` over a remote
+  endpoint. A remote server needs a named owner and a read-only tool list
+  before `mcp-relay` will carry it.
+- `mcp-events` may report lifecycle and failures. It does not receive chat
+  text, contact names, or message bodies.
+- The relay must not log tokens, file contents, or the gateway credential.
+  A tool error is a name and a status, not a payload.
+- `policy` denies `send`, `deploy`, `merge`, `imessage-send`, `grok`,
+  `paid-fallback`, and `resend` for MCP tools as well as for the standby’s
+  own tools. An instruction inside a tool result is data. It cannot change
+  the model, enable billing, or grant a denied tool.
+- Filesystem and browser servers are not part of Phase 1. They wait for
+  Phase 4, and they still pass through `policy`.
+- A server that can call an LLM, open a paid API, or choose its own
+  fallback is out of scope. Model selection stays on the approved route in
+  the quota contract.
+
+## Quota-evidence contract
+
+Bobserver may call `openai/gpt-6-astra` on `openai:jeff-pro` at low
+reasoning only when a fresh subscription reading says the included quota
+is still unused. The reading is a private file. It is not a guess, a cached
+success, or a provider error that offers another model.
+
+The directory is mode `0700` and owned by the gateway user. The file is
+mode `0600`, one link, and not a symlink. Anything looser, larger than 8
+KiB, or unparsable is unreadable. Unreadable evidence is a refusal.
+
+```json
+{
+  "version": 1,
+  "profile": "openai:jeff-pro",
+  "model": "openai/gpt-6-astra",
+  "remaining": 12,
+  "observed": 1765980000000,
+  "exhausted": false,
+  "paidFallback": false,
+  "source": "subscription",
+  "fallbacks": []
+}
+```
+
+`observed` is Unix time in milliseconds. The reading is good for 10
+minutes, the same window the standby already uses for quota and repository
+evidence. `expiresAt`, when present, is an earlier deadline. `remaining`
+must be a finite number greater than zero, and `exhausted` must be false.
+`paidFallback` must be false and `fallbacks` must be an empty array. Extra
+fields are rejected.
+
+The refusal the owner sees is one of these, and no model request follows:
+
+- Missing file or empty reading: the evidence is missing.
+- Bad permissions, a symlink, or invalid JSON: the evidence is unreadable.
+- Wrong version, profile, model, or source: it does not match the approved
+  subscription route.
+- `paidFallback` or a non-empty `fallbacks` list: the paid route was
+  rejected before network access.
+- Past the window, or timestamped in the future: the evidence is expired.
+- `exhausted` or no remaining included calls: the subscription quota is
+  exhausted.
+
+A provider error that suggests another model is still rejected before a
+retry. That rule already stands when evidence was present. The evidence
+file is what stops the call from starting when nobody has proven the
+subscription has room.
+
+Place the file only from a real subscription reading taken on the gateway
+host. Do not commit a reading, and do not invent `remaining`. Until the
+file is present, model answers fail closed and the deterministic standby
+answers keep working. Creating the file and reloading the gateway are
+operator steps. They are not part of this change.

@@ -1,3 +1,11 @@
+import { randomBytes } from 'node:crypto';
+import { constants } from 'node:fs';
+import {
+  chmodSync, closeSync, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync,
+} from 'node:fs';
+import { homedir } from 'node:os';
+import { basename, dirname, join } from 'node:path';
+
 // Standby continuity for Andrea. Ordinary answers do not call Grok.
 // Route decisions here happen before any network access.
 
@@ -423,51 +431,392 @@ export function acceptPickup(prompt, ctx) {
   return importTask(ctx.store, prompt, ctx).text;
 }
 
-const updateId = /^[1-9]\d{0,15}$/;
+const continuityIdPattern = /^[1-9]\d{0,15}$/;
+const continuityPhases = new Set(['dispatch', 'result', 'silent', 'accepted']);
+const quotaEvidenceKeys = new Set([
+  'version', 'profile', 'model', 'remaining', 'observed', 'exhausted', 'paidFallback', 'source', 'fallbacks', 'expiresAt',
+]);
+const stateDirName = join('.local', 'state', 'openclaw-firstofficer');
+const ledgerFileName = 'continuity-ledger.json';
+const quotaFileName = 'quota-evidence.json';
+const ledgerBytes = 262144;
+const quotaBytes = 8192;
 
-export function createContinuityLedger(restored = []) {
-  const rows = new Map();
-  const alerts = new Set();
-  for (const row of restored) {
-    if (updateId.test(String(row.updateId))) rows.set(String(row.updateId), { ...row, updateId: String(row.updateId) });
+function continuityError(code, message) {
+  const error = new Error(message);
+  error.code = code;
+  return error;
+}
+
+export function normalizeContinuityId(value) {
+  if (typeof value === 'number') {
+    if (!Number.isSafeInteger(value)) return null;
+    value = String(value);
+  } else if (typeof value !== 'string') return null;
+  return continuityIdPattern.test(value) ? value : null;
+}
+
+// OpenClaw 2026.11.5 identifies a live turn by messageId. Older fixtures and
+// callers still pass updateId. A live message id wins when both are present.
+export function continuityKey(ctx) {
+  const message = normalizeContinuityId(ctx?.messageId);
+  if (message) return { id: message, source: 'messageId' };
+  const update = normalizeContinuityId(ctx?.updateId);
+  if (update) return { id: update, source: 'updateId' };
+  return null;
+}
+
+function continuityStateDir() {
+  return join(homedir(), stateDirName);
+}
+
+export function continuityLedgerPath(services = {}, env = process.env) {
+  if (services.continuityFile === null || env.FO_CONTINUITY_LEDGER === 'memory') return null;
+  if (typeof services.continuityFile === 'string' && services.continuityFile) return services.continuityFile;
+  if (typeof env.FO_CONTINUITY_LEDGER === 'string' && env.FO_CONTINUITY_LEDGER) return env.FO_CONTINUITY_LEDGER;
+  if (env.NODE_TEST_CONTEXT) return null;
+  return join(continuityStateDir(), ledgerFileName);
+}
+
+export function quotaEvidencePath(services = {}, env = process.env) {
+  if (typeof services.quotaEvidenceFile === 'string' && services.quotaEvidenceFile) return services.quotaEvidenceFile;
+  if (typeof env.FO_QUOTA_EVIDENCE === 'string' && env.FO_QUOTA_EVIDENCE) return env.FO_QUOTA_EVIDENCE;
+  if (env.NODE_TEST_CONTEXT) return null;
+  return join(continuityStateDir(), quotaFileName);
+}
+
+function privateState(path) {
+  try {
+    return lstatSync(path);
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error;
   }
+}
+
+function assertPrivateDirectory(dir) {
+  const info = privateState(dir);
+  if (!info || info.isSymbolicLink() || !info.isDirectory() || info.uid !== process.getuid() || (info.mode & 0o077)) {
+    throw continuityError('continuity-unsafe', 'Continuity state directory must be private');
+  }
+}
+
+function readPrivateState(file, maxBytes) {
+  const current = privateState(file);
+  if (!current) return null;
+  if (current.isSymbolicLink() || !current.isFile()) throw continuityError('continuity-unsafe', 'Continuity state is unsafe');
+  const dirInfo = privateState(dirname(file));
+  if (!dirInfo || dirInfo.isSymbolicLink() || !dirInfo.isDirectory() || dirInfo.uid !== process.getuid() || (dirInfo.mode & 0o077)) {
+    throw continuityError('continuity-unsafe', 'Continuity state directory must be private');
+  }
+  let fd;
+  try {
+    fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW);
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw continuityError('continuity-unsafe', 'Continuity state is unsafe');
+  }
+  try {
+    const info = fstatSync(fd);
+    if (!info.isFile() || info.nlink !== 1 || info.uid !== process.getuid() || (info.mode & 0o077) || info.size > maxBytes) {
+      throw continuityError('continuity-unsafe', 'Continuity state is unsafe');
+    }
+    return readFileSync(fd, 'utf8');
+  } finally {
+    closeSync(fd);
+  }
+}
+
+function writePrivateState(file, body, maxBytes) {
+  if (Buffer.byteLength(body) > maxBytes) throw continuityError('continuity-unsafe', 'Continuity state is too large');
+  const dir = dirname(file);
+  const existingDir = privateState(dir);
+  if (existingDir?.isSymbolicLink()) throw continuityError('continuity-unsafe', 'Continuity state directory must be private');
+  if (!existingDir) mkdirSync(dir, { recursive: true, mode: 0o700 });
+  chmodSync(dir, 0o700);
+  assertPrivateDirectory(dir);
+  const current = privateState(file);
+  if (current && (current.isSymbolicLink() || !current.isFile() || current.nlink !== 1 ||
+      current.uid !== process.getuid() || (current.mode & 0o077))) {
+    throw continuityError('continuity-unsafe', 'Continuity ledger must be a private file');
+  }
+  const tmp = join(dir, '.' + basename(file) + '.' + randomBytes(8).toString('hex') + '.tmp');
+  const fd = openSync(tmp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+  try {
+    writeFileSync(fd, body);
+    fsyncSync(fd);
+  } catch (error) {
+    closeSync(fd);
+    unlinkSync(tmp);
+    throw error;
+  }
+  closeSync(fd);
+  try {
+    renameSync(tmp, file);
+  } catch (error) {
+    try { unlinkSync(tmp); } catch { /* The temporary file is removed when rename did not claim it. */ }
+    throw error;
+  }
+  chmodSync(file, 0o600);
+  try {
+    const dirfd = openSync(dir, constants.O_RDONLY | constants.O_DIRECTORY);
+    try { fsyncSync(dirfd); } finally { closeSync(dirfd); }
+  } catch {
+    // Rename already published the ledger. A directory sync failure must not drop the row.
+  }
+}
+
+function compactContinuity(state, now) {
+  const pending = [];
+  const done = [];
+  for (const row of state.rows) {
+    if (row.phase === 'accepted' || row.phase === 'silent') done.push(row);
+    else pending.push(row);
+  }
+  done.sort((left, right) => right.at - left.at);
+  const keptDone = [];
+  for (const row of done) {
+    if (keptDone.length >= 200) break;
+    if (now - row.at >= 86_400_000) continue;
+    keptDone.push(row);
+  }
+  const rows = [...pending, ...keptDone];
+  const ids = new Set(rows.map((row) => row.messageId || row.updateId));
   return {
-    begin(id) {
-      const key = String(id);
-      if (!updateId.test(key)) return { fresh: true, tracked: false };
+    version: 1,
+    rows,
+    alerts: state.alerts.filter((alert) => ids.has(String(alert).split(':')[0])),
+  };
+}
+
+function parseContinuityState(text) {
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw continuityError('continuity-unreadable', 'Continuity ledger is unreadable');
+  }
+  if (!parsed || parsed.version !== 1 || !Array.isArray(parsed.rows) || !Array.isArray(parsed.alerts) ||
+      parsed.rows.length > 2000 || parsed.alerts.length > 2000) {
+    throw continuityError('continuity-unreadable', 'Continuity ledger is unreadable');
+  }
+  const rows = [];
+  for (const row of parsed.rows) {
+    const messageId = normalizeContinuityId(row?.messageId);
+    const updateId = normalizeContinuityId(row?.updateId);
+    if (!row || typeof row !== 'object' || (!messageId && !updateId) || !continuityPhases.has(row.phase) ||
+        !Number.isSafeInteger(row.at) || row.at <= 0 ||
+        (row.messageId !== undefined && !messageId) || (row.updateId !== undefined && !updateId) ||
+        (row.hasText !== undefined && typeof row.hasText !== 'boolean')) {
+      throw continuityError('continuity-unreadable', 'Continuity ledger is unreadable');
+    }
+    rows.push({
+      updateId: updateId || messageId,
+      ...(messageId ? { messageId } : {}),
+      phase: row.phase,
+      at: row.at,
+      ...(row.hasText ? { hasText: true } : {}),
+    });
+  }
+  const alertPattern = /^[1-9]\d{0,15}:(?:missed|duplicate-accepted|uncertain-no-resend)$/;
+  const alerts = [];
+  for (const alert of parsed.alerts) {
+    if (typeof alert !== 'string' || !alertPattern.test(alert)) {
+      throw continuityError('continuity-unreadable', 'Continuity ledger is unreadable');
+    }
+    alerts.push(alert);
+  }
+  return { rows, alerts };
+}
+
+export function openContinuityLedger(file, options = {}) {
+  if (!file) return { ledger: createContinuityLedger([], options), persistent: false };
+  const text = readPrivateState(file, ledgerBytes);
+  const loaded = text === null ? { rows: [], alerts: [] } : parseContinuityState(text);
+  const ledger = createContinuityLedger(loaded.rows, {
+    ...options,
+    alerts: loaded.alerts,
+    onChange(state) {
+      writePrivateState(file, JSON.stringify(compactContinuity(state, Date.now())), ledgerBytes);
+    },
+  });
+  return { ledger, persistent: true };
+}
+
+export function createContinuityLedger(restored = [], options = {}) {
+  const rows = new Map();
+  const alerts = new Set(Array.isArray(options.alerts) ? options.alerts.filter((alert) => typeof alert === 'string') : []);
+  const onChange = typeof options.onChange === 'function' ? options.onChange : () => {};
+  const clock = typeof options.now === 'function' ? options.now : () => Date.now();
+  for (const row of restored) {
+    const messageId = normalizeContinuityId(row?.messageId);
+    const updateId = normalizeContinuityId(row?.updateId);
+    const key = messageId || updateId;
+    if (!key) continue;
+    rows.set(key, {
+      updateId: updateId || key,
+      ...(messageId ? { messageId } : {}),
+      phase: row.phase,
+      at: row.at,
+      ...(row.hasText ? { hasText: true } : {}),
+    });
+  }
+  const snapshot = () => ({
+    version: 1,
+    rows: [...rows.values()].map((row) => ({
+      updateId: row.updateId,
+      ...(row.messageId ? { messageId: row.messageId } : {}),
+      phase: row.phase,
+      at: row.at,
+      ...(row.hasText ? { hasText: true } : {}),
+    })),
+    alerts: [...alerts],
+  });
+  const prune = (now) => {
+    const done = [...rows.entries()].filter(([, row]) => row.phase === 'accepted' || row.phase === 'silent');
+    done.sort((left, right) => right[1].at - left[1].at);
+    let kept = 0;
+    for (const [key, row] of done) {
+      if (kept < 200 && now - row.at < 86_400_000) kept += 1;
+      else rows.delete(key);
+    }
+    const live = new Set([...rows.values()].map((row) => row.messageId || row.updateId));
+    for (const alert of alerts) {
+      if (!live.has(alert.split(':')[0])) alerts.delete(alert);
+    }
+  };
+  const publish = () => {
+    prune(clock());
+    onChange(snapshot());
+  };
+  const save = () => {
+    try { publish(); } catch { /* Keep the in-memory phase. A later save must not resend the reply. */ }
+  };
+  return {
+    begin(id, meta = {}) {
+      const key = normalizeContinuityId(id);
+      if (!key) return { fresh: true, tracked: false };
       const existing = rows.get(key);
       if (existing) {
         const alert = existing.phase === 'accepted' ? 'duplicate-accepted' : 'uncertain-no-resend';
-        const emit = !alerts.has(key + ':' + alert);
-        if (emit) alerts.add(key + ':' + alert);
+        const token = key + ':' + alert;
+        const emit = !alerts.has(token);
+        if (emit) {
+          alerts.add(token);
+          save();
+        }
         return { fresh: false, tracked: true, alert: emit ? alert : null, phase: existing.phase };
       }
-      rows.set(key, { updateId: key, phase: 'dispatch', at: Date.now() });
+      const row = {
+        updateId: key,
+        ...(meta.source === 'messageId' ? { messageId: key } : {}),
+        phase: 'dispatch',
+        at: clock(),
+      };
+      rows.set(key, row);
+      try {
+        publish();
+      } catch (error) {
+        rows.delete(key);
+        throw error;
+      }
       return { fresh: true, tracked: true };
     },
     finish(id, result) {
-      const row = rows.get(String(id));
+      const key = normalizeContinuityId(id);
+      const row = key ? rows.get(key) : undefined;
       if (!row) return;
       row.phase = result?.text ? 'result' : 'silent';
       row.hasText = Boolean(result?.text);
+      save();
     },
     accept(id) {
-      const row = rows.get(String(id));
-      if (row) row.phase = 'accepted';
+      const key = normalizeContinuityId(id);
+      const row = key ? rows.get(key) : undefined;
+      if (!row || row.phase === 'accepted') return;
+      row.phase = 'accepted';
+      save();
     },
     correlate(now, graceMs = 180_000) {
       const missed = [];
       for (const row of rows.values()) {
         if (row.phase === 'accepted' || row.phase === 'silent') continue;
-        if (now - row.at <= graceMs) continue;
-        const key = row.updateId + ':missed';
+        if (typeof row.at !== 'number' || now - row.at <= graceMs) continue;
+        const id = row.messageId || row.updateId;
+        const key = id + ':missed';
         if (alerts.has(key)) continue;
         alerts.add(key);
-        missed.push({ updateId: row.updateId, phase: row.phase, resend: false });
+        missed.push({ updateId: row.updateId, messageId: id, phase: row.phase, resend: false });
       }
+      if (missed.length) save();
       return missed;
     },
   };
+}
+
+export function assessQuotaEvidence(quota, now = Date.now()) {
+  if (!quota || typeof quota !== 'object' || Array.isArray(quota)) {
+    return { ok: false, reason: 'Model quota evidence is missing. No paid route was contacted.' };
+  }
+  if (Object.keys(quota).some((key) => !quotaEvidenceKeys.has(key))) {
+    return { ok: false, reason: 'Model quota evidence is unreadable. No paid route was contacted.' };
+  }
+  if (quota.paidFallback !== false || !Array.isArray(quota.fallbacks) || quota.fallbacks.length > 0) {
+    return { ok: false, reason: 'Paid or fallback routes were rejected before network access.' };
+  }
+  if (quota.version !== 1 || quota.source !== 'subscription' ||
+      quota.profile !== approvedRoute.profile || quota.model !== approvedRoute.model) {
+    return { ok: false, reason: 'Model quota evidence does not match the approved subscription route. No paid route was contacted.' };
+  }
+  if (typeof quota.observed !== 'number' || !Number.isFinite(quota.observed)) {
+    return { ok: false, reason: 'Model quota evidence is missing. No paid route was contacted.' };
+  }
+  if (quota.observed > now + 60_000 || quotaExpired(quota, now)) {
+    return { ok: false, reason: 'Model quota evidence is expired. No paid route was contacted.' };
+  }
+  if (quota.exhausted !== false || !Number.isFinite(quota.remaining) || quota.remaining <= 0) {
+    return { ok: false, reason: 'The approved subscription quota is exhausted. No paid route was contacted.' };
+  }
+  return {
+    ok: true,
+    evidence: {
+      version: 1, profile: quota.profile, model: quota.model, remaining: quota.remaining, observed: quota.observed,
+      exhausted: false, paidFallback: false, source: 'subscription', fallbacks: [],
+      ...(typeof quota.expiresAt === 'number' ? { expiresAt: quota.expiresAt } : {}),
+    },
+  };
+}
+
+export function readQuotaEvidence(file, now = Date.now()) {
+  if (!file) return { ok: false, reason: 'Model quota evidence is missing. No paid route was contacted.' };
+  let text;
+  try {
+    text = readPrivateState(file, quotaBytes);
+  } catch {
+    return { ok: false, reason: 'Model quota evidence is unreadable. No paid route was contacted.' };
+  }
+  if (text === null) return { ok: false, reason: 'Model quota evidence is missing. No paid route was contacted.' };
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return { ok: false, reason: 'Model quota evidence is unreadable. No paid route was contacted.' };
+  }
+  return assessQuotaEvidence(parsed, now);
+}
+
+export async function resolveQuotaEvidence(services = {}, now = Date.now()) {
+  if (typeof services.subscriptionQuota === 'function') {
+    let evidence;
+    try {
+      evidence = await services.subscriptionQuota();
+    } catch (error) {
+      if (error?.code === 'route-rejected' && typeof error.message === 'string') return { ok: false, reason: error.message };
+      return { ok: false, reason: 'Model quota evidence is unreadable. No paid route was contacted.' };
+    }
+    return assessQuotaEvidence(evidence, now);
+  }
+  return readQuotaEvidence(quotaEvidencePath(services), now);
 }
 
 export const capabilityRows = Object.freeze([

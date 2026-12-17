@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { lstat, readFile } from 'node:fs/promises';
-import { homedir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 
@@ -127,13 +127,22 @@ export function parseAndreaSummary(payload) {
   return summary;
 }
 
+export function defaultAndreaSshDirectory(env = process.env, home = homedir()) {
+  const override = env.FO_ANDREA_SSH_DIR;
+  if (typeof override === 'string' && override.startsWith('/') && !override.split('/').includes('..')) return override;
+  // Segment 1 tests must not stat the runner's real ~/.ssh directory.
+  if (env.NODE_TEST_CONTEXT) return join(tmpdir(), 'fo-segment1-ssh-isolated-' + process.pid);
+  const leaf = env.FO_LOCAL_NODE === 'nucbox' ? 'openclaw-fo-andrea-nuc' : 'openclaw-fo-andrea';
+  return join(home, '.ssh', leaf);
+}
+
 export async function sshAndreaSummary(signal, {
-  directory = join(homedir(), process.env.FO_LOCAL_NODE === 'nucbox'
-    ? '.ssh/openclaw-fo-andrea-nuc' : '.ssh/openclaw-fo-andrea'),
+  directory = defaultAndreaSshDirectory(),
   run = execute,
+  stat = lstat,
 } = {}) {
-  const folder = await lstat(directory).catch((error) => {
-    if (error.code !== 'ENOENT') throw error;
+  const folder = await stat(directory).catch((error) => {
+    if (error?.code !== 'ENOENT') throw error;
   });
   if (!folder) return;
   const uid = process.getuid();

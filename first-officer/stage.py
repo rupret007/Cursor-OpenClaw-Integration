@@ -28,7 +28,7 @@ SUPPORTED_BASES = (BASELINE, SEGMENT1, CAPTAIN, ANDREA_SUMMARY, PRO_PATCH, PRO_T
                    PRO_RECEIPTS, PRO_SUMMARY_RECEIPTS)
 ROLLBACK_SLOT = "4759047e8a16d1691499d55c4b6656882e67bc2275a3297d2283aa9b01538753"
 RUNTIME = Path("round6/runtime")
-MODULES = ("andrea-mac.mjs", "andrea-ssh.mjs", "captain.mjs", "captain-state.py", "direct-receipts.mjs", "dispatch.mjs",
+MODULES = ("andrea-mac.mjs", "andrea-ssh.mjs", "captain.mjs", "captain-state.py", "continuity.mjs", "direct-receipts.mjs", "dispatch.mjs",
            "model-router.mjs", "pro-socket.mjs", "project-brief.mjs", "register.mjs", "review-worker.mjs", "runner-quota.py", "tools.mjs")
 OVERLAY = Path(__file__).resolve().parent / "segment1"
 QUEUE_MODULES = {

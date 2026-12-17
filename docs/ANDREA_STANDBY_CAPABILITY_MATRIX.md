@@ -1,7 +1,9 @@
 # Andrea standby capability matrix
 
 This matrix is the December 17, 2026 standby view of the tasks in
-[GROK_BOT_ANDREA_HANDOFF.md](GROK_BOT_ANDREA_HANDOFF.md). It is based on the
+[GROK_BOT_ANDREA_HANDOFF.md](GROK_BOT_ANDREA_HANDOFF.md). The OSS-first plan
+for closing the rest of the gap is the [parity roadmap](ANDREA_PARITY_ROADMAP.md).
+It is based on the
 First Officer source and the synthetic continuity suite. It is not a live
 bobserver reading. Grok’s API, session, memory, and approval queue are not
 dependencies for these answers.
@@ -23,11 +25,11 @@ runtime overrides are rejected before network access.
 ## Route and delivery rules covered by the suite
 
 - Unavailable Grok: the benchmark fixture throws if Grok access is enabled, and ordinary turns do not call it.
-- Expired quota or repository evidence: rejected or discarded before it is reused. A paid route is not contacted. Quota checks run only when a `subscriptionQuota` service supplies evidence; no live service supplies it yet.
+- Expired quota or repository evidence: rejected or discarded before it is reused. A paid route is not contacted. Live model calls on bobserver require a current subscription reading from the quota-evidence file. Missing, unreadable, exhausted, or paid-fallback evidence fails closed before any model call.
 - Denied tools and injected instructions: untrusted text cannot select a provider, send, merge, or deploy.
 - Account isolation: a task or note for one owner is not readable from another account.
-- Duplicate updates: the same update id does not run the tool twice or return a second reply. This applies only when the dispatch context carries `updateId`; the installed OpenClaw `before_dispatch` context exposes `messageId`, not `updateId`, so live duplicate suppression still relies on the gateway and is not yet proven.
-- Process loss after dispatch: in the synthetic suite, a restored dispatch without acceptance raises one missed-reply alert and does not resend. The live gateway does not yet restore the in-process ledger or call the missed-reply check, so this is suite-only behavior.
+- Duplicate updates: the same live `messageId` does not run the tool twice or return a second reply. A context that only has `updateId` still dedupes on that id.
+- Process loss after dispatch: the continuity ledger is stored in a private file and restored on registration. A pending row older than the grace period raises one missed-reply warning and is not resent. This source change does not restart the live gateway.
 - Handback: the previous worker must be marked stopped. A second import of the same operation id does not repeat the effect.
 
 ## What this matrix does not claim

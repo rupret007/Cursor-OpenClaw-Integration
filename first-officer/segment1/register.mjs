@@ -1,4 +1,7 @@
-import { acceptPickup, ambiguousTextScope, createContinuityLedger, createTaskStore, draftReply, localReply, reviewDiff, runRepoStatus, telegramSummary } from './continuity.mjs';
+import {
+  acceptPickup, ambiguousTextScope, continuityLedgerPath, createContinuityLedger, createTaskStore, draftReply,
+  localReply, openContinuityLedger, resolveQuotaEvidence, reviewDiff, routeRejection, runRepoStatus, telegramSummary,
+} from './continuity.mjs';
 import { observeDirectReplies } from './direct-receipts.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
@@ -299,7 +302,8 @@ function toolRegistry(api, commands, liveConfig, services, state, chat) {
       run: async (_, { signal }) => {
         const local = localFleetNode();
         if (local === 'mac-mini') return plain(await (services.readMacAndrea ?? readMacAndrea)(signal));
-        const summary = await sshAndreaSummary(signal);
+        const summary = await sshAndreaSummary(signal, typeof services.andreaSshDirectory === 'string'
+          ? { directory: services.andreaSshDirectory } : {});
         if (summary !== undefined) return plain(summary);
         if (local === 'nucbox') throw new Error('The local Andrea reader route is unavailable');
         return plain(await summarizeAndrea(andreaReader(signal, services)));
@@ -315,7 +319,12 @@ function toolRegistry(api, commands, liveConfig, services, state, chat) {
     },
     simple: {
       run: async (request, turn) => {
-        const quota = typeof services.subscriptionQuota === 'function' ? await services.subscriptionQuota() : undefined;
+        let quota;
+        if (localFleetNode() === 'bobserver') {
+          const decision = await resolveQuotaEvidence(services);
+          if (!decision.ok) throw routeRejection(decision.reason);
+          quota = decision.evidence;
+        }
         const answer = await chat.answer(request, turn, liveConfig(turn.owner), quota);
         if (!answer) throw new Error('Fast answer unavailable');
         return plain(answer);
@@ -358,8 +367,9 @@ export async function privateTextTurn(api, owner, liveConfig, ctx, call = telegr
   if (result?.task && /^[0-9a-f]{32}$/.test(result.challenge)) {
     let prose = '';
     try {
+      const evidence = typeof quota === 'function' ? await quota() : quota;
       prose = await renderPrivateText(api.runtime, result.task,
-        AbortSignal.any([signal, AbortSignal.timeout(30000)]), quota);
+        AbortSignal.any([signal, AbortSignal.timeout(30000)]), evidence);
     } catch {
       // Resolve the waiting turn without supplying a usable draft.
     }
@@ -432,7 +442,13 @@ export function registerSegmentOne(api, commands, services) {
   const chat = createQuickChat(api.runtime, services.redacted, { requireLocal: localFleetNode() !== 'bobserver' });
   const taskStore = services.taskStore ?? createTaskStore();
   services.taskStore = taskStore;
-  const continuity = createContinuityLedger();
+  let continuity;
+  try {
+    continuity = openContinuityLedger(continuityLedgerPath(services)).ledger;
+  } catch {
+    continuity = createContinuityLedger();
+    api.logger.warn('Continuity ledger could not be restored. Pending replies were left in place and were not resent.');
+  }
   const registry = toolRegistry(api, commands, liveConfig, services, state, chat);
   if (stagedStandby) {
     for (const kind of ['remember', 'recall', 'memory-confirm']) {
@@ -547,7 +563,11 @@ export function registerSegmentOne(api, commands, services) {
           event.media?.length || event.mediaStagingPending) return ordinary(event, ctx);
       const owner = telegramOwner(config, account);
       try {
-        const quota = typeof services.subscriptionQuota === 'function' ? await services.subscriptionQuota() : undefined;
+        const quota = async () => {
+          const decision = await resolveQuotaEvidence(services);
+          if (!decision.ok) throw routeRejection(decision.reason);
+          return decision.evidence;
+        };
         const result = await privateTextTurn(api, owner, liveConfig, ctx, undefined, quota);
         if (result) return result;
       } catch {
@@ -558,5 +578,33 @@ export function registerSegmentOne(api, commands, services) {
     }, { priority: 240, timeoutMs: 135_000 });
   } else {
     api.on('before_dispatch', ordinary, { priority: 240, timeoutMs: 65_000 });
+  }
+  const reportMissed = (rows) => {
+    for (const row of rows) {
+      api.logger.warn('Missed reply ' + (row.messageId || row.updateId) + ' during ' + row.phase + '. Not resent.');
+    }
+  };
+  try {
+    reportMissed(continuity.correlate(Date.now()));
+  } catch {
+    api.logger.warn('Continuity missed-reply check failed. Pending replies were not resent.');
+  }
+  if (typeof api.registerService === 'function') {
+    let timer;
+    api.registerService({
+      id: 'fo-continuity-monitor',
+      start() {
+        if (timer) return;
+        timer = setInterval(() => {
+          try { reportMissed(continuity.correlate(Date.now())); }
+          catch { api.logger.warn('Continuity missed-reply check failed. Pending replies were not resent.'); }
+        }, 30_000);
+        timer.unref?.();
+      },
+      stop() {
+        clearInterval(timer);
+        timer = undefined;
+      },
+    });
   }
 }

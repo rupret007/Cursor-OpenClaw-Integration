@@ -119,6 +119,8 @@ test('timeouts cancel hung calls and keep the turn claimed with an explicit fail
 
 test('all Segment 1 handlers are registered on the private inbound hook', async (t) => {
   const owner = '7';
+  const sshIsolation = await mkdtemp(join(tmpdir(), 'fo-segment1-ssh-'));
+  t.after(() => rm(sshIsolation, { recursive: true, force: true }));
   const config = { channels: { telegram: {} } };
   const events = [];
   let dispatch;
@@ -158,6 +160,11 @@ test('all Segment 1 handlers are registered on the private inbound hook', async 
     readPrivateConfig: async () => undefined,
     createAndreaReader: () => ({
       chats: async () => ({ complete: true, chats: [] }),
+    }),
+    andreaSshDirectory: join(sshIsolation, 'missing-openclaw-fo-andrea'),
+    subscriptionQuota: async () => ({
+      version: 1, profile: 'openai:jeff-pro', model: 'openai/gpt-6-astra', remaining: 12,
+      observed: Date.now(), exhausted: false, paidFallback: false, source: 'subscription', fallbacks: [],
     }),
   };
   const commands = new Map([
@@ -429,6 +436,30 @@ test('the Mac key runs only the fixed read-only summary and returns aggregate ac
   assert.equal(JSON.stringify(result).includes(syntheticToken), false);
   assert.throws(() => parseAndreaSummary(JSON.stringify({ ...result, summary: result.summary + '\n' + privatePreview })),
     /response was invalid/);
+});
+
+test('segment1 SSH defaults stay outside the runner home directory', async (t) => {
+  const { defaultAndreaSshDirectory, sshAndreaSummary } = await import('../../first-officer/segment1/andrea-ssh.mjs');
+  const home = await mkdtemp(join(tmpdir(), 'fo-ssh-home-'));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const isolated = defaultAndreaSshDirectory({ NODE_TEST_CONTEXT: 'child-v8' }, home);
+  assert.equal(isolated.startsWith(home), false);
+  assert.equal(isolated.includes('/.ssh'), false);
+  assert.equal(defaultAndreaSshDirectory({ FO_LOCAL_NODE: 'nucbox' }, home), join(home, '.ssh', 'openclaw-fo-andrea-nuc'));
+  const seen = [];
+  const summary = await sshAndreaSummary(AbortSignal.timeout(1000), {
+    directory: join(isolated, 'missing'),
+    stat: async (path) => {
+      seen.push(path);
+      const error = new Error('absent');
+      error.code = 'ENOENT';
+      throw error;
+    },
+    run() { throw new Error('ssh should not run'); },
+  });
+  assert.equal(summary, undefined);
+  assert.deepEqual(seen, [join(isolated, 'missing')]);
+  assert.equal(seen.some((path) => path.includes('/.ssh')), false);
 });
 
 test('Andrea SSH pins one command and renders safe findings from approved Mac group history', async (t) => {

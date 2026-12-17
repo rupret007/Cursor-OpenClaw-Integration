@@ -1,5 +1,11 @@
 # Andrea private iMessage handoff · December 16, 2026
 
+**December 17 follow-up.** The installed read-only transport check subsequently
+reported fresh Telegram polling, the expected model and profile, and no stalled,
+failed or unconfirmed work in its counters. This resolves the earlier polling
+diagnostic gap. A new owner-observed reply and live private read remain unproven.
+See the [Grok Bot developer handoff](GROK_BOT_ANDREA_HANDOFF.md).
+
 **Leave the original Telegram gateway serving.** Recovery completed before
 the first pilot checkpoint transfer. The private read pilot is offline.
 Do not repeat Windows 2, reuse the old window ID, start pairing from the

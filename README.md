@@ -2,6 +2,13 @@
 
 **NOTE: This repository is transitioning to a legacy/archived state. Useful OpenClaw surface (delegation UX, dry-run honesty, fences) has been consolidated into Bob-the-Bot. The `services/andrea_sync` stack is legacy and not ported.**
 
+## Andrea as a backup for Grok Bot
+
+Start with the [Grok Bot developer handoff](docs/GROK_BOT_ANDREA_HANDOFF.md).
+It covers independent Telegram operation, low-token work, verified task
+transfer in both directions, tests and release boundaries. The private
+read pilot below is a separate milestone.
+
 ## Andrea private read pilot
 
 Start with the [restored gateway handoff](docs/ANDREA_RESTORED_GATEWAY.md).

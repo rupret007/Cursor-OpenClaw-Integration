@@ -46,6 +46,7 @@ Transfer does not authorize a send, merge, or deploy.
 - Nothing in this chat signs or sends an iMessage.
 - Phase 1 MCP is a repository profile only. It allowlists `get_current_time`, `convert_time`, and `get_time_ago` and denies write and send tools. It is not loaded on the live gateway. Confirm it with `python3 -B first-officer/mcp_phase1.py check` and `node --test tests/first_officer/mcp-phase1.test.mjs`. Roll the repository change back with `git revert` of the Phase 1 commit. Do not restart bobserver to undo it.
 - Phase 2 memory is a repository profile only. It enables bundled `active-memory` and `memory-wiki` for the private Telegram owner and keeps Grok’s memory unread. It is not loaded on the live gateway. Confirm it with `python3 -B first-officer/memory_phase2.py check` and `node --test tests/first_officer/memory-phase2.test.mjs`. Roll the repository change back with `git revert` of the Phase 2 commit. Do not restart bobserver to undo it.
+- Phase 3 policy is a repository profile only. It enables the bundled `policy` plugin, keeps draft, approve, and send separate on the existing Andrea_NanoBot bridge, and lets sub-agents and automations run only behind that policy and the quota check. It does not send, and it is not loaded on the live gateway. Confirm it with `python3 -B first-officer/policy_phase3.py check` and `node --test tests/first_officer/policy-phase3.test.mjs`. Roll the repository change back with `git revert` of the Phase 3 commit. Do not restart bobserver to undo it.
 
 ## If a reply does not show up
 

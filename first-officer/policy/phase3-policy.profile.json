@@ -1,0 +1,200 @@
+{
+  "version": 1,
+  "phase": 3,
+  "baseline": "2026.11.5",
+  "apply": "overlay-only",
+  "liveGateway": "do-not-restart",
+  "plugins": {
+    "entries": {
+      "policy": {
+        "enabled": true,
+        "hooks": {
+          "allowPromptModification": false,
+          "allowConversationAccess": false,
+          "allowModelRequest": false
+        },
+        "config": {
+          "enabled": true,
+          "workspaceRepairs": false,
+          "path": "~/.local/state/openclaw-firstofficer/phase3-policy.jsonc"
+        }
+      }
+    }
+  },
+  "policy": {
+    "models": {
+      "providers": {
+        "allow": ["openai"],
+        "deny": ["copilot", "deepseek", "grok", "minimax", "openrouter", "xai"]
+      }
+    },
+    "tools": {
+      "profiles": {
+        "allow": ["minimal"]
+      },
+      "elevated": {
+        "allow": false
+      },
+      "exec": {
+        "allowSecurity": ["deny"],
+        "requireAsk": ["always"],
+        "allowHosts": ["sandbox"]
+      },
+      "denyTools": [
+        "browser",
+        "deploy",
+        "exec",
+        "grok",
+        "group:fs",
+        "group:runtime",
+        "imessage-send",
+        "merge",
+        "paid-fallback",
+        "resend",
+        "send",
+        "write"
+      ]
+    },
+    "execApprovals": {
+      "requireFile": true,
+      "defaults": {
+        "allowSecurity": ["deny"]
+      },
+      "agents": {
+        "allowSecurity": ["deny"],
+        "allowAutoAllowSkills": false,
+        "allowlist": {
+          "expected": []
+        }
+      }
+    },
+    "gateway": {
+      "exposure": {
+        "allowNonLoopbackBind": false,
+        "allowTailscaleFunnel": false
+      },
+      "remote": {
+        "allow": false
+      },
+      "nodes": {
+        "denyCommands": ["system.run"]
+      }
+    },
+    "secrets": {
+      "requireManagedProviders": true,
+      "denySources": ["exec"],
+      "allowInsecureProviders": false
+    },
+    "dataHandling": {
+      "telemetry": {
+        "denyContentCapture": true
+      },
+      "memory": {
+        "denySessionTranscriptIndexing": true
+      }
+    }
+  },
+  "bridge": {
+    "id": "Andrea_NanoBot",
+    "source": "first-officer/text_approvals.py",
+    "transport": "first-officer/text_bridge.py",
+    "stages": ["draft", "approve", "send"],
+    "autoSend": false,
+    "ownerApproval": "explicit",
+    "exactText": true,
+    "exactRecipient": true,
+    "freshApproval": true,
+    "approvalWindowSeconds": 60,
+    "draftTtlSeconds": 900,
+    "spend": false,
+    "paidFallback": false,
+    "modelOnDraft": false
+  },
+  "agents": {
+    "defaults": {
+      "subagents": {
+        "maxConcurrent": 1
+      }
+    }
+  },
+  "cron": {
+    "enabled": true,
+    "sessionRetention": false,
+    "delivery": "none",
+    "model": "openai/gpt-6-astra",
+    "fallbacks": [],
+    "thinking": "off",
+    "jobs": []
+  },
+  "tools": {
+    "deny": [
+      "*__create_*",
+      "*__delete_*",
+      "*__fetch",
+      "*__git_*",
+      "*__merge_*",
+      "*__push_*",
+      "*__send",
+      "*__update_*",
+      "*__write*",
+      "apply_patch",
+      "browser",
+      "canvas",
+      "computer",
+      "conversations_send",
+      "deploy",
+      "edit",
+      "exec",
+      "gateway",
+      "grok",
+      "imessage-send",
+      "merge",
+      "message",
+      "nodes",
+      "paid-fallback",
+      "process",
+      "read",
+      "resend",
+      "send",
+      "sessions_send",
+      "write"
+    ],
+    "subagents": {
+      "tools": {
+        "deny": [
+          "apply_patch",
+          "browser",
+          "canvas",
+          "computer",
+          "conversations_send",
+          "cron",
+          "deploy",
+          "edit",
+          "exec",
+          "gateway",
+          "grok",
+          "imessage-send",
+          "merge",
+          "message",
+          "nodes",
+          "paid-fallback",
+          "process",
+          "resend",
+          "send",
+          "sessions_send",
+          "sessions_spawn",
+          "write"
+        ]
+      }
+    }
+  },
+  "guards": {
+    "quotaEvidence": "before-model",
+    "paidFallback": false,
+    "continuity": "phase-0",
+    "policy": "bundled",
+    "bridge": "draft-approve-send",
+    "subagents": "inside-policy",
+    "cron": "inside-policy"
+  }
+}

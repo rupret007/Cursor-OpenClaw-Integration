@@ -1,6 +1,6 @@
 // Run against a private, inventory-verified copy of the gateway release.
 import assert from 'node:assert/strict';
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -214,6 +214,18 @@ try {
   globalThis.fetch = savedFetch;
 }
 assert.equal(models, 0, 'Operational answers must never reach a model');
+// A bobserver model turn reads ~/.local/state/openclaw-firstofficer/quota-evidence.json.
+// A missing file fails closed before the paid route. This fixture is fresh; the
+// missing, exhausted, and paid-fallback cases stay in continuity.test.mjs.
+const quotaHome = join(home, '.local', 'state', 'openclaw-firstofficer');
+await mkdir(quotaHome, { recursive: true, mode: 0o700 });
+await chmod(quotaHome, 0o700);
+const quotaFile = join(quotaHome, 'quota-evidence.json');
+await writeFile(quotaFile, JSON.stringify({
+  version: 1, profile: 'openai:jeff-pro', model: 'openai/gpt-6-astra', remaining: 12,
+  observed: Date.now(), exhausted: false, paidFallback: false, source: 'subscription', fallbacks: [],
+}), { mode: 0o600 });
+await chmod(quotaFile, 0o600);
 assert.match((await dispatch('define a branch')).text, /movable reference/);
 assert.equal(models, 1);
 assert.equal(sent.filter(({ text }) => text === 'On it.').length, 0, 'No interim "On it." message may be sent');

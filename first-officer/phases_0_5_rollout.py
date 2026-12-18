@@ -77,6 +77,16 @@ PREFLIGHTS = (
     (5, ROOT / "voice_phase5.py"),
 )
 TTS_ENGINES = ("espeak-ng", "espeak", "piper")
+# verify-install.py exits immediately when any of these are set. It takes the
+# candidate path as argv only. openclaw config validate still receives
+# OPENCLAW_CONFIG_PATH.
+VERIFIER_BLOCKED_ENV = (
+    "OPENCLAW_CONFIG_PATH",
+    "OPENCLAW_BUNDLED_PLUGINS_DIR",
+    "OPENCLAW_DEV_SOURCE_ROOT",
+    "OPENCLAW_STATE_DIR",
+    "OPENCLAW_HOME",
+)
 
 
 class RolloutError(ValueError):
@@ -873,10 +883,40 @@ def restart_count(state, allow_live):
 
 
 def tool_path(binary, kind):
+    """Accept an absolute regular file, or a symlink to one.
+
+    npm global bins are symlinks (``bin/openclaw`` -> ``../lib/node_modules/...``).
+    The resolved target must be a regular executable file and must pass the same
+    path checks as a direct binary. A dangling link, a directory, or a target
+    under ``~/.codex-jeff`` is refused.
+    """
     tool = Path(binary)
-    if not tool.is_absolute() or tool.is_symlink() or not tool.is_file() or path_forbidden(tool):
+    if not tool.is_absolute() or path_forbidden(tool):
+        raise RolloutError(kind + " is unusable")
+    if tool.is_symlink():
+        try:
+            resolved = Path(os.path.realpath(tool, strict=True))
+        except (OSError, RuntimeError) as error:
+            raise RolloutError(kind + " is unusable") from error
+        try:
+            info = resolved.lstat()
+        except OSError as error:
+            raise RolloutError(kind + " is unusable") from error
+        if (not resolved.is_absolute() or stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode)
+                or path_forbidden(resolved) or not os.access(resolved, os.X_OK)):
+            raise RolloutError(kind + " is unusable")
+        return resolved
+    if not tool.is_file():
         raise RolloutError(kind + " is unusable")
     return tool
+
+
+def verifier_env():
+    """Environment for verify-install.py. Those five variables make it refuse to run."""
+    env = os.environ.copy()
+    for name in VERIFIER_BLOCKED_ENV:
+        env.pop(name, None)
+    return env
 
 
 def validate_candidate(payload, live_path, openclaw, verify_install, release):
@@ -890,15 +930,19 @@ def validate_candidate(payload, live_path, openclaw, verify_install, release):
         os.chmod(directory, 0o700)
         target = Path(directory) / "openclaw.json"
         atomic_write(target, payload, 0o600)
-        env = {**os.environ, "OPENCLAW_CONFIG_PATH": str(target), "OPENCLAW_LIVE_CONFIG": str(live_path)}
+        validate_env = {
+            **os.environ,
+            "OPENCLAW_CONFIG_PATH": str(target),
+            "OPENCLAW_LIVE_CONFIG": str(live_path),
+        }
         try:
             checked = subprocess.run(
                 [str(checker), "config", "validate", "--json"],
-                env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=60, check=False,
+                env=validate_env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=60, check=False,
             )
             verified = subprocess.run(
                 [sys.executable, "-I", "-B", str(verifier), str(target), release, ROLLBACK_SLOT],
-                env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60, check=False,
+                env=verifier_env(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60, check=False,
             )
         except (OSError, subprocess.TimeoutExpired) as error:
             raise RolloutError("OpenClaw rejected the merged configuration") from error

@@ -5,6 +5,7 @@ from pathlib import Path
 import stat
 import subprocess
 import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -663,6 +664,126 @@ def test_live_systemd_restart_rejects_an_unchanged_invocation(tmp_path, monkeypa
         if child.poll() is None:
             child.kill()
         child.wait(timeout=5)
+
+
+def _ready_clock(monkeypatch, rollout):
+    clock = SimpleNamespace(now=0.0, sleeps=[])
+
+    def monotonic():
+        return clock.now
+
+    def sleep(seconds):
+        assert seconds > 0
+        clock.sleeps.append(seconds)
+        clock.now += seconds
+
+    monkeypatch.setattr(rollout, "time", SimpleNamespace(monotonic=monotonic, sleep=sleep))
+    return clock
+
+
+def _mock_unit_state(monkeypatch, rollout, states):
+    pending = None if states is None else list(states)
+    timeouts = []
+
+    def run(argv, **kwargs):
+        assert argv == ["systemctl", "--user", "is-active", rollout.SERVICE]
+        assert kwargs.get("text") is True and kwargs.get("check") is False
+        assert kwargs.get("stderr") == subprocess.DEVNULL
+        timeout = kwargs.get("timeout")
+        assert isinstance(timeout, (int, float)) and not isinstance(timeout, bool) and timeout > 0
+        timeouts.append(timeout)
+        if pending is None:
+            state = "active"
+        else:
+            assert pending, "unexpected systemctl is-active"
+            state = pending.pop(0)
+        # activating, failed, and inactive are non-zero. Do not treat that as a crash.
+        code = 0 if state == "active" else 3
+        return subprocess.CompletedProcess(argv, code, stdout=state + "\n", stderr="")
+
+    monkeypatch.setattr(rollout.subprocess, "run", run)
+    return pending, timeouts
+
+
+def _mock_probe(monkeypatch, answers):
+    install = importlib.import_module("install")
+    pending = None if answers is None else list(answers)
+    seen = []
+
+    def probe(gateway, *, timeout):
+        seen.append((gateway.get("port"), timeout))
+        if len(seen) > 200:
+            raise AssertionError("readiness poll did not stop")
+        assert isinstance(timeout, (int, float)) and timeout > 0
+        if pending is None:
+            return False
+        assert pending, "unexpected readiness probe"
+        return pending.pop(0)
+
+    monkeypatch.setattr(install, "probe_ready", probe)
+    return pending, seen
+
+
+def test_live_ready_waits_through_early_probe_failures(monkeypatch):
+    rollout = _rollout(monkeypatch)
+    assert rollout.READY_WAIT_SECONDS >= 120
+    clock = _ready_clock(monkeypatch, rollout)
+    states, checks = _mock_unit_state(monkeypatch, rollout, ["activating", "active", "active"])
+    probes_left, probes = _mock_probe(monkeypatch, [False, False, True])
+    assert rollout.live_ready({"gateway": {"port": 18789}}, timeout=30) is None
+    assert states == [] and probes_left == []
+    assert probes == [(18789, 2), (18789, 2), (18789, 2)]
+    assert checks == [20, 20, 20]
+    assert clock.sleeps == [2, 2]
+    assert clock.now == 4
+
+
+@pytest.mark.parametrize("mode", ["default", "parameter", "env"])
+def test_live_ready_times_out_when_the_probe_never_succeeds(monkeypatch, mode):
+    rollout = _rollout(monkeypatch)
+    clock = _ready_clock(monkeypatch, rollout)
+    _mock_unit_state(monkeypatch, rollout, None)
+    _probes_left, probes = _mock_probe(monkeypatch, None)
+    if mode == "parameter":
+        monkeypatch.setenv(rollout.READY_TIMEOUT_ENV, "120")
+        kwargs = {"timeout": 5}
+        expect = 5
+        probe_count = 3
+    elif mode == "env":
+        monkeypatch.setenv(rollout.READY_TIMEOUT_ENV, "5")
+        kwargs = {}
+        expect = 5
+        probe_count = 3
+    else:
+        monkeypatch.delenv(rollout.READY_TIMEOUT_ENV, raising=False)
+        kwargs = {}
+        expect = rollout.READY_WAIT_SECONDS
+        probe_count = 60
+    with pytest.raises(rollout.RolloutError, match="^OpenClaw readiness probe failed$") as raised:
+        rollout.live_ready({"gateway": {"port": 18789}}, **kwargs)
+    assert str(raised.value) == "OpenClaw readiness probe failed"
+    assert type(raised.value) is rollout.RolloutError
+    assert clock.now == expect
+    assert sum(clock.sleeps) == expect
+    assert len(probes) == probe_count
+    assert probes[0] == (18789, 2)
+    assert all(port == 18789 and 0 < probe_timeout <= 2 for port, probe_timeout in probes)
+
+
+@pytest.mark.parametrize("dead", ["failed", "inactive"])
+def test_live_ready_stops_when_the_gateway_unit_dies(monkeypatch, dead):
+    rollout = _rollout(monkeypatch)
+    clock = _ready_clock(monkeypatch, rollout)
+    states, _checks = _mock_unit_state(monkeypatch, rollout, ["activating", "active", dead])
+    probes_left, probes = _mock_probe(monkeypatch, [False, False, True])
+    with pytest.raises(rollout.RolloutError, match="^OpenClaw readiness probe failed$") as raised:
+        rollout.live_ready({"gateway": {"port": 18789}}, timeout=30)
+    assert str(raised.value) == "OpenClaw readiness probe failed"
+    assert states == []
+    assert probes == [(18789, 2), (18789, 2)]
+    assert probes_left == [True]
+    assert clock.sleeps == [2, 2]
+    assert clock.now == 4
 
 
 def test_offline_nrestarts_file_still_must_advance_by_one(tmp_path, monkeypatch):

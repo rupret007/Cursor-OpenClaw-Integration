@@ -34,6 +34,37 @@ const intentHooks = {
   isSimple: (text) => standaloneSimple(text, short, {}),
 };
 
+test('a repeated message id drops the fleet text and a new id keeps it', async () => {
+  const { createContinuityLedger } = await import('../../first-officer/segment1/continuity.mjs');
+  const ledger = createContinuityLedger();
+  let runs = 0;
+  const dispatch = createDispatch({
+    authorize: () => '7',
+    classify: (text) => classifyRequest(text, intentHooks),
+    acknowledge: async () => {},
+    registry: {
+      fleet: {
+        run: async () => {
+          runs += 1;
+          return { text: 'Mac Mini · 3.00 / 2.00 / 1.00' };
+        },
+      },
+      'github-open': { run: async () => ({ text: 'GitHub unavailable' }) },
+    },
+    warn() {},
+    continuity: ledger,
+  });
+  const event = { isGroup: false };
+  const first = await dispatch({ ...event, content: 'my open PRs and CI' }, { messageId: '1' });
+  assert.match(first.text, /GitHub/);
+  const repeated = await dispatch({ ...event, content: "what's running / load on each machine" }, { messageId: '1' });
+  assert.equal(repeated.handled, true);
+  assert.equal(repeated.text, undefined);
+  const fleet = await dispatch({ ...event, content: "what's running / load on each machine" }, { messageId: '2' });
+  assert.match(fleet.text, /Mac Mini · 3\.00 \/ 2\.00 \/ 1\.00/);
+  assert.equal(runs, 1);
+});
+
 test('the Captain overlay loads through OpenClaw’s synchronous module loader', () => {
   const script = 'const overlay = require("./first-officer/segment1/register.mjs");' +
     'if (typeof overlay.registerSegmentOne !== "function") process.exitCode = 1;';

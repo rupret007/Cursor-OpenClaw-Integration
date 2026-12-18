@@ -68,6 +68,40 @@ def test_write_is_fresh_and_a_stale_file_fails_status(tmp_path):
     assert "10 minutes" in stale.stderr
 
 
+def test_probe_does_not_inherit_codex_jeff_and_refuses_codex(tmp_path, monkeypatch):
+    dest = tmp_path / "quota-evidence.json"
+    seen = tmp_path / "seen-home"
+    jeff = tmp_path / ".codex-jeff"
+    jeff.mkdir()
+    monkeypatch.setenv("CODEX_HOME", str(jeff))
+    now = int(time.time() * 1000)
+    probe = tmp_path / "probe.py"
+    write_exe(probe, """#!/usr/bin/env python3
+import json, os, sys
+open(%r, "w", encoding="utf-8").write(os.environ.get("CODEX_HOME", ""))
+json.dump({"remaining": 4, "readAt": %d}, sys.stdout)
+""" % (str(seen), now))
+    written = run(tmp_path, "write", "--dest", str(dest), "--source-cmd", str(probe))
+    assert written.returncode == 0, written.stderr
+    recorded = seen.read_text(encoding="utf-8")
+    assert recorded
+    assert "codex-jeff" not in recorded
+    assert recorded != str(jeff)
+    binary = tmp_path / "codex"
+    marker = tmp_path / "ran"
+    write_exe(binary, "#!/bin/sh\ntouch %s\n" % marker)
+    refused = run(tmp_path, "write", "--dest", str(dest), "--source-cmd", str(binary))
+    assert refused.returncode == 2
+    assert "codex" in refused.stderr
+    assert not marker.exists()
+    wrapper = tmp_path / "wrapper.py"
+    write_exe(wrapper, "#!/usr/bin/env python3\n# do not read ~/.codex-jeff\n")
+    named = run(tmp_path, "write", "--dest", str(dest), "--source-cmd", str(wrapper))
+    assert named.returncode == 2
+    assert "codex-jeff" in named.stderr
+    assert json.loads(dest.read_text(encoding="utf-8"))["remaining"] == 4
+
+
 def test_codex_jeff_destination_is_refused(tmp_path):
     hidden = tmp_path / ".codex-jeff"
     hidden.mkdir()

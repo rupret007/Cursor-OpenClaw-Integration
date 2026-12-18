@@ -97,11 +97,29 @@ def audit_anchor_commands(payload):
 
 
 def require_acceptance_root():
-    """Return the acceptance directory. An unset or unexpanded value is refused."""
+    """Return the acceptance directory. An unset or unexpanded value is refused.
+
+    ``FO_ACCEPTANCE_ROOT`` is a private directory the operator can write.
+    ``/var/lib/openclaw-fo`` is the root-owned seal. Activate's sudo steps
+    create that seal directory, so it does not need to exist on a host that
+    has not activated yet. It is not a valid acceptance root.
+    """
     acceptance = os.environ.get("FO_ACCEPTANCE_ROOT", "").strip()
     path = Path(acceptance) if acceptance else Path()
     if not acceptance or acceptance.startswith("$") or path.name.startswith("$"):
-        raise ValueError("Export FO_ACCEPTANCE_ROOT to the acceptance directory before activate.")
+        raise ValueError(
+            "Export FO_ACCEPTANCE_ROOT to the acceptance directory before activate. "
+            "Create that private directory with mkdir -m 0700. "
+            "/var/lib/openclaw-fo is the root-owned seal created by sudo during activate "
+            "and does not need to exist yet. Do not point FO_ACCEPTANCE_ROOT at it."
+        )
+    seal = os.path.normpath("/var/lib/openclaw-fo")
+    chosen = os.path.normpath(str(Path(acceptance).expanduser()))
+    if chosen == seal or chosen.startswith(seal + os.sep):
+        raise ValueError(
+            "FO_ACCEPTANCE_ROOT must be a private directory you can write. "
+            "/var/lib/openclaw-fo is created by the activate sudo steps and may be absent until then."
+        )
     return acceptance
 
 
@@ -280,6 +298,11 @@ def activate(repo, release, archive, backup_parent, runner, dry_run, baseline=AN
         plan = activate_plan(repo, release, Path(archive), Path(extract), backup, baseline)
         if dry_run:
             print(describe(plan))
+            print(
+                "\nFO_ACCEPTANCE_ROOT is the private acceptance directory. "
+                "The production seal directory /var/lib/openclaw-fo is created by the sudo "
+                "install steps above and does not need to exist before this dry-run."
+            )
             print("\nIf the final service check fails after the switch succeeds, roll back and exit 1.")
             print(describe(rollback_plan(repo, backup)))
             return 0

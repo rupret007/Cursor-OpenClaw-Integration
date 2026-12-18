@@ -2,13 +2,16 @@
 """Write included-subscription quota evidence. Never invent a remaining count.
 
 The continuity gate treats a reading as expired after 10 minutes. This command
-turns one fresh subscription reading into ``quota-evidence.json``. A refresh
-without a new reading is refused, paid fallbacks are refused, and paths under
-``~/.codex-jeff`` are refused. The ``codex`` binary is refused. A probe never
-inherits ``CODEX_HOME``; its child uses a private empty directory instead, so
-a wrapper cannot refresh the OpenClaw ``openai:jeff-pro`` token in
+turns one fresh subscription reading into ``quota-evidence.json`` and sets
+``expiresAt`` to that same window. A refresh without a new reading is refused,
+paid fallbacks are refused, and paths under ``~/.codex-jeff`` are refused. The
+``codex`` binary is refused. ``probe`` prints a local JSON reading from
+``--reading`` or ``QUOTA_READING_FILE`` and does not launch a process. A probe
+never inherits ``CODEX_HOME``; its child uses a private empty directory
+instead, so a wrapper cannot refresh the OpenClaw ``openai:jeff-pro`` token in
 ``~/.codex-jeff``. OpenClaw gateway status is a safe input only when a separate
-wrapper prints this command's JSON and does not call ``codex``.
+wrapper prints this command's JSON and does not call ``codex``. ``status``
+names a missing file, a stale file, and a schema mismatch separately.
 """
 
 import argparse
@@ -27,10 +30,16 @@ READING_MS = 2 * 60 * 1000
 MAX_BYTES = 8192
 PROFILE = "openai:jeff-pro"
 MODEL = "openai/gpt-6-astra"
+EVIDENCE_KEYS = frozenset({
+    "version", "profile", "model", "remaining", "observed", "exhausted",
+    "paidFallback", "source", "fallbacks", "expiresAt",
+})
 
 
 class QuotaError(ValueError):
-    pass
+    def __init__(self, message, code="rejected"):
+        super().__init__(message)
+        self.code = code
 
 
 def lexical(path):
@@ -93,26 +102,26 @@ def atomic_write(path, payload):
 
 def read_json(path, kind):
     if path.is_symlink() or forbidden(path):
-        raise QuotaError(kind + " is unreadable")
+        raise QuotaError(kind + " is unreadable. No paid route was contacted.", "unreadable")
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
     try:
         handle = os.open(path, flags)
     except OSError as error:
-        raise QuotaError(kind + " is unreadable") from error
+        raise QuotaError(kind + " is unreadable. No paid route was contacted.", "unreadable") from error
     try:
         info = os.fstat(handle)
         if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > MAX_BYTES
                 or info.st_size == 0 or stat.S_IMODE(info.st_mode) & 0o077):
-            raise QuotaError(kind + " is unreadable")
+            raise QuotaError(kind + " is unreadable. No paid route was contacted.", "unreadable")
         data = os.read(handle, info.st_size)
     finally:
         os.close(handle)
     try:
         parsed = json.loads(data.decode("utf-8"))
     except (UnicodeError, json.JSONDecodeError) as error:
-        raise QuotaError(kind + " is unreadable") from error
+        raise QuotaError(kind + " is unreadable. No paid route was contacted.", "unreadable") from error
     if not isinstance(parsed, dict):
-        raise QuotaError(kind + " is unreadable")
+        raise QuotaError(kind + " is unreadable. No paid route was contacted.", "unreadable")
     return parsed
 
 
@@ -199,13 +208,15 @@ def evidence_from_reading(reading, now):
     if isinstance(read_at, bool) or not isinstance(read_at, (int, float)):
         raise QuotaError("Subscription reading has no timestamp")
     if read_at > now + 60_000 or now - read_at > READING_MS:
-        raise QuotaError("Subscription reading is not fresh")
+        raise QuotaError("Subscription reading is not fresh. readAt must be within 2 minutes.", "stale")
+    observed = int(now)
     return {
         "version": 1,
         "profile": PROFILE,
         "model": MODEL,
         "remaining": remaining,
-        "observed": int(now),
+        "observed": observed,
+        "expiresAt": observed + WINDOW_MS,
         "exhausted": remaining <= 0 or reading.get("exhausted") is True,
         "paidFallback": False,
         "source": "subscription",
@@ -222,22 +233,43 @@ def write_evidence(dest, command, now=None):
 
 
 def load_evidence(dest):
-    return read_json(destination(dest), "quota evidence")
+    target = destination(dest)
+    if target.is_symlink() or forbidden(target):
+        raise QuotaError("Quota evidence is unreadable. No paid route was contacted.", "unreadable")
+    if not target.exists():
+        raise QuotaError("Quota evidence is missing. No paid route was contacted.", "missing")
+    return read_json(target, "quota evidence")
 
 
 def fresh(dest, now=None):
     now = int(time.time() * 1000) if now is None else int(now)
     parsed = load_evidence(dest)
     observed = parsed.get("observed")
-    if not isinstance(observed, int) or parsed.get("paidFallback") is not False or parsed.get("fallbacks") != []:
-        raise QuotaError("Quota evidence does not match the approved route")
-    if parsed.get("profile") != PROFILE or parsed.get("model") != MODEL or parsed.get("source") != "subscription":
-        raise QuotaError("Quota evidence does not match the approved route")
+    remaining = parsed.get("remaining")
+    if set(parsed) - EVIDENCE_KEYS or parsed.get("exhausted") not in (True, False):
+        raise QuotaError("Quota evidence is unreadable. No paid route was contacted.", "unreadable")
+    if isinstance(remaining, bool) or not isinstance(remaining, (int, float)):
+        raise QuotaError("Quota evidence is unreadable. No paid route was contacted.", "unreadable")
+    if (not isinstance(observed, int) or isinstance(observed, bool)
+            or parsed.get("paidFallback") is not False or parsed.get("fallbacks") != []):
+        raise QuotaError(
+            "Quota evidence does not match the approved route. No paid route was contacted.",
+            "rejected",
+        )
+    if (parsed.get("version") != 1 or parsed.get("profile") != PROFILE or parsed.get("model") != MODEL
+            or parsed.get("source") != "subscription"):
+        raise QuotaError(
+            "Quota evidence does not match the approved route. No paid route was contacted.",
+            "rejected",
+        )
     expires = parsed.get("expiresAt")
-    if isinstance(expires, int) and expires <= now:
-        raise QuotaError("Quota evidence is older than 10 minutes")
-    if now - observed > WINDOW_MS or observed > now + 60_000:
-        raise QuotaError("Quota evidence is older than 10 minutes")
+    if expires is not None and (isinstance(expires, bool) or not isinstance(expires, int)):
+        raise QuotaError(
+            "Quota evidence does not match the approved route. No paid route was contacted.",
+            "rejected",
+        )
+    if (isinstance(expires, int) and expires <= now) or now - observed > WINDOW_MS or observed > now + 60_000:
+        raise QuotaError("Quota evidence is older than 10 minutes. No paid route was contacted.", "stale")
     return parsed
 
 
@@ -246,11 +278,49 @@ def status(dest, now=None):
     return "exhausted" if parsed.get("exhausted") is True or parsed.get("remaining", 0) <= 0 else "fresh"
 
 
+def load_reading(path):
+    """Read one local subscription JSON file. Never launches a model CLI."""
+    if path is None:
+        explicit = os.environ.get("QUOTA_READING_FILE", "").strip()
+        if not explicit:
+            raise QuotaError("Set QUOTA_READING_FILE or pass --reading")
+        path = Path(explicit)
+    tool = lexical(path)
+    if not tool.is_absolute() or tool.is_symlink() or forbidden(tool) or forbidden(tool.resolve(strict=False)):
+        raise QuotaError("Refusing a quota source under ~/.codex-jeff")
+    if tool.name == "codex":
+        raise QuotaError("Refusing to run codex for a quota reading")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        handle = os.open(tool, flags)
+    except OSError as error:
+        raise QuotaError("Quota source command is unusable") from error
+    try:
+        info = os.fstat(handle)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > MAX_BYTES or info.st_size == 0:
+            raise QuotaError("Quota source command is unusable")
+        data = os.read(handle, info.st_size)
+    finally:
+        os.close(handle)
+    try:
+        parsed = json.loads(data.decode("utf-8"))
+    except (UnicodeError, json.JSONDecodeError) as error:
+        raise QuotaError("Quota source command is unusable") from error
+    if not isinstance(parsed, dict):
+        raise QuotaError("Subscription reading was rejected")
+    if parsed.get("paidFallback") is True or parsed.get("fallbacks") not in (None, []):
+        raise QuotaError("Subscription reading names a paid fallback")
+    if "remaining" not in parsed or "readAt" not in parsed:
+        raise QuotaError("Subscription reading was rejected")
+    return parsed
+
+
 def parse_args(argv):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("write", "refresh", "status"))
+    parser.add_argument("command", choices=("write", "refresh", "status", "probe"))
     parser.add_argument("--dest", type=Path)
     parser.add_argument("--source-cmd", type=Path)
+    parser.add_argument("--reading", type=Path)
     return parser.parse_args(argv)
 
 
@@ -258,6 +328,9 @@ def main(argv=None):
     os.umask(0o077)
     try:
         args = parse_args(sys.argv[1:] if argv is None else argv)
+        if args.command == "probe":
+            print(json.dumps(load_reading(args.reading)))
+            return 0
         if args.command == "status":
             print(json.dumps({"ok": True, "quota": status(args.dest)}))
             return 0
@@ -265,7 +338,7 @@ def main(argv=None):
         print(json.dumps({"ok": True, "quota": status(args.dest)}))
         return 0
     except QuotaError as error:
-        print(json.dumps({"ok": False, "error": str(error)}), file=sys.stderr)
+        print(json.dumps({"ok": False, "quota": error.code, "error": str(error)}), file=sys.stderr)
         return 2
 
 

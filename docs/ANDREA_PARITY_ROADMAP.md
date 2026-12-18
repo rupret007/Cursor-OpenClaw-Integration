@@ -157,16 +157,26 @@ A read is allowed only for `memory_get`, `memory_search`, `wiki_get`,
 share the private Telegram scope, the `andrea` agent, the owner, and the
 account. A different account is refused, and that refusal does not open
 Grok’s memory. `tools.deny` keeps the Phase 1 denials and adds `wiki_apply`.
-Send, deploy, merge, paid fallback, and a wiki edit stay denied. Plugin
-hooks for conversation access, prompt modification, and model requests stay
-off. `recallBehindQuota` in `first-officer/memory_phase2.mjs` reads the Phase
+Send, deploy, merge, paid fallback, and a wiki edit stay denied. The
+pre-reply recall hook stays on for `active-memory` only: both
+`allowConversationAccess` and `allowPromptInjection` are true there so
+`before_prompt_build` can prepend a recall. `memory-wiki` keeps both flags
+false, and `allowModelRequest` stays unset. `recallBehindQuota` in
+`first-officer/memory_phase2.mjs` reads the Phase
 0 quota evidence before a recall model call. Missing, unreadable, stale,
 exhausted, or paid-fallback evidence throws `route-rejected` and does not
 call the model.
 
 This profile does not add a database, a LanceDB path, or a second memory
 store. The bundled plugins keep the vault. The preflight does not start
-`openclaw` or the gateway, and it does not create the vault. Under
+`openclaw` or the gateway, and it does not create the vault.
+`scripts/seed_memory_wiki.sh` is the separate initializer. It defaults to
+`--dry-run`. `--apply` creates the configured vault when it is missing and
+seeds `memory.md` and `user.md` from Andrea’s `MEMORY.md` and `USER.md`
+under the live agent directory. That id is read from `openclaw.json` when
+the file is present, and it is `main` otherwise. A note that already exists
+is left unchanged. The command does not write `~/.openclaw` or
+`~/.codex-jeff`. Under
 `NODE_TEST_CONTEXT`, every vault path resolves inside an isolated temp
 directory, including when `FO_MEMORY_VAULT` names a home path. A symlink, a
 mode other than `0700` for a directory or `0600` for a file, or a path under
@@ -207,10 +217,13 @@ the bundled `policy` plugin and no others. Plugin config uses the
 off, so doctor cannot rewrite workspace settings from this profile. The
 policy artifact path is `~/.local/state/openclaw-firstofficer/phase3-policy.jsonc`.
 The preflight does not create that file. The rules embedded in the profile
-are the `policy.jsonc` the plugin already knows how to check: OpenAI is the
-only allowed provider, send and paid fallback stay denied, elevated exec
-stays off, exec approval cannot allow itself, remote gateway control stays
-off, and `system.run` stays denied. The plugin reports configuration drift.
+are the `policy.jsonc` the plugin already knows how to check. The coding
+and minimal tool profiles, allowlist command approvals that are not `full`,
+the Phase 4 browser under a denied private network, a loopback bind, and a
+MiniMax catalog provider are intentional and are not drift. Send, write,
+paid fallback, elevated exec, `full` approvals, secret `exec` sources,
+remote gateway control, and `system.run` stay denied. The plugin reports
+configuration drift.
 It does not send, approve, or spend.
 
 Draft, approve, and send stay on the existing `Andrea_NanoBot` bridge in
@@ -466,6 +479,8 @@ The rollout merges Phases 0–5 for OpenClaw 2026.11.5:
 
 - Plugin hooks use `allowConversationAccess` and `allowPromptInjection`.
   `allowModelRequest` and `allowPromptModification` are not written.
+  Both flags stay false except on `active-memory`, where both are true so
+  its pre-reply recall hook can run. No other plugin is on that allowlist.
 - `browser.ssrfPolicy` keeps `dangerouslyAllowPrivateNetwork` false and does
   not write `allowPrivateNetwork`.
 - `mcp-events` is omitted unless `--callback-origin` is one public https
@@ -477,11 +492,20 @@ The rollout merges Phases 0–5 for OpenClaw 2026.11.5:
 - `active-memory` uses the live agent id. `agents.entries.main` selects
   `main`. A missing agent block is an error.
 - `--apply` creates `openclaw-firstofficer` mode `0700` and seeds
-  `phase3-policy.jsonc`. A fresh `quota-evidence.json` is written only by
+  `phase3-policy.jsonc`. A file that still matches the previous Phases 0–5
+  rules is copied to a timestamped `phase3-policy.jsonc.bak-<utc>` beside it
+  and then replaced. Any other existing file is left in place unless
+  `--migrate-policy` is set, which takes the same backup and then writes the
+  updated rules. `--dry-run` reports that plan and writes nothing. MiniMax
+  selected with the operator's own key is an allowed provider route. A
+  non-empty fallback list and every other paid provider stay closed. A fresh
+  `quota-evidence.json` is written only by
   `scripts/andrea_quota_evidence.sh refresh --source-cmd <probe>` from a new
   included-subscription reading. The probe must not be the `codex` binary and
   must not read `~/.codex-jeff` (that directory shares the OpenClaw
-  `openai:jeff-pro` refresh token). A wrapper around `openclaw gateway status`
+  `openai:jeff-pro` refresh token). `scripts/andrea_quota_probe.sh` prints a
+  local reading from `QUOTA_READING_FILE` or `--reading` and does not launch
+  a model CLI. A wrapper around `openclaw gateway status`
   is a safe probe only when it prints the reading JSON itself. With no safe
   probe and no fresh file, apply continues degraded, invents no `remaining`,
   and model calls stay closed. A stale or paid file still fails closed. The

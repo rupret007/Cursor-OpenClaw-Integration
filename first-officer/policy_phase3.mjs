@@ -29,10 +29,12 @@ const subagentDeny = Object.freeze([
   'process', 'resend', 'send', 'sessions_send', 'sessions_spawn', 'write',
 ]);
 const policyDeny = Object.freeze([
-  'browser', 'deploy', 'exec', 'grok', 'group:fs', 'group:runtime', 'imessage-send', 'merge',
-  'paid-fallback', 'resend', 'send', 'write',
+  'deploy', 'grok', 'imessage-send', 'merge', 'paid-fallback', 'resend', 'send', 'write',
 ]);
-const providerDeny = Object.freeze(['copilot', 'deepseek', 'grok', 'minimax', 'openrouter', 'xai']);
+const providerAllow = Object.freeze(['minimax', 'openai']);
+const providerDeny = Object.freeze(['copilot', 'deepseek', 'grok', 'openrouter', 'xai']);
+const profileAllow = Object.freeze(['coding', 'minimal']);
+const securityAllow = Object.freeze(['allowlist', 'deny']);
 const blockedTokens = new Set([
   'add', 'apply', 'browser', 'canvas', 'checkout', 'commit', 'computer', 'create', 'cron', 'delete',
   'deploy', 'edit', 'exec', 'fetch', 'filesystem', 'gateway', 'grok', 'merge', 'message', 'nodes',
@@ -41,7 +43,7 @@ const blockedTokens = new Set([
 const blockedPrefixes = ['apply_', 'create_', 'create-', 'delete_', 'deploy', 'edit', 'exec', 'fetch', 'git_', 'git-', 'grok', 'merge_', 'push_', 'resend', 'send', 'update_', 'write'];
 const topKeys = ['agents', 'apply', 'baseline', 'bridge', 'cron', 'guards', 'liveGateway', 'phase', 'plugins', 'policy', 'tools', 'version'];
 const bridgeKeys = ['approvalWindowSeconds', 'autoSend', 'draftTtlSeconds', 'exactRecipient', 'exactText', 'freshApproval', 'id', 'modelOnDraft', 'ownerApproval', 'paidFallback', 'source', 'spend', 'stages', 'transport'];
-const policyKeys = ['dataHandling', 'execApprovals', 'gateway', 'models', 'secrets', 'tools'];
+const policyKeys = ['dataHandling', 'execApprovals', 'gateway', 'models', 'network', 'secrets', 'tools'];
 const windowMs = 60 * 1000;
 const ttlMs = 900 * 1000;
 const toolName = /^[A-Za-z0-9_-]{1,80}$/;
@@ -340,20 +342,23 @@ export function auditProfile(profile) {
   const secrets = rules?.secrets;
   const data = rules?.dataHandling;
   if (!sameList(sortedKeys(rules), policyKeys) || !sameList(sortedKeys(rules?.models), ['providers']) ||
-      !sameList(sortedKeys(providers), ['allow', 'deny']) || !sameList(providers?.allow, ['openai']) ||
+      !sameList(sortedKeys(providers), ['allow', 'deny']) || !sameList(providers?.allow, providerAllow) ||
       !sameList(providers?.deny, providerDeny) ||
+      !sameList(sortedKeys(rules?.network), ['privateNetwork']) ||
+      !sameList(sortedKeys(rules?.network?.privateNetwork), ['allow']) ||
+      rules?.network?.privateNetwork?.allow !== false ||
       !sameList(sortedKeys(ruleTools), ['denyTools', 'elevated', 'exec', 'profiles']) ||
-      !sameList(sortedKeys(ruleTools?.profiles), ['allow']) || !sameList(ruleTools?.profiles?.allow, ['minimal']) ||
+      !sameList(sortedKeys(ruleTools?.profiles), ['allow']) || !sameList(ruleTools?.profiles?.allow, profileAllow) ||
       ruleTools?.elevated?.allow !== false || !sameList(sortedKeys(execRule), ['allowHosts', 'allowSecurity', 'requireAsk']) ||
-      !sameList(execRule?.allowSecurity, ['deny']) || !sameList(execRule?.requireAsk, ['always']) ||
+      !sameList(execRule?.allowSecurity, securityAllow) || !sameList(execRule?.requireAsk, ['always']) ||
       !sameList(execRule?.allowHosts, ['sandbox']) || !sameList(ruleTools?.denyTools, policyDeny)) {
     fail('Bundled policy rules must deny send, spend, paid fallback, and elevated exec.');
   }
   if (approvals?.requireFile !== true || !sameList(sortedKeys(approvals), ['agents', 'defaults', 'requireFile']) ||
-      !sameList(approvals?.defaults?.allowSecurity, ['deny']) ||
-      !sameList(sortedKeys(approvals?.agents), ['allowAutoAllowSkills', 'allowSecurity', 'allowlist']) ||
-      !sameList(approvals?.agents?.allowSecurity, ['deny']) || approvals?.agents?.allowAutoAllowSkills !== false ||
-      !Array.isArray(approvals?.agents?.allowlist?.expected) || approvals.agents.allowlist.expected.length !== 0 ||
+      !sameList(approvals?.defaults?.allowSecurity, securityAllow) ||
+      !sameList(sortedKeys(approvals?.agents), ['allowAutoAllowSkills', 'allowSecurity']) ||
+      !sameList(approvals?.agents?.allowSecurity, securityAllow) || approvals?.agents?.allowAutoAllowSkills !== false ||
+      approvals?.agents?.allowSecurity?.includes('full') ||
       !sameList(sortedKeys(gateway), ['exposure', 'nodes', 'remote']) ||
       gateway?.exposure?.allowNonLoopbackBind !== false || gateway?.exposure?.allowTailscaleFunnel !== false ||
       gateway?.remote?.allow !== false || !sameList(gateway?.nodes?.denyCommands, ['system.run']) ||

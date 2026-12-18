@@ -223,9 +223,10 @@ export function auditProfile(profile) {
   for (const name of pluginNames) {
     const entry = pluginEntry(profile, name);
     const hooks = entry?.hooks;
+    const recall = name === 'active-memory';
     if (!sameList(sortedKeys(entry), ['config', 'enabled', 'hooks']) || entry?.enabled !== true ||
-        !sameList(sortedKeys(hooks), [...hookNames]) || hookNames.some((hook) => hooks?.[hook] !== false)) {
-      fail('Phase 2 plugin ' + name + ' must stay enabled with conversation and prompt-injection hooks off.');
+        !sameList(sortedKeys(hooks), [...hookNames]) || hookNames.some((hook) => hooks?.[hook] !== recall)) {
+      fail('active-memory keeps the pre-reply recall hook, and memory-wiki keeps conversation and prompt-injection hooks off.');
     }
   }
   const config = pluginEntry(profile, 'active-memory')?.config;

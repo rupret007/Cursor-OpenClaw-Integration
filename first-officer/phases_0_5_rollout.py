@@ -58,14 +58,18 @@ PHASE_PLUGINS = (
 )
 DENY_LIST_KEYS = frozenset({"deny", "denyTools", "denyCommands", "exclude"})
 HOOKS = ("allowConversationAccess", "allowPromptInjection")
+RECALL_PLUGINS = frozenset({"active-memory"})
 MAIN_TOOLS = frozenset({"exec", "read"})
 RELEASE_CANDIDATES = ("browser", "computer", "cron", "sessions_spawn", "subagents")
 PAID_PROVIDERS = frozenset({
     "copilot", "deepseek", "elevenlabs", "grok", "microsoft", "minimax", "mlx",
     "openrouter", "xai",
 })
-# Active route targets. Unused catalog entries may still name these providers.
-DISALLOWED_ROUTE_PROVIDERS = PAID_PROVIDERS | frozenset({"litellm"})
+# MiniMax brought with the operator's own MINIMAX_API_KEY is an allowed
+# cost-effective route. It matches the policy provider allowlist. A fallback
+# list, paidFallback flag, or any other paid provider is still a paid route.
+BYOK_PROVIDERS = frozenset({"minimax"})
+DISALLOWED_ROUTE_PROVIDERS = (PAID_PROVIDERS - BYOK_PROVIDERS) | frozenset({"litellm"})
 CONTINUITY_BUNDLE_PATHS = (
     Path("round6") / "runtime" / "segment1" / "continuity.mjs",
     Path("segment1") / "continuity.mjs",
@@ -564,7 +568,8 @@ def paid_paths(value, path=""):
 
     Pre-existing ``models.providers`` and ``auth.profiles`` entries are catalog
     data. They are not a route unless a primary, fallback, or provider field
-    outside that catalog selects one.
+    outside that catalog selects one. A MiniMax primary or provider selected
+    with the operator's own key is allowed. A non-empty fallback list is not.
     """
     found = []
     catalog = in_provider_catalog(path)
@@ -605,13 +610,22 @@ def hooks_closed(entry):
             and all(hooks.get(name) is False for name in HOOKS))
 
 
+def hooks_match(name, entry):
+    """active-memory may run its pre-reply recall hook. Every other plugin stays closed."""
+    hooks = entry.get("hooks") if isinstance(entry, dict) else None
+    if not isinstance(hooks, dict) or tuple(sorted(hooks)) != HOOKS:
+        return False
+    expected = name in RECALL_PLUGINS
+    return all(hooks.get(hook) is expected for hook in HOOKS)
+
+
 def assert_invariants(config, agent_id):
     entries = lookup(config, "plugins", "entries")
     if not isinstance(entries, dict):
         raise RolloutError("Plugin entries are missing")
     for name in PHASE_PLUGINS:
         entry = entries.get(name)
-        if not isinstance(entry, dict) or entry.get("enabled") is not True or not hooks_closed(entry):
+        if not isinstance(entry, dict) or entry.get("enabled") is not True or not hooks_match(name, entry):
             raise RolloutError("Phase plugin " + name + " is not enabled with the 2026.11.5 hooks")
     if "mcp-events" in entries:
         origin = lookup(entries, "mcp-events", "config", "callbackOrigin")
@@ -1030,20 +1044,114 @@ def validate_candidate(payload, live_path, openclaw, verify_install, release):
             leftover.rmdir()
 
 
-def seed_policy(directory):
+# The phase 3 rules seeded before the coding-profile, allowlist, browser,
+# loopback, and MiniMax catalog alignment. A file that still matches this
+# object can be replaced after a timestamped backup.
+PREVIOUS_PHASE3_POLICY = {
+    "dataHandling": {
+        "memory": {"denySessionTranscriptIndexing": True},
+        "telemetry": {"denyContentCapture": True},
+    },
+    "execApprovals": {
+        "agents": {
+            "allowAutoAllowSkills": False,
+            "allowSecurity": ["deny"],
+            "allowlist": {"expected": []},
+        },
+        "defaults": {"allowSecurity": ["deny"]},
+        "requireFile": True,
+    },
+    "gateway": {
+        "exposure": {"allowNonLoopbackBind": False, "allowTailscaleFunnel": False},
+        "nodes": {"denyCommands": ["system.run"]},
+        "remote": {"allow": False},
+    },
+    "models": {
+        "providers": {
+            "allow": ["openai"],
+            "deny": ["copilot", "deepseek", "grok", "minimax", "openrouter", "xai"],
+        }
+    },
+    "secrets": {
+        "allowInsecureProviders": False,
+        "denySources": ["exec"],
+        "requireManagedProviders": True,
+    },
+    "tools": {
+        "denyTools": [
+            "browser", "deploy", "exec", "grok", "group:fs", "group:runtime",
+            "imessage-send", "merge", "paid-fallback", "resend", "send", "write",
+        ],
+        "elevated": {"allow": False},
+        "exec": {"allowHosts": ["sandbox"], "allowSecurity": ["deny"], "requireAsk": ["always"]},
+        "profiles": {"allow": ["minimal"]},
+    },
+}
+
+
+def canonical_policy():
+    return json.loads(dump_config(policy_phase3.load_profile()["policy"]).decode("utf-8"))
+
+
+def next_policy_backup(directory, now):
+    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(now))
+    base = "phase3-policy.jsonc.bak-" + stamp
+    candidate = directory / base
+    suffix = 2
+    while candidate.exists() or candidate.is_symlink():
+        candidate = directory / (base + "-" + str(suffix))
+        suffix += 1
+        if suffix > 100:
+            raise RolloutError("phase3-policy.jsonc backup name is unusable")
+    return candidate
+
+
+def policy_plan(directory, migrate=False, now=None):
+    """Describe the policy file change. This function does not write."""
+    now = time.time() if now is None else now
+    target = directory / "phase3-policy.jsonc"
+    if target.is_symlink() or path_forbidden(target):
+        raise RolloutError("Refusing a symlink in the phase 3 policy")
+    canonical = canonical_policy()
+    if not target.exists():
+        return {"action": "seed", "reason": "missing", "backup": None}
+    existing = read_private(target, 65_536, "phase 3 policy")
+    try:
+        current = json.loads(existing.decode("utf-8"))
+    except (UnicodeError, json.JSONDecodeError) as error:
+        raise RolloutError("phase3-policy.jsonc is not the phase 3 contract") from error
+    if current == canonical:
+        return {"action": "present", "reason": "current", "backup": None}
+    if current == PREVIOUS_PHASE3_POLICY or migrate:
+        reason = "previous-default" if current == PREVIOUS_PHASE3_POLICY else "migrate-policy"
+        return {"action": "migrate", "reason": reason, "backup": next_policy_backup(directory, now).name}
+    raise RolloutError(
+        "phase3-policy.jsonc already exists and does not match the phase 3 rules. "
+        "Pass --migrate-policy to save a timestamped backup and write the updated rules."
+    )
+
+
+def seed_policy(directory, migrate=False, now=None):
+    """Write the current rules, or replace a known older file after a backup."""
+    now = time.time() if now is None else now
+    plan = policy_plan(directory, migrate=migrate, now=now)
+    if plan["action"] == "present":
+        return plan
     target = directory / "phase3-policy.jsonc"
     canonical = dump_config(policy_phase3.load_profile()["policy"])
-    if target.exists() or target.is_symlink():
+    if plan["action"] == "migrate":
         existing = read_private(target, 65_536, "phase 3 policy")
-        try:
-            current = json.loads(existing.decode("utf-8"))
-        except (UnicodeError, json.JSONDecodeError) as error:
-            raise RolloutError("phase3-policy.jsonc is not the phase 3 contract") from error
-        if current != json.loads(canonical.decode("utf-8")):
-            raise RolloutError("phase3-policy.jsonc already exists and does not match the phase 3 rules")
-        return "present"
+        backup = directory / plan["backup"]
+        if backup.exists() or backup.is_symlink():
+            backup = next_policy_backup(directory, now)
+            plan["backup"] = backup.name
+        atomic_write(backup, existing, 0o600)
+        atomic_write(target, canonical, 0o600)
+        plan["action"] = "migrated"
+        return plan
     atomic_write(target, canonical, 0o600)
-    return "seeded"
+    plan["action"] = "seeded"
+    return plan
 
 
 def seed_quota(directory, source_cmd):
@@ -1231,6 +1339,7 @@ def summary(mode, *, ok, preflights=None, merge=None, writes=0, backup=None, ext
         "paidFallbacks": False,
         "codexJeff": False,
         "hooks": list(HOOKS),
+        "recallPlugins": ["active-memory"],
     }
     if preflights is not None:
         payload["preflights"] = {key: True for key in preflights}
@@ -1268,6 +1377,14 @@ def render(payload):
     if payload.get("changedPaths") is not None:
         lines.append("changed paths:")
         lines.extend("  " + item for item in payload["changedPaths"][:80])
+    migration = payload.get("policyMigration")
+    if isinstance(migration, dict):
+        line = "policy: " + str(migration.get("action", ""))
+        if migration.get("reason"):
+            line += " (" + str(migration["reason"]) + ")"
+        if migration.get("backup"):
+            line += " backup " + str(migration["backup"])
+        lines.append(line)
     if payload.get("quota"):
         lines.append("quota: " + str(payload["quota"]))
     if payload.get("bundle"):
@@ -1389,8 +1506,9 @@ def resolve_backup(state, requested):
     return current
 
 
-def dry_run(state, allow_live, callback_origin, openclaw="", verify_install=""):
+def dry_run(state, allow_live, callback_origin, openclaw="", verify_install="", migrate_policy=False):
     preflights, original, candidate, diff, path = prepare(state, allow_live, callback_origin)
+    migration = policy_plan(phase_state_dir(state), migrate=migrate_policy)
     if bool(openclaw) != bool(verify_install):
         raise RolloutError("Dry-run validation needs both --openclaw and --verify-install")
     parsed = json.loads(candidate.decode("utf-8"))
@@ -1408,13 +1526,13 @@ def dry_run(state, allow_live, callback_origin, openclaw="", verify_install=""):
         schema = "validated"
     payload = summary(
         "dry-run", ok=True, preflights=preflights, merge=diff, writes=0,
-        extra={"tts": tts_report(), "schema": schema, "bundle": bundle},
+        extra={"tts": tts_report(), "schema": schema, "bundle": bundle, "policyMigration": migration},
     )
     emit(payload)
     return 0
 
 
-def apply_rollout(state, allow_live, callback_origin, openclaw, verify_install, health_cmd, restart_cmd, quota_cmd):
+def apply_rollout(state, allow_live, callback_origin, openclaw, verify_install, health_cmd, restart_cmd, quota_cmd, migrate_policy=False):
     require_write_allowed(state, allow_live)
     lock = hold_lock(state)
     backup = None
@@ -1431,12 +1549,12 @@ def apply_rollout(state, allow_live, callback_origin, openclaw, verify_install, 
         speech = require_tts()
         directory = ensure_private_dir(phase_state_dir(state))
         seed_quota(directory, quota_cmd)
-        policy = seed_policy(directory)
+        policy = seed_policy(directory, migrate=migrate_policy)
         if candidate == original:
             verified = verify_applied(state, allow_live, health_cmd, diff["agentId"])
             emit(summary("apply", ok=True, preflights=preflights, merge=diff, writes=0,
                          extra={"unchanged": True, "quota": verified["quota"], "tts": speech,
-                                "policy": policy, "bundle": bundle, "restart": "skipped"}))
+                                "policy": policy, "policyMigration": policy, "bundle": bundle, "restart": "skipped"}))
             return 0
         backup = create_backup(state, original, candidate, allow_live)
         atomic_write(path, candidate, 0o600)
@@ -1456,7 +1574,7 @@ def apply_rollout(state, allow_live, callback_origin, openclaw, verify_install, 
             return 1
         emit(summary("apply", ok=True, preflights=preflights, merge=diff, writes=1, backup=backup,
                      extra={"quota": verified["quota"], "tts": speech, "policy": policy,
-                            "bundle": bundle, "restart": how}))
+                            "policyMigration": policy, "bundle": bundle, "restart": how}))
         return 0
     finally:
         os.close(lock)
@@ -1503,6 +1621,7 @@ def parse_args(argv):
     parser.add_argument("--verify-install", type=Path)
     parser.add_argument("--callback-origin")
     parser.add_argument("--quota-source-cmd", type=Path)
+    parser.add_argument("--migrate-policy", action="store_true")
     args = parser.parse_args(argv)
     selected = sum(bool(item) for item in (args.dry_run, args.apply, args.verify, args.rollback))
     if selected > 1:
@@ -1525,13 +1644,13 @@ def main(argv=None):
         if args.apply:
             return apply_rollout(
                 state, args.allow_live, args.callback_origin, openclaw, verifier,
-                health, restart, quota_cmd,
+                health, restart, quota_cmd, args.migrate_policy,
             )
         if args.verify:
             return verify_only(state, args.allow_live, health)
         if args.rollback:
             return rollback(state, args.rollback, args.allow_live, health, restart)
-        return dry_run(state, args.allow_live, args.callback_origin, openclaw, verifier)
+        return dry_run(state, args.allow_live, args.callback_origin, openclaw, verifier, args.migrate_policy)
     except RolloutError as error:
         emit(summary("dry-run", ok=False, writes=0, extra={"error": str(error)}))
         return 2

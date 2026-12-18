@@ -42,10 +42,12 @@ SUBAGENT_DENY = (
     "paid-fallback", "process", "resend", "send", "sessions_send", "sessions_spawn", "write",
 )
 POLICY_DENY = (
-    "browser", "deploy", "exec", "grok", "group:fs", "group:runtime", "imessage-send",
-    "merge", "paid-fallback", "resend", "send", "write",
+    "deploy", "grok", "imessage-send", "merge", "paid-fallback", "resend", "send", "write",
 )
-PROVIDER_DENY = ("copilot", "deepseek", "grok", "minimax", "openrouter", "xai")
+PROVIDER_ALLOW = ("minimax", "openai")
+PROVIDER_DENY = ("copilot", "deepseek", "grok", "openrouter", "xai")
+PROFILE_ALLOW = ("coding", "minimal")
+SECURITY_ALLOW = ("allowlist", "deny")
 BLOCKED_TOKENS = frozenset({
     "add", "apply", "browser", "canvas", "checkout", "commit", "computer", "create", "cron",
     "delete", "deploy", "edit", "exec", "fetch", "filesystem", "gateway", "grok", "merge",
@@ -65,7 +67,7 @@ BRIDGE_KEYS = (
     "freshApproval", "id", "modelOnDraft", "ownerApproval", "paidFallback", "source", "spend",
     "stages", "transport",
 )
-POLICY_KEYS = ("dataHandling", "execApprovals", "gateway", "models", "secrets", "tools")
+POLICY_KEYS = ("dataHandling", "execApprovals", "gateway", "models", "network", "secrets", "tools")
 PROFILE_BYTES = 65536
 WINDOW_MS = 60 * 1000
 TTL_MS = 900 * 1000
@@ -408,7 +410,8 @@ def audit_profile(profile):
     approvals = rules.get("execApprovals") if isinstance(rules, dict) else None
     defaults = approvals.get("defaults") if isinstance(approvals, dict) else None
     agents = approvals.get("agents") if isinstance(approvals, dict) else None
-    allowlist = agents.get("allowlist") if isinstance(agents, dict) else None
+    network = rules.get("network") if isinstance(rules, dict) else None
+    private_network = network.get("privateNetwork") if isinstance(network, dict) else None
     gateway = rules.get("gateway") if isinstance(rules, dict) else None
     exposure = gateway.get("exposure") if isinstance(gateway, dict) else None
     remote = gateway.get("remote") if isinstance(gateway, dict) else None
@@ -418,21 +421,24 @@ def audit_profile(profile):
     telemetry = data.get("telemetry") if isinstance(data, dict) else None
     memory = data.get("memory") if isinstance(data, dict) else None
     if (keys(rules) != POLICY_KEYS or keys(models) != ("providers",) or keys(providers) != ("allow", "deny")
-            or not same_list(providers.get("allow"), ["openai"]) or not same_list(providers.get("deny"), list(PROVIDER_DENY))
+            or not same_list(providers.get("allow"), list(PROVIDER_ALLOW))
+            or not same_list(providers.get("deny"), list(PROVIDER_DENY))
+            or keys(network) != ("privateNetwork",) or keys(private_network) != ("allow",)
+            or private_network.get("allow") is not False
             or keys(rule_tools) != ("denyTools", "elevated", "exec", "profiles")
-            or keys(profiles) != ("allow",) or not same_list(profiles.get("allow"), ["minimal"])
+            or keys(profiles) != ("allow",) or not same_list(profiles.get("allow"), list(PROFILE_ALLOW))
             or keys(elevated) != ("allow",) or elevated.get("allow") is not False
             or keys(exec_rule) != ("allowHosts", "allowSecurity", "requireAsk")
-            or not same_list(exec_rule.get("allowSecurity"), ["deny"])
+            or not same_list(exec_rule.get("allowSecurity"), list(SECURITY_ALLOW))
             or not same_list(exec_rule.get("requireAsk"), ["always"])
             or not same_list(exec_rule.get("allowHosts"), ["sandbox"])
             or not same_list(rule_tools.get("denyTools"), list(POLICY_DENY))):
         fail("Bundled policy rules must deny send, spend, paid fallback, and elevated exec.")
     if (keys(approvals) != ("agents", "defaults", "requireFile") or approvals.get("requireFile") is not True
-            or keys(defaults) != ("allowSecurity",) or not same_list(defaults.get("allowSecurity"), ["deny"])
-            or keys(agents) != ("allowAutoAllowSkills", "allowSecurity", "allowlist")
-            or not same_list(agents.get("allowSecurity"), ["deny"]) or agents.get("allowAutoAllowSkills") is not False
-            or keys(allowlist) != ("expected",) or allowlist.get("expected") != []
+            or keys(defaults) != ("allowSecurity",) or not same_list(defaults.get("allowSecurity"), list(SECURITY_ALLOW))
+            or keys(agents) != ("allowAutoAllowSkills", "allowSecurity")
+            or not same_list(agents.get("allowSecurity"), list(SECURITY_ALLOW))
+            or agents.get("allowAutoAllowSkills") is not False or "full" in (agents.get("allowSecurity") or [])
             or keys(gateway) != ("exposure", "nodes", "remote")
             or keys(exposure) != ("allowNonLoopbackBind", "allowTailscaleFunnel")
             or exposure.get("allowNonLoopbackBind") is not False or exposure.get("allowTailscaleFunnel") is not False
@@ -698,6 +704,120 @@ def ensure_isolated_policy(env=None):
     os.mkdir(candidate, 0o700)
     os.chmod(candidate, 0o700)
     return inspect_policy(candidate, env)
+
+
+LOOPBACK_BINDS = frozenset({"", "loopback", "localhost", "127.0.0.1", "::1", "[::1]"})
+
+
+def provider_token(value):
+    if not isinstance(value, str) or not value:
+        return ""
+    token = value.split("@", 1)[0].strip().lower()
+    if "/" in token:
+        token = token.split("/", 1)[0]
+    return token
+
+
+def findings_for(config, rules):
+    """Policy drift for the intentional Phases 0–5 posture.
+
+    A MiniMax catalog entry, the coding tool profile, allowlist command
+    approvals, the Phase 4 browser, and a loopback bind are not findings.
+    Send denials, secret exec sources, elevated exec, full approvals, and
+    private-network browser access still are.
+    """
+    findings = []
+    if not isinstance(config, dict) or not isinstance(rules, dict):
+        return [{"checkId": "policy/policy-jsonc-invalid"}]
+    tools = config.get("tools") if isinstance(config.get("tools"), dict) else {}
+    rule_tools = rules.get("tools") if isinstance(rules.get("tools"), dict) else {}
+    allowed_profiles = ((rule_tools.get("profiles") or {}).get("allow") or [])
+    seen_profiles = []
+    if isinstance(tools.get("profile"), str):
+        seen_profiles.append(tools["profile"])
+    entries = ((config.get("agents") or {}).get("entries") or {})
+    if isinstance(entries, dict):
+        for item in entries.values():
+            if isinstance(item, dict) and isinstance((item.get("tools") or {}).get("profile"), str):
+                seen_profiles.append(item["tools"]["profile"])
+    for profile_name in seen_profiles:
+        if profile_name not in allowed_profiles:
+            findings.append({"checkId": "policy/tools-profile-unapproved", "profile": profile_name})
+    deny = tools.get("deny") if isinstance(tools.get("deny"), list) else []
+    for name in rule_tools.get("denyTools") or []:
+        if isinstance(name, str) and not name.startswith("group:") and name not in deny:
+            findings.append({"checkId": "policy/tools-required-deny-missing", "tool": name})
+    exec_rule = rule_tools.get("exec") if isinstance(rule_tools.get("exec"), dict) else {}
+    tools_exec = tools.get("exec") if isinstance(tools.get("exec"), dict) else {}
+    if isinstance(tools_exec.get("security"), str) and tools_exec["security"] not in (exec_rule.get("allowSecurity") or []):
+        findings.append({"checkId": "policy/tools-exec-security-unapproved", "security": tools_exec["security"]})
+    if isinstance(tools_exec.get("ask"), str) and tools_exec["ask"] not in (exec_rule.get("requireAsk") or []):
+        findings.append({"checkId": "policy/tools-exec-ask-unapproved", "ask": tools_exec["ask"]})
+    if isinstance(tools_exec.get("host"), str) and tools_exec["host"] not in (exec_rule.get("allowHosts") or []):
+        findings.append({"checkId": "policy/tools-exec-host-unapproved", "host": tools_exec["host"]})
+    if (tools.get("elevated") or {}).get("enabled") is True and (rule_tools.get("elevated") or {}).get("allow") is False:
+        findings.append({"checkId": "policy/tools-elevated-enabled"})
+    approvals = config.get("execApprovals")
+    approval_rules = rules.get("execApprovals") if isinstance(rules.get("execApprovals"), dict) else {}
+    if isinstance(approvals, dict):
+        defaults = approvals.get("defaults") if isinstance(approvals.get("defaults"), dict) else {}
+        default_security = defaults.get("security", "full")
+        if default_security not in ((approval_rules.get("defaults") or {}).get("allowSecurity") or []):
+            findings.append({"checkId": "policy/exec-approvals-default-security-unapproved"})
+        agent_rules = approval_rules.get("agents") if isinstance(approval_rules.get("agents"), dict) else {}
+        agent_allowed = agent_rules.get("allowSecurity") or []
+        for agent_id, agent in (approvals.get("agents") or {}).items():
+            if not isinstance(agent, dict):
+                continue
+            agent_security = agent.get("security", default_security)
+            if agent_security not in agent_allowed:
+                findings.append({"checkId": "policy/exec-approvals-agent-security-unapproved", "agent": agent_id})
+            if agent_rules.get("allowAutoAllowSkills") is False and agent.get("autoAllowSkills") is True:
+                findings.append({"checkId": "policy/exec-approvals-auto-allow-skills-enabled", "agent": agent_id})
+        if agent_rules.get("allowAutoAllowSkills") is False and defaults.get("autoAllowSkills") is True:
+            findings.append({"checkId": "policy/exec-approvals-auto-allow-skills-enabled", "agent": "defaults"})
+    private = ((rules.get("network") or {}).get("privateNetwork") or {})
+    if private.get("allow") is False:
+        ssrf = ((config.get("browser") or {}).get("ssrfPolicy") or {})
+        if ssrf.get("dangerouslyAllowPrivateNetwork") is True or ssrf.get("allowPrivateNetwork") is True:
+            findings.append({"checkId": "policy/network-private-access-enabled"})
+    exposure = ((rules.get("gateway") or {}).get("exposure") or {})
+    if exposure.get("allowNonLoopbackBind") is False:
+        bind = (config.get("gateway") or {}).get("bind", "loopback")
+        if not isinstance(bind, str) or bind.lower() not in LOOPBACK_BINDS:
+            findings.append({"checkId": "policy/gateway-non-loopback-bind", "bind": bind})
+    allow = set(((rules.get("models") or {}).get("providers") or {}).get("allow") or [])
+    denied = set(((rules.get("models") or {}).get("providers") or {}).get("deny") or [])
+    providers = (config.get("models") or {}).get("providers") or {}
+    if isinstance(providers, dict):
+        for provider in providers:
+            token = str(provider).lower()
+            if token in denied or token not in allow:
+                findings.append({
+                    "checkId": "policy/models-denied-provider" if token in denied else "policy/models-unapproved-provider",
+                    "provider": token,
+                })
+    model = ((config.get("agents") or {}).get("defaults") or {}).get("model") or {}
+    refs = []
+    if isinstance(model, dict):
+        if isinstance(model.get("primary"), str):
+            refs.append(model["primary"])
+        if isinstance(model.get("fallbacks"), list):
+            refs.extend(item for item in model["fallbacks"] if isinstance(item, str))
+    for ref in refs:
+        token = provider_token(ref)
+        if token in denied or token not in allow:
+            findings.append({
+                "checkId": "policy/models-denied-provider" if token in denied else "policy/models-unapproved-provider",
+                "model": ref,
+            })
+    if "exec" in (((rules.get("secrets") or {}).get("denySources")) or []):
+        secret_providers = (config.get("secrets") or {}).get("providers") or {}
+        if isinstance(secret_providers, dict):
+            for name, spec in secret_providers.items():
+                if isinstance(spec, dict) and spec.get("source") == "exec":
+                    findings.append({"checkId": "policy/secrets-denied-provider-source", "provider": name})
+    return findings
 
 
 def report(profile):

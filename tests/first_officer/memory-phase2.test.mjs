@@ -54,6 +54,12 @@ test('the phase 2 profile enables only bundled owner memory', () => {
   assert.equal(wiki.vaultMode, 'isolated');
   assert.equal(wiki.vault.scope, 'agent');
   assert.equal(wiki.vault.path, declaredVault);
+  assert.deepEqual(profile.plugins.entries['active-memory'].hooks, {
+    allowConversationAccess: true, allowPromptInjection: true,
+  });
+  assert.deepEqual(profile.plugins.entries['memory-wiki'].hooks, {
+    allowConversationAccess: false, allowPromptInjection: false,
+  });
   assert.equal(wiki.bridge.enabled, false);
   assert.equal(wiki.bridge.readMemoryArtifacts, false);
   assert.equal(wiki.unsafeLocal.allowPrivateMemoryCoreAccess, false);

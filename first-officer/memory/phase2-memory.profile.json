@@ -25,8 +25,8 @@
       "active-memory": {
         "enabled": true,
         "hooks": {
-          "allowConversationAccess": false,
-          "allowPromptInjection": false
+          "allowConversationAccess": true,
+          "allowPromptInjection": true
         },
         "config": {
           "agents": ["andrea"],

@@ -29,7 +29,7 @@ const blockedTokens = new Set([
 ]);
 const blockedPrefixes = ['create_', 'create-', 'delete_', 'edit', 'fetch', 'git_', 'git-', 'merge_', 'push_', 'send', 'update_', 'write'];
 const toolName = /^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*(?:__[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*)?$/;
-const hookNames = ['allowPromptModification', 'allowConversationAccess', 'allowModelRequest'];
+const hookNames = ['allowConversationAccess', 'allowPromptInjection'];
 const pluginNames = ['mcp-events', 'mcp-relay'];
 const topKeys = ['apply', 'baseline', 'guards', 'liveGateway', 'mcp', 'phase', 'plugins', 'tools', 'version'];
 
@@ -107,7 +107,7 @@ export function auditProfile(profile) {
     const hooks = entry?.hooks;
     if (!entry || entry.enabled !== true || !hooks || !sameList(Object.keys(hooks).sort(), [...hookNames].sort()) ||
         hookNames.some((hook) => hooks[hook] !== false)) {
-      fail('Phase 1 plugin ' + name + ' must stay enabled with conversation, prompt, and model hooks off.');
+      fail('Phase 1 plugin ' + name + ' must stay enabled with conversation and prompt-injection hooks off.');
     }
   }
   const relay = pluginEntry(profile, 'mcp-relay');

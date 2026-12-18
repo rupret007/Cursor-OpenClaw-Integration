@@ -1,0 +1,314 @@
+import json
+import os
+from pathlib import Path
+import stat
+import subprocess
+import sys
+
+
+REPO = Path(__file__).resolve().parents[2]
+SCRIPT = REPO / "first-officer/phases_0_5_rollout.py"
+TOKEN = "fixture-lane-key"
+DIGEST = "ab" * 32
+
+
+def write_exe(path, text):
+    path.write_text(text, encoding="utf-8")
+    path.chmod(0o700)
+
+
+def make_state(tmp):
+    state = tmp / "openclaw"
+    state.mkdir(mode=0o700)
+    bundle = state / ("first-officer-" + DIGEST)
+    (bundle / "segment1").mkdir(parents=True)
+    (bundle / "segment1" / "continuity.mjs").write_text("export {}\n", encoding="utf-8")
+    (bundle / "first-officer-exec-guard.mjs").write_text("// guard\n", encoding="utf-8")
+    config = {
+        "gateway": {"port": 18789, "mode": "local", "reload": {"mode": "off"}},
+        "auth": {
+            "order": {"openai": ["openai:jeff-pro"]},
+            "profiles": {"openai:jeff-pro": {"token": TOKEN}},
+        },
+        "agents": {
+            "defaults": {
+                "model": {"primary": "openai/gpt-6-astra", "fallbacks": []},
+                "modelPolicy": {"allow": ["openai/gpt-6-astra"]},
+                "marker": "keep-me",
+            },
+            "entries": {"main": {"thinkingDefault": "low"}},
+        },
+        "models": {"providers": {"openai": {"apiKey": TOKEN}}},
+        "channels": {
+            "telegram": {
+                "enabled": True,
+                "dmPolicy": "allowlist",
+                "groupPolicy": "disabled",
+                "allowFrom": ["7"],
+                "botToken": TOKEN,
+                "username": "@andrea_nanobot",
+            }
+        },
+        "commands": {"ownerAllowFrom": ["telegram:7"]},
+        "plugins": {
+            "load": {"paths": [str(bundle / "first-officer-exec-guard.mjs")]},
+            "entries": {
+                "first-officer-conductor": {
+                    "enabled": True,
+                    "hooks": {"allowConversationAccess": True},
+                }
+            },
+        },
+        "tools": {"deny": ["github_publish", "message", "write"]},
+        "browser": {
+            "ssrfPolicy": {
+                "allowPrivateNetwork": True,
+                "dangerouslyAllowPrivateNetwork": True,
+                "allowedHostnames": ["intranet.example"],
+            }
+        },
+    }
+    path = state / "openclaw.json"
+    path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
+    path.chmod(0o600)
+    return state, path, bundle
+
+
+def toolchain(tmp):
+    bindir = tmp / "bin"
+    bindir.mkdir()
+    write_exe(bindir / "espeak-ng", "#!/bin/sh\nexit 0\n")
+    write_exe(bindir / "openclaw", """#!/usr/bin/env python3
+import json, os
+json.load(open(os.environ["OPENCLAW_CONFIG_PATH"], encoding="utf-8"))
+print('{"valid": true}')
+""")
+    write_exe(bindir / "verify-install.py", "#!/usr/bin/env python3\nimport sys\nraise SystemExit(0 if len(sys.argv) >= 4 else 1)\n")
+    probe = tmp / "quota-probe.py"
+    write_exe(probe, "#!/usr/bin/env python3\nimport json,sys,time\njson.dump({'remaining': 9, 'readAt': int(time.time()*1000)}, sys.stdout)\n")
+    return bindir, probe
+
+
+def run(tmp, state, args, path_prefix=None, extra=None):
+    env = os.environ.copy()
+    home = tmp / "home"
+    home.mkdir(exist_ok=True)
+    env["HOME"] = str(home)
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    env.pop("ANDREA_ROLLOUT_OPENCLAW", None)
+    env.pop("ANDREA_ROLLOUT_VERIFY_INSTALL", None)
+    env.pop("QUOTA_SOURCE_CMD", None)
+    if path_prefix is not None:
+        env["PATH"] = str(path_prefix) + os.pathsep + env.get("PATH", "")
+    if extra:
+        env.update(extra)
+    return subprocess.run(
+        [sys.executable, "-B", str(SCRIPT), "--state-root", str(state), *args],
+        cwd=tmp, env=env, text=True, capture_output=True, check=False,
+    )
+
+
+def payload(completed):
+    line = completed.stdout.strip().splitlines()[-1]
+    return json.loads(line)
+
+
+def test_dry_run_merges_schema_and_preserves_secrets(tmp_path):
+    state, config, _bundle = make_state(tmp_path)
+    before = config.read_bytes()
+    completed = run(tmp_path, state, [])
+    assert completed.returncode == 0, completed.stderr
+    assert config.read_bytes() == before
+    assert not (state / "backups").exists()
+    assert not (tmp_path / "home" / ".openclaw").exists()
+    assert not (tmp_path / "home" / ".codex-jeff").exists()
+    assert TOKEN not in completed.stdout
+    body = payload(completed)
+    assert body["ok"] is True and body["mode"] == "dry-run" and body["writes"] == 0
+    assert body["agentId"] == "main"
+    assert body["mcpEvents"] == "omitted"
+    assert body["hooks"] == ["allowConversationAccess", "allowPromptInjection"]
+    assert "github_publish" not in body["denyAdded"]
+    assert body["denySkippedForMain"] == ["exec", "read"]
+    assert "wiki_apply" in body["denyAdded"]
+    assert body["authPreserved"] is True and body["telegramPreserved"] is True
+
+
+def test_apply_verify_rollback_and_second_apply(tmp_path):
+    state, config, _bundle = make_state(tmp_path)
+    bindir, probe = toolchain(tmp_path)
+    args = [
+        "--apply", "--openclaw", str(bindir / "openclaw"),
+        "--verify-install", str(bindir / "verify-install.py"),
+        "--quota-source-cmd", str(probe),
+    ]
+    first = run(tmp_path, state, args, path_prefix=bindir)
+    assert first.returncode == 0, first.stderr + first.stdout
+    assert TOKEN not in first.stdout
+    merged = json.loads(config.read_text(encoding="utf-8"))
+    assert merged["auth"]["profiles"]["openai:jeff-pro"]["token"] == TOKEN
+    assert merged["channels"]["telegram"]["botToken"] == TOKEN
+    assert merged["channels"]["telegram"]["username"] == "@andrea_nanobot"
+    assert merged["agents"]["defaults"]["marker"] == "keep-me"
+    assert merged["agents"]["defaults"]["model"]["fallbacks"] == []
+    assert merged["plugins"]["entries"]["first-officer-conductor"]["hooks"]["allowConversationAccess"] is True
+    relay = merged["plugins"]["entries"]["mcp-relay"]["hooks"]
+    assert relay == {"allowConversationAccess": False, "allowPromptInjection": False}
+    assert "mcp-events" not in merged["plugins"]["entries"]
+    assert merged["plugins"]["entries"]["active-memory"]["config"]["agents"] == ["main"]
+    deny = merged["tools"]["deny"]
+    assert deny == sorted(set(deny))
+    assert "github_publish" in deny and "wiki_apply" in deny
+    assert "read" not in deny and "exec" not in deny
+    assert "allowPrivateNetwork" not in merged["browser"]["ssrfPolicy"]
+    assert merged["browser"]["ssrfPolicy"]["dangerouslyAllowPrivateNetwork"] is False
+    assert merged["gateway"]["reload"]["mode"] == "off"
+    policy = state / "openclaw-firstofficer" / "phase3-policy.jsonc"
+    quota = state / "openclaw-firstofficer" / "quota-evidence.json"
+    assert policy.is_file() and quota.is_file()
+    assert stat.S_IMODE(policy.parent.stat().st_mode) == 0o700
+    assert json.loads(quota.read_text(encoding="utf-8"))["paidFallback"] is False
+    assert (state / "nrestarts").read_text(encoding="utf-8").strip() == "1"
+    backup = Path(payload(first)["backup"])
+    assert (backup / "rollback.sh").stat().st_mode & 0o100
+    saved = config.read_bytes()
+    second = run(tmp_path, state, args, path_prefix=bindir)
+    assert second.returncode == 0, second.stderr + second.stdout
+    assert config.read_bytes() == saved
+    assert payload(second)["unchanged"] is True
+    assert (state / "nrestarts").read_text(encoding="utf-8").strip() == "1"
+    checked = run(tmp_path, state, ["--verify"], path_prefix=bindir)
+    assert checked.returncode == 0, checked.stderr
+    assert payload(checked)["quota"] == "fresh"
+    assert payload(checked)["tts"]["engine"] == "espeak-ng"
+    restored = (backup / "original-openclaw.json").read_bytes()
+    rolled = run(tmp_path, state, ["--rollback", str(backup)], path_prefix=bindir)
+    assert rolled.returncode == 0, rolled.stderr
+    assert config.read_bytes() == restored
+    assert "active-memory" not in json.loads(config.read_text(encoding="utf-8"))["plugins"]["entries"]
+
+
+def test_failed_verification_rolls_back(tmp_path):
+    state, config, _bundle = make_state(tmp_path)
+    bindir, probe = toolchain(tmp_path)
+    original = config.read_bytes()
+    health = tmp_path / "health.sh"
+    write_exe(health, "#!/bin/sh\necho '{\"ok\": false, \"ready\": false}'\nexit 1\n")
+    completed = run(tmp_path, state, [
+        "--apply", "--openclaw", str(bindir / "openclaw"),
+        "--verify-install", str(bindir / "verify-install.py"),
+        "--quota-source-cmd", str(probe), "--health-cmd", str(health),
+    ], path_prefix=bindir)
+    assert completed.returncode == 1, completed.stdout
+    assert payload(completed)["rolledBack"] is True
+    assert config.read_bytes() == original
+    assert (state / "nrestarts").read_text(encoding="utf-8").strip() == "2"
+    assert TOKEN not in completed.stdout
+
+
+def test_validation_drift_and_schema_failure_do_not_restart(tmp_path):
+    state, config, _bundle = make_state(tmp_path)
+    bindir, probe = toolchain(tmp_path)
+    original = config.read_bytes()
+    drifter = tmp_path / "drift.sh"
+    write_exe(drifter, """#!/usr/bin/env python3
+import os
+from pathlib import Path
+target = Path(os.environ["OPENCLAW_LIVE_CONFIG"])
+target.write_bytes(target.read_bytes() + b"\\n")
+print('{"valid": true}')
+""")
+    drifted = run(tmp_path, state, [
+        "--apply", "--openclaw", str(drifter),
+        "--verify-install", str(bindir / "verify-install.py"),
+        "--quota-source-cmd", str(probe),
+    ], path_prefix=bindir)
+    assert drifted.returncode == 2
+    assert "drifted" in drifted.stdout
+    assert not (state / "nrestarts").exists()
+    assert b"active-memory" not in config.read_bytes()
+    config.write_bytes(original)
+    bad = tmp_path / "bad-openclaw.sh"
+    write_exe(bad, "#!/bin/sh\necho '{\"valid\": false}'\nexit 1\n")
+    rejected = run(tmp_path, state, [
+        "--apply", "--openclaw", str(bad),
+        "--verify-install", str(bindir / "verify-install.py"),
+        "--quota-source-cmd", str(probe),
+    ], path_prefix=bindir)
+    assert rejected.returncode == 2
+    assert config.read_bytes() == original
+    assert not (state / "nrestarts").exists()
+
+
+def test_missing_bundle_tts_and_live_root_refuse_before_restart(tmp_path):
+    state, config, bundle = make_state(tmp_path)
+    bindir, probe = toolchain(tmp_path)
+    original = config.read_bytes()
+    (bundle / "segment1" / "continuity.mjs").unlink()
+    missing = run(tmp_path, state, [
+        "--apply", "--openclaw", str(bindir / "openclaw"),
+        "--verify-install", str(bindir / "verify-install.py"),
+        "--quota-source-cmd", str(probe),
+    ], path_prefix=bindir)
+    assert missing.returncode == 2
+    assert "continuity.mjs" in missing.stdout
+    assert "release.py" in missing.stdout
+    assert config.read_bytes() == original
+    (bundle / "segment1" / "continuity.mjs").write_text("export {}\n", encoding="utf-8")
+    isolated = tmp_path / "pathbin"
+    isolated.mkdir()
+    finder = __import__("shutil").which
+    os.symlink(finder("node"), isolated / "node")
+    os.symlink(finder("python3"), isolated / "python3")
+    no_voice = run(tmp_path, state, [
+        "--apply", "--openclaw", str(bindir / "openclaw"),
+        "--verify-install", str(bindir / "verify-install.py"),
+        "--quota-source-cmd", str(probe),
+    ], extra={"PATH": str(isolated)})
+    assert no_voice.returncode == 2
+    assert "espeak-ng" in no_voice.stdout
+    assert not (state / "nrestarts").exists()
+    live = tmp_path / "home" / ".openclaw"
+    live.mkdir(parents=True, mode=0o700)
+    (live / "openclaw.json").write_bytes(original)
+    (live / "openclaw.json").chmod(0o600)
+    refused = run(tmp_path, live, ["--apply"], extra={"HOME": str(tmp_path / "home")})
+    assert refused.returncode == 2
+    assert "allow-live" in refused.stdout
+    assert (live / "openclaw.json").read_bytes() == original
+
+
+def test_callback_origin_and_stale_quota(tmp_path):
+    state, config, _bundle = make_state(tmp_path)
+    bindir, probe = toolchain(tmp_path)
+    applied = run(tmp_path, state, [
+        "--apply", "--callback-origin", "https://callbacks.example.com",
+        "--openclaw", str(bindir / "openclaw"),
+        "--verify-install", str(bindir / "verify-install.py"),
+        "--quota-source-cmd", str(probe),
+    ], path_prefix=bindir)
+    assert applied.returncode == 0, applied.stderr + applied.stdout
+    merged = json.loads(config.read_text(encoding="utf-8"))
+    events = merged["plugins"]["entries"]["mcp-events"]
+    assert events["config"] == {"callbackOrigin": "https://callbacks.example.com"}
+    assert "allowModelRequest" not in events["hooks"]
+    quota = state / "openclaw-firstofficer" / "quota-evidence.json"
+    body = json.loads(quota.read_text(encoding="utf-8"))
+    body["observed"] = 1
+    quota.write_text(json.dumps(body) + "\n", encoding="utf-8")
+    quota.chmod(0o600)
+    checked = run(tmp_path, state, ["--verify"], path_prefix=bindir)
+    assert checked.returncode == 2
+    assert "10 minutes" in checked.stdout
+
+
+def test_missing_agent_is_an_error(tmp_path):
+    state, config, _bundle = make_state(tmp_path)
+    body = json.loads(config.read_text(encoding="utf-8"))
+    body.pop("agents")
+    config.write_text(json.dumps(body) + "\n", encoding="utf-8")
+    config.chmod(0o600)
+    completed = run(tmp_path, state, [])
+    assert completed.returncode == 2
+    assert "agents.entries.main" in completed.stdout
+    assert TOKEN not in completed.stdout

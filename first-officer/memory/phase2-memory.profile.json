@@ -25,9 +25,8 @@
       "active-memory": {
         "enabled": true,
         "hooks": {
-          "allowPromptModification": false,
           "allowConversationAccess": false,
-          "allowModelRequest": false
+          "allowPromptInjection": false
         },
         "config": {
           "agents": ["andrea"],
@@ -49,9 +48,8 @@
       "memory-wiki": {
         "enabled": true,
         "hooks": {
-          "allowPromptModification": false,
           "allowConversationAccess": false,
-          "allowModelRequest": false
+          "allowPromptInjection": false
         },
         "config": {
           "vaultMode": "isolated",

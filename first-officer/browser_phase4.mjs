@@ -11,7 +11,7 @@ const repo = dirname(dirname(fileURLToPath(import.meta.url)));
 const declaredState = '~/.local/state/openclaw-firstofficer/phase4-browser';
 const isolatedName = 'fo-phase4-browser-isolated';
 const plugins = Object.freeze(['browser', 'cua-computer', 'document-extract', 'web-readability']);
-const hookNames = Object.freeze(['allowConversationAccess', 'allowModelRequest', 'allowPromptModification']);
+const hookNames = Object.freeze(['allowConversationAccess', 'allowPromptInjection']);
 const capabilities = Object.freeze(['browser', 'computer', 'document_extract', 'web_fetch']);
 const model = 'openai/gpt-6-astra';
 const pageUrl = 'https://example.com/docs';
@@ -52,7 +52,7 @@ const exfilFields = new Set([
 const exfilKeys = new Set(['authorization', 'cookie', 'cookies', 'localStorage', 'password', 'secret', 'sessionStorage', 'token']);
 const topKeys = ['apply', 'baseline', 'browser', 'capabilities', 'computer', 'documents', 'forms', 'guards', 'liveGateway', 'phase', 'plugins', 'tools', 'version'];
 const browserKeys = ['attachOnly', 'defaultProfile', 'enabled', 'evaluateEnabled', 'extensionRelay', 'headless', 'noSandbox', 'profiles', 'ssrfPolicy', 'tabCleanup'];
-const ssrfKeys = ['allowPrivateNetwork', 'allowedHostnames', 'blockedHostnames', 'dangerouslyAllowPrivateNetwork'];
+const ssrfKeys = ['allowedHostnames', 'blockedHostnames', 'dangerouslyAllowPrivateNetwork'];
 const documentKeys = ['followSymlinks', 'formats', 'maxBytes', 'model', 'paidFallback', 'permissions', 'plugin', 'privatePaths'];
 const formKeys = ['approvalWindowSeconds', 'draftTtlSeconds', 'exactFields', 'exactUrl', 'freshApproval', 'ownerApproval', 'unapproved'];
 const guardKeys = ['continuity', 'forms', 'paidFallback', 'policy', 'privatePaths', 'quotaEvidence', 'ssrf'];
@@ -194,7 +194,7 @@ function guardsClosed(profile) {
     computer?.driver === 'bundled' && computer?.driverPath === false &&
     documents?.followSymlinks === false && documents?.privatePaths === 'denied' &&
     browser?.evaluateEnabled === false && ssrf?.dangerouslyAllowPrivateNetwork === false &&
-    ssrf?.allowPrivateNetwork === false && fetch?.readability === true && fetch?.maxRedirects === 0;
+    !Object.hasOwn(ssrf ?? {}, 'allowPrivateNetwork') && fetch?.readability === true && fetch?.maxRedirects === 0;
 }
 
 function scopeRecord(value) {
@@ -588,7 +588,7 @@ export function auditProfile(profile) {
   if (!sameList(sortedKeys(browser), browserKeys) || browser?.enabled !== true || browser?.evaluateEnabled !== false ||
       browser?.defaultProfile !== 'openclaw' || browser?.headless !== true || browser?.noSandbox !== false ||
       browser?.attachOnly !== false || !sameList(sortedKeys(browser?.ssrfPolicy), ssrfKeys) ||
-      browser.ssrfPolicy.dangerouslyAllowPrivateNetwork !== false || browser.ssrfPolicy.allowPrivateNetwork !== false ||
+      browser.ssrfPolicy.dangerouslyAllowPrivateNetwork !== false || Object.hasOwn(browser.ssrfPolicy, 'allowPrivateNetwork') ||
       !sameList(browser.ssrfPolicy.allowedHostnames, []) || !sameList(browser.ssrfPolicy.blockedHostnames, []) ||
       !sameList(sortedKeys(browser.tabCleanup), ['enabled']) || browser.tabCleanup.enabled !== true ||
       !sameList(sortedKeys(browser.extensionRelay), ['allowLegacyAuth']) || browser.extensionRelay.allowLegacyAuth !== false ||

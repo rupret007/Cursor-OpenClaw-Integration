@@ -281,7 +281,7 @@ fetcher, browser driver, or document parser in this change.
 `tools.web.fetch.readability` is true, `maxRedirects` is 0, and web search
 stays off. The managed browser profile is `openclaw` on CDP port 18800.
 `evaluateEnabled` is false, so page scripts stay off. `ssrfPolicy` keeps
-`dangerouslyAllowPrivateNetwork` and `allowPrivateNetwork` false, with no
+`dangerouslyAllowPrivateNetwork` false, with no
 hostname exceptions. The profile does not attach an existing browser
 session, a user data directory, a remote CDP URL, or a custom executable.
 Extension relay legacy auth stays off.
@@ -456,10 +456,48 @@ from this repository.
    does not write one. Outbound calls and messages stay denied. Confirm the
    node evidence with `node --test tests/first_officer/voice-phase5.test.mjs`.
 
-After every check above passes, an operator may copy each overlay into the
-gateway config in that same order, in a change window of their own. That
-copy is not part of this revision. Reverting a phase commit does not
-restart bobserver.
+After every check above passes, an operator may run
+`scripts/rollout_andrea_phases_0_5.sh`. The default is `--dry-run`. It does
+not restart bobserver. `--apply` is the live change, and it refuses the real
+`~/.openclaw` directory unless `--allow-live` is present. This revision does
+not pass that flag.
+
+The rollout merges Phases 0–5 for OpenClaw 2026.11.5:
+
+- Plugin hooks use `allowConversationAccess` and `allowPromptInjection`.
+  `allowModelRequest` and `allowPromptModification` are not written.
+- `browser.ssrfPolicy` keeps `dangerouslyAllowPrivateNetwork` false and does
+  not write `allowPrivateNetwork`.
+- `mcp-events` is omitted unless `--callback-origin` is one public https
+  URL. No placeholder origin is inserted.
+- `tools.deny` is the sorted unique union of the live denials and each
+  phase's denials. `wiki_apply` and a live name such as `github_publish`
+  stay. `read` and `exec` are not added when main does not already deny
+  them; the diff lists them under `deny left available for main`.
+- `active-memory` uses the live agent id. `agents.entries.main` selects
+  `main`. A missing agent block is an error.
+- `--apply` creates `openclaw-firstofficer` mode `0700`, seeds
+  `phase3-policy.jsonc`, and requires a fresh `quota-evidence.json`.
+  `scripts/andrea_quota_evidence.sh refresh --source-cmd <probe>` writes that
+  file from a new included-subscription reading. It does not invent
+  `remaining`. The user timer templates are
+  `first-officer/systemd/andrea-quota-evidence.service` and
+  `first-officer/systemd/andrea-quota-evidence.timer`.
+- `--apply` runs `openclaw config validate` and `verify-install.py` before
+  any restart. `gateway.reload.mode` stays `off`, so the restart is
+  `systemctl --user restart openclaw-gateway.service`. A config change or a
+  restart-count change during validation aborts with no restart. The pinned
+  bundle must contain `segment1/continuity.mjs`. The installed
+  `452489ce…` pin does not. Replace it with
+  `python3 -B first-officer/release.py build`, then
+  `python3 -B first-officer/release.py --dry-run activate` so the sudo
+  publish and pin steps stay visible, then activate. Roll that release back
+  with `python3 -B first-officer/release.py rollback <backup>`. This rollout
+  does not run sudo.
+- `--verify` reports whether `talk.provider=system` has `espeak-ng`,
+  `espeak`, or `piper`. A missing local engine fails verification.
+
+Reverting a phase commit does not restart bobserver.
 
 ## Bundled plugin enablement plan
 

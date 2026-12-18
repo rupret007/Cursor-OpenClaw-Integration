@@ -72,7 +72,8 @@ test('the phase 4 profile keeps browser and document reads behind policy', () =>
   }
   assert.equal(profile.browser.evaluateEnabled, false);
   assert.equal(profile.browser.ssrfPolicy.dangerouslyAllowPrivateNetwork, false);
-  assert.equal(profile.browser.ssrfPolicy.allowPrivateNetwork, false);
+  assert.equal(profile.browser.ssrfPolicy.dangerouslyAllowPrivateNetwork, false);
+  assert.equal(Object.hasOwn(profile.browser.ssrfPolicy, 'allowPrivateNetwork'), false);
   assert.equal(profile.computer.driverPath, false);
   assert.equal(profile.documents.followSymlinks, false);
   assert.equal(profile.documents.privatePaths, 'denied');

@@ -81,10 +81,12 @@ def test_committed_profile_keeps_reads_behind_policy_and_quota():
     for name, entry in entries.items():
         assert entry["enabled"] is True
         assert entry["config"] == {}
-        assert entry["hooks"]["allowModelRequest"] is False
+        assert entry["hooks"]["allowPromptInjection"] is False
+        assert "allowModelRequest" not in entry["hooks"]
+        assert "allowPromptModification" not in entry["hooks"]
     assert loaded["browser"]["evaluateEnabled"] is False
     assert loaded["browser"]["ssrfPolicy"]["dangerouslyAllowPrivateNetwork"] is False
-    assert loaded["browser"]["ssrfPolicy"]["allowPrivateNetwork"] is False
+    assert "allowPrivateNetwork" not in loaded["browser"]["ssrfPolicy"]
     assert loaded["browser"]["profiles"] == {"openclaw": {"cdpPort": 18800}}
     assert loaded["computer"]["driverPath"] is False
     assert loaded["computer"]["driver"] == "bundled"
@@ -243,10 +245,10 @@ def test_profile_mutations_fail_closed(tmp_path):
     add(lambda profile: profile["plugins"]["entries"].update(talk={"enabled": True, "config": {}}))
     add(lambda profile: profile["plugins"]["entries"]["browser"].update(enabled=False))
     add(lambda profile: profile["plugins"]["entries"]["cua-computer"]["config"].update(driverPath="/tmp/cua"))
-    add(lambda profile: profile["plugins"]["entries"]["browser"]["hooks"].update(allowModelRequest=True))
+    add(lambda profile: profile["plugins"]["entries"]["browser"]["hooks"].update(allowPromptInjection=True))
     add(lambda profile: profile["browser"].update(evaluateEnabled=True))
     add(lambda profile: profile["browser"]["ssrfPolicy"].update(dangerouslyAllowPrivateNetwork=True))
-    add(lambda profile: profile["browser"]["ssrfPolicy"].update(allowPrivateNetwork=True))
+    add(lambda profile: profile["browser"]["ssrfPolicy"].update(dangerouslyAllowPrivateNetwork=True))
     add(lambda profile: profile["browser"]["ssrfPolicy"]["allowedHostnames"].append("localhost"))
     add(lambda profile: profile["browser"]["extensionRelay"].update(allowLegacyAuth=True))
     add(lambda profile: profile["browser"]["profiles"].update(user={"driver": "existing-session", "attachOnly": True}))

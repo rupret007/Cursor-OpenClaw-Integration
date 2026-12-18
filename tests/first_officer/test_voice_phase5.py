@@ -69,9 +69,10 @@ def test_committed_profile_keeps_voice_behind_policy_and_quota():
     assert set(loaded["plugins"]["entries"]) == {"talk-voice"}
     assert entry["enabled"] is True
     assert entry["config"] == {}
-    assert entry["hooks"]["allowModelRequest"] is False
+    assert entry["hooks"]["allowPromptInjection"] is False
+    assert "allowModelRequest" not in entry["hooks"]
     assert entry["hooks"]["allowConversationAccess"] is False
-    assert entry["hooks"]["allowPromptModification"] is False
+    assert "allowPromptModification" not in entry["hooks"]
     assert loaded["talk"]["provider"] == "system"
     assert loaded["talk"]["providers"] == {"system": {}}
     assert loaded["talk"]["consultThinkingLevel"] == "off"
@@ -226,7 +227,7 @@ def test_profile_mutations_fail_closed(tmp_path):
     add(lambda profile: profile["plugins"]["entries"].update(browser={"enabled": True, "config": {}}))
     add(lambda profile: profile["plugins"]["entries"]["talk-voice"].update(enabled=False))
     add(lambda profile: profile["plugins"]["entries"]["talk-voice"]["config"].update(provider="elevenlabs"))
-    add(lambda profile: profile["plugins"]["entries"]["talk-voice"]["hooks"].update(allowModelRequest=True))
+    add(lambda profile: profile["plugins"]["entries"]["talk-voice"]["hooks"].update(allowPromptInjection=True))
     add(lambda profile: profile["talk"].update(provider="elevenlabs"))
     add(lambda profile: profile["talk"]["providers"].update(openai={}))
     add(lambda profile: profile["talk"]["providers"]["system"].update(apiKey="present"))

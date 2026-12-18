@@ -45,7 +45,8 @@ def test_committed_profile_allowlists_reads_and_rejects_writes():
     assert profile["mcp"]["servers"]["time"]["args"] == ["mcp-server-time", "--local-timezone=America/Chicago"]
     assert profile["plugins"]["entries"]["mcp-events"].get("config") is None
     assert profile["plugins"]["entries"]["mcp-relay"]["hooks"]["allowConversationAccess"] is False
-    assert profile["plugins"]["entries"]["mcp-relay"]["hooks"]["allowModelRequest"] is False
+    assert profile["plugins"]["entries"]["mcp-relay"]["hooks"]["allowPromptInjection"] is False
+    assert "allowModelRequest" not in profile["plugins"]["entries"]["mcp-relay"]["hooks"]
     for tool in READ_ONLY:
         assert mcp.authorize_tool(tool, profile)["ok"] is True
         assert mcp.authorize_tool("time__" + tool, profile)["ok"] is True
@@ -93,7 +94,7 @@ def test_profile_mutations_fail_closed(tmp_path):
     add(lambda profile: profile["tools"]["deny"].remove("send"))
     add(lambda profile: profile["guards"].update(paidFallback=True))
     add(lambda profile: profile.update(apiKey="placeholder"))
-    add(lambda profile: profile["plugins"]["entries"]["mcp-relay"]["hooks"].update(allowModelRequest=True))
+    add(lambda profile: profile["plugins"]["entries"]["mcp-relay"]["hooks"].update(allowPromptInjection=True))
     for profile in mutations:
         audit = mcp.audit_profile(profile)
         assert audit["ok"] is False
@@ -174,7 +175,22 @@ def test_checkout_inside_home_can_read_the_repo_profile(tmp_path):
     root.mkdir()
     overlay = run_cli(tmp_path, "overlay", "--root", str(root), home=home)
     assert overlay.returncode == 0, overlay.stderr
-    assert json.loads((root / "phase1-mcp-overlay.json").read_text(encoding="utf-8"))["mcp"]["servers"]["time"]["toolFilter"]["include"] == READ_ONLY
+    written = json.loads((root / "phase1-mcp-overlay.json").read_text(encoding="utf-8"))
+    assert written["mcp"]["servers"]["time"]["toolFilter"]["include"] == READ_ONLY
+    assert "mcp-events" not in written["plugins"]["entries"]
+    refused_origin = run_cli(tmp_path, "overlay", "--root", str(root), "--output", "rejected.json",
+                             "--callback-origin", "http://callbacks.example.com", home=home)
+    assert refused_origin.returncode == 2
+    assert not (root / "rejected.json").exists()
+    accepted = run_cli(tmp_path, "overlay", "--root", str(root), "--output", "with-events.json",
+                       "--callback-origin", "https://callbacks.example.com/path", home=home)
+    assert accepted.returncode == 2
+    accepted = run_cli(tmp_path, "overlay", "--root", str(root), "--output", "with-events.json",
+                       "--callback-origin", "https://callbacks.example.com", home=home)
+    assert accepted.returncode == 0, accepted.stderr
+    events = json.loads((root / "with-events.json").read_text(encoding="utf-8"))["plugins"]["entries"]["mcp-events"]
+    assert events["config"] == {"callbackOrigin": "https://callbacks.example.com"}
+    assert events["hooks"]["allowPromptInjection"] is False
     assert not (REPO / "phase1-mcp-overlay.json").exists()
 
 

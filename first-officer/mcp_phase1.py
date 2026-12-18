@@ -7,12 +7,15 @@ not read or write host SSH, OpenClaw, or state files.
 """
 
 import argparse
+import copy
+import ipaddress
 import json
 import os
 from pathlib import Path, PurePosixPath
 import pwd
 import re
 import sys
+from urllib.parse import urlsplit
 
 
 PROFILE = Path(__file__).resolve().parent / "mcp" / "phase1-readonly.profile.json"
@@ -45,7 +48,7 @@ BLOCKED_PREFIXES = (
     "create_", "create-", "delete_", "edit", "fetch", "git_", "git-", "merge_",
     "push_", "send", "update_", "write",
 )
-HOOKS = ("allowConversationAccess", "allowModelRequest", "allowPromptModification")
+HOOKS = ("allowConversationAccess", "allowPromptInjection")
 PLUGINS = ("mcp-events", "mcp-relay")
 TOP_KEYS = (
     "apply", "baseline", "guards", "liveGateway", "mcp", "phase", "plugins", "tools", "version",
@@ -174,7 +177,7 @@ def audit_profile(profile):
         hooks = entry.get("hooks") if isinstance(entry, dict) else None
         if (not isinstance(entry, dict) or entry.get("enabled") is not True or not isinstance(hooks, dict)
                 or tuple(sorted(hooks)) != HOOKS or any(hooks.get(hook) is not False for hook in HOOKS)):
-            fail("Phase 1 plugin " + name + " must stay enabled with conversation, prompt, and model hooks off.")
+            fail("Phase 1 plugin " + name + " must stay enabled with conversation and prompt-injection hooks off.")
     relay = entries.get("mcp-relay") if isinstance(entries, dict) else None
     config = relay.get("config") if isinstance(relay, dict) else None
     if not isinstance(config, dict) or tuple(config) != ("relayUrl",) or config.get("relayUrl") != RELAY_URL:
@@ -270,14 +273,47 @@ def load_profile(path=None):
     return parsed
 
 
-def openclaw_overlay(profile):
+def public_https_origin(value):
+    """Accept one operator-supplied public https origin. Never invent one."""
+    if not isinstance(value, str) or not value or value != value.strip():
+        raise PreflightError("callback origin must be one public https URL")
+    parsed = urlsplit(value)
+    host = (parsed.hostname or "").lower().rstrip(".")
+    if (parsed.scheme != "https" or parsed.username or parsed.password or parsed.query
+            or parsed.fragment or parsed.path not in ("", "/") or "." not in host):
+        raise PreflightError("callback origin must be one public https URL")
+    rejected = host in {"localhost", "example.invalid"} or host.endswith(".local") or host.endswith(".localhost")
+    if rejected or any(label in {"placeholder", "changeme"} for label in host.split(".")):
+        raise PreflightError("callback origin must be one public https URL")
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        port = "" if parsed.port in (None, 443) else ":" + str(parsed.port)
+        return "https://" + host + port
+    raise PreflightError("callback origin must be one public https URL")
+
+
+def openclaw_overlay(profile, callback_origin=None):
     audit = audit_profile(profile)
     if not audit["ok"]:
         raise PreflightError(audit["errors"][0])
+    plugins = copy.deepcopy(profile["plugins"])
+    entries = plugins.get("entries")
+    if not isinstance(entries, dict):
+        raise PreflightError("Phase 1 plugins are unreadable")
+    if callback_origin:
+        if "mcp-events" not in entries:
+            raise PreflightError("mcp-events is not in the Phase 1 profile")
+        events = copy.deepcopy(entries["mcp-events"])
+        events["config"] = {"callbackOrigin": public_https_origin(callback_origin)}
+        entries["mcp-events"] = events
+    else:
+        # OpenClaw 2026.11.5 rejects mcp-events without a public callbackOrigin.
+        entries.pop("mcp-events", None)
     return {
-        "plugins": profile["plugins"],
-        "mcp": profile["mcp"],
-        "tools": profile["tools"],
+        "plugins": plugins,
+        "mcp": copy.deepcopy(profile["mcp"]),
+        "tools": copy.deepcopy(profile["tools"]),
     }
 
 
@@ -303,7 +339,7 @@ def real_directory(root):
     return current
 
 
-def write_overlay(profile, root, output_name):
+def write_overlay(profile, root, output_name, callback_origin=None):
     if (not isinstance(output_name, str) or output_name != Path(output_name).name
             or PurePosixPath(output_name).name != output_name or output_name in {"", ".", ".."}
             or output_name == "openclaw.json" or output_name.startswith(".")):
@@ -312,7 +348,7 @@ def write_overlay(profile, root, output_name):
     target = directory / output_name
     if target.exists() or target.is_symlink():
         raise PreflightError("Overlay output already exists")
-    body = (json.dumps(openclaw_overlay(profile), indent=2) + "\n").encode("utf-8")
+    body = (json.dumps(openclaw_overlay(profile, callback_origin), indent=2) + "\n").encode("utf-8")
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
     if hasattr(os, "O_NOFOLLOW"):
         flags |= os.O_NOFOLLOW
@@ -350,6 +386,8 @@ def parse_args(argv):
     overlay.add_argument("--root", type=Path, required=True)
     overlay.add_argument("--output", default="phase1-mcp-overlay.json")
     overlay.add_argument("--profile", type=Path)
+    overlay.add_argument("--callback-origin",
+                         help="Public https origin required before mcp-events is written into the overlay")
     return parser.parse_args(argv)
 
 
@@ -360,7 +398,8 @@ def main(argv=None):
         if args.command == "check":
             print(json.dumps(report(profile)))
             return 0
-        target = write_overlay(profile, args.root, args.output)
+        origin = getattr(args, "callback_origin", None)
+        target = write_overlay(profile, args.root, args.output, origin)
         print(json.dumps({"ok": True, "output": target.name, "writes": 1}))
         return 0
     except PreflightError as error:

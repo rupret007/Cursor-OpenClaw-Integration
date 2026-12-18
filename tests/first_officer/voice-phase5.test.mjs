@@ -50,7 +50,8 @@ test('the phase 5 profile keeps voice behind policy and quota', () => {
   assert.equal(profile.plugins.entries['talk-voice'].enabled, true);
   assert.deepEqual(profile.plugins.entries['talk-voice'].config, {});
   assert.equal(profile.plugins.entries['talk-voice'].hooks.allowConversationAccess, false);
-  assert.equal(profile.plugins.entries['talk-voice'].hooks.allowModelRequest, false);
+  assert.equal(profile.plugins.entries['talk-voice'].hooks.allowPromptInjection, false);
+  assert.equal(profile.plugins.entries['talk-voice'].hooks.allowModelRequest, undefined);
   assert.equal(profile.talk.provider, 'system');
   assert.deepEqual(profile.talk.providers, { system: {} });
   assert.equal(profile.talk.consultThinkingLevel, 'off');

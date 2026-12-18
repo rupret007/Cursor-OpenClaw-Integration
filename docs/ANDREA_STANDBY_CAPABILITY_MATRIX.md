@@ -44,7 +44,7 @@ runtime overrides are rejected before network access.
 
 ## What this matrix does not claim
 
-- The live bobserver gateway was not rechecked from the environment that added this file. Treat transport health as unknown until `andrea_health.py --transport` is run as the gateway user. The Phase 1 MCP profile, the Phase 2 memory profile, the Phase 3 policy profile, the Phase 4 browser and document profile, and the Phase 5 voice profile were not copied onto that gateway, and this file does not restart bobserver. Live bobserver stays untouched until the operator rollout in the parity roadmap.
+- The live bobserver gateway was not rechecked from the environment that added this file. Treat transport health as unknown until `andrea_health.py --transport` is run as the gateway user. Phases 0–5 are applied only by `scripts/rollout_andrea_phases_0_5.sh --apply --allow-live` on that host, after `openclaw config validate`, `verify-install.py`, a fresh quota reading, and a local TTS engine. This file does not restart bobserver. The pinned `452489ce…` bundle lacks `segment1/continuity.mjs` until `release.py` builds and activates a newer bundle. The sudo publish stays inside `release.py activate`.
 - The private iMessage pilot is still offline. No live read or send was performed.
 - “My open PRs and CI” remains the live open-PR summary. Job-level scheduled, started, failed, and completed lines require fresh authorized check-run evidence.
 - Telegram acceptance of a final reply is still the conductor send plus the health trace. The continuity ledger records dispatch and result in the process and does not invent a receipt after a crash.

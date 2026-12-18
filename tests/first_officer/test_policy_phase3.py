@@ -178,7 +178,7 @@ def test_profile_mutations_fail_closed(tmp_path):
     add(lambda profile: profile["plugins"]["entries"]["policy"]["config"].update(workspaceRepairs=True))
     add(lambda profile: profile["plugins"]["entries"]["policy"]["config"].update(path="~/.openclaw/policy.jsonc"))
     add(lambda profile: profile["plugins"]["entries"]["policy"]["config"].update(path="~/.ssh/policy.jsonc"))
-    add(lambda profile: profile["plugins"]["entries"]["policy"]["hooks"].update(allowModelRequest=True))
+    add(lambda profile: profile["plugins"]["entries"]["policy"]["hooks"].update(allowPromptInjection=True))
     add(lambda profile: profile["bridge"].update(autoSend=True))
     add(lambda profile: profile["bridge"].update(stages=["draft", "send"]))
     add(lambda profile: profile["bridge"].update(source="first-officer/policy_phase3.py"))

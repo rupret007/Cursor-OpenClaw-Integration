@@ -9,9 +9,8 @@
       "talk-voice": {
         "enabled": true,
         "hooks": {
-          "allowPromptModification": false,
           "allowConversationAccess": false,
-          "allowModelRequest": false
+          "allowPromptInjection": false
         },
         "config": {}
       }

@@ -5,6 +5,12 @@ Validates the declarative profile for OpenClaw's bundled policy plugin, the
 existing Andrea_NanoBot draft/approve/send bridge, and built-in sub-agents
 and automations. It does not start OpenClaw, send a message, or write host
 SSH, OpenClaw, or state files.
+
+The bundled profile keeps catalog-only ``litellm`` and a tailnet bind
+allowlist for this repository's own checks. ``openclaw_policy()`` renders
+the OpenClaw-native ``phase3-policy.jsonc`` that ``openclaw policy check``
+reads. That render drops keys OpenClaw rejects and uses only schema fields
+OpenClaw already understands.
 """
 
 import argparse
@@ -722,6 +728,60 @@ def provider_token(value):
     if "/" in token:
         token = token.split("/", 1)[0]
     return token
+
+
+OPENCLAW_POLICY_KEYS = (
+    "dataHandling", "execApprovals", "gateway", "models", "network", "secrets", "tools",
+)
+# OpenClaw 2026.11.5 policy.jsonc accepts only these nested keys. Custom
+# verifier keys such as approvedCatalogProviders and allowBinds make
+# ``openclaw policy check`` fail the file as policy/policy-jsonc-invalid.
+OPENCLAW_STRICT_FINDINGS = (
+    {
+        "checkId": "policy/tools-exec-ask-unapproved",
+        "reason": "requireAsk stays ['always']; live exec ask on-miss remains a finding.",
+    },
+    {
+        "checkId": "policy/gateway-node-command-denied",
+        "reason": "system.run stays denied.",
+    },
+    {
+        "checkId": "policy/secrets-unmanaged-provider",
+        "reason": "requireManagedProviders stays true; an unmanaged default secrets provider remains a finding.",
+    },
+    {
+        "checkId": "policy/gateway-non-loopback-bind",
+        "reason": (
+            "OpenClaw classifies tailnet as non-loopback and has no bind allowlist. "
+            "allowNonLoopbackBind stays false so lan remains closed."
+        ),
+    },
+)
+
+
+def openclaw_policy(rules=None):
+    """Render OpenClaw-native policy.jsonc from the bundled Phase 3 rules.
+
+    Catalog-only LiteLLM is not an OpenClaw schema field, so the render
+    places ``litellm`` on ``models.providers.allow``. Model routing through
+    ``litellm/...`` still fails this repository's own findings_for() check.
+    ``gateway`` is added to ``tools.exec.allowHosts``. Custom keys are
+    omitted. ``allowNonLoopbackBind`` stays false.
+    """
+    source = load_profile()["policy"] if rules is None else rules
+    if not isinstance(source, dict):
+        raise PreflightError("Bundled policy rules are unreadable")
+    rendered = json.loads(json.dumps(source))
+    providers = ((rendered.get("models") or {}).get("providers") or {})
+    allow = [item for item in (providers.get("allow") or []) if isinstance(item, str)]
+    catalog = [item for item in (providers.get("approvedCatalogProviders") or []) if isinstance(item, str)]
+    providers["allow"] = sorted(set(allow + catalog))
+    providers.pop("approvedCatalogProviders", None)
+    exposure = ((rendered.get("gateway") or {}).get("exposure") or {})
+    exposure.pop("allowBinds", None)
+    if set(rendered) - set(OPENCLAW_POLICY_KEYS):
+        raise PreflightError("Rendered policy contains a key OpenClaw does not accept")
+    return rendered
 
 
 def findings_for(config, rules):

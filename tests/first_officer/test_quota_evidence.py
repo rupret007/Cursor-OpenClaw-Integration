@@ -22,6 +22,8 @@ def run(tmp, *args):
     env = os.environ.copy()
     env["HOME"] = str(tmp / "home")
     env["PYTHONDONTWRITEBYTECODE"] = "1"
+    env.pop("QUOTA_READING_FILE", None)
+    env.pop("QUOTA_SOURCE_CMD", None)
     (tmp / "home").mkdir(exist_ok=True)
     return subprocess.run(
         [sys.executable, "-B", str(SCRIPT), *args],
@@ -104,9 +106,28 @@ json.dump({"remaining": 4, "readAt": %d}, sys.stdout)
 
 def test_status_names_missing_stale_and_schema_separately(tmp_path):
     missing = run(tmp_path, "status", "--dest", str(tmp_path / "missing.json"))
-    assert missing.returncode == 2
-    assert json.loads(missing.stderr)["quota"] == "missing"
-    assert "missing" in missing.stderr
+    assert missing.returncode == 0, missing.stderr
+    body = json.loads(missing.stdout)
+    assert body["quota"] == "unconfigured"
+    assert body["reason"] == "no paid quota probe configured"
+    assert body["remaining"] is None
+    assert body["modelCalls"] == "closed"
+    assert body["profile"] == "openai:jeff-pro"
+    assert body["model"] == "openai/gpt-6-astra"
+    assert body["paidFallback"] is False
+    reading = tmp_path / "reading.json"
+    reading.write_text("{}", encoding="utf-8")
+    env_missing = os.environ.copy()
+    env_missing["HOME"] = str(tmp_path / "home")
+    env_missing["PYTHONDONTWRITEBYTECODE"] = "1"
+    env_missing["QUOTA_READING_FILE"] = str(reading)
+    configured = subprocess.run(
+        [sys.executable, "-B", str(SCRIPT), "status", "--dest", str(tmp_path / "missing.json")],
+        cwd=tmp_path, env=env_missing, text=True, capture_output=True, check=False,
+    )
+    assert configured.returncode == 2
+    assert json.loads(configured.stderr)["quota"] == "missing"
+    assert "missing" in configured.stderr
     dest = tmp_path / "quota-evidence.json"
     probe = tmp_path / "probe.py"
     now = int(time.time() * 1000)
@@ -167,6 +188,46 @@ def test_local_probe_refreshes_without_reading_codex_jeff(tmp_path):
     assert "super-secret-token" not in dest.read_text(encoding="utf-8")
     assert secret.read_text(encoding="utf-8") == "super-secret-token"
     assert not (tmp_path / "home" / ".codex-jeff").exists()
+
+
+def test_unconfigured_status_never_reads_codex_or_codex_jeff(tmp_path):
+    dest = tmp_path / "missing.json"
+    jeff = tmp_path / ".codex-jeff"
+    jeff.mkdir()
+    secret = jeff / "auth.json"
+    secret.write_text("super-secret-token", encoding="utf-8")
+    binary = tmp_path / "codex"
+    marker = tmp_path / "ran"
+    write_exe(binary, "#!/bin/sh\ntouch %s\n" % marker)
+    env = os.environ.copy()
+    env["HOME"] = str(tmp_path / "home")
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    env["PATH"] = str(tmp_path) + os.pathsep + env.get("PATH", "")
+    env["CODEX_HOME"] = str(jeff)
+    env.pop("QUOTA_READING_FILE", None)
+    env.pop("QUOTA_SOURCE_CMD", None)
+    (tmp_path / "home").mkdir()
+    status = subprocess.run(
+        [sys.executable, "-B", str(SCRIPT), "status", "--dest", str(dest)],
+        cwd=tmp_path, env=env, text=True, capture_output=True, check=False,
+    )
+    assert status.returncode == 0, status.stderr
+    body = json.loads(status.stdout)
+    assert body["quota"] == "unconfigured"
+    assert body["remaining"] is None
+    assert "super-secret-token" not in status.stdout + status.stderr
+    assert secret.read_text(encoding="utf-8") == "super-secret-token"
+    assert not marker.exists()
+    hidden = run(tmp_path, "status", "--dest", str(jeff / "quota-evidence.json"))
+    assert hidden.returncode == 2
+    env["QUOTA_SOURCE_CMD"] = str(binary)
+    refused = subprocess.run(
+        [sys.executable, "-B", str(SCRIPT), "status", "--dest", str(dest)],
+        cwd=tmp_path, env=env, text=True, capture_output=True, check=False,
+    )
+    assert refused.returncode == 2
+    assert "codex" in refused.stderr
+    assert not marker.exists()
 
 
 def test_codex_jeff_destination_is_refused(tmp_path):

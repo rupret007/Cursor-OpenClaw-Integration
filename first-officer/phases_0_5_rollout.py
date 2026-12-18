@@ -646,7 +646,7 @@ def assert_invariants(config, agent_id):
         raise RolloutError("The time server is not the read-only Chicago contract")
     memory = entries["active-memory"].get("config")
     if (not isinstance(memory, dict) or memory.get("model") != policy_phase3.MODEL
-            or memory.get("modelFallbackPolicy") != "resolved-only" or "modelFallback" in memory
+            or "modelFallbackPolicy" in memory or "modelFallback" in memory
             or memory.get("agents") != [agent_id]):
         raise RolloutError("active-memory is not bound to the live agent")
     policy = entries["policy"].get("config")
@@ -752,6 +752,10 @@ def merge_config(live, callback_origin, state):
     if not isinstance(memory, dict):
         raise RolloutError("active-memory config is missing")
     memory["agents"] = [agent_id]
+    # OpenClaw 2026.11.5 logs a deprecation warning when modelFallbackPolicy is
+    # present. The current schema pins config.model and leaves modelFallback unset.
+    memory.pop("modelFallbackPolicy", None)
+    memory.pop("modelFallback", None)
     events = finalize_mcp_events(live, merged, callback_origin)
     ssrf = lookup(merged, "browser", "ssrfPolicy")
     if isinstance(ssrf, dict):
@@ -1133,8 +1137,13 @@ ALIGNED_PHASE3_POLICY = {
 }
 
 
-def canonical_policy():
+def bundled_policy():
     return json.loads(dump_config(policy_phase3.load_profile()["policy"]).decode("utf-8"))
+
+
+def canonical_policy():
+    """OpenClaw-native phase3-policy.jsonc written by rollout."""
+    return json.loads(dump_config(policy_phase3.openclaw_policy()).decode("utf-8"))
 
 
 def next_policy_backup(directory, now):
@@ -1166,7 +1175,11 @@ def policy_plan(directory, migrate=False, now=None):
         raise RolloutError("phase3-policy.jsonc is not the phase 3 contract") from error
     if current == canonical:
         return {"action": "present", "reason": "current", "backup": None}
-    previous = current == PREVIOUS_PHASE3_POLICY or current == ALIGNED_PHASE3_POLICY
+    previous = (
+        current == PREVIOUS_PHASE3_POLICY
+        or current == ALIGNED_PHASE3_POLICY
+        or current == bundled_policy()
+    )
     if previous or migrate:
         reason = "previous-default" if previous else "migrate-policy"
         return {"action": "migrate", "reason": reason, "backup": next_policy_backup(directory, now).name}
@@ -1183,7 +1196,7 @@ def seed_policy(directory, migrate=False, now=None):
     if plan["action"] == "present":
         return plan
     target = directory / "phase3-policy.jsonc"
-    canonical = dump_config(policy_phase3.load_profile()["policy"])
+    canonical = dump_config(policy_phase3.openclaw_policy())
     if plan["action"] == "migrate":
         existing = read_private(target, 65_536, "phase 3 policy")
         backup = directory / plan["backup"]

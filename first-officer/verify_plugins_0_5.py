@@ -111,7 +111,8 @@ def check_entry(name, config, env):
         return ok_entry()
     if name == "active-memory":
         config_block = entry.get("config") if isinstance(entry.get("config"), dict) else {}
-        if (config_block.get("modelFallbackPolicy") != "resolved-only" or "modelFallback" in config_block
+        if ("modelFallbackPolicy" in config_block or "modelFallback" in config_block
+                or config_block.get("model") != "openai/gpt-6-astra"
                 or config_block.get("toolsAllow") != ["memory_search", "memory_get"]):
             return fail("active-memory recall is not scoped to memory_search and memory_get")
         return ok_entry()

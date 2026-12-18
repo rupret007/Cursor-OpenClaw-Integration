@@ -55,6 +55,7 @@ def test_committed_profile_is_owner_scoped_and_fail_closed():
     assert active["allowedChatTypes"] == ["direct"]
     assert active["model"] == "openai/gpt-6-astra"
     assert "modelFallback" not in active
+    assert "modelFallbackPolicy" not in active
     assert active["persistTranscripts"] is False
     assert wiki["vaultMode"] == "isolated"
     assert wiki["vault"]["scope"] == "agent"
@@ -139,6 +140,7 @@ def test_profile_mutations_fail_closed(tmp_path):
     add(lambda profile: profile["plugins"]["entries"]["active-memory"]["config"]["allowedChatTypes"].append("group"))
     add(lambda profile: profile["plugins"]["entries"]["active-memory"]["config"].update(mode="always"))
     add(lambda profile: profile["plugins"]["entries"]["active-memory"]["config"].update(modelFallback="google/gemini-3-flash"))
+    add(lambda profile: profile["plugins"]["entries"]["active-memory"]["config"].update(modelFallbackPolicy="resolved-only"))
     add(lambda profile: profile["plugins"]["entries"]["active-memory"]["config"].update(model="minimax/paid"))
     add(lambda profile: profile["plugins"]["entries"]["active-memory"]["config"].update(persistTranscripts=True, logging=True))
     add(lambda profile: profile["plugins"]["entries"]["active-memory"]["config"]["toolsAllow"].append("wiki_apply"))

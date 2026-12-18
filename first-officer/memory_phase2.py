@@ -50,7 +50,7 @@ TOP_KEYS = (
 )
 ACTIVE_KEYS = (
     "agents", "allowedChatTypes", "enabled", "logging", "maxSummaryChars", "mode", "model",
-    "modelFallbackPolicy", "persistTranscripts", "promptStyle", "queryMode", "thinking",
+    "persistTranscripts", "promptStyle", "queryMode", "thinking",
     "timeoutMs", "toolsAllow",
 )
 WIKI_KEYS = (
@@ -263,8 +263,9 @@ def audit_profile(profile):
     if (keys(config) != ACTIVE_KEYS or config.get("enabled") is not True or config.get("mode") != "escalate"
             or not same_list(config.get("agents"), [AGENT]) or not same_list(config.get("allowedChatTypes"), ["direct"])
             or config.get("logging") is not False or config.get("maxSummaryChars") != 220
-            or config.get("model") != "openai/gpt-6-astra" or config.get("modelFallbackPolicy") != "resolved-only"
-            or "modelFallback" in config or config.get("persistTranscripts") is not False
+            or config.get("model") != "openai/gpt-6-astra"
+            or "modelFallbackPolicy" in config or "modelFallback" in config
+            or config.get("persistTranscripts") is not False
             or config.get("promptStyle") != "balanced" or config.get("queryMode") != "recent"
             or config.get("thinking") != "off" or config.get("timeoutMs") != 15000
             or not same_list(config.get("toolsAllow"), list(RECALL_TOOLS))):

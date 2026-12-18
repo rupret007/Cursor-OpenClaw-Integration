@@ -29,7 +29,7 @@ const blockedTokens = new Set([
 ]);
 const blockedPrefixes = ['apply_', 'create_', 'create-', 'delete_', 'deploy', 'edit', 'exec', 'fetch', 'git_', 'git-', 'grok', 'merge_', 'push_', 'resend', 'send', 'update_', 'write'];
 const topKeys = ['apply', 'baseline', 'guards', 'isolation', 'liveGateway', 'owner', 'phase', 'plugins', 'tools', 'version'];
-const activeKeys = ['agents', 'allowedChatTypes', 'enabled', 'logging', 'maxSummaryChars', 'mode', 'model', 'modelFallbackPolicy', 'persistTranscripts', 'promptStyle', 'queryMode', 'thinking', 'timeoutMs', 'toolsAllow'];
+const activeKeys = ['agents', 'allowedChatTypes', 'enabled', 'logging', 'maxSummaryChars', 'mode', 'model', 'persistTranscripts', 'promptStyle', 'queryMode', 'thinking', 'timeoutMs', 'toolsAllow'];
 const wikiKeys = ['bridge', 'context', 'ingest', 'obsidian', 'render', 'search', 'unsafeLocal', 'vault', 'vaultMode'];
 const bridgeFlags = ['enabled', 'followMemoryEvents', 'indexDailyNotes', 'indexDreamReports', 'indexMemoryRoot', 'readMemoryArtifacts'];
 const toolName = /^[A-Za-z0-9_-]{1,80}$/;
@@ -233,7 +233,8 @@ export function auditProfile(profile) {
   if (!sameList(sortedKeys(config), activeKeys) || config?.enabled !== true || config?.mode !== 'escalate' ||
       !sameList(config?.agents, [agent]) || !sameList(config?.allowedChatTypes, ['direct']) || config?.logging !== false ||
       config?.maxSummaryChars !== 220 || config?.model !== 'openai/gpt-6-astra' ||
-      config?.modelFallbackPolicy !== 'resolved-only' || Object.prototype.hasOwnProperty.call(config ?? {}, 'modelFallback') ||
+      Object.prototype.hasOwnProperty.call(config ?? {}, 'modelFallbackPolicy') ||
+      Object.prototype.hasOwnProperty.call(config ?? {}, 'modelFallback') ||
       config?.persistTranscripts !== false || config?.promptStyle !== 'balanced' || config?.queryMode !== 'recent' ||
       config?.thinking !== 'off' || config?.timeoutMs !== 15000 || !sameList(config?.toolsAllow, recallTools)) {
     fail('active-memory must recall only the andrea agent on direct chats, with no fallback model and no transcript store.');

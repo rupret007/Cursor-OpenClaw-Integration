@@ -36,7 +36,6 @@
           "maxSummaryChars": 220,
           "mode": "escalate",
           "model": "openai/gpt-6-astra",
-          "modelFallbackPolicy": "resolved-only",
           "persistTranscripts": false,
           "promptStyle": "balanced",
           "queryMode": "recent",

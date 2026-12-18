@@ -1,4 +1,5 @@
 import copy
+import json
 import sys
 from pathlib import Path
 
@@ -105,3 +106,48 @@ def test_live_bobserver_posture_passes_and_narrow_exceptions_stay_closed():
     fallback = copy.deepcopy(live)
     fallback["agents"]["defaults"]["model"]["fallbacks"] = ["litellm/gpt-6-astra"]
     assert "policy/models-unapproved-provider" in ids(policy.findings_for(fallback, rules))
+
+
+def test_rendered_openclaw_policy_is_schema_native_and_keeps_strict_checks():
+    rules = policy.load_profile()["policy"]
+    rendered = policy.openclaw_policy(rules)
+    assert set(rendered) == set(policy.OPENCLAW_POLICY_KEYS)
+    providers = rendered["models"]["providers"]
+    assert "approvedCatalogProviders" not in providers
+    assert providers["allow"] == ["litellm", "minimax", "openai"]
+    assert "litellm" not in providers["deny"]
+    exposure = rendered["gateway"]["exposure"]
+    assert "allowBinds" not in exposure
+    assert exposure["allowNonLoopbackBind"] is False
+    assert rendered["tools"]["exec"]["allowHosts"] == ["gateway", "sandbox"]
+    assert rendered["tools"]["exec"]["requireAsk"] == ["always"]
+    assert rendered["gateway"]["nodes"]["denyCommands"] == ["system.run"]
+    assert rendered["secrets"]["requireManagedProviders"] is True
+    assert rules["models"]["providers"]["approvedCatalogProviders"] == ["litellm"]
+    assert rules["gateway"]["exposure"]["allowBinds"] == ["loopback", "tailnet"]
+    written = rollout.canonical_policy()
+    assert written == json.loads(json.dumps(rendered))
+    assert "approvedCatalogProviders" not in json.dumps(written)
+    assert "allowBinds" not in json.dumps(written)
+    live = copy.deepcopy(intentional())
+    live["tools"]["exec"]["host"] = "gateway"
+    live["gateway"]["bind"] = "tailnet"
+    live["models"]["providers"]["litellm"] = {"baseUrl": "http://localhost:4000/v1"}
+    assert policy.findings_for(live, rules) == []
+    lan = copy.deepcopy(live)
+    lan["gateway"]["bind"] = "lan"
+    assert "policy/gateway-non-loopback-bind" in ids(policy.findings_for(lan, rules))
+    unknown = copy.deepcopy(live)
+    unknown["tools"]["exec"]["host"] = "node"
+    assert "policy/tools-exec-host-unapproved" in ids(policy.findings_for(unknown, rules))
+    routed = copy.deepcopy(live)
+    routed["agents"]["defaults"]["model"]["primary"] = "litellm/gpt-6-astra"
+    assert "policy/models-unapproved-provider" in ids(policy.findings_for(routed, rules))
+    on_miss = copy.deepcopy(live)
+    on_miss["tools"]["exec"]["ask"] = "on-miss"
+    assert "policy/tools-exec-ask-unapproved" in ids(policy.findings_for(on_miss, rules))
+    reasons = {item["checkId"] for item in policy.OPENCLAW_STRICT_FINDINGS}
+    assert "policy/gateway-non-loopback-bind" in reasons
+    assert "policy/tools-exec-ask-unapproved" in reasons
+    assert "policy/gateway-node-command-denied" in reasons
+    assert "policy/secrets-unmanaged-provider" in reasons

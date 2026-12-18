@@ -49,7 +49,7 @@ test('the phase 2 profile enables only bundled owner memory', () => {
   assert.deepEqual(active.allowedChatTypes, ['direct']);
   assert.equal(active.model, 'openai/gpt-6-astra');
   assert.equal(active.modelFallback, undefined);
-  assert.equal(active.modelFallbackPolicy, 'resolved-only');
+  assert.equal(active.modelFallbackPolicy, undefined);
   assert.equal(active.persistTranscripts, false);
   assert.equal(wiki.vaultMode, 'isolated');
   assert.equal(wiki.vault.scope, 'agent');

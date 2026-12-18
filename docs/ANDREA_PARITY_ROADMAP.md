@@ -137,8 +137,10 @@ live gateway, and it does not restart bobserver.
 The profile is `first-officer/memory/phase2-memory.profile.json`. It turns on
 the bundled `active-memory` and `memory-wiki` plugins and no others. Active
 memory is limited to the `andrea` agent and direct chats. Recall uses
-`openai/gpt-6-astra` with `modelFallbackPolicy` set to `resolved-only`. There
-is no `modelFallback`. Mode stays `escalate`, thinking stays off, logging
+`openai/gpt-6-astra`. The current OpenClaw schema pins `config.model` and
+leaves `modelFallback` unset. `modelFallbackPolicy` is deprecated and is
+not written; rollout strips it from a live config so the gateway does not
+log that notice. Mode stays `escalate`, thinking stays off, logging
 stays off, and transcripts are not persisted. The recall tools are
 `memory_search` and `memory_get`.
 
@@ -216,17 +218,27 @@ the bundled `policy` plugin and no others. Plugin config uses the
 2026.11.5 schema: `enabled`, `workspaceRepairs`, and `path`. Repairs stay
 off, so doctor cannot rewrite workspace settings from this profile. The
 policy artifact path is `~/.local/state/openclaw-firstofficer/phase3-policy.jsonc`.
-The preflight does not create that file. The rules embedded in the profile
-are the `policy.jsonc` the plugin already knows how to check. The coding
+The preflight does not create that file. The bundled profile keeps
+catalog-only `litellm` and a loopback/tailnet bind allowlist for this
+repository's own `findings_for()` checks. Rollout writes an OpenClaw-native
+`phase3-policy.jsonc`: custom keys `approvedCatalogProviders` and
+`allowBinds` are omitted because OpenClaw 2026.11.5 rejects them as
+`policy/policy-jsonc-invalid`. The rendered file allows the `gateway` exec
+host and places `litellm` on `models.providers.allow`, because OpenClaw has
+no catalog-only provider field. A `litellm/...` primary or fallback model
+still fails this repository's own check. `allowNonLoopbackBind` stays
+false: OpenClaw classifies `tailnet` as non-loopback and has no bind
+allowlist, so a live tailnet bind can still be an OpenClaw finding, while
+`lan` stays closed here and in the rendered file. The coding
 and minimal tool profiles, allowlist command approvals that are not `full`,
 the Phase 4 browser under a denied private network, a loopback or `tailnet`
 bind, a `gateway` or `sandbox` exec host, a MiniMax catalog provider, and a
-catalog-only `litellm` provider are intentional and are not drift. `lan`,
-`0.0.0.0`, and any other unlisted bind stay drift. A `litellm/...` primary
-or fallback model stays drift. Send, write, paid fallback, elevated exec,
-`full` approvals, secret `exec` sources, remote gateway control, and
-`system.run` stay denied. The plugin reports configuration drift.
-It does not send, approve, or spend.
+catalog-only `litellm` provider are intentional and are not drift for
+`findings_for()`. `lan`, `0.0.0.0`, and any other unlisted bind stay drift.
+Send, write, paid fallback, elevated exec, `full` approvals, secret `exec`
+sources, remote gateway control, and `system.run` stay denied. Exec ask
+`on-miss` and an unmanaged default secrets provider stay findings. The
+plugin reports configuration drift. It does not send, approve, or spend.
 
 Draft, approve, and send stay on the existing `Andrea_NanoBot` bridge in
 `first-officer/text_approvals.py` and `first-officer/text_bridge.py`. The
@@ -494,11 +506,13 @@ The rollout merges Phases 0–5 for OpenClaw 2026.11.5:
 - `active-memory` uses the live agent id. `agents.entries.main` selects
   `main`. A missing agent block is an error.
 - `--apply` creates `openclaw-firstofficer` mode `0700` and seeds
-  `phase3-policy.jsonc`. A file that still matches a known previous Phases
-  0–5 default is copied to a timestamped `phase3-policy.jsonc.bak-<utc>`
-  beside it and then replaced. Any other existing file is left in place
-  unless `--migrate-policy` is set, which takes the same backup and then
-  writes the updated rules. `--dry-run` reports that plan and writes nothing. MiniMax
+  `phase3-policy.jsonc` in the OpenClaw-native render. A file that still
+  matches a known previous Phases 0–5 default, including the PR #102
+  bundled profile dump, is copied to a timestamped
+  `phase3-policy.jsonc.bak-<utc>` beside it and then replaced. Any other
+  existing file is left in place unless `--migrate-policy` is set, which
+  takes the same backup and then writes the updated rules. `--dry-run`
+  reports that plan and writes nothing. MiniMax
   selected with the operator's own key is an allowed provider route. A
   non-empty fallback list and every other paid provider stay closed. A fresh
   `quota-evidence.json` is written only by
@@ -510,8 +524,12 @@ The rollout merges Phases 0–5 for OpenClaw 2026.11.5:
   a model CLI. A wrapper around `openclaw gateway status`
   is a safe probe only when it prints the reading JSON itself. With no safe
   probe and no fresh file, apply continues degraded, invents no `remaining`,
-  and model calls stay closed. A stale or paid file still fails closed. The
-  user timer templates are
+  and model calls stay closed. `scripts/andrea_quota_evidence.sh status`
+  then reports `unconfigured` with reason `no paid quota probe configured`
+  and `remaining` null. That status never launches `codex` and never reads
+  `~/.codex-jeff`. If a local reading or probe is configured and the file
+  is still missing, status stays `missing`. A stale or paid file still
+  fails closed. The user timer templates are
   `first-officer/systemd/andrea-quota-evidence.service` and
   `first-officer/systemd/andrea-quota-evidence.timer`.
 - `--dry-run` with both `--openclaw` and `--verify-install` validates the
@@ -660,7 +678,10 @@ fields are rejected.
 
 The refusal the owner sees is one of these, and no model request follows:
 
-- Missing file or empty reading: the evidence is missing.
+- Missing file or empty reading: the evidence is missing. `quota_evidence.py
+  status` reports `unconfigured` when no paid quota probe is configured, and
+  still reports `missing` when a probe is configured. Continuity keeps model
+  calls closed until a fresh evidence file exists.
 - Bad permissions, a symlink, or invalid JSON: the evidence is unreadable.
 - Wrong version, profile, model, or source: it does not match the approved
   subscription route.

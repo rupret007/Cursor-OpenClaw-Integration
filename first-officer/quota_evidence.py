@@ -11,7 +11,11 @@ never inherits ``CODEX_HOME``; its child uses a private empty directory
 instead, so a wrapper cannot refresh the OpenClaw ``openai:jeff-pro`` token in
 ``~/.codex-jeff``. OpenClaw gateway status is a safe input only when a separate
 wrapper prints this command's JSON and does not call ``codex``. ``status``
-names a missing file, a stale file, and a schema mismatch separately.
+names a missing file, a stale file, and a schema mismatch separately. When
+no evidence file exists and no local reading or probe is configured,
+``status`` reports ``unconfigured``: no paid quota probe is configured,
+``remaining`` stays null, and model calls stay closed. That path never
+launches ``codex`` and never reads ``~/.codex-jeff``.
 """
 
 import argparse
@@ -278,6 +282,57 @@ def status(dest, now=None):
     return "exhausted" if parsed.get("exhausted") is True or parsed.get("remaining", 0) <= 0 else "fresh"
 
 
+def configured_probe():
+    """True when a local reading or probe path is named. Never launches it."""
+    reading = os.environ.get("QUOTA_READING_FILE", "").strip()
+    source = os.environ.get("QUOTA_SOURCE_CMD", "").strip()
+    for value in (reading, source):
+        if not value:
+            continue
+        path = Path(value)
+        name = path.name.lower()
+        if forbidden(path) or "codex-jeff" in value.lower() or name == "codex":
+            raise QuotaError("Refusing a quota source under ~/.codex-jeff")
+    return bool(reading or source)
+
+
+def unconfigured_report():
+    """Local approved-route status when no paid quota probe is configured."""
+    return {
+        "ok": True,
+        "quota": "unconfigured",
+        "reason": "no paid quota probe configured",
+        "profile": PROFILE,
+        "model": MODEL,
+        "remaining": None,
+        "modelCalls": "closed",
+        "paidFallback": False,
+        "fallbacks": [],
+    }
+
+
+def status_report(dest, now=None):
+    """CLI status. Missing evidence without a configured probe is unconfigured."""
+    try:
+        parsed = fresh(dest, now)
+    except QuotaError as error:
+        if error.code == "missing" and not configured_probe():
+            destination(dest)
+            return unconfigured_report()
+        raise
+    quota = "exhausted" if parsed.get("exhausted") is True or parsed.get("remaining", 0) <= 0 else "fresh"
+    return {
+        "ok": True,
+        "quota": quota,
+        "profile": parsed.get("profile"),
+        "model": parsed.get("model"),
+        "remaining": parsed.get("remaining"),
+        "modelCalls": "closed" if quota == "exhausted" else "open",
+        "paidFallback": False,
+        "fallbacks": [],
+    }
+
+
 def load_reading(path):
     """Read one local subscription JSON file. Never launches a model CLI."""
     if path is None:
@@ -332,7 +387,7 @@ def main(argv=None):
             print(json.dumps(load_reading(args.reading)))
             return 0
         if args.command == "status":
-            print(json.dumps({"ok": True, "quota": status(args.dest)}))
+            print(json.dumps(status_report(args.dest)))
             return 0
         write_evidence(args.dest, args.source_cmd)
         print(json.dumps({"ok": True, "quota": status(args.dest)}))

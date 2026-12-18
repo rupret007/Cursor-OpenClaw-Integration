@@ -160,6 +160,9 @@ def test_apply_verify_rollback_and_second_apply(tmp_path):
     assert relay == {"allowConversationAccess": False, "allowPromptInjection": False}
     assert "mcp-events" not in merged["plugins"]["entries"]
     assert merged["plugins"]["entries"]["active-memory"]["config"]["agents"] == ["main"]
+    assert "modelFallbackPolicy" not in merged["plugins"]["entries"]["active-memory"]["config"]
+    assert "modelFallback" not in merged["plugins"]["entries"]["active-memory"]["config"]
+    assert merged["plugins"]["entries"]["active-memory"]["config"]["model"] == "openai/gpt-6-astra"
     assert merged["plugins"]["entries"]["active-memory"]["hooks"] == {
         "allowConversationAccess": True, "allowPromptInjection": True,
     }
@@ -177,6 +180,11 @@ def test_apply_verify_rollback_and_second_apply(tmp_path):
     policy = state / "openclaw-firstofficer" / "phase3-policy.jsonc"
     quota = state / "openclaw-firstofficer" / "quota-evidence.json"
     assert policy.is_file() and quota.is_file()
+    rendered = json.loads(policy.read_text(encoding="utf-8"))
+    assert "approvedCatalogProviders" not in rendered["models"]["providers"]
+    assert "allowBinds" not in rendered["gateway"]["exposure"]
+    assert rendered["tools"]["exec"]["allowHosts"] == ["gateway", "sandbox"]
+    assert "litellm" in rendered["models"]["providers"]["allow"]
     assert stat.S_IMODE(policy.parent.stat().st_mode) == 0o700
     assert json.loads(quota.read_text(encoding="utf-8"))["paidFallback"] is False
     assert (state / "nrestarts").read_text(encoding="utf-8").strip() == "1"
@@ -877,6 +885,73 @@ def test_aligned_policy_migrates_after_a_backup(tmp_path, monkeypatch):
     assert len(backups) == 1
     assert backups[0].read_bytes() == original
     assert json.loads(target.read_text(encoding="utf-8")) == rollout.canonical_policy()
+
+
+def test_pr102_bundled_policy_migrates_after_a_backup(tmp_path, monkeypatch):
+    rollout = _rollout(monkeypatch)
+    state, _config, _bundle = make_state(tmp_path)
+    directory, target = _write_policy(state, rollout.bundled_policy())
+    original = target.read_bytes()
+    dry = run(tmp_path, state, [])
+    assert dry.returncode == 0, dry.stderr + dry.stdout
+    body = payload(dry)
+    assert body["writes"] == 0
+    assert body["policyMigration"]["action"] == "migrate"
+    assert body["policyMigration"]["reason"] == "previous-default"
+    assert target.read_bytes() == original
+    bindir, probe = toolchain(tmp_path)
+    applied = run(tmp_path, state, [
+        "--apply", "--openclaw", str(bindir / "openclaw"),
+        "--verify-install", str(bindir / "verify-install.py"),
+        "--quota-source-cmd", str(probe),
+    ], path_prefix=bindir)
+    assert applied.returncode == 0, applied.stderr + applied.stdout
+    backups = list(directory.glob("phase3-policy.jsonc.bak-*"))
+    assert len(backups) == 1
+    assert backups[0].read_bytes() == original
+    written = json.loads(target.read_text(encoding="utf-8"))
+    assert written == rollout.canonical_policy()
+    assert "approvedCatalogProviders" not in written["models"]["providers"]
+    assert "allowBinds" not in written["gateway"]["exposure"]
+
+
+def test_apply_strips_deprecated_active_memory_fallback_policy(tmp_path):
+    state, config, _bundle = make_state(tmp_path)
+    live = json.loads(config.read_text(encoding="utf-8"))
+    live["plugins"]["entries"]["active-memory"] = {
+        "enabled": True,
+        "hooks": {"allowConversationAccess": True, "allowPromptInjection": True},
+        "config": {
+            "agents": ["main"],
+            "allowedChatTypes": ["direct"],
+            "enabled": True,
+            "logging": False,
+            "maxSummaryChars": 220,
+            "mode": "escalate",
+            "model": "openai/gpt-6-astra",
+            "modelFallbackPolicy": "resolved-only",
+            "persistTranscripts": False,
+            "promptStyle": "balanced",
+            "queryMode": "recent",
+            "thinking": "off",
+            "timeoutMs": 15000,
+            "toolsAllow": ["memory_search", "memory_get"],
+        },
+    }
+    config.write_text(json.dumps(live, indent=2) + "\n", encoding="utf-8")
+    config.chmod(0o600)
+    bindir, probe = toolchain(tmp_path)
+    applied = run(tmp_path, state, [
+        "--apply", "--openclaw", str(bindir / "openclaw"),
+        "--verify-install", str(bindir / "verify-install.py"),
+        "--quota-source-cmd", str(probe),
+    ], path_prefix=bindir)
+    assert applied.returncode == 0, applied.stderr + applied.stdout
+    merged = json.loads(config.read_text(encoding="utf-8"))
+    memory = merged["plugins"]["entries"]["active-memory"]["config"]
+    assert "modelFallbackPolicy" not in memory
+    assert "modelFallback" not in memory
+    assert memory["model"] == "openai/gpt-6-astra"
 
 
 def test_unknown_policy_stays_until_migrate_policy(tmp_path, monkeypatch):

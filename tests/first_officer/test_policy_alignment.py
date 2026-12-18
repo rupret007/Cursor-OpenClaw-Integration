@@ -76,3 +76,32 @@ def test_intentional_phases_have_no_drift_and_guardrails_still_fail():
     exposed = copy.deepcopy(intentional())
     exposed["gateway"]["bind"] = "0.0.0.0"
     assert "policy/gateway-non-loopback-bind" in ids(policy.findings_for(exposed, rules))
+
+
+def test_live_bobserver_posture_passes_and_narrow_exceptions_stay_closed():
+    rules = policy.load_profile()["policy"]
+    live = copy.deepcopy(intentional())
+    live["tools"]["exec"]["host"] = "gateway"
+    live["gateway"]["bind"] = "tailnet"
+    live["models"]["providers"]["litellm"] = {"baseUrl": "http://localhost:4000/v1"}
+    assert policy.findings_for(live, rules) == []
+
+    unknown_host = copy.deepcopy(live)
+    unknown_host["tools"]["exec"]["host"] = "node"
+    assert "policy/tools-exec-host-unapproved" in ids(policy.findings_for(unknown_host, rules))
+
+    lan = copy.deepcopy(live)
+    lan["gateway"]["bind"] = "lan"
+    assert "policy/gateway-non-loopback-bind" in ids(policy.findings_for(lan, rules))
+
+    wildcard = copy.deepcopy(live)
+    wildcard["gateway"]["bind"] = "0.0.0.0"
+    assert "policy/gateway-non-loopback-bind" in ids(policy.findings_for(wildcard, rules))
+
+    primary = copy.deepcopy(live)
+    primary["agents"]["defaults"]["model"]["primary"] = "litellm/gpt-6-astra"
+    assert "policy/models-unapproved-provider" in ids(policy.findings_for(primary, rules))
+
+    fallback = copy.deepcopy(live)
+    fallback["agents"]["defaults"]["model"]["fallbacks"] = ["litellm/gpt-6-astra"]
+    assert "policy/models-unapproved-provider" in ids(policy.findings_for(fallback, rules))

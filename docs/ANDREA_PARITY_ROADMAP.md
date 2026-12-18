@@ -219,11 +219,13 @@ policy artifact path is `~/.local/state/openclaw-firstofficer/phase3-policy.json
 The preflight does not create that file. The rules embedded in the profile
 are the `policy.jsonc` the plugin already knows how to check. The coding
 and minimal tool profiles, allowlist command approvals that are not `full`,
-the Phase 4 browser under a denied private network, a loopback bind, and a
-MiniMax catalog provider are intentional and are not drift. Send, write,
-paid fallback, elevated exec, `full` approvals, secret `exec` sources,
-remote gateway control, and `system.run` stay denied. The plugin reports
-configuration drift.
+the Phase 4 browser under a denied private network, a loopback or `tailnet`
+bind, a `gateway` or `sandbox` exec host, a MiniMax catalog provider, and a
+catalog-only `litellm` provider are intentional and are not drift. `lan`,
+`0.0.0.0`, and any other unlisted bind stay drift. A `litellm/...` primary
+or fallback model stays drift. Send, write, paid fallback, elevated exec,
+`full` approvals, secret `exec` sources, remote gateway control, and
+`system.run` stay denied. The plugin reports configuration drift.
 It does not send, approve, or spend.
 
 Draft, approve, and send stay on the existing `Andrea_NanoBot` bridge in
@@ -492,11 +494,11 @@ The rollout merges Phases 0–5 for OpenClaw 2026.11.5:
 - `active-memory` uses the live agent id. `agents.entries.main` selects
   `main`. A missing agent block is an error.
 - `--apply` creates `openclaw-firstofficer` mode `0700` and seeds
-  `phase3-policy.jsonc`. A file that still matches the previous Phases 0–5
-  rules is copied to a timestamped `phase3-policy.jsonc.bak-<utc>` beside it
-  and then replaced. Any other existing file is left in place unless
-  `--migrate-policy` is set, which takes the same backup and then writes the
-  updated rules. `--dry-run` reports that plan and writes nothing. MiniMax
+  `phase3-policy.jsonc`. A file that still matches a known previous Phases
+  0–5 default is copied to a timestamped `phase3-policy.jsonc.bak-<utc>`
+  beside it and then replaced. Any other existing file is left in place
+  unless `--migrate-policy` is set, which takes the same backup and then
+  writes the updated rules. `--dry-run` reports that plan and writes nothing. MiniMax
   selected with the operator's own key is an allowed provider route. A
   non-empty fallback list and every other paid provider stay closed. A fresh
   `quota-evidence.json` is written only by

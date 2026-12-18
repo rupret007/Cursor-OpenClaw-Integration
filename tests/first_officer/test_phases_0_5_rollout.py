@@ -854,6 +854,31 @@ def test_previous_policy_migrates_after_a_backup_and_dry_run_writes_nothing(tmp_
     assert list(directory.glob("phase3-policy.jsonc.bak-*")) == backups
 
 
+def test_aligned_policy_migrates_after_a_backup(tmp_path, monkeypatch):
+    rollout = _rollout(monkeypatch)
+    state, _config, _bundle = make_state(tmp_path)
+    directory, target = _write_policy(state, rollout.ALIGNED_PHASE3_POLICY)
+    original = target.read_bytes()
+    dry = run(tmp_path, state, [])
+    assert dry.returncode == 0, dry.stderr + dry.stdout
+    body = payload(dry)
+    assert body["writes"] == 0
+    assert body["policyMigration"]["action"] == "migrate"
+    assert body["policyMigration"]["reason"] == "previous-default"
+    assert target.read_bytes() == original
+    bindir, probe = toolchain(tmp_path)
+    applied = run(tmp_path, state, [
+        "--apply", "--openclaw", str(bindir / "openclaw"),
+        "--verify-install", str(bindir / "verify-install.py"),
+        "--quota-source-cmd", str(probe),
+    ], path_prefix=bindir)
+    assert applied.returncode == 0, applied.stderr + applied.stdout
+    backups = list(directory.glob("phase3-policy.jsonc.bak-*"))
+    assert len(backups) == 1
+    assert backups[0].read_bytes() == original
+    assert json.loads(target.read_text(encoding="utf-8")) == rollout.canonical_policy()
+
+
 def test_unknown_policy_stays_until_migrate_policy(tmp_path, monkeypatch):
     rollout = _rollout(monkeypatch)
     state, _config, _bundle = make_state(tmp_path)

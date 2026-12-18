@@ -407,6 +407,8 @@ def test_activate_dry_run_prints_the_root_audit_anchor_commands(tmp_path, capsys
             doc_at = found + len(line)
             assert shlex.split(line) == argv
     assert Path("/var/lib/openclaw-fo").exists() == existed
+    assert "does not need to exist before this dry-run" in printed
+    assert "FO_ACCEPTANCE_ROOT is the private acceptance directory" in printed
     acceptance = os.environ["FO_ACCEPTANCE_ROOT"]
     assert f"--root {shlex.quote(acceptance)} export-anchor" in printed
     assert f"--root {shlex.quote(acceptance)} verify" in printed
@@ -764,6 +766,30 @@ def test_activate_refuses_a_digest_that_is_not_a_reviewed_candidate(tmp_path, di
     assert release.main(["activate", digest, str(tmp_path / "a.tar"), str(tmp_path)], recorder) == 1
     assert "reviewed candidate digest" in capsys.readouterr().err
     assert recorder.calls == []
+
+
+def test_production_seal_is_not_an_acceptance_root(tmp_path, monkeypatch, capsys):
+    """The missing seal directory is created later by sudo and is not FO_ACCEPTANCE_ROOT."""
+    existed = Path("/var/lib/openclaw-fo").exists()
+    called = []
+
+    def runner(entry, _substitutions):
+        called.append(entry["what"])
+        raise AssertionError(entry["what"])
+
+    monkeypatch.setenv("FO_ACCEPTANCE_ROOT", "/var/lib/openclaw-fo")
+    assert release.main(["--dry-run", "activate", CANDIDATE, str(tmp_path / "a.tar"), str(tmp_path)], runner) == 1
+    err = capsys.readouterr().err
+    assert called == []
+    assert "FO_ACCEPTANCE_ROOT" in err
+    assert "may be absent" in err
+    assert "'$FO_ACCEPTANCE_ROOT'" not in err
+    assert Path("/var/lib/openclaw-fo").exists() == existed
+    monkeypatch.setenv("FO_ACCEPTANCE_ROOT", "/var/lib/openclaw-fo/acceptance")
+    assert release.main(["--dry-run", "activate", CANDIDATE, str(tmp_path / "a.tar"), str(tmp_path)], runner) == 1
+    assert called == []
+    assert "may be absent" in capsys.readouterr().err
+    assert Path("/var/lib/openclaw-fo").exists() == existed
 
 
 def test_unset_acceptance_root_fails_closed_before_any_release_step(tmp_path, monkeypatch, capsys):

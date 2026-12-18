@@ -81,10 +81,14 @@ const api = {
 };
 conductor.register(api);
 
+let messageSerial = 0;
 async function dispatch(content, ctx = context) {
   const event = { content, isGroup: false };
+  // Continuity keys one Telegram update by message id. Reusing id "1" makes
+  // the next question a duplicate and returns handled with no text.
+  const turn = { ...ctx, messageId: String(++messageSerial) };
   for (const { handler } of hooks.get('before_dispatch').sort((a, b) => b.priority - a.priority)) {
-    const result = await handler(event, ctx);
+    const result = await handler(event, turn);
     if (result?.handled) return result;
   }
 }

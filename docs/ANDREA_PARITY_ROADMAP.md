@@ -476,20 +476,30 @@ The rollout merges Phases 0–5 for OpenClaw 2026.11.5:
   them; the diff lists them under `deny left available for main`.
 - `active-memory` uses the live agent id. `agents.entries.main` selects
   `main`. A missing agent block is an error.
-- `--apply` creates `openclaw-firstofficer` mode `0700`, seeds
-  `phase3-policy.jsonc`, and requires a fresh `quota-evidence.json`.
-  `scripts/andrea_quota_evidence.sh refresh --source-cmd <probe>` writes that
-  file from a new included-subscription reading. It does not invent
-  `remaining`. The user timer templates are
+- `--apply` creates `openclaw-firstofficer` mode `0700` and seeds
+  `phase3-policy.jsonc`. A fresh `quota-evidence.json` is written only by
+  `scripts/andrea_quota_evidence.sh refresh --source-cmd <probe>` from a new
+  included-subscription reading. The probe must not be the `codex` binary and
+  must not read `~/.codex-jeff` (that directory shares the OpenClaw
+  `openai:jeff-pro` refresh token). A wrapper around `openclaw gateway status`
+  is a safe probe only when it prints the reading JSON itself. With no safe
+  probe and no fresh file, apply continues degraded, invents no `remaining`,
+  and model calls stay closed. A stale or paid file still fails closed. The
+  user timer templates are
   `first-officer/systemd/andrea-quota-evidence.service` and
   `first-officer/systemd/andrea-quota-evidence.timer`.
+- `--dry-run` with both `--openclaw` and `--verify-install` validates the
+  merged candidate in a temp file and does not write the live config.
 - `--apply` runs `openclaw config validate` and `verify-install.py` before
   any restart. `gateway.reload.mode` stays `off`, so the restart is
   `systemctl --user restart openclaw-gateway.service`. A config change or a
   restart-count change during validation aborts with no restart. The pinned
-  bundle must contain `segment1/continuity.mjs`. The installed
-  `452489ce…` pin does not. Replace it with
-  `python3 -B first-officer/release.py build`, then
+  bundle must contain `round6/runtime/segment1/continuity.mjs` (the `stage.py`
+  layout) or `segment1/continuity.mjs`. The installed `452489ce…` pin has
+  neither until `release.py` builds and activates a newer bundle. Export
+  `FO_ACCEPTANCE_ROOT` to a private directory you can write (`mkdir -m 0700`).
+  Do not point it at `/var/lib/openclaw-fo`. That seal directory is created by
+  sudo during activate and does not need to exist yet. Review
   `python3 -B first-officer/release.py --dry-run activate` so the sudo
   publish and pin steps stay visible, then activate. Roll that release back
   with `python3 -B first-officer/release.py rollback <backup>`. This rollout

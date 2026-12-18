@@ -302,6 +302,154 @@ def test_callback_origin_and_stale_quota(tmp_path):
     assert "10 minutes" in checked.stdout
 
 
+def write_config(config, body):
+    config.write_text(json.dumps(body) + "\n", encoding="utf-8")
+    config.chmod(0o600)
+
+
+def test_unused_provider_catalog_is_not_a_paid_route(tmp_path):
+    state, config, _bundle = make_state(tmp_path)
+    body = json.loads(config.read_text(encoding="utf-8"))
+    body["models"]["providers"]["minimax"] = {"baseUrl": "https://api.example.invalid"}
+    body["models"]["providers"]["litellm"] = {"baseUrl": "https://api.example.invalid"}
+    body["auth"]["profiles"]["minimax:global"] = {"provider": "minimax", "mode": "api_key"}
+    write_config(config, body)
+    before = config.read_bytes()
+    completed = run(tmp_path, state, [])
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert config.read_bytes() == before
+    assert "Paid fallback" not in completed.stdout
+    assert "models.providers.minimax" not in completed.stdout
+    assert payload(completed)["paidFallbacks"] is False
+    assert payload(completed)["modelPreserved"] is True
+
+
+def test_active_paid_routing_and_codex_jeff_still_fail(tmp_path):
+    state, config, _bundle = make_state(tmp_path)
+    body = json.loads(config.read_text(encoding="utf-8"))
+    body["plugins"]["entries"]["first-officer-conductor"]["config"] = {"modelFallback": "minimax/m3"}
+    write_config(config, body)
+    fallback = run(tmp_path, state, [])
+    assert fallback.returncode == 2
+    assert "modelFallback" in fallback.stdout
+    body = json.loads(config.read_text(encoding="utf-8"))
+    body["plugins"]["entries"]["first-officer-conductor"].pop("config")
+    body["agents"]["defaults"]["model"]["primary"] = "litellm/fixture"
+    write_config(config, body)
+    routed = run(tmp_path, state, [])
+    assert routed.returncode == 2
+    assert "gpt-6-astra" in routed.stdout or "Paid fallback" in routed.stdout
+    body["agents"]["defaults"]["model"]["primary"] = "openai/gpt-6-astra"
+    body["gateway"]["bind"] = "see ~/.codex-jeff"
+    write_config(config, body)
+    named = run(tmp_path, state, [])
+    assert named.returncode == 2
+    assert "codex-jeff" in named.stdout
+
+
+def test_dry_run_validates_a_temp_candidate(tmp_path):
+    state, config, _bundle = make_state(tmp_path)
+    bindir, _probe = toolchain(tmp_path)
+    before = config.read_bytes()
+    seen = tmp_path / "seen-config"
+    write_exe(bindir / "openclaw", """#!/usr/bin/env python3
+import json, os
+from pathlib import Path
+target = Path(os.environ["OPENCLAW_CONFIG_PATH"])
+live = Path(os.environ["OPENCLAW_LIVE_CONFIG"])
+if target.resolve() == live.resolve():
+    raise SystemExit("validated the live file")
+Path(os.environ["SEEN_CONFIG"]).write_text(str(target), encoding="utf-8")
+json.load(target.open(encoding="utf-8"))
+print('{"valid": true}')
+""")
+    completed = run(tmp_path, state, [
+        "--dry-run", "--openclaw", str(bindir / "openclaw"),
+        "--verify-install", str(bindir / "verify-install.py"),
+    ], extra={"SEEN_CONFIG": str(seen)})
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert config.read_bytes() == before
+    assert not (state / "backups").exists()
+    assert not (state / "nrestarts").exists()
+    recorded = Path(seen.read_text(encoding="utf-8"))
+    assert recorded.name == "openclaw.json"
+    assert not recorded.exists()
+    assert "andrea-phases-validate-" in str(recorded)
+    body = payload(completed)
+    assert body["writes"] == 0 and body["schema"] == "validated" and body["bundle"] == "present"
+    assert "config validate: temp candidate" in completed.stdout
+    partial = run(tmp_path, state, ["--dry-run", "--openclaw", str(bindir / "openclaw")])
+    assert partial.returncode == 2
+    assert "both --openclaw and --verify-install" in partial.stdout
+    assert config.read_bytes() == before
+
+
+def test_staged_continuity_path_satisfies_phase0(tmp_path):
+    state, config, bundle = make_state(tmp_path)
+    bindir, probe = toolchain(tmp_path)
+    legacy = bundle / "segment1" / "continuity.mjs"
+    legacy.unlink()
+    staged = bundle / "round6" / "runtime" / "segment1"
+    staged.mkdir(parents=True)
+    (staged / "continuity.mjs").write_text("export {}\n", encoding="utf-8")
+    reported = run(tmp_path, state, [])
+    assert reported.returncode == 0, reported.stdout
+    assert payload(reported)["bundle"] == "present"
+    applied = run(tmp_path, state, [
+        "--apply", "--openclaw", str(bindir / "openclaw"),
+        "--verify-install", str(bindir / "verify-install.py"),
+        "--quota-source-cmd", str(probe),
+    ], path_prefix=bindir)
+    assert applied.returncode == 0, applied.stdout + applied.stderr
+    assert payload(applied)["bundle"] == "present"
+    (staged / "continuity.mjs").unlink()
+    linked = staged / "continuity.mjs"
+    outside = tmp_path / "outside.mjs"
+    outside.write_text("export {}\n", encoding="utf-8")
+    linked.symlink_to(outside)
+    saved = config.read_bytes()
+    refused = run(tmp_path, state, [
+        "--apply", "--openclaw", str(bindir / "openclaw"),
+        "--verify-install", str(bindir / "verify-install.py"),
+    ], path_prefix=bindir)
+    assert refused.returncode == 2
+    assert "symlink" in refused.stdout
+    assert config.read_bytes() == saved
+
+
+def test_apply_without_a_safe_quota_probe_is_degraded(tmp_path):
+    state, config, _bundle = make_state(tmp_path)
+    bindir, _probe = toolchain(tmp_path)
+    applied = run(tmp_path, state, [
+        "--apply", "--openclaw", str(bindir / "openclaw"),
+        "--verify-install", str(bindir / "verify-install.py"),
+    ], path_prefix=bindir)
+    assert applied.returncode == 0, applied.stdout + applied.stderr
+    body = payload(applied)
+    assert body["quota"] == "degraded"
+    assert "remaining" not in applied.stdout
+    quota = state / "openclaw-firstofficer" / "quota-evidence.json"
+    assert not quota.exists()
+    assert (state / "openclaw-firstofficer" / "phase3-policy.jsonc").is_file()
+    checked = run(tmp_path, state, ["--verify"], path_prefix=bindir)
+    assert checked.returncode == 0, checked.stdout + checked.stderr
+    assert payload(checked)["quota"] == "degraded"
+    hidden = tmp_path / ".codex-jeff"
+    hidden.mkdir()
+    planted = hidden / "probe.py"
+    write_exe(planted, "#!/usr/bin/env python3\nraise SystemExit('ran')\n")
+    saved = config.read_bytes()
+    refused = run(tmp_path, state, [
+        "--apply", "--openclaw", str(bindir / "openclaw"),
+        "--verify-install", str(bindir / "verify-install.py"),
+        "--quota-source-cmd", str(planted),
+    ], path_prefix=bindir)
+    assert refused.returncode == 2
+    assert "codex-jeff" in refused.stdout
+    assert config.read_bytes() == saved
+    assert not quota.exists()
+
+
 def test_missing_agent_is_an_error(tmp_path):
     state, config, _bundle = make_state(tmp_path)
     body = json.loads(config.read_text(encoding="utf-8"))

@@ -2,14 +2,16 @@
 """Roll Phases 0–5 onto an OpenClaw 2026.11.5 config.
 
 The default is a dry run: phase preflights, a merged copy of openclaw.json,
-and a redacted diff. ``--apply`` validates that copy with ``openclaw config
-validate`` and ``verify-install.py`` before it restarts anything. A failed
-verification restores the snapshot.
+and a redacted diff. Pass ``--openclaw`` and ``--verify-install`` together to
+validate that copy in a temp file before ``--apply``. ``--apply`` uses the
+same validators before it restarts anything. A failed verification restores
+the snapshot.
 
 Changing the live ``~/.openclaw`` directory requires ``--allow-live``. This
 command does not run sudo, does not invent quota, and does not read or write
-``~/.codex-jeff``. ``tools.deny`` is a sorted unique union. ``read`` and
-``exec`` are not added when the live main agent does not already deny them.
+``~/.codex-jeff``. Without a safe subscription probe, apply continues degraded
+and model calls stay closed. ``tools.deny`` is a sorted unique union. ``read``
+and ``exec`` are not added when the live main agent does not already deny them.
 """
 
 import argparse
@@ -58,6 +60,12 @@ PAID_PROVIDERS = frozenset({
     "copilot", "deepseek", "elevenlabs", "grok", "microsoft", "minimax", "mlx",
     "openrouter", "xai",
 })
+# Active route targets. Unused catalog entries may still name these providers.
+DISALLOWED_ROUTE_PROVIDERS = PAID_PROVIDERS | frozenset({"litellm"})
+CONTINUITY_BUNDLE_PATHS = (
+    Path("round6") / "runtime" / "segment1" / "continuity.mjs",
+    Path("segment1") / "continuity.mjs",
+)
 SECRET_KEY = re.compile(r"(token|secret|password|apikey|credential|authorization)", re.I)
 AGENT_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
 PINNED = re.compile(r"first-officer-([0-9a-f]{64})")
@@ -522,25 +530,47 @@ def text_mentions_codex(value):
     return False
 
 
+def in_provider_catalog(path):
+    """True for stored provider definitions that are not selected as a route."""
+    return (path == "models.providers" or path.startswith("models.providers.")
+            or path == "auth.profiles" or path.startswith("auth.profiles."))
+
+
+def route_provider(value):
+    if not isinstance(value, str):
+        return ""
+    token = value.split("@", 1)[0].strip().lower()
+    if "/" in token:
+        token = token.split("/", 1)[0]
+    return token
+
+
 def paid_paths(value, path=""):
+    """Active primary/fallback routes and any codex-jeff reference.
+
+    Pre-existing ``models.providers`` and ``auth.profiles`` entries are catalog
+    data. They are not a route unless a primary, fallback, or provider field
+    outside that catalog selects one.
+    """
     found = []
+    catalog = in_provider_catalog(path)
     if isinstance(value, dict):
-        if path == "models.providers":
-            for name in value:
-                if str(name).lower() not in {"openai"}:
-                    found.append(path + "." + str(name))
         if path == "talk.providers" and set(value) != {"system"}:
             found.append(path)
         for key, item in value.items():
             child = path + "." + key if path else key
             lowered = key.lower().replace("_", "")
-            if lowered == "modelfallback" and item not in (None, "", [], {}):
+            if catalog:
+                found.extend(paid_paths(item, child))
+            elif lowered == "modelfallback" and item not in (None, "", [], {}):
                 found.append(child)
             elif lowered == "paidfallback" and item is True:
                 found.append(child)
             elif key == "fallbacks" and isinstance(item, list) and item:
                 found.append(child)
-            elif key == "provider" and isinstance(item, str) and item.lower() in PAID_PROVIDERS:
+            elif key == "primary" and route_provider(item) in DISALLOWED_ROUTE_PROVIDERS:
+                found.append(child)
+            elif key == "provider" and isinstance(item, str) and item.lower() in DISALLOWED_ROUTE_PROVIDERS:
                 found.append(child)
             else:
                 found.extend(paid_paths(item, child))
@@ -754,14 +784,32 @@ def bundle_roots(config):
 def release_hint():
     from stage import PRO_SUMMARY_RECEIPTS
     return (
-        "Build a bundle that contains segment1/continuity.mjs, then review "
+        "Build a bundle that contains round6/runtime/segment1/continuity.mjs "
+        "(stage.py layout) or segment1/continuity.mjs, then review "
         "python3 -B first-officer/release.py --dry-run build and "
         "python3 -B first-officer/release.py --dry-run activate. "
+        "Export FO_ACCEPTANCE_ROOT to a private directory you can write. "
+        "/var/lib/openclaw-fo is the seal directory sudo creates during activate "
+        "and does not need to exist yet. "
         "The sudo steps that publish /opt/openclaw-fo and the pin live only in activate; "
         "this rollout does not run sudo. The live pin to replace is "
         + PRO_SUMMARY_RECEIPTS + ". "
         "Roll back that release with python3 -B first-officer/release.py rollback <backup>."
     )
+
+
+def bundle_has_continuity(root):
+    """True when the staged or legacy continuity file is a real file."""
+    found = False
+    for relative in CONTINUITY_BUNDLE_PATHS:
+        candidate = root / relative
+        if not candidate.exists() and not candidate.is_symlink():
+            continue
+        if candidate.is_symlink():
+            raise RolloutError("Refusing a symlink bundle path")
+        if candidate.is_file():
+            found = True
+    return found
 
 
 def assert_phase0_bundle(config, writing_live):
@@ -770,10 +818,28 @@ def assert_phase0_bundle(config, writing_live):
         if writing_live:
             raise RolloutError("Pinned First Officer bundle was not found. " + release_hint())
         return "unpinned"
-    missing = [root for root in roots if not (root / "segment1" / "continuity.mjs").is_file()]
+    missing = [root for root in roots if not bundle_has_continuity(root)]
     if missing:
-        raise RolloutError("Pinned bundle lacks segment1/continuity.mjs. " + release_hint())
+        raise RolloutError(
+            "Pinned bundle lacks round6/runtime/segment1/continuity.mjs. " + release_hint()
+        )
     return "present"
+
+
+def phase0_bundle_state(config):
+    """Report the bundle without failing a config-only dry run."""
+    try:
+        roots = bundle_roots(config)
+    except RolloutError:
+        return "unusable"
+    if not roots:
+        return "unpinned"
+    try:
+        if all(bundle_has_continuity(root) for root in roots):
+            return "present"
+    except RolloutError:
+        return "unusable"
+    return "missing"
 
 
 def pinned_digest(config):
@@ -870,6 +936,12 @@ def seed_policy(directory):
 
 
 def seed_quota(directory, source_cmd):
+    """Write a real reading, keep a fresh file, or continue degraded.
+
+    A missing probe is not a paid route and does not invent ``remaining``.
+    A present file that is stale or unsafe still fails closed. The probe must
+    not be ``codex`` and must not reference ``~/.codex-jeff``.
+    """
     target = directory / "quota-evidence.json"
     if source_cmd:
         try:
@@ -877,14 +949,17 @@ def seed_quota(directory, source_cmd):
         except quota_evidence.QuotaError as error:
             raise RolloutError(str(error)) from error
         return "written"
-    try:
-        quota_evidence.fresh(target)
-    except quota_evidence.QuotaError as error:
-        raise RolloutError(
-            "Quota evidence is missing or older than 10 minutes. "
-            "Pass --quota-source-cmd with a subscription reading."
-        ) from error
-    return "present"
+    if target.exists() or target.is_symlink():
+        try:
+            quota_evidence.fresh(target)
+        except quota_evidence.QuotaError as error:
+            raise RolloutError(
+                "Quota evidence is older than 10 minutes or is not the approved route. "
+                "Pass --quota-source-cmd with a subscription reading that does not call "
+                "codex against ~/.codex-jeff."
+            ) from error
+        return "present"
+    return "degraded"
 
 
 def state_config(state):
@@ -961,6 +1036,8 @@ def live_ready(config):
 
 def quota_report(directory):
     target = directory / "quota-evidence.json"
+    if not target.exists() and not target.is_symlink():
+        return "degraded"
     try:
         return quota_evidence.status(target)
     except quota_evidence.QuotaError as error:
@@ -1031,6 +1108,10 @@ def render(payload):
         lines.extend("  " + item for item in payload["changedPaths"][:80])
     if payload.get("quota"):
         lines.append("quota: " + str(payload["quota"]))
+    if payload.get("bundle"):
+        lines.append("phase 0 bundle: " + str(payload["bundle"]))
+    if payload.get("schema") == "validated":
+        lines.append("config validate: temp candidate")
     if payload.get("backup"):
         lines.append("backup: " + payload["backup"])
     if payload.get("error"):
@@ -1146,11 +1227,26 @@ def resolve_backup(state, requested):
     return current
 
 
-def dry_run(state, allow_live, callback_origin):
-    preflights, _original, _candidate, diff, _path = prepare(state, allow_live, callback_origin)
+def dry_run(state, allow_live, callback_origin, openclaw="", verify_install=""):
+    preflights, original, candidate, diff, path = prepare(state, allow_live, callback_origin)
+    if bool(openclaw) != bool(verify_install):
+        raise RolloutError("Dry-run validation needs both --openclaw and --verify-install")
+    parsed = json.loads(candidate.decode("utf-8"))
+    bundle = phase0_bundle_state(parsed)
+    schema = "structural"
+    if openclaw and verify_install:
+        release = pinned_digest(parsed)
+        if not release:
+            raise RolloutError("Dry-run validation needs a pinned first-officer bundle digest")
+        try:
+            validate_candidate(candidate, path, openclaw, verify_install, release)
+        finally:
+            if read_private(path, MAX_CONFIG, "OpenClaw config") != original:
+                raise RolloutError("Dry-run wrote the live OpenClaw config")
+        schema = "validated"
     payload = summary(
         "dry-run", ok=True, preflights=preflights, merge=diff, writes=0,
-        extra={"tts": tts_report(), "schema": "structural"},
+        extra={"tts": tts_report(), "schema": schema, "bundle": bundle},
     )
     emit(payload)
     return 0
@@ -1172,8 +1268,8 @@ def apply_rollout(state, allow_live, callback_origin, openclaw, verify_install, 
                 raise RolloutError("OpenClaw config drifted or the restart count changed before apply")
         speech = require_tts()
         directory = ensure_private_dir(phase_state_dir(state))
+        seed_quota(directory, quota_cmd)
         policy = seed_policy(directory)
-        quota = seed_quota(directory, quota_cmd)
         if candidate == original:
             verified = verify_applied(state, allow_live, health_cmd, diff["agentId"])
             emit(summary("apply", ok=True, preflights=preflights, merge=diff, writes=0,
@@ -1274,7 +1370,7 @@ def main(argv=None):
             return verify_only(state, args.allow_live, health)
         if args.rollback:
             return rollback(state, args.rollback, args.allow_live, health, restart)
-        return dry_run(state, args.allow_live, args.callback_origin)
+        return dry_run(state, args.allow_live, args.callback_origin, openclaw, verifier)
     except RolloutError as error:
         emit(summary("dry-run", ok=False, writes=0, extra={"error": str(error)}))
         return 2

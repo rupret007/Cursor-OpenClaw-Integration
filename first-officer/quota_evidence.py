@@ -4,7 +4,11 @@
 The continuity gate treats a reading as expired after 10 minutes. This command
 turns one fresh subscription reading into ``quota-evidence.json``. A refresh
 without a new reading is refused, paid fallbacks are refused, and paths under
-``~/.codex-jeff`` are refused.
+``~/.codex-jeff`` are refused. The ``codex`` binary is refused. A probe never
+inherits ``CODEX_HOME``; its child uses a private empty directory instead, so
+a wrapper cannot refresh the OpenClaw ``openai:jeff-pro`` token in
+``~/.codex-jeff``. OpenClaw gateway status is a safe input only when a separate
+wrapper prints this command's JSON and does not call ``codex``.
 """
 
 import argparse
@@ -14,6 +18,7 @@ from pathlib import Path
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 
 
@@ -111,23 +116,60 @@ def read_json(path, kind):
     return parsed
 
 
+def source_mentions_codex_jeff(tool):
+    try:
+        with tool.open("rb") as handle:
+            data = handle.read(65536)
+            if b"\0" in data:
+                return False
+            rest = handle.read(1024 * 1024 + 1)
+    except OSError as error:
+        raise QuotaError("Quota source command is unusable") from error
+    if len(rest) > 1024 * 1024:
+        raise QuotaError("Quota source command is unusable")
+    return b"codex-jeff" in (data + rest).lower()
+
+
 def source_command(command):
     if command is None:
         command = os.environ.get("QUOTA_SOURCE_CMD", "").strip()
     if not command:
         raise QuotaError("Refusing to refresh quota evidence without a new subscription reading")
     tool = Path(command)
-    if not tool.is_absolute() or tool.is_symlink() or not os.access(tool, os.X_OK) or forbidden(tool):
+    if not tool.is_absolute() or tool.is_symlink():
         raise QuotaError("Quota source command is unusable")
+    if forbidden(tool) or forbidden(tool.resolve(strict=False)):
+        raise QuotaError("Refusing a quota source under ~/.codex-jeff")
+    if tool.name == "codex":
+        raise QuotaError("Refusing to run codex for a quota reading")
+    if not os.access(tool, os.X_OK) or not tool.is_file():
+        raise QuotaError("Quota source command is unusable")
+    if source_mentions_codex_jeff(tool):
+        raise QuotaError("Refusing a quota source that references ~/.codex-jeff")
     return tool
+
+
+def probe_environment(sandbox):
+    """Environment for one probe. Never the shared ~/.codex-jeff profile."""
+    env = os.environ.copy()
+    env.pop("CODEX_HOME", None)
+    if forbidden(sandbox):
+        raise QuotaError("Quota source command is unusable")
+    env["CODEX_HOME"] = str(sandbox)
+    return env
 
 
 def run_source(command):
     tool = source_command(command)
     try:
-        result = subprocess.run(
-            [str(tool)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=30, check=False,
-        )
+        with tempfile.TemporaryDirectory(prefix="quota-codex-home-") as sandbox:
+            os.chmod(sandbox, 0o700)
+            result = subprocess.run(
+                [str(tool)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=30, check=False,
+                env=probe_environment(Path(sandbox)),
+            )
+    except QuotaError:
+        raise
     except (OSError, subprocess.TimeoutExpired) as error:
         raise QuotaError("Subscription reading was rejected") from error
     if result.returncode != 0 or len(result.stdout) > MAX_BYTES:

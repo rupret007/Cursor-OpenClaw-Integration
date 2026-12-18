@@ -4,6 +4,8 @@ Documentation=file://../../docs/ANDREA_PARITY_ROADMAP.md
 
 [Service]
 Type=oneshot
+# QUOTA_SOURCE_CMD must print one subscription reading. Do not set CODEX_HOME
+# to ~/.codex-jeff and do not point the command at the codex binary.
 EnvironmentFile=-%h/.config/openclaw-firstofficer/quota.env
 ExecStart=/usr/bin/python3 -I -B %h/.local/lib/andrea/quota_evidence.py refresh
 NoNewPrivileges=yes

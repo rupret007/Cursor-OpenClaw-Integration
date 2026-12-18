@@ -889,6 +889,47 @@ def test_standalone_service_pins_the_same_guard_on_both_hosts(tmp_path, monkeypa
         standalone.prepare("nucbox", *standby_args, standby_profile=profile)
 
 
+def test_authorize_root_pin_tries_noninteractive_sudo_before_sudo_v(monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "first-officer"))
+    installer = importlib.import_module("install")
+    calls = []
+
+    def accepted(argv, **kwargs):
+        calls.append(tuple(argv))
+        assert argv == ["sudo", "-n", "true"]
+        assert kwargs.get("check") is True and kwargs.get("timeout") == 20
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(installer.subprocess, "run", accepted)
+    installer.authorize_root_pin()
+    assert calls == [("sudo", "-n", "true")]
+
+    calls.clear()
+
+    def fallback(argv, **kwargs):
+        calls.append(tuple(argv))
+        if argv == ["sudo", "-n", "true"]:
+            raise subprocess.CalledProcessError(1, argv)
+        assert argv == ["sudo", "-v"]
+        assert kwargs.get("check") is True and kwargs.get("timeout") == 120
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(installer.subprocess, "run", fallback)
+    installer.authorize_root_pin()
+    assert calls == [("sudo", "-n", "true"), ("sudo", "-v")]
+
+    calls.clear()
+
+    def denied(argv, **_kwargs):
+        calls.append(tuple(argv))
+        raise subprocess.CalledProcessError(1, argv)
+
+    monkeypatch.setattr(installer.subprocess, "run", denied)
+    with pytest.raises(ValueError, match="Sudo authorization for the root-owned verifier pin failed"):
+        installer.authorize_root_pin()
+    assert calls == [("sudo", "-n", "true"), ("sudo", "-v")]
+
+
 def test_health_requires_ready_core_channels_and_event_loop(controller):
     installer = controller[0]
     ready = {"ready": True, "coreReady": True, "failing": []}

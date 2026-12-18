@@ -1,9 +1,12 @@
+import importlib
 import json
 import os
 from pathlib import Path
 import stat
 import subprocess
 import sys
+
+import pytest
 
 
 REPO = Path(__file__).resolve().parents[2]
@@ -563,6 +566,116 @@ raise SystemExit(0 if len(sys.argv) >= 4 else 1)
     assert validated != Path(planted["OPENCLAW_CONFIG_PATH"])
     recorded = json.loads(seen_verifier.read_text(encoding="utf-8"))
     assert recorded == {name: None for name in blocked}
+
+
+def _rollout(monkeypatch):
+    monkeypatch.syspath_prepend(str(REPO / "first-officer"))
+    return importlib.import_module("phases_0_5_rollout")
+
+
+def _live_root(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    state = home / ".openclaw"
+    state.mkdir(mode=0o700)
+    return state
+
+
+def _show(invocation, pid, active, restarts):
+    return (
+        "InvocationID=" + invocation + "\n"
+        "MainPID=" + str(pid) + "\n"
+        "ActiveState=" + active + "\n"
+        "NRestarts=" + str(restarts) + "\n"
+    )
+
+
+def _mock_show(monkeypatch, rollout, pages):
+    pending = list(pages)
+
+    def run(argv, **kwargs):
+        assert argv == [
+            "systemctl", "--user", "show", rollout.SERVICE,
+            "-p", "InvocationID", "-p", "MainPID", "-p", "ActiveState", "-p", "NRestarts",
+        ]
+        assert kwargs.get("text") is True and kwargs.get("timeout") == 20 and kwargs.get("check") is False
+        assert pending, "unexpected systemctl show"
+        return subprocess.CompletedProcess(argv, 0, stdout=pending.pop(0), stderr="")
+
+    monkeypatch.setattr(rollout.subprocess, "run", run)
+    return pending
+
+
+def test_live_systemd_restart_accepts_invocation_and_pid_change_with_nrestarts_zero(tmp_path, monkeypatch):
+    rollout = _rollout(monkeypatch)
+    state = _live_root(tmp_path, monkeypatch)
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    before_id = "a" * 32
+    after_id = "b" * 32
+    try:
+        pending = _mock_show(monkeypatch, rollout, [
+            _show(before_id, os.getpid(), "active", 0),
+            _show(after_id, child.pid, "active", 0),
+        ])
+        before = rollout.restart_count(state, True)
+        after = rollout.restart_count(state, True)
+        assert before == (before_id, os.getpid(), "active", 0)
+        assert after == (after_id, child.pid, "active", 0)
+        assert not pending
+        rollout.require_restart(before, after)
+        # An explicit start resets NRestarts, so a drop is still failure-free.
+        flushed = (before_id, os.getpid(), "active", 2)
+        rollout.require_restart(flushed, (after_id, child.pid, "active", 0))
+    finally:
+        if child.poll() is None:
+            child.kill()
+        child.wait(timeout=5)
+
+
+def test_live_systemd_restart_rejects_an_unchanged_invocation(tmp_path, monkeypatch):
+    rollout = _rollout(monkeypatch)
+    state = _live_root(tmp_path, monkeypatch)
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    same = "c" * 32
+    try:
+        _mock_show(monkeypatch, rollout, [
+            _show(same, os.getpid(), "active", 0),
+            _show(same, child.pid, "active", 0),
+        ])
+        before = rollout.restart_count(state, True)
+        after = rollout.restart_count(state, True)
+        with pytest.raises(rollout.RolloutError, match="restart was not confirmed"):
+            rollout.require_restart(before, after)
+        changed = ("d" * 32, child.pid, "active", 0)
+        with pytest.raises(rollout.RolloutError, match="restart was not confirmed"):
+            rollout.require_restart(before, (same, child.pid, "inactive", 0))
+        with pytest.raises(rollout.RolloutError, match="restart was not confirmed"):
+            rollout.require_restart(before, ("d" * 32, os.getpid(), "active", 0))
+        with pytest.raises(rollout.RolloutError, match="restart was not confirmed"):
+            rollout.require_restart(before, ("d" * 32, child.pid, "active", 1))
+        with pytest.raises(rollout.RolloutError, match="restart was not confirmed"):
+            rollout.require_restart(before, ("", child.pid, "active", 0))
+        with pytest.raises(rollout.RolloutError, match="restart was not confirmed"):
+            rollout.require_restart(before, ("0" * 32, child.pid, "active", 0))
+        rollout.require_restart(before, changed)
+    finally:
+        if child.poll() is None:
+            child.kill()
+        child.wait(timeout=5)
+
+
+def test_offline_nrestarts_file_still_must_advance_by_one(tmp_path, monkeypatch):
+    rollout = _rollout(monkeypatch)
+    state = tmp_path / "openclaw"
+    state.mkdir(mode=0o700)
+    assert rollout.restart_count(state, True) == 0
+    rollout.require_restart(0, 1)
+    with pytest.raises(rollout.RolloutError, match="did not advance by one"):
+        rollout.require_restart(1, 1)
+    (state / "nrestarts").write_text("3\n", encoding="utf-8")
+    (state / "nrestarts").chmod(0o600)
+    assert rollout.restart_count(state, False) == 3
 
 
 def test_missing_agent_is_an_error(tmp_path):

@@ -372,6 +372,16 @@ def replace_file(path, payload, mode=0o600, gid=None):
 
 
 def authorize_root_pin():
+    # sudo-rs on Ubuntu 26.04 prompts on `sudo -v` even when NOPASSWD is set.
+    # A non-interactive command honors NOPASSWD; cache credentials only if it fails.
+    try:
+        subprocess.run(
+            ["sudo", "-n", "true"], check=True, timeout=20,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        return
+    except (OSError, subprocess.SubprocessError):
+        pass
     try:
         subprocess.run(["sudo", "-v"], check=True, timeout=120)
     except (OSError, subprocess.SubprocessError):

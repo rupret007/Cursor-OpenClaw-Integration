@@ -860,19 +860,55 @@ def pinned_digest(config):
     return None
 
 
+def systemctl_show(properties):
+    try:
+        result = subprocess.run(
+            ["systemctl", "--user", "show", SERVICE, *[arg for name in properties for arg in ("-p", name)]],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=20, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise RolloutError("OpenClaw restart count is unavailable") from error
+    if result.returncode != 0:
+        raise RolloutError("OpenClaw restart count is unavailable")
+    fields = {}
+    for line in result.stdout.splitlines():
+        key, separator, value = line.partition("=")
+        if separator:
+            fields[key] = value.strip()
+    return fields
+
+
+def main_pid_running(pid):
+    """True when systemd's MainPID is a live process. Zero means it has exited."""
+    if type(pid) is not int or pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return True
+
+
 def restart_count(state, allow_live):
+    """Return the harness counter, or a live (InvocationID, MainPID, ActiveState, NRestarts).
+
+    ``NRestarts`` counts automatic ``Restart=`` jobs only. An explicit
+    ``systemctl restart`` does not increment it (an explicit start resets it),
+    while ``InvocationID`` and ``MainPID`` change and ``ActiveState`` stays
+    ``active``. Offline runs keep the ``nrestarts`` file, which does advance by one.
+    """
     if allow_live and is_live_root(state):
-        try:
-            result = subprocess.run(
-                ["systemctl", "--user", "show", SERVICE, "-p", "NRestarts", "--value"],
-                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=20, check=False,
-            )
-        except (OSError, subprocess.TimeoutExpired) as error:
-            raise RolloutError("OpenClaw restart count is unavailable") from error
-        text = result.stdout.strip()
-        if result.returncode != 0 or not text.isdigit():
+        fields = systemctl_show(("InvocationID", "MainPID", "ActiveState", "NRestarts"))
+        pid_text = fields.get("MainPID", "")
+        restarts_text = fields.get("NRestarts", "")
+        if ("InvocationID" not in fields or "ActiveState" not in fields
+                or not pid_text.isdigit() or not restarts_text.isdigit()):
             raise RolloutError("OpenClaw restart count is unavailable")
-        return int(text)
+        return (fields["InvocationID"], int(pid_text), fields["ActiveState"], int(restarts_text))
     path = state / "nrestarts"
     if not path.exists():
         return 0
@@ -880,6 +916,33 @@ def restart_count(state, allow_live):
     if not text.isdigit():
         raise RolloutError("OpenClaw restart count is unavailable")
     return int(text)
+
+
+def restart_confirmed(before, after):
+    """True when a restart is proven.
+
+    The harness counter must advance by one. A live unit is confirmed when it
+    is active, ``InvocationID`` changed to a non-empty id, ``MainPID`` changed
+    to a running process, and ``NRestarts`` did not increase.
+    """
+    if type(before) is int:
+        return type(after) is int and after == before + 1
+    if not (isinstance(before, tuple) and isinstance(after, tuple) and len(before) == 4 and len(after) == 4):
+        return False
+    before_id, before_pid, _before_active, before_restarts = before
+    after_id, after_pid, after_active, after_restarts = after
+    invocation_ok = isinstance(after_id, str) and after_id != "" and set(after_id) != {"0"} and after_id != before_id
+    return (after_active == "active" and invocation_ok and after_pid != before_pid
+            and main_pid_running(after_pid) and type(before_restarts) is int and type(after_restarts) is int
+            and after_restarts <= before_restarts)
+
+
+def require_restart(before, after):
+    if restart_confirmed(before, after):
+        return
+    if type(before) is int:
+        raise RolloutError("OpenClaw restart count did not advance by one")
+    raise RolloutError("OpenClaw gateway restart was not confirmed")
 
 
 def tool_path(binary, kind):
@@ -1324,8 +1387,7 @@ def apply_rollout(state, allow_live, callback_origin, openclaw, verify_install, 
         atomic_write(path, candidate, 0o600)
         try:
             how = restart_gateway(state, allow_live, restart_cmd)
-            if restart_count(state, allow_live) != before + 1:
-                raise RolloutError("OpenClaw restart count did not advance by one")
+            require_restart(before, restart_count(state, allow_live))
             verified = verify_applied(state, allow_live, health_cmd, diff["agentId"])
             if read_private(path, MAX_CONFIG, "OpenClaw config") != candidate:
                 raise RolloutError("OpenClaw config changed during verification")

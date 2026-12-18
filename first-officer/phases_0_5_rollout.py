@@ -46,6 +46,10 @@ import voice_phase5  # noqa: E402
 
 CONTINUITY = ROOT / "segment1" / "continuity.mjs"
 SERVICE = "openclaw-gateway.service"
+# systemctl restart returns while the Node process is still binding :18789.
+READY_WAIT_SECONDS = 120
+READY_POLL_SECONDS = 2
+READY_TIMEOUT_ENV = "ANDREA_ROLLOUT_READY_TIMEOUT"
 MAX_CONFIG = 512 * 1024
 PHASE_MODULES = (mcp_phase1, memory_phase2, policy_phase3, browser_phase4, voice_phase5)
 PHASE_PLUGINS = (
@@ -1126,19 +1130,70 @@ def health_payload(command):
     return payload
 
 
-def live_ready(config):
+# is-active text while the unit is up or still spawning. A notify unit stays
+# "activating" until the process signals ready; a simple unit is "active"
+# before /readyz answers.
+READY_UNIT_STATES = frozenset({"active", "activating"})
+DEAD_UNIT_STATES = frozenset({"failed", "inactive"})
+
+
+def ready_budget(timeout):
+    """Seconds to poll /readyz. An explicit timeout wins over the env override."""
+    if timeout is None:
+        raw = os.environ.get(READY_TIMEOUT_ENV, "").strip()
+        if not raw:
+            timeout = READY_WAIT_SECONDS
+        else:
+            try:
+                timeout = float(raw)
+            except ValueError as error:
+                raise RolloutError("OpenClaw readiness wait is unusable") from error
+    if isinstance(timeout, bool) or not isinstance(timeout, (int, float)):
+        raise RolloutError("OpenClaw readiness wait is unusable")
+    if not timeout > 0 or timeout == float("inf"):
+        raise RolloutError("OpenClaw readiness wait is unusable")
+    return float(timeout)
+
+
+def gateway_unit_state(timeout):
     try:
         active = subprocess.run(
             ["systemctl", "--user", "is-active", SERVICE],
-            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=20, check=False,
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+            timeout=timeout, check=False,
         )
     except (OSError, subprocess.TimeoutExpired) as error:
         raise RolloutError("OpenClaw gateway is not active") from error
-    if active.stdout.strip() != "active":
-        raise RolloutError("OpenClaw gateway is not active")
+    return active.stdout.strip()
+
+
+def live_ready(config, *, timeout=None):
+    """Wait until the restarted gateway answers /readyz.
+
+    ``systemctl restart`` returns before the Node process binds port 18789.
+    Poll while the unit is ``active`` or ``activating``. Stop immediately when
+    it is ``failed`` or ``inactive``. The wait defaults to 120 seconds.
+    ``timeout`` overrides ``ANDREA_ROLLOUT_READY_TIMEOUT``.
+    """
     from install import probe_ready
-    if probe_ready(config.get("gateway") or {}) is not True:
-        raise RolloutError("OpenClaw readiness probe failed")
+
+    deadline = time.monotonic() + ready_budget(timeout)
+    gateway = config.get("gateway") or {}
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise RolloutError("OpenClaw readiness probe failed")
+        state = gateway_unit_state(min(20, remaining))
+        if state in DEAD_UNIT_STATES:
+            raise RolloutError("OpenClaw readiness probe failed")
+        if state not in READY_UNIT_STATES:
+            raise RolloutError("OpenClaw gateway is not active")
+        if probe_ready(gateway, timeout=min(2, remaining)) is True:
+            return
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise RolloutError("OpenClaw readiness probe failed")
+        time.sleep(min(READY_POLL_SECONDS, remaining))
 
 
 def quota_report(directory):

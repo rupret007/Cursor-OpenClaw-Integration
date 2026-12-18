@@ -23,29 +23,30 @@
   "policy": {
     "models": {
       "providers": {
-        "allow": ["openai"],
-        "deny": ["copilot", "deepseek", "grok", "minimax", "openrouter", "xai"]
+        "allow": ["minimax", "openai"],
+        "deny": ["copilot", "deepseek", "grok", "openrouter", "xai"]
+      }
+    },
+    "network": {
+      "privateNetwork": {
+        "allow": false
       }
     },
     "tools": {
       "profiles": {
-        "allow": ["minimal"]
+        "allow": ["coding", "minimal"]
       },
       "elevated": {
         "allow": false
       },
       "exec": {
-        "allowSecurity": ["deny"],
+        "allowSecurity": ["allowlist", "deny"],
         "requireAsk": ["always"],
         "allowHosts": ["sandbox"]
       },
       "denyTools": [
-        "browser",
         "deploy",
-        "exec",
         "grok",
-        "group:fs",
-        "group:runtime",
         "imessage-send",
         "merge",
         "paid-fallback",
@@ -57,14 +58,11 @@
     "execApprovals": {
       "requireFile": true,
       "defaults": {
-        "allowSecurity": ["deny"]
+        "allowSecurity": ["allowlist", "deny"]
       },
       "agents": {
-        "allowSecurity": ["deny"],
-        "allowAutoAllowSkills": false,
-        "allowlist": {
-          "expected": []
-        }
+        "allowSecurity": ["allowlist", "deny"],
+        "allowAutoAllowSkills": false
       }
     },
     "gateway": {

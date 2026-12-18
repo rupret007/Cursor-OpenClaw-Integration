@@ -102,6 +102,73 @@ json.dump({"remaining": 4, "readAt": %d}, sys.stdout)
     assert json.loads(dest.read_text(encoding="utf-8"))["remaining"] == 4
 
 
+def test_status_names_missing_stale_and_schema_separately(tmp_path):
+    missing = run(tmp_path, "status", "--dest", str(tmp_path / "missing.json"))
+    assert missing.returncode == 2
+    assert json.loads(missing.stderr)["quota"] == "missing"
+    assert "missing" in missing.stderr
+    dest = tmp_path / "quota-evidence.json"
+    probe = tmp_path / "probe.py"
+    now = int(time.time() * 1000)
+    write_exe(probe, "#!/usr/bin/env python3\nimport json,sys\njson.dump({'remaining': 4, 'readAt': %d}, sys.stdout)\n" % now)
+    written = run(tmp_path, "write", "--dest", str(dest), "--source-cmd", str(probe))
+    assert written.returncode == 0, written.stderr
+    body = json.loads(dest.read_text(encoding="utf-8"))
+    assert body["expiresAt"] == body["observed"] + 10 * 60 * 1000
+    body["expiresAt"] = now - 1000
+    dest.write_text(json.dumps(body) + "\n", encoding="utf-8")
+    dest.chmod(0o600)
+    stale = run(tmp_path, "status", "--dest", str(dest))
+    assert stale.returncode == 2
+    assert json.loads(stale.stderr)["quota"] == "stale"
+    body["expiresAt"] = body["observed"] + 10 * 60 * 1000
+    body["version"] = 2
+    dest.write_text(json.dumps(body) + "\n", encoding="utf-8")
+    dest.chmod(0o600)
+    rejected = run(tmp_path, "status", "--dest", str(dest))
+    assert rejected.returncode == 2
+    assert json.loads(rejected.stderr)["quota"] == "rejected"
+    assert "approved route" in rejected.stderr
+
+
+def test_local_probe_refreshes_without_reading_codex_jeff(tmp_path):
+    dest = tmp_path / "quota-evidence.json"
+    reading = tmp_path / "reading.json"
+    now = int(time.time() * 1000)
+    reading.write_text(json.dumps({"remaining": 6, "readAt": now}), encoding="utf-8")
+    jeff = tmp_path / ".codex-jeff"
+    jeff.mkdir()
+    secret = jeff / "auth.json"
+    secret.write_text("super-secret-token", encoding="utf-8")
+    hidden = jeff / "reading.json"
+    hidden.write_text(json.dumps({"remaining": 1, "readAt": now, "leak": "super-secret-token"}), encoding="utf-8")
+    probe = REPO / "scripts/andrea_quota_probe.sh"
+    env = os.environ.copy()
+    env["HOME"] = str(tmp_path / "home")
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    env["QUOTA_READING_FILE"] = str(reading)
+    env["CODEX_HOME"] = str(jeff)
+    (tmp_path / "home").mkdir()
+    refused = subprocess.run(
+        ["bash", str(probe), "--reading", str(hidden)],
+        cwd=tmp_path, env=env, text=True, capture_output=True, check=False,
+    )
+    assert refused.returncode == 2
+    assert "super-secret-token" not in refused.stdout + refused.stderr
+    assert secret.read_text(encoding="utf-8") == "super-secret-token"
+    written = subprocess.run(
+        [sys.executable, "-B", str(SCRIPT), "refresh", "--dest", str(dest), "--source-cmd", str(probe)],
+        cwd=tmp_path, env=env, text=True, capture_output=True, check=False,
+    )
+    assert written.returncode == 0, written.stderr
+    body = json.loads(dest.read_text(encoding="utf-8"))
+    assert body["remaining"] == 6
+    assert body["expiresAt"] == body["observed"] + 10 * 60 * 1000
+    assert "super-secret-token" not in dest.read_text(encoding="utf-8")
+    assert secret.read_text(encoding="utf-8") == "super-secret-token"
+    assert not (tmp_path / "home" / ".codex-jeff").exists()
+
+
 def test_codex_jeff_destination_is_refused(tmp_path):
     hidden = tmp_path / ".codex-jeff"
     hidden.mkdir()

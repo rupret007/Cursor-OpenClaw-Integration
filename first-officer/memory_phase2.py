@@ -254,9 +254,10 @@ def audit_profile(profile):
     for name in PLUGINS:
         entry = entries.get(name) if isinstance(entries, dict) else None
         hooks = entry.get("hooks") if isinstance(entry, dict) else None
+        recall = name == "active-memory"
         if (keys(entry) != ("config", "enabled", "hooks") or entry.get("enabled") is not True
-                or keys(hooks) != HOOKS or any(hooks.get(hook) is not False for hook in HOOKS)):
-            fail("Phase 2 plugin " + name + " must stay enabled with conversation and prompt-injection hooks off.")
+                or keys(hooks) != HOOKS or any(hooks.get(hook) is not recall for hook in HOOKS)):
+            fail("active-memory keeps the pre-reply recall hook, and memory-wiki keeps conversation and prompt-injection hooks off.")
     active = entries.get("active-memory") if isinstance(entries, dict) else None
     config = active.get("config") if isinstance(active, dict) else None
     if (keys(config) != ACTIVE_KEYS or config.get("enabled") is not True or config.get("mode") != "escalate"
@@ -522,6 +523,191 @@ def report(profile):
     }
 
 
+NOTE_LIMIT = 262144
+AGENT_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
+SEED_NOTES = (("MEMORY.md", "memory.md", "Memory"), ("USER.md", "user.md", "User"))
+
+
+def path_forbidden(path):
+    parts = {part.lower() for part in lexical_path(path).parts}
+    return ".codex-jeff" in parts or "codex-jeff" in parts or ".ssh" in parts
+
+
+def seed_agent(agent):
+    if not isinstance(agent, str) or AGENT_ID.fullmatch(agent) is None:
+        raise PreflightError("Vault agent id is unusable")
+    return agent
+
+
+def seed_destination(explicit, env, allow_live, writing):
+    env = os.environ if env is None else env
+    if explicit is not None:
+        target = lexical_path(explicit)
+    elif env.get("FO_MEMORY_VAULT"):
+        target = lexical_path(env["FO_MEMORY_VAULT"])
+    else:
+        target = lexical_path(expand_user(DECLARED_VAULT))
+    if not target.is_absolute() or path_forbidden(target) or overlaps_grok(target) or under_repo(target):
+        raise PreflightError("Refusing a vault path that overlaps Grok memory or a private home path")
+    if writing and under_home(target) and not allow_live:
+        raise PreflightError("Refusing to write a home vault without --allow-live")
+    return target
+
+
+def default_source(name, explicit, env):
+    if explicit is not None:
+        return lexical_path(explicit), True
+    if name == "MEMORY.md" and env.get("ANDREA_MEMORY_FILE"):
+        return lexical_path(env["ANDREA_MEMORY_FILE"]), True
+    if name == "USER.md" and env.get("ANDREA_USER_FILE"):
+        return lexical_path(env["ANDREA_USER_FILE"]), True
+    workspace = env.get("ANDREA_WORKSPACE") or str(Path.home() / ".openclaw" / "workspace")
+    return lexical_path(Path(workspace) / name), False
+
+
+def read_source(path, required):
+    if path_forbidden(path) or path.is_symlink():
+        raise PreflightError("Refusing a memory source under a private or linked path")
+    if not path.exists():
+        if required:
+            raise PreflightError("Memory source is missing")
+        return None
+    if not path.is_file():
+        raise PreflightError("Memory source is unusable")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        handle = os.open(path, flags)
+    except OSError as error:
+        raise PreflightError("Memory source is unusable") from error
+    try:
+        info = os.fstat(handle)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > NOTE_LIMIT:
+            raise PreflightError("Memory source is unusable")
+        data = os.read(handle, info.st_size)
+    finally:
+        os.close(handle)
+    if b"\0" in data:
+        raise PreflightError("Memory source is unusable")
+    try:
+        text = data.decode("utf-8")
+    except UnicodeError as error:
+        raise PreflightError("Memory source is unusable") from error
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def note_bytes(title, text):
+    body = text if text.endswith("\n") or text == "" else text + "\n"
+    payload = ("# " + title + "\n\n" + body).encode("utf-8")
+    if len(payload) > NOTE_LIMIT:
+        raise PreflightError("Memory source is unusable")
+    return payload
+
+
+def ensure_private_dir(path):
+    if path.is_symlink() or path_forbidden(path):
+        raise PreflightError("Refusing a symlink in the vault path")
+    if path.exists():
+        if not path.is_dir() or path.is_symlink():
+            raise PreflightError("Vault directory is unreadable")
+        if stat.S_IMODE(path.stat().st_mode) & 0o077:
+            raise PreflightError("Vault directory permissions are too open")
+        return
+    parent = path.parent
+    if parent.is_symlink() or not parent.is_dir():
+        raise PreflightError("Vault directory is unreadable")
+    os.mkdir(path, 0o700)
+    os.chmod(path, 0o700)
+
+
+def write_new_note(path, payload):
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+    if hasattr(os, "O_NOFOLLOW"):
+        flags |= os.O_NOFOLLOW
+    try:
+        handle = os.open(path, flags, 0o600)
+    except FileExistsError:
+        return False
+    try:
+        os.write(handle, payload)
+        os.fsync(handle)
+    except Exception:
+        os.close(handle)
+        path.unlink(missing_ok=True)
+        raise
+    os.close(handle)
+    os.chmod(path, 0o600)
+    return True
+
+
+def seed_wiki(agent, vault, memory_file, user_file, env=None, apply=False, allow_live=False):
+    """Create the agent vault and seed notes that are not already present.
+
+    Existing note files are preserved. ``apply`` is the only path that writes.
+    """
+    env = os.environ if env is None else env
+    agent_id = seed_agent(agent)
+    destination = seed_destination(vault, env, allow_live, apply)
+    agent_dir = destination / agent_id
+    if path_forbidden(agent_dir) or overlaps_grok(agent_dir):
+        raise PreflightError("Refusing a vault path that overlaps Grok memory or a private home path")
+    actions = []
+    writes = 0
+    sources = {"MEMORY.md": memory_file, "USER.md": user_file}
+    planned = []
+    for source_name, note_name, title in SEED_NOTES:
+        source, required = default_source(source_name, sources[source_name], env)
+        if path_forbidden(source):
+            raise PreflightError("Refusing a memory source under a private or linked path")
+        note = agent_dir / note_name
+        if note.exists() or note.is_symlink():
+            planned.append((note_name, "preserved", None, None))
+            continue
+        text = read_source(source, required)
+        if text is None:
+            planned.append((note_name, "skipped", "missing", None))
+            continue
+        planned.append((note_name, "seed", None, note_bytes(title, text)))
+    if apply:
+        previous = os.umask(0o077)
+        try:
+            current = Path(destination.anchor)
+            for part in destination.parts[1:]:
+                current = current / part
+                if current.is_symlink() or path_forbidden(current):
+                    raise PreflightError("Refusing a symlink in the vault path")
+                if not current.exists():
+                    try:
+                        os.mkdir(current, 0o700)
+                    except OSError as error:
+                        raise PreflightError("Vault directory is unreadable") from error
+                    os.chmod(current, 0o700)
+            ensure_private_dir(destination)
+            ensure_private_dir(agent_dir)
+            for note_name, action, reason, payload in planned:
+                note = agent_dir / note_name
+                if action != "seed":
+                    actions.append({"note": note_name, "action": action, **({"reason": reason} if reason else {})})
+                    continue
+                if write_new_note(note, payload):
+                    writes += 1
+                    actions.append({"note": note_name, "action": "seeded"})
+                else:
+                    actions.append({"note": note_name, "action": "preserved"})
+        finally:
+            os.umask(previous)
+    else:
+        for note_name, action, reason, _payload in planned:
+            actions.append({"note": note_name, "action": action, **({"reason": reason} if reason else {})})
+    return {
+        "ok": True,
+        "mode": "apply" if apply else "dry-run",
+        "writes": writes,
+        "vault": str(agent_dir),
+        "agent": agent_id,
+        "actions": actions,
+    }
+
+
 def parse_args(argv):
     parser = argparse.ArgumentParser(description="Validate the Phase 2 owner-memory profile.")
     subcommands = parser.add_subparsers(dest="command", required=True)
@@ -532,6 +718,14 @@ def parse_args(argv):
     overlay.add_argument("--output", default="phase2-memory-overlay.json")
     overlay.add_argument("--profile", type=Path)
     subcommands.add_parser("path")
+    seed = subcommands.add_parser("seed")
+    seed.add_argument("--dry-run", action="store_true")
+    seed.add_argument("--apply", action="store_true")
+    seed.add_argument("--allow-live", action="store_true")
+    seed.add_argument("--vault", type=Path)
+    seed.add_argument("--agent", default=AGENT)
+    seed.add_argument("--memory", type=Path)
+    seed.add_argument("--user", type=Path)
     return parser.parse_args(argv)
 
 
@@ -541,6 +735,14 @@ def main(argv=None):
         if args.command == "path":
             target = memory_vault_path()
             print(json.dumps({"ok": True, "path": str(target), "writes": 0}))
+            return 0
+        if args.command == "seed":
+            if args.apply and args.dry_run:
+                raise PreflightError("Pass either --apply or --dry-run")
+            print(json.dumps(seed_wiki(
+                args.agent, args.vault, args.memory, args.user,
+                apply=args.apply, allow_live=args.allow_live,
+            )))
             return 0
         profile = load_profile(args.profile)
         if args.command == "check":

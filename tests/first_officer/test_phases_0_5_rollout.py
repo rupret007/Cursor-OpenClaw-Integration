@@ -160,6 +160,13 @@ def test_apply_verify_rollback_and_second_apply(tmp_path):
     assert relay == {"allowConversationAccess": False, "allowPromptInjection": False}
     assert "mcp-events" not in merged["plugins"]["entries"]
     assert merged["plugins"]["entries"]["active-memory"]["config"]["agents"] == ["main"]
+    assert merged["plugins"]["entries"]["active-memory"]["hooks"] == {
+        "allowConversationAccess": True, "allowPromptInjection": True,
+    }
+    assert merged["plugins"]["entries"]["memory-wiki"]["hooks"] == {
+        "allowConversationAccess": False, "allowPromptInjection": False,
+    }
+    assert merged["plugins"]["entries"]["policy"]["hooks"]["allowPromptInjection"] is False
     deny = merged["tools"]["deny"]
     assert deny == sorted(set(deny))
     assert "github_publish" in deny and "wiki_apply" in deny

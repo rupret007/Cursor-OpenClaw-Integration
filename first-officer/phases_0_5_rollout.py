@@ -58,6 +58,7 @@ PHASE_PLUGINS = (
 )
 DENY_LIST_KEYS = frozenset({"deny", "denyTools", "denyCommands", "exclude"})
 HOOKS = ("allowConversationAccess", "allowPromptInjection")
+RECALL_PLUGINS = frozenset({"active-memory"})
 MAIN_TOOLS = frozenset({"exec", "read"})
 RELEASE_CANDIDATES = ("browser", "computer", "cron", "sessions_spawn", "subagents")
 PAID_PROVIDERS = frozenset({
@@ -605,13 +606,22 @@ def hooks_closed(entry):
             and all(hooks.get(name) is False for name in HOOKS))
 
 
+def hooks_match(name, entry):
+    """active-memory may run its pre-reply recall hook. Every other plugin stays closed."""
+    hooks = entry.get("hooks") if isinstance(entry, dict) else None
+    if not isinstance(hooks, dict) or tuple(sorted(hooks)) != HOOKS:
+        return False
+    expected = name in RECALL_PLUGINS
+    return all(hooks.get(hook) is expected for hook in HOOKS)
+
+
 def assert_invariants(config, agent_id):
     entries = lookup(config, "plugins", "entries")
     if not isinstance(entries, dict):
         raise RolloutError("Plugin entries are missing")
     for name in PHASE_PLUGINS:
         entry = entries.get(name)
-        if not isinstance(entry, dict) or entry.get("enabled") is not True or not hooks_closed(entry):
+        if not isinstance(entry, dict) or entry.get("enabled") is not True or not hooks_match(name, entry):
             raise RolloutError("Phase plugin " + name + " is not enabled with the 2026.11.5 hooks")
     if "mcp-events" in entries:
         origin = lookup(entries, "mcp-events", "config", "callbackOrigin")
@@ -1231,6 +1241,7 @@ def summary(mode, *, ok, preflights=None, merge=None, writes=0, backup=None, ext
         "paidFallbacks": False,
         "codexJeff": False,
         "hooks": list(HOOKS),
+        "recallPlugins": ["active-memory"],
     }
     if preflights is not None:
         payload["preflights"] = {key: True for key in preflights}

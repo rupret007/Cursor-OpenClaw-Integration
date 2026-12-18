@@ -27,7 +27,7 @@ BRIDGE_SOURCE = "first-officer/text_approvals.py"
 BRIDGE_TRANSPORT = "first-officer/text_bridge.py"
 STAGES = ("draft", "approve", "send")
 PLUGIN = "policy"
-HOOKS = ("allowConversationAccess", "allowModelRequest", "allowPromptModification")
+HOOKS = ("allowConversationAccess", "allowPromptInjection")
 MODEL = "openai/gpt-6-astra"
 DENIED = (
     "*__create_*", "*__delete_*", "*__fetch", "*__git_*", "*__merge_*", "*__push_*",

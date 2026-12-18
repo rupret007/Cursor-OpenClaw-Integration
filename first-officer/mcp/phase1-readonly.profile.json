@@ -9,9 +9,8 @@
       "mcp-relay": {
         "enabled": true,
         "hooks": {
-          "allowPromptModification": false,
           "allowConversationAccess": false,
-          "allowModelRequest": false
+          "allowPromptInjection": false
         },
         "config": {
           "relayUrl": "https://mcp.openclaw.ai"
@@ -20,9 +19,8 @@
       "mcp-events": {
         "enabled": true,
         "hooks": {
-          "allowPromptModification": false,
           "allowConversationAccess": false,
-          "allowModelRequest": false
+          "allowPromptInjection": false
         }
       }
     }

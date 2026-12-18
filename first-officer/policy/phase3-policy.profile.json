@@ -9,9 +9,8 @@
       "policy": {
         "enabled": true,
         "hooks": {
-          "allowPromptModification": false,
           "allowConversationAccess": false,
-          "allowModelRequest": false
+          "allowPromptInjection": false
         },
         "config": {
           "enabled": true,

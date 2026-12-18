@@ -1,0 +1,10 @@
+[Unit]
+Description=Refresh Andrea included-subscription quota evidence
+Documentation=file://../../docs/ANDREA_PARITY_ROADMAP.md
+
+[Service]
+Type=oneshot
+EnvironmentFile=-%h/.config/openclaw-firstofficer/quota.env
+ExecStart=/usr/bin/python3 -I -B %h/.local/lib/andrea/quota_evidence.py refresh
+NoNewPrivileges=yes
+PrivateTmp=yes

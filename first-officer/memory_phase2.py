@@ -26,7 +26,7 @@ AGENT = "andrea"
 READS = ("memory_get", "memory_search", "wiki_get", "wiki_lint", "wiki_search", "wiki_status")
 RECALL_TOOLS = ("memory_search", "memory_get")
 PLUGINS = ("active-memory", "memory-wiki")
-HOOKS = ("allowConversationAccess", "allowModelRequest", "allowPromptModification")
+HOOKS = ("allowConversationAccess", "allowPromptInjection")
 DENIED = (
     "*__create_*", "*__delete_*", "*__fetch", "*__git_*", "*__merge_*", "*__push_*",
     "*__send", "*__update_*", "*__write*", "apply_patch", "browser", "canvas", "computer",
@@ -256,7 +256,7 @@ def audit_profile(profile):
         hooks = entry.get("hooks") if isinstance(entry, dict) else None
         if (keys(entry) != ("config", "enabled", "hooks") or entry.get("enabled") is not True
                 or keys(hooks) != HOOKS or any(hooks.get(hook) is not False for hook in HOOKS)):
-            fail("Phase 2 plugin " + name + " must stay enabled with conversation, prompt, and model hooks off.")
+            fail("Phase 2 plugin " + name + " must stay enabled with conversation and prompt-injection hooks off.")
     active = entries.get("active-memory") if isinstance(entries, dict) else None
     config = active.get("config") if isinstance(active, dict) else None
     if (keys(config) != ACTIVE_KEYS or config.get("enabled") is not True or config.get("mode") != "escalate"

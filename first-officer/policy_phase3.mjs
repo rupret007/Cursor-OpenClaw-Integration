@@ -15,7 +15,7 @@ const bridgeSource = 'first-officer/text_approvals.py';
 const bridgeTransport = 'first-officer/text_bridge.py';
 const stages = Object.freeze(['draft', 'approve', 'send']);
 const pluginName = 'policy';
-const hookNames = Object.freeze(['allowConversationAccess', 'allowModelRequest', 'allowPromptModification']);
+const hookNames = Object.freeze(['allowConversationAccess', 'allowPromptInjection']);
 const model = 'openai/gpt-6-astra';
 const deniedTools = Object.freeze([
   '*__create_*', '*__delete_*', '*__fetch', '*__git_*', '*__merge_*', '*__push_*', '*__send',

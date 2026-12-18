@@ -1,0 +1,12 @@
+[Unit]
+Description=Refresh Andrea quota evidence every five minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+AccuracySec=30s
+Persistent=true
+Unit=andrea-quota-evidence.service
+
+[Install]
+WantedBy=timers.target

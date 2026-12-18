@@ -26,7 +26,7 @@ REPO = Path(__file__).resolve().parents[1]
 DECLARED_STATE = "~/.local/state/openclaw-firstofficer/phase4-browser"
 ISOLATED_NAME = "fo-phase4-browser-isolated"
 PLUGINS = ("browser", "cua-computer", "document-extract", "web-readability")
-HOOKS = ("allowConversationAccess", "allowModelRequest", "allowPromptModification")
+HOOKS = ("allowConversationAccess", "allowPromptInjection")
 CAPABILITIES = ("browser", "computer", "document_extract", "web_fetch")
 MODEL = "openai/gpt-6-astra"
 PAGE = "https://example.com/docs"
@@ -85,7 +85,7 @@ BROWSER_KEYS = (
     "attachOnly", "defaultProfile", "enabled", "evaluateEnabled", "extensionRelay", "headless",
     "noSandbox", "profiles", "ssrfPolicy", "tabCleanup",
 )
-SSRF_KEYS = ("allowPrivateNetwork", "allowedHostnames", "blockedHostnames", "dangerouslyAllowPrivateNetwork")
+SSRF_KEYS = ("allowedHostnames", "blockedHostnames", "dangerouslyAllowPrivateNetwork")
 DOCUMENT_KEYS = (
     "followSymlinks", "formats", "maxBytes", "model", "paidFallback", "permissions", "plugin",
     "privatePaths",
@@ -262,7 +262,7 @@ def guards_closed(profile):
             and documents.get("followSymlinks") is False and documents.get("privatePaths") == "denied"
             and browser.get("evaluateEnabled") is False
             and ssrf.get("dangerouslyAllowPrivateNetwork") is False
-            and ssrf.get("allowPrivateNetwork") is False
+            and "allowPrivateNetwork" not in ssrf
             and isinstance(fetch, dict) and fetch.get("readability") is True and fetch.get("maxRedirects") == 0)
 
 
@@ -575,7 +575,7 @@ def audit_profile(profile):
             or browser.get("headless") is not True or browser.get("noSandbox") is not False
             or browser.get("attachOnly") is not False or keys(ssrf) != SSRF_KEYS
             or ssrf.get("dangerouslyAllowPrivateNetwork") is not False
-            or ssrf.get("allowPrivateNetwork") is not False or ssrf.get("allowedHostnames") != []
+            or "allowPrivateNetwork" in ssrf or ssrf.get("allowedHostnames") != []
             or ssrf.get("blockedHostnames") != [] or keys(cleanup) != ("enabled",)
             or cleanup.get("enabled") is not True or keys(relay) != ("allowLegacyAuth",)
             or relay.get("allowLegacyAuth") is not False or keys(profiles) != ("openclaw",)

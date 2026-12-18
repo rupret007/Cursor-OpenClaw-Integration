@@ -9,36 +9,32 @@
       "web-readability": {
         "enabled": true,
         "hooks": {
-          "allowPromptModification": false,
           "allowConversationAccess": false,
-          "allowModelRequest": false
+          "allowPromptInjection": false
         },
         "config": {}
       },
       "document-extract": {
         "enabled": true,
         "hooks": {
-          "allowPromptModification": false,
           "allowConversationAccess": false,
-          "allowModelRequest": false
+          "allowPromptInjection": false
         },
         "config": {}
       },
       "browser": {
         "enabled": true,
         "hooks": {
-          "allowPromptModification": false,
           "allowConversationAccess": false,
-          "allowModelRequest": false
+          "allowPromptInjection": false
         },
         "config": {}
       },
       "cua-computer": {
         "enabled": true,
         "hooks": {
-          "allowPromptModification": false,
           "allowConversationAccess": false,
-          "allowModelRequest": false
+          "allowPromptInjection": false
         },
         "config": {}
       }
@@ -53,7 +49,6 @@
     "attachOnly": false,
     "ssrfPolicy": {
       "dangerouslyAllowPrivateNetwork": false,
-      "allowPrivateNetwork": false,
       "allowedHostnames": [],
       "blockedHostnames": []
     },

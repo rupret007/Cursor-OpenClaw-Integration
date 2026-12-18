@@ -14,7 +14,7 @@ const agent = 'andrea';
 const reads = Object.freeze(['memory_get', 'memory_search', 'wiki_get', 'wiki_lint', 'wiki_search', 'wiki_status']);
 const recallTools = Object.freeze(['memory_search', 'memory_get']);
 const pluginNames = Object.freeze(['active-memory', 'memory-wiki']);
-const hookNames = Object.freeze(['allowConversationAccess', 'allowModelRequest', 'allowPromptModification']);
+const hookNames = Object.freeze(['allowConversationAccess', 'allowPromptInjection']);
 const deniedTools = Object.freeze([
   '*__create_*', '*__delete_*', '*__fetch', '*__git_*', '*__merge_*', '*__push_*', '*__send',
   '*__update_*', '*__write*', 'apply_patch', 'browser', 'canvas', 'computer', 'conversations_send',
@@ -225,7 +225,7 @@ export function auditProfile(profile) {
     const hooks = entry?.hooks;
     if (!sameList(sortedKeys(entry), ['config', 'enabled', 'hooks']) || entry?.enabled !== true ||
         !sameList(sortedKeys(hooks), [...hookNames]) || hookNames.some((hook) => hooks?.[hook] !== false)) {
-      fail('Phase 2 plugin ' + name + ' must stay enabled with conversation, prompt, and model hooks off.');
+      fail('Phase 2 plugin ' + name + ' must stay enabled with conversation and prompt-injection hooks off.');
     }
   }
   const config = pluginEntry(profile, 'active-memory')?.config;

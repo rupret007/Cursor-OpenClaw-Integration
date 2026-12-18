@@ -20,6 +20,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import mcp_phase1  # noqa: E402
+import policy_phase3  # noqa: E402
 
 
 PLUGINS = (
@@ -167,9 +168,18 @@ def check_entry(name, config, env):
 def verify_config(config, env=None):
     env = os.environ if env is None else env
     plugins = {name: check_entry(name, config, env) for name in PLUGINS}
+    findings = policy_phase3.findings_for(config, policy_phase3.load_profile()["policy"])
+    if findings and plugins["policy"].get("status") != "fail":
+        plugins["policy"] = {
+            "status": "fail",
+            "registered": bool(plugins["policy"].get("registered")),
+            "reason": "policy drift",
+            "findings": [item.get("checkId") for item in findings],
+        }
     return {
-        "ok": all(item.get("status") != "fail" for item in plugins.values()),
+        "ok": all(item.get("status") != "fail" for item in plugins.values()) and not findings,
         "writes": 0,
+        "findings": findings,
         "plugins": plugins,
     }
 

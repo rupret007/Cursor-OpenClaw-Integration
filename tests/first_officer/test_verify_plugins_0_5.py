@@ -50,6 +50,14 @@ def test_merged_config_skips_headless_limits_and_passes(tmp_path):
     shown["plugins"]["entries"]["cua-computer"]["config"]["driverPath"] = "/tmp/driver"
     computer = verify.verify_config(shown, env={})
     assert computer["plugins"]["cua-computer"]["status"] == "fail"
+    drifted = json.loads(before)
+    drifted["gateway"]["bind"] = "lan"
+    drift = verify.verify_config(drifted, env={})
+    assert drift["ok"] is False
+    assert drift["writes"] == 0
+    assert drift["plugins"]["policy"]["reason"] == "policy drift"
+    assert "policy/gateway-non-loopback-bind" in drift["plugins"]["policy"]["findings"]
+    assert any(item["checkId"] == "policy/gateway-non-loopback-bind" for item in drift["findings"])
 
 
 def test_cli_is_read_only(tmp_path):

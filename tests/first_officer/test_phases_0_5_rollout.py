@@ -806,6 +806,83 @@ def test_offline_nrestarts_file_still_must_advance_by_one(tmp_path, monkeypatch)
     assert rollout.restart_count(state, False) == 3
 
 
+def _write_policy(state, body):
+    directory = state / "openclaw-firstofficer"
+    directory.mkdir(mode=0o700)
+    os.chmod(directory, 0o700)
+    target = directory / "phase3-policy.jsonc"
+    target.write_text(json.dumps(body, indent=2) + "\n", encoding="utf-8")
+    target.chmod(0o600)
+    return directory, target
+
+
+def test_previous_policy_migrates_after_a_backup_and_dry_run_writes_nothing(tmp_path, monkeypatch):
+    rollout = _rollout(monkeypatch)
+    state, config, _bundle = make_state(tmp_path)
+    directory, target = _write_policy(state, rollout.PREVIOUS_PHASE3_POLICY)
+    original = target.read_bytes()
+    before = config.read_bytes()
+    dry = run(tmp_path, state, [])
+    assert dry.returncode == 0, dry.stderr + dry.stdout
+    body = payload(dry)
+    assert body["writes"] == 0
+    assert body["policyMigration"]["action"] == "migrate"
+    assert body["policyMigration"]["reason"] == "previous-default"
+    assert body["policyMigration"]["backup"].startswith("phase3-policy.jsonc.bak-")
+    assert target.read_bytes() == original
+    assert config.read_bytes() == before
+    assert list(directory.glob("phase3-policy.jsonc.bak-*")) == []
+    bindir, probe = toolchain(tmp_path)
+    applied = run(tmp_path, state, [
+        "--apply", "--openclaw", str(bindir / "openclaw"),
+        "--verify-install", str(bindir / "verify-install.py"),
+        "--quota-source-cmd", str(probe),
+    ], path_prefix=bindir)
+    assert applied.returncode == 0, applied.stderr + applied.stdout
+    backups = list(directory.glob("phase3-policy.jsonc.bak-*"))
+    assert len(backups) == 1
+    assert backups[0].read_bytes() == original
+    assert stat.S_IMODE(backups[0].stat().st_mode) == 0o600
+    assert json.loads(target.read_text(encoding="utf-8")) == rollout.canonical_policy()
+    again = run(tmp_path, state, [
+        "--apply", "--openclaw", str(bindir / "openclaw"),
+        "--verify-install", str(bindir / "verify-install.py"),
+        "--quota-source-cmd", str(probe),
+    ], path_prefix=bindir)
+    assert again.returncode == 0, again.stderr + again.stdout
+    assert payload(again)["policyMigration"]["action"] == "present"
+    assert list(directory.glob("phase3-policy.jsonc.bak-*")) == backups
+
+
+def test_unknown_policy_stays_until_migrate_policy(tmp_path, monkeypatch):
+    rollout = _rollout(monkeypatch)
+    state, _config, _bundle = make_state(tmp_path)
+    directory, target = _write_policy(state, {"custom": True})
+    original = target.read_bytes()
+    refused = run(tmp_path, state, [])
+    assert refused.returncode == 2
+    assert "--migrate-policy" in refused.stdout
+    assert target.read_bytes() == original
+    assert list(directory.glob("phase3-policy.jsonc.bak-*")) == []
+    planned = run(tmp_path, state, ["--migrate-policy"])
+    assert planned.returncode == 0, planned.stderr + planned.stdout
+    assert payload(planned)["writes"] == 0
+    assert payload(planned)["policyMigration"]["reason"] == "migrate-policy"
+    assert target.read_bytes() == original
+    assert list(directory.glob("phase3-policy.jsonc.bak-*")) == []
+    bindir, probe = toolchain(tmp_path)
+    applied = run(tmp_path, state, [
+        "--apply", "--migrate-policy", "--openclaw", str(bindir / "openclaw"),
+        "--verify-install", str(bindir / "verify-install.py"),
+        "--quota-source-cmd", str(probe),
+    ], path_prefix=bindir)
+    assert applied.returncode == 0, applied.stderr + applied.stdout
+    backups = list(directory.glob("phase3-policy.jsonc.bak-*"))
+    assert len(backups) == 1
+    assert backups[0].read_bytes() == original
+    assert json.loads(target.read_text(encoding="utf-8")) == rollout.canonical_policy()
+
+
 def test_missing_agent_is_an_error(tmp_path):
     state, config, _bundle = make_state(tmp_path)
     body = json.loads(config.read_text(encoding="utf-8"))

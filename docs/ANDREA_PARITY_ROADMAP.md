@@ -172,9 +172,11 @@ store. The bundled plugins keep the vault. The preflight does not start
 `openclaw` or the gateway, and it does not create the vault.
 `scripts/seed_memory_wiki.sh` is the separate initializer. It defaults to
 `--dry-run`. `--apply` creates the configured vault when it is missing and
-seeds `memory.md` and `user.md` from Andrea’s `MEMORY.md` and `USER.md`.
-A note that already exists is left unchanged. The command does not write
-`~/.openclaw` or `~/.codex-jeff`. Under
+seeds `memory.md` and `user.md` from Andrea’s `MEMORY.md` and `USER.md`
+under the live agent directory. That id is read from `openclaw.json` when
+the file is present, and it is `main` otherwise. A note that already exists
+is left unchanged. The command does not write `~/.openclaw` or
+`~/.codex-jeff`. Under
 `NODE_TEST_CONTEXT`, every vault path resolves inside an isolated temp
 directory, including when `FO_MEMORY_VAULT` names a home path. A symlink, a
 mode other than `0700` for a directory or `0600` for a file, or a path under
@@ -490,7 +492,14 @@ The rollout merges Phases 0–5 for OpenClaw 2026.11.5:
 - `active-memory` uses the live agent id. `agents.entries.main` selects
   `main`. A missing agent block is an error.
 - `--apply` creates `openclaw-firstofficer` mode `0700` and seeds
-  `phase3-policy.jsonc`. A fresh `quota-evidence.json` is written only by
+  `phase3-policy.jsonc`. A file that still matches the previous Phases 0–5
+  rules is copied to a timestamped `phase3-policy.jsonc.bak-<utc>` beside it
+  and then replaced. Any other existing file is left in place unless
+  `--migrate-policy` is set, which takes the same backup and then writes the
+  updated rules. `--dry-run` reports that plan and writes nothing. MiniMax
+  selected with the operator's own key is an allowed provider route. A
+  non-empty fallback list and every other paid provider stay closed. A fresh
+  `quota-evidence.json` is written only by
   `scripts/andrea_quota_evidence.sh refresh --source-cmd <probe>` from a new
   included-subscription reading. The probe must not be the `codex` binary and
   must not read `~/.codex-jeff` (that directory shares the OpenClaw

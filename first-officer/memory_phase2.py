@@ -539,6 +539,67 @@ def seed_agent(agent):
     return agent
 
 
+def openclaw_config_path(env):
+    explicit = env.get("FO_OPENCLAW_CONFIG") or env.get("ANDREA_OPENCLAW_CONFIG")
+    if explicit:
+        return lexical_path(explicit)
+    home = env.get("HOME")
+    if not isinstance(home, str) or not home:
+        return None
+    return lexical_path(Path(home) / ".openclaw" / "openclaw.json")
+
+
+def agent_from_config(parsed):
+    agents = parsed.get("agents") if isinstance(parsed, dict) else None
+    if not isinstance(agents, dict):
+        return None
+    entries = agents.get("entries")
+    if isinstance(entries, dict) and entries:
+        if "main" in entries:
+            return "main"
+        if len(entries) == 1:
+            only = next(iter(entries))
+            if isinstance(only, str) and AGENT_ID.fullmatch(only):
+                return only
+        return None
+    listing = agents.get("list") if isinstance(agents.get("list"), list) else []
+    ids = []
+    default = None
+    for item in listing:
+        if isinstance(item, dict) and isinstance(item.get("id"), str):
+            ids.append(item["id"])
+            if item.get("default") is True:
+                default = item["id"]
+    if isinstance(default, str) and AGENT_ID.fullmatch(default):
+        return default
+    if "main" in ids:
+        return "main"
+    if len(ids) == 1 and AGENT_ID.fullmatch(ids[0]):
+        return ids[0]
+    return None
+
+
+def live_agent_id(env):
+    """The live OpenClaw agent, or main when the config is absent."""
+    path = openclaw_config_path(env)
+    if path is None or path_forbidden(path) or path.is_symlink() or not path.is_file():
+        if path is not None and path_forbidden(path):
+            raise PreflightError("Refusing an OpenClaw config under a private path")
+        return "main"
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return "main"
+    if len(data) > 524288:
+        return "main"
+    try:
+        parsed = json.loads(data.decode("utf-8"))
+    except (UnicodeError, json.JSONDecodeError):
+        return "main"
+    chosen = agent_from_config(parsed)
+    return chosen or "main"
+
+
 def seed_destination(explicit, env, allow_live, writing):
     env = os.environ if env is None else env
     if explicit is not None:
@@ -645,7 +706,7 @@ def seed_wiki(agent, vault, memory_file, user_file, env=None, apply=False, allow
     Existing note files are preserved. ``apply`` is the only path that writes.
     """
     env = os.environ if env is None else env
-    agent_id = seed_agent(agent)
+    agent_id = seed_agent(live_agent_id(env) if agent is None else agent)
     destination = seed_destination(vault, env, allow_live, apply)
     agent_dir = destination / agent_id
     if path_forbidden(agent_dir) or overlaps_grok(agent_dir):
@@ -723,7 +784,7 @@ def parse_args(argv):
     seed.add_argument("--apply", action="store_true")
     seed.add_argument("--allow-live", action="store_true")
     seed.add_argument("--vault", type=Path)
-    seed.add_argument("--agent", default=AGENT)
+    seed.add_argument("--agent", default=None)
     seed.add_argument("--memory", type=Path)
     seed.add_argument("--user", type=Path)
     return parser.parse_args(argv)

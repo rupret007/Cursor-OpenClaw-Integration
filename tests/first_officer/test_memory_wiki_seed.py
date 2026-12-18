@@ -87,6 +87,33 @@ def test_missing_explicit_source_and_codex_jeff_do_not_write(tmp_path):
     assert not (hidden / "wiki").exists()
 
 
+def test_default_agent_is_main_or_the_live_config(tmp_path):
+    memory_file, user_file = sources(tmp_path)
+    vault = tmp_path / "wiki"
+    dry = run(
+        tmp_path, "--dry-run", "--vault", str(vault),
+        "--memory", str(memory_file), "--user", str(user_file),
+    )
+    assert dry.returncode == 0, dry.stderr
+    body = json.loads(dry.stdout)
+    assert body["agent"] == "main"
+    assert body["vault"].endswith("/main")
+    assert body["writes"] == 0
+    assert not vault.exists()
+    config = tmp_path / "openclaw.json"
+    config.write_text(json.dumps({"agents": {"entries": {"ops": {"id": "ops"}}}}), encoding="utf-8")
+    chosen = memory.live_agent_id({"HOME": str(tmp_path / "home"), "FO_OPENCLAW_CONFIG": str(config)})
+    assert chosen == "ops"
+    config.write_text(json.dumps({"agents": {"entries": {"main": {}, "ops": {}}}}), encoding="utf-8")
+    assert memory.live_agent_id({"HOME": str(tmp_path / "home"), "FO_OPENCLAW_CONFIG": str(config)}) == "main"
+    assert memory.live_agent_id({"HOME": str(tmp_path / "empty-home")}) == "main"
+    hidden = tmp_path / ".codex-jeff" / "openclaw.json"
+    hidden.parent.mkdir()
+    hidden.write_text("{}", encoding="utf-8")
+    with pytest.raises(memory.PreflightError, match="private path"):
+        memory.live_agent_id({"FO_OPENCLAW_CONFIG": str(hidden)})
+
+
 def test_home_apply_requires_allow_live(tmp_path, monkeypatch):
     home = tmp_path / "home"
     home.mkdir()

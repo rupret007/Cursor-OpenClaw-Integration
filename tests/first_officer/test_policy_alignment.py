@@ -39,7 +39,14 @@ def test_intentional_phases_have_no_drift_and_guardrails_still_fail():
     rules = policy.load_profile()["policy"]
     assert policy.findings_for(intentional(), rules) == []
     assert rollout.paid_paths({"models": {"providers": {"minimax": {"api": "openai-completions"}}}}) == []
-    assert rollout.paid_paths({"agents": {"defaults": {"model": {"primary": "minimax/MiniMax-M2.5"}}}})
+    byok = copy.deepcopy(intentional())
+    byok["agents"]["defaults"]["model"]["primary"] = "minimax/MiniMax-M2.5"
+    assert policy.findings_for(byok, rules) == []
+    assert rollout.paid_paths(byok) == []
+    chained = copy.deepcopy(byok)
+    chained["agents"]["defaults"]["model"]["fallbacks"] = ["minimax/MiniMax-M2.5"]
+    assert rollout.paid_paths(chained)
+    assert rollout.paid_paths({"agents": {"defaults": {"model": {"primary": "deepseek/chat", "fallbacks": []}}}})
 
     cases = []
 

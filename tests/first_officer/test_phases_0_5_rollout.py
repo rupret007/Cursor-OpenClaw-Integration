@@ -450,6 +450,121 @@ def test_apply_without_a_safe_quota_probe_is_degraded(tmp_path):
     assert not quota.exists()
 
 
+def test_symlinked_openclaw_binary_is_usable(tmp_path):
+    state, config, _bundle = make_state(tmp_path)
+    bindir, _probe = toolchain(tmp_path)
+    lib = tmp_path / "lib" / "node_modules" / "openclaw"
+    lib.mkdir(parents=True)
+    target = lib / "openclaw.mjs"
+    target.write_text((bindir / "openclaw").read_text(encoding="utf-8"), encoding="utf-8")
+    target.chmod(0o700)
+    linkdir = tmp_path / ".local" / "node24" / "bin"
+    linkdir.mkdir(parents=True)
+    link = linkdir / "openclaw"
+    link.symlink_to(Path("../../../lib/node_modules/openclaw/openclaw.mjs"))
+    assert link.resolve() == target.resolve()
+    before = config.read_bytes()
+    completed = run(tmp_path, state, [
+        "--dry-run", "--openclaw", str(link),
+        "--verify-install", str(bindir / "verify-install.py"),
+    ])
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert config.read_bytes() == before
+    assert payload(completed)["schema"] == "validated"
+    assert "config validate: temp candidate" in completed.stdout
+    folder = tmp_path / "not-a-binary"
+    folder.mkdir()
+    directory_link = linkdir / "openclaw-dir"
+    directory_link.symlink_to(folder)
+    refused = run(tmp_path, state, [
+        "--dry-run", "--openclaw", str(directory_link),
+        "--verify-install", str(bindir / "verify-install.py"),
+    ])
+    assert refused.returncode == 2
+    assert "openclaw is unusable" in refused.stdout
+    assert config.read_bytes() == before
+    plain = tmp_path / "not-executable"
+    plain.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    plain.chmod(0o600)
+    inert = linkdir / "openclaw-inert"
+    inert.symlink_to(plain)
+    inert_run = run(tmp_path, state, [
+        "--dry-run", "--openclaw", str(inert),
+        "--verify-install", str(bindir / "verify-install.py"),
+    ])
+    assert inert_run.returncode == 2
+    assert "openclaw is unusable" in inert_run.stdout
+    hidden = tmp_path / ".codex-jeff"
+    hidden.mkdir()
+    planted = hidden / "openclaw"
+    planted.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    planted.chmod(0o700)
+    trap = linkdir / "openclaw-trap"
+    trap.symlink_to(planted)
+    trapped = run(tmp_path, state, [
+        "--dry-run", "--openclaw", str(trap),
+        "--verify-install", str(bindir / "verify-install.py"),
+    ])
+    assert trapped.returncode == 2
+    assert "unusable" in trapped.stdout or "codex-jeff" in trapped.stdout
+    assert config.read_bytes() == before
+
+
+def test_verify_install_receives_no_openclaw_env(tmp_path):
+    state, config, _bundle = make_state(tmp_path)
+    bindir, _probe = toolchain(tmp_path)
+    seen_validate = tmp_path / "seen-validate"
+    seen_verifier = tmp_path / "seen-verifier"
+    blocked = (
+        "OPENCLAW_CONFIG_PATH",
+        "OPENCLAW_BUNDLED_PLUGINS_DIR",
+        "OPENCLAW_DEV_SOURCE_ROOT",
+        "OPENCLAW_STATE_DIR",
+        "OPENCLAW_HOME",
+    )
+    write_exe(bindir / "openclaw", """#!/usr/bin/env python3
+import json, os
+from pathlib import Path
+Path(os.environ["SEEN_VALIDATE"]).write_text(os.environ.get("OPENCLAW_CONFIG_PATH", ""), encoding="utf-8")
+json.load(open(os.environ["OPENCLAW_CONFIG_PATH"], encoding="utf-8"))
+print('{"valid": true}')
+""")
+    write_exe(bindir / "verify-install.py", """#!/usr/bin/env python3
+import json, os, sys
+from pathlib import Path
+names = (
+    "OPENCLAW_CONFIG_PATH",
+    "OPENCLAW_BUNDLED_PLUGINS_DIR",
+    "OPENCLAW_DEV_SOURCE_ROOT",
+    "OPENCLAW_STATE_DIR",
+    "OPENCLAW_HOME",
+)
+Path(os.environ["SEEN_VERIFIER"]).write_text(
+    json.dumps({name: os.environ.get(name) for name in names}),
+    encoding="utf-8",
+)
+raise SystemExit(0 if len(sys.argv) >= 4 else 1)
+""")
+    before = config.read_bytes()
+    planted = {name: str(tmp_path / name.lower()) for name in blocked}
+    completed = run(tmp_path, state, [
+        "--dry-run", "--openclaw", str(bindir / "openclaw"),
+        "--verify-install", str(bindir / "verify-install.py"),
+    ], extra={
+        "SEEN_VALIDATE": str(seen_validate),
+        "SEEN_VERIFIER": str(seen_verifier),
+        **planted,
+    })
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert config.read_bytes() == before
+    validated = Path(seen_validate.read_text(encoding="utf-8"))
+    assert validated.name == "openclaw.json"
+    assert "andrea-phases-validate-" in str(validated)
+    assert validated != Path(planted["OPENCLAW_CONFIG_PATH"])
+    recorded = json.loads(seen_verifier.read_text(encoding="utf-8"))
+    assert recorded == {name: None for name in blocked}
+
+
 def test_missing_agent_is_an_error(tmp_path):
     state, config, _bundle = make_state(tmp_path)
     body = json.loads(config.read_text(encoding="utf-8"))

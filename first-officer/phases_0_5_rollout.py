@@ -1088,6 +1088,50 @@ PREVIOUS_PHASE3_POLICY = {
     },
 }
 
+# The phase 3 rules seeded by the coding-profile, allowlist, browser, loopback,
+# and MiniMax catalog alignment. A file that still matches this object can be
+# replaced after a timestamped backup.
+ALIGNED_PHASE3_POLICY = {
+    "dataHandling": {
+        "memory": {"denySessionTranscriptIndexing": True},
+        "telemetry": {"denyContentCapture": True},
+    },
+    "execApprovals": {
+        "agents": {"allowAutoAllowSkills": False, "allowSecurity": ["allowlist", "deny"]},
+        "defaults": {"allowSecurity": ["allowlist", "deny"]},
+        "requireFile": True,
+    },
+    "gateway": {
+        "exposure": {"allowNonLoopbackBind": False, "allowTailscaleFunnel": False},
+        "nodes": {"denyCommands": ["system.run"]},
+        "remote": {"allow": False},
+    },
+    "models": {
+        "providers": {
+            "allow": ["minimax", "openai"],
+            "deny": ["copilot", "deepseek", "grok", "openrouter", "xai"],
+        }
+    },
+    "network": {"privateNetwork": {"allow": False}},
+    "secrets": {
+        "allowInsecureProviders": False,
+        "denySources": ["exec"],
+        "requireManagedProviders": True,
+    },
+    "tools": {
+        "denyTools": [
+            "deploy", "grok", "imessage-send", "merge", "paid-fallback", "resend", "send", "write",
+        ],
+        "elevated": {"allow": False},
+        "exec": {
+            "allowHosts": ["sandbox"],
+            "allowSecurity": ["allowlist", "deny"],
+            "requireAsk": ["always"],
+        },
+        "profiles": {"allow": ["coding", "minimal"]},
+    },
+}
+
 
 def canonical_policy():
     return json.loads(dump_config(policy_phase3.load_profile()["policy"]).decode("utf-8"))
@@ -1122,8 +1166,9 @@ def policy_plan(directory, migrate=False, now=None):
         raise RolloutError("phase3-policy.jsonc is not the phase 3 contract") from error
     if current == canonical:
         return {"action": "present", "reason": "current", "backup": None}
-    if current == PREVIOUS_PHASE3_POLICY or migrate:
-        reason = "previous-default" if current == PREVIOUS_PHASE3_POLICY else "migrate-policy"
+    previous = current == PREVIOUS_PHASE3_POLICY or current == ALIGNED_PHASE3_POLICY
+    if previous or migrate:
+        reason = "previous-default" if previous else "migrate-policy"
         return {"action": "migrate", "reason": reason, "backup": next_policy_backup(directory, now).name}
     raise RolloutError(
         "phase3-policy.jsonc already exists and does not match the phase 3 rules. "

@@ -58,6 +58,20 @@ def test_merged_config_skips_headless_limits_and_passes(tmp_path):
     assert drift["plugins"]["policy"]["reason"] == "policy drift"
     assert "policy/gateway-non-loopback-bind" in drift["plugins"]["policy"]["findings"]
     assert any(item["checkId"] == "policy/gateway-non-loopback-bind" for item in drift["findings"])
+    live = json.loads(before)
+    live.setdefault("tools", {}).setdefault("exec", {})["host"] = "gateway"
+    live.setdefault("gateway", {})["bind"] = "tailnet"
+    live.setdefault("models", {}).setdefault("providers", {})["litellm"] = {
+        "baseUrl": "http://localhost:4000/v1",
+    }
+    accepted = verify.verify_config(live, env={})
+    assert accepted["ok"] is True
+    assert accepted["plugins"]["policy"]["status"] == "ok"
+    routed = json.loads(json.dumps(live))
+    routed.setdefault("agents", {}).setdefault("defaults", {}).setdefault("model", {})["primary"] = "litellm/gpt-6-astra"
+    rejected = verify.verify_config(routed, env={})
+    assert rejected["ok"] is False
+    assert "policy/models-unapproved-provider" in rejected["plugins"]["policy"]["findings"]
 
 
 def test_cli_is_read_only(tmp_path):

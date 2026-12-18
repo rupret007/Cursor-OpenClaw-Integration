@@ -32,7 +32,10 @@ const policyDeny = Object.freeze([
   'deploy', 'grok', 'imessage-send', 'merge', 'paid-fallback', 'resend', 'send', 'write',
 ]);
 const providerAllow = Object.freeze(['minimax', 'openai']);
+const providerCatalog = Object.freeze(['litellm']);
 const providerDeny = Object.freeze(['copilot', 'deepseek', 'grok', 'openrouter', 'xai']);
+const hostAllow = Object.freeze(['gateway', 'sandbox']);
+const bindAllow = Object.freeze(['loopback', 'tailnet']);
 const profileAllow = Object.freeze(['coding', 'minimal']);
 const securityAllow = Object.freeze(['allowlist', 'deny']);
 const blockedTokens = new Set([
@@ -342,7 +345,8 @@ export function auditProfile(profile) {
   const secrets = rules?.secrets;
   const data = rules?.dataHandling;
   if (!sameList(sortedKeys(rules), policyKeys) || !sameList(sortedKeys(rules?.models), ['providers']) ||
-      !sameList(sortedKeys(providers), ['allow', 'deny']) || !sameList(providers?.allow, providerAllow) ||
+      !sameList(sortedKeys(providers), ['allow', 'approvedCatalogProviders', 'deny']) ||
+      !sameList(providers?.allow, providerAllow) || !sameList(providers?.approvedCatalogProviders, providerCatalog) ||
       !sameList(providers?.deny, providerDeny) ||
       !sameList(sortedKeys(rules?.network), ['privateNetwork']) ||
       !sameList(sortedKeys(rules?.network?.privateNetwork), ['allow']) ||
@@ -351,7 +355,7 @@ export function auditProfile(profile) {
       !sameList(sortedKeys(ruleTools?.profiles), ['allow']) || !sameList(ruleTools?.profiles?.allow, profileAllow) ||
       ruleTools?.elevated?.allow !== false || !sameList(sortedKeys(execRule), ['allowHosts', 'allowSecurity', 'requireAsk']) ||
       !sameList(execRule?.allowSecurity, securityAllow) || !sameList(execRule?.requireAsk, ['always']) ||
-      !sameList(execRule?.allowHosts, ['sandbox']) || !sameList(ruleTools?.denyTools, policyDeny)) {
+      !sameList(execRule?.allowHosts, hostAllow) || !sameList(ruleTools?.denyTools, policyDeny)) {
     fail('Bundled policy rules must deny send, spend, paid fallback, and elevated exec.');
   }
   if (approvals?.requireFile !== true || !sameList(sortedKeys(approvals), ['agents', 'defaults', 'requireFile']) ||
@@ -360,6 +364,8 @@ export function auditProfile(profile) {
       !sameList(approvals?.agents?.allowSecurity, securityAllow) || approvals?.agents?.allowAutoAllowSkills !== false ||
       approvals?.agents?.allowSecurity?.includes('full') ||
       !sameList(sortedKeys(gateway), ['exposure', 'nodes', 'remote']) ||
+      !sameList(sortedKeys(gateway?.exposure), ['allowBinds', 'allowNonLoopbackBind', 'allowTailscaleFunnel']) ||
+      !sameList(gateway?.exposure?.allowBinds, bindAllow) ||
       gateway?.exposure?.allowNonLoopbackBind !== false || gateway?.exposure?.allowTailscaleFunnel !== false ||
       gateway?.remote?.allow !== false || !sameList(gateway?.nodes?.denyCommands, ['system.run']) ||
       !sameList(sortedKeys(secrets), ['allowInsecureProviders', 'denySources', 'requireManagedProviders']) ||

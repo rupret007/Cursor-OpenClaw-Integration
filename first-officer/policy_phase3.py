@@ -45,7 +45,10 @@ POLICY_DENY = (
     "deploy", "grok", "imessage-send", "merge", "paid-fallback", "resend", "send", "write",
 )
 PROVIDER_ALLOW = ("minimax", "openai")
+PROVIDER_CATALOG = ("litellm",)
 PROVIDER_DENY = ("copilot", "deepseek", "grok", "openrouter", "xai")
+HOST_ALLOW = ("gateway", "sandbox")
+BIND_ALLOW = ("loopback", "tailnet")
 PROFILE_ALLOW = ("coding", "minimal")
 SECURITY_ALLOW = ("allowlist", "deny")
 BLOCKED_TOKENS = frozenset({
@@ -420,8 +423,10 @@ def audit_profile(profile):
     data = rules.get("dataHandling") if isinstance(rules, dict) else None
     telemetry = data.get("telemetry") if isinstance(data, dict) else None
     memory = data.get("memory") if isinstance(data, dict) else None
-    if (keys(rules) != POLICY_KEYS or keys(models) != ("providers",) or keys(providers) != ("allow", "deny")
+    if (keys(rules) != POLICY_KEYS or keys(models) != ("providers",)
+            or keys(providers) != ("allow", "approvedCatalogProviders", "deny")
             or not same_list(providers.get("allow"), list(PROVIDER_ALLOW))
+            or not same_list(providers.get("approvedCatalogProviders"), list(PROVIDER_CATALOG))
             or not same_list(providers.get("deny"), list(PROVIDER_DENY))
             or keys(network) != ("privateNetwork",) or keys(private_network) != ("allow",)
             or private_network.get("allow") is not False
@@ -431,7 +436,7 @@ def audit_profile(profile):
             or keys(exec_rule) != ("allowHosts", "allowSecurity", "requireAsk")
             or not same_list(exec_rule.get("allowSecurity"), list(SECURITY_ALLOW))
             or not same_list(exec_rule.get("requireAsk"), ["always"])
-            or not same_list(exec_rule.get("allowHosts"), ["sandbox"])
+            or not same_list(exec_rule.get("allowHosts"), list(HOST_ALLOW))
             or not same_list(rule_tools.get("denyTools"), list(POLICY_DENY))):
         fail("Bundled policy rules must deny send, spend, paid fallback, and elevated exec.")
     if (keys(approvals) != ("agents", "defaults", "requireFile") or approvals.get("requireFile") is not True
@@ -440,7 +445,8 @@ def audit_profile(profile):
             or not same_list(agents.get("allowSecurity"), list(SECURITY_ALLOW))
             or agents.get("allowAutoAllowSkills") is not False or "full" in (agents.get("allowSecurity") or [])
             or keys(gateway) != ("exposure", "nodes", "remote")
-            or keys(exposure) != ("allowNonLoopbackBind", "allowTailscaleFunnel")
+            or keys(exposure) != ("allowBinds", "allowNonLoopbackBind", "allowTailscaleFunnel")
+            or not same_list(exposure.get("allowBinds"), list(BIND_ALLOW))
             or exposure.get("allowNonLoopbackBind") is not False or exposure.get("allowTailscaleFunnel") is not False
             or keys(remote) != ("allow",) or remote.get("allow") is not False
             or keys(nodes) != ("denyCommands",) or not same_list(nodes.get("denyCommands"), ["system.run"])
@@ -721,10 +727,12 @@ def provider_token(value):
 def findings_for(config, rules):
     """Policy drift for the intentional Phases 0–5 posture.
 
-    A MiniMax catalog entry, the coding tool profile, allowlist command
-    approvals, the Phase 4 browser, and a loopback bind are not findings.
-    Send denials, secret exec sources, elevated exec, full approvals, and
-    private-network browser access still are.
+    A MiniMax catalog entry, a catalog-only LiteLLM provider, the coding
+    tool profile, allowlist command approvals, the Phase 4 browser, a
+    gateway exec host, and a loopback or tailnet bind are not findings.
+    Send denials, secret exec sources, elevated exec, full approvals,
+    private-network browser access, lan binds, and litellm model routes
+    still are.
     """
     findings = []
     if not isinstance(config, dict) or not isinstance(rules, dict):
@@ -784,15 +792,22 @@ def findings_for(config, rules):
     exposure = ((rules.get("gateway") or {}).get("exposure") or {})
     if exposure.get("allowNonLoopbackBind") is False:
         bind = (config.get("gateway") or {}).get("bind", "loopback")
-        if not isinstance(bind, str) or bind.lower() not in LOOPBACK_BINDS:
+        allowed_binds = {
+            item.lower() for item in (exposure.get("allowBinds") or []) if isinstance(item, str)
+        }
+        if not isinstance(bind, str) or (
+            bind.lower() not in LOOPBACK_BINDS and bind.lower() not in allowed_binds
+        ):
             findings.append({"checkId": "policy/gateway-non-loopback-bind", "bind": bind})
-    allow = set(((rules.get("models") or {}).get("providers") or {}).get("allow") or [])
-    denied = set(((rules.get("models") or {}).get("providers") or {}).get("deny") or [])
+    provider_rules = ((rules.get("models") or {}).get("providers") or {})
+    allow = set(provider_rules.get("allow") or [])
+    denied = set(provider_rules.get("deny") or [])
+    catalog = set(provider_rules.get("approvedCatalogProviders") or [])
     providers = (config.get("models") or {}).get("providers") or {}
     if isinstance(providers, dict):
         for provider in providers:
             token = str(provider).lower()
-            if token in denied or token not in allow:
+            if token in denied or (token not in allow and token not in catalog):
                 findings.append({
                     "checkId": "policy/models-denied-provider" if token in denied else "policy/models-unapproved-provider",
                     "provider": token,

@@ -24,6 +24,7 @@
     "models": {
       "providers": {
         "allow": ["minimax", "openai"],
+        "approvedCatalogProviders": ["litellm"],
         "deny": ["copilot", "deepseek", "grok", "openrouter", "xai"]
       }
     },
@@ -42,7 +43,7 @@
       "exec": {
         "allowSecurity": ["allowlist", "deny"],
         "requireAsk": ["always"],
-        "allowHosts": ["sandbox"]
+        "allowHosts": ["gateway", "sandbox"]
       },
       "denyTools": [
         "deploy",
@@ -67,6 +68,7 @@
     },
     "gateway": {
       "exposure": {
+        "allowBinds": ["loopback", "tailnet"],
         "allowNonLoopbackBind": false,
         "allowTailscaleFunnel": false
       },

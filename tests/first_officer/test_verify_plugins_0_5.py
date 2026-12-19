@@ -74,6 +74,18 @@ def test_merged_config_skips_headless_limits_and_passes(tmp_path):
     assert "policy/models-unapproved-provider" in rejected["plugins"]["policy"]["findings"]
 
 
+def test_memory_wiki_fails_when_wiki_apply_is_not_denied(tmp_path):
+    config = merged(tmp_path)
+    before = json.dumps(config)
+    tampered = json.loads(before)
+    tampered["tools"]["deny"].remove("wiki_apply")
+    report = verify.verify_config(tampered, env={})
+    assert report["ok"] is False
+    assert report["plugins"]["memory-wiki"]["status"] == "fail"
+    assert "wiki_apply" in report["plugins"]["memory-wiki"]["reason"]
+    assert json.dumps(config) == before
+
+
 def test_cli_is_read_only(tmp_path):
     config = merged(tmp_path)
     path = tmp_path / "openclaw.json"

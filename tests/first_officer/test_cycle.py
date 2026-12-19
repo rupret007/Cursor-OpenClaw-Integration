@@ -977,6 +977,40 @@ def test_export_anchor_refuses_a_forged_chain_while_a_live_seal_stands(tmp_path)
     assert "key" not in completed.stdout
 
 
+def test_offline_suite_ignores_the_installed_host_seal_but_not_an_explicit_override(tmp_path, monkeypatch):
+    """On a host with the root-owned seal installed, throwaway test chains still initialize."""
+    monkeypatch.delenv("FO_AUDIT_ANCHOR", raising=False)
+    monkeypatch.delenv("FO_PRODUCTION_AUDIT_ANCHOR", raising=False)
+    assert os.environ.get("PYTEST_CURRENT_TEST")
+    assert Path(cycle.PRODUCTION_ANCHOR_DIR) == cycle.HOST_PRODUCTION_ANCHOR_DIR
+    assert cycle.HOST_PRODUCTION_ANCHOR_DIR not in cycle.production_anchor_targets()
+    root = tmp_path / "cycle"
+    cycle.initialize(root)
+    assert cycle.verify(root) == 0
+
+    # Outside pytest (a production process) the installed host seal still counts.
+    env = {k: v for k, v in os.environ.items() if k != "PYTEST_CURRENT_TEST"}
+    code = (
+        "import importlib.util, sys\n"
+        "spec = importlib.util.spec_from_file_location(chr(99), sys.argv[1])\n"
+        "m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)\n"
+        "print(len(m.production_anchor_targets()), int(m.HOST_PRODUCTION_ANCHOR_DIR.exists()))\n"
+    )
+    probe = subprocess.run(
+        [sys.executable, "-B", "-c", code, str(ROOT / "first-officer/acceptance/cycle.py")],
+        env=env, text=True, capture_output=True, check=False,
+    )
+    assert probe.returncode == 0, probe.stderr
+    counted, exists = (int(part) for part in probe.stdout.split())
+    assert counted == exists
+
+    missing = tmp_path / "missing-override"
+    monkeypatch.setenv("FO_PRODUCTION_AUDIT_ANCHOR", str(missing))
+    assert missing in cycle.production_anchor_targets()
+    with pytest.raises(ValueError, match="missing"):
+        cycle.initialize(tmp_path / "override-cycle")
+
+
 if __name__ == "__main__" and len(sys.argv) > 1 and sys.argv[1] == "--root-anchor-selftest":
     root_owned_anchor_cases(Path(sys.argv[2]))
 elif __name__ == "__main__" and len(sys.argv) > 1 and sys.argv[1] == "--export-anchor-selftest":

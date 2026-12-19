@@ -380,3 +380,14 @@ test('private text generation rejects exhausted or expired quota before a model 
   await assert.rejects(renderPrivateText(runtime, task, AbortSignal.timeout(1000), expired), /expired/);
   assert.equal(calls, 0);
 });
+
+test('standby draft identifies Andrea while normal owner replies only clean punctuation', async () => {
+  const { draftReply, normalizePunctuation } = await import('../../first-officer/segment1/continuity.mjs');
+  const literal = '7–9, 555-1234, check-in, https://example.org/a—b, `x - y`';
+  assert.equal(normalizePunctuation('Ready — check ' + literal), 'Ready, check ' + literal);
+  const intro = "Hi, this is Andrea, Jeff's personal assistant. ";
+  const card = 'Draft only. Nothing was sent.\n\n' + intro + 'Doors open, come in.';
+  assert.equal(draftReply('Draft a reply: Doors open - come in.'), card);
+  assert.equal(draftReply('Draft a reply: ' + intro + 'Doors open—come in.'), card);
+  assert.match(draftReply('Draft a reply: hello, send as me'), /private text approval chat/);
+});

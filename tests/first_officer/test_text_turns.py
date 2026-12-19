@@ -8,7 +8,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "first-officer"))
 from standby_telegram import TelegramInbox
-from text_approvals import TextApprovals, SIGNATURE, cycle
+from text_approvals import TextApprovals, cycle
 from text_turns import TextTurns
 
 PROMPT = "look at Test Group and send a funny good morning text."
@@ -41,7 +41,7 @@ def session(tmp_path):
 
 def test_owner_opt_out_replaces_card_and_requires_new_send(session):
     turn, render, bridge = session
-    assert turn(1, PROMPT) == "To Test Group\n\nMorning!\n" + SIGNATURE
+    assert turn(1, PROMPT) == "To Test Group\n\nHi, this is Andrea, Jeff's personal assistant. Morning!"
     bridge.find_chat.assert_awaited_once_with("Test Group")
     mode, task, rows, previous = render.await_args.args
     assert mode == "draft" and "funny" in task and len(rows) == 30 and not previous and "id" not in rows[0]
@@ -110,3 +110,22 @@ def test_same_name_choice_and_opt_out_stay_bound_through_approval(session):
     draft = bridge.submit.await_args.args[0]
     assert draft.chat == TARGET["chatJid"]
     assert draft.card() == "To Test Group (group ending ture)\n\nMorning!"
+
+
+def test_contact_draft_and_revision_use_only_body_for_model_context(session):
+    turn, render, bridge = session
+    bridge.find_chat.return_value = [{"chatJid": "bb:iMessage;-;fixture", "name": "Travis", "isGroup": False}]
+    render.return_value = "Sound-check — tonight."
+    intro = "Hi Travis, this is Andrea, Jeff's personal assistant. "
+    assert turn(1, "Text Travis: confirm") == "To Travis\n\n" + intro + "Sound-check, tonight."
+    render.return_value = "Tonight - seven."
+    assert turn(3, "make it shorter, send as me") == "To Travis\n\nTonight, seven."
+    _, instruction, _, previous = render.await_args.args
+    assert instruction == "make it shorter" and previous == "Sound-check, tonight."
+    bridge.submit.assert_not_awaited()
+
+
+def test_summary_for_jeff_has_no_intro(session):
+    turn, render, _ = session
+    render.return_value = "Travis replied — doors at 7–9."
+    assert turn(1, "read chat Test Group") == "Travis replied, doors at 7–9."

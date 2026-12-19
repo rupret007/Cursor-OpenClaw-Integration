@@ -356,7 +356,7 @@ def unsupported_user_message(contract: ScenarioContract) -> str:
 def draft_only_delegate_message(contract: ScenarioContract) -> str:
     label = contract.user_facing_label or "this job type"
     return (
-        f"This looks like **{label}**, which is still **draft-only** here — I won’t auto-run delegated execution for it yet. "
+        f"This looks like **{label}**, which is still **draft-only** here. I won’t auto-run delegated execution for it yet. "
         "I can help you shape a plan, capture a reminder, or switch to a supported scenario like repo changes with verification. "
         "What would you like instead?"
     )

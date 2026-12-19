@@ -15,6 +15,8 @@ import secrets
 from typing import Any, Mapping
 from urllib.parse import urlsplit
 
+from .persona_policy import message_style
+
 
 def canonical(payload: Mapping[str, Any]) -> str:
     return json.dumps(payload, sort_keys=True, separators=(",", ":"))
@@ -53,7 +55,11 @@ def approval_digest(**kwargs: Any) -> str:
 
 
 def bind_draft(*, target: str, body: str, principal: str, origin: Mapping[str, Any], expires_at: int,
-               nonce: str, skill_key: str, label: str, created_at: float) -> dict[str, Any]:
+               nonce: str, skill_key: str, label: str, created_at: float, as_me: bool = False) -> dict[str, Any]:
+    # Never reformat when verifying a digest or handing off a previously shown card.
+    body = message_style.outbound_text(body, recipient=target, as_me=as_me)
+    if not body:
+        raise ValueError("The outbound message is empty")
     card = approval_card(
         target=target, body=body, principal=principal, origin=origin, expires_at=expires_at, nonce=nonce,
     )

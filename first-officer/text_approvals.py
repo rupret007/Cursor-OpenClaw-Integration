@@ -10,11 +10,12 @@ import sqlite3
 import time
 
 from acceptance import cycle
+from message_style import outbound_text, split_sender_instruction
 from standby import open_private, private_directory
 from standby_telegram import positive_id
+from telegram_owner import original_message
 
 
-SIGNATURE = "– Andrea, Jeff's personal assistant"
 TTL = 15 * 60
 
 
@@ -95,8 +96,7 @@ class TextApprovals:
 
     def _advance(self, db, message):
         # Only original private Telegram messages can move the inbox forward.
-        if not isinstance(message, dict) or any(k in message for k in (
-                "edit_date", "forward_origin", "forward_date", "via_bot", "sender_chat", "business_connection_id")):
+        if not isinstance(message, dict) or not original_message(message):
             return False
         author, chat = message.get("from"), message.get("chat")
         mid = message.get("message_id")
@@ -171,11 +171,11 @@ class TextApprovals:
                 if not (started and distinguish and request.strip().isascii() and request.strip().isdigit()):
                     return None
                 request = selected_request["text"]
-            unsigned = re.search(r"(?:^|[,.!?;]\s*)send as me[.!]?$", request.strip(), re.I)
-            body = body.removesuffix(SIGNATURE).rstrip()
-            if not body or SIGNATURE in body:
+            _, as_me = split_sender_instruction(request)
+            name = title if chat.startswith("bb:iMessage;-;") else ""
+            text = outbound_text(body, recipient=name, as_me=as_me)
+            if not text or len(text.encode()) > 2800 or cycle.SECRET.search(text):
                 return None
-            text = body if unsigned else body + "\n" + SIGNATURE
             draft = Draft("txt-" + secrets.token_hex(16), chat, title, text, now + TTL, distinguish=distinguish)
             db.execute("INSERT INTO drafts VALUES(?, 'preparing', ?, ?, ?, ?, ?, NULL, ?)",
                        (draft.approval, chat, title, text, draft.expires, draft.binding(), int(draft.distinguish)))

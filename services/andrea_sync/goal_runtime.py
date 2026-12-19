@@ -90,7 +90,7 @@ def build_goal_continuity_reply(
         return (
             f"Active goal `{goal_id}`"
             + (f": {summary}" if summary else "")
-            + " — no execution tasks linked yet."
+            + ". No execution tasks linked yet."
         )
     approval_ask = is_approval_state_question(user_text)
     if approval_ask:
@@ -101,7 +101,7 @@ def build_goal_continuity_reply(
             rationale = str(top.get("rationale") or "").strip()
             lines = [
                 f"Pending approvals for tracked task `{exec_task}`: **{len(pending)}**.",
-                f"Top pending approval: `{aid}`" + (f" — {rationale}" if rationale else "."),
+                f"Top pending approval: `{aid}`" + (f". {rationale}" if rationale else "."),
             ]
             return "\n".join(lines)
         return f"I don't see approval requests waiting right now for tracked task `{exec_task}`."
@@ -117,7 +117,7 @@ def build_goal_continuity_reply(
     status = str(projection.get("status") or "")
     gsummary = str(goal_row.get("summary") or "").strip()
     lines: List[str] = [
-        f"Goal `{goal_id}`" + (f" — {gsummary}" if gsummary else ""),
+        f"Goal `{goal_id}`" + (f", {gsummary}" if gsummary else ""),
         f"Tracked task `{exec_task}` status: **{status}**.",
     ]
     if phase_summary:
@@ -145,7 +145,7 @@ def build_goal_continuity_reply(
                 scen_bits.append(f"proof: {proof}")
             if rs:
                 scen_bits.append(f"receipt: **{rs}**")
-            lines.append("Scenario: " + " — ".join(scen_bits) + ".")
+            lines.append("Scenario: " + ", ".join(scen_bits) + ".")
         if pid:
             lines.append(
                 f"Active plan `{pid}`: **{pst}**"

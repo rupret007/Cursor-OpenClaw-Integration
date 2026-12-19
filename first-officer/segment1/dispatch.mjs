@@ -1,4 +1,4 @@
-import { classifyStandby, continuityKey } from './continuity.mjs';
+import { classifyStandby, continuityKey, normalizePunctuation } from './continuity.mjs';
 
 const textLimit = 1800;
 const device = /\b(?:bobserver|mac[ -]?mini|nuc[ -]?box|mac[ -]?book(?: pro)?)\b/;
@@ -173,6 +173,8 @@ export function createDispatch({ authorize, classify, acknowledge, registry, war
         })
         : { text: 'The First Officer tool for this request is unavailable.' };
       await ack;
+      // Private approval cards are rendered separately by the relay.
+      if (typeof final?.text === 'string') final = { ...final, text: normalizePunctuation(final.text) };
       if (delivery) {
         try {
           await projectDelivery.deliver(delivery, owner, final.text, ctx);
@@ -219,5 +221,5 @@ export async function dallasForecast(day, signal, read = fetch, now = Date.now()
     });
   if (!parts.length) throw new Error('No forecast for date');
   const label = target.toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'long', month: 'short', day: 'numeric' });
-  return 'Dallas, ' + label + ' — ' + parts.join('. ') + '. Source: National Weather Service.';
+  return 'Dallas, ' + label + '. ' + parts.join('. ') + '. Source: National Weather Service.';
 }

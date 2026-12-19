@@ -1,4 +1,6 @@
 import asyncio
+from dataclasses import replace
+import hashlib
 import json
 from pathlib import Path
 import sys
@@ -80,8 +82,8 @@ def test_node_vector_and_no_retry(monkeypatch, failure):
     assert calls == ["POST", "closed"]
 
 
-@pytest.mark.parametrize("as_me", [True, False])
-def test_consumed_owner_card_only(tmp_path, monkeypatch, as_me):
+@pytest.mark.parametrize(("as_me", "legacy"), [(True, False), (False, False), (False, True)])
+def test_consumed_owner_card_only(tmp_path, monkeypatch, as_me, legacy):
     root = tmp_path / "audit"
     cycle.initialize(root)
     box = TextApprovals(tmp_path / "private", 7, root)
@@ -91,6 +93,15 @@ def test_consumed_owner_card_only(tmp_path, monkeypatch, as_me):
     client = bridge.TextBridge(7, ENV)
     draft = box.propose(dm(1, "send as me" if as_me else "hello"),
                         "bb:iMessage;+;fixture", "Fixture", "Morning ☀")
+    if legacy:
+        # Recreate the old stored body and binding independently of Draft.card/binding.
+        draft = replace(draft, text="Morning ☀\n– Andrea, Jeff's personal assistant")
+        card = "To Fixture\n\n" + draft.text
+        old = json.dumps([draft.approval, draft.chat, card, draft.expires], separators=(",", ":"))
+        with box.transaction() as db:
+            db.execute("UPDATE drafts SET body=?, binding=? WHERE approval=?",
+                       (draft.text, hashlib.sha256(old.encode()).hexdigest(), draft.approval))
+        assert draft.card() == card
     calls = []
     def exchange(request):
         calls.append(request["op"])

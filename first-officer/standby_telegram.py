@@ -10,6 +10,7 @@ import ssl
 from threading import Event
 import time
 
+from telegram_owner import original_message, positive_id
 from standby import DELIVERY_CLOCK, delivery_milliseconds, open_private
 
 
@@ -17,10 +18,6 @@ MAX_PENDING = 512
 MAX_TEXT_BYTES = 16_384
 POLL_WAIT_SECONDS = 4
 POLL_TRANSPORT_SECONDS = 10
-
-
-def positive_id(value):
-    return type(value) is int and 0 < value < 2**63 - 1
 
 
 def reply_operation(message_id, phase):
@@ -97,12 +94,7 @@ class TelegramInbox:
                 raw = update["message"]
                 reply = raw.get("reply_to_message", {})
                 reply_id = reply.get("message_id") if isinstance(reply, dict) else None
-                original = not any(k in raw for k in (
-                    "edit_date", "forward_origin", "forward_date", "forward_from", "forward_sender_name",
-                    "forward_from_chat", "via_bot", "sender_chat", "business_connection_id", "external_reply",
-                    "is_automatic_forward", "sender_business_bot", "quote", "reply_to_story", "message_thread_id"))
-                if "reply_to_message" in raw and not positive_id(reply_id):
-                    original = False
+                original = original_message(raw)
                 messages.append((*message, int(original), reply_id if positive_id(reply_id) else None))
         received = delivery_milliseconds()
         with self.database() as db, db:

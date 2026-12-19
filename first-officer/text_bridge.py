@@ -13,7 +13,7 @@ import secrets
 import socket
 import time
 
-from text_approvals import SIGNATURE
+from message_style import identifies_andrea
 from standby_telegram import positive_id
 
 LIMIT = 524288
@@ -154,7 +154,7 @@ class TextBridge(_Transport):
         payload = encode(dict(owner=str(self.owner), approval=draft.approval, chat=draft.chat,
                               title=draft.title, text=draft.text, expires=draft.expires,
                               approvedAt=draft.approved_at, card=draft.card_id, message=draft.message,
-                              command="send", asMe=not draft.text.endswith("\n" + SIGNATURE)))
+                              command="send", asMe=not identifies_andrea(draft.text)))
         return await self.call("send_text", payload=payload,
                                proof=sign(self.approval, "andrea/send/v1", payload))
 

@@ -81,7 +81,7 @@ def evaluate_delegated_repo_outcome(
                 "verdict": "needs_human",
                 "summary": (
                     "Execution reported FINISHED but no PR URL was captured; "
-                    "objective repo verification is weak — confirm the outcome if acceptable."
+                    "objective repo verification is weak. Confirm the outcome if acceptable."
                 ),
                 "evidence": evidence,
             }

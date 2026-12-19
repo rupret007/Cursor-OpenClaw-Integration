@@ -615,6 +615,32 @@ def _rollout(monkeypatch):
     return importlib.import_module("phases_0_5_rollout")
 
 
+@pytest.mark.parametrize("code, stdout, stderr, expected", [
+    (2, "", {"error": "missing policy"}, "failed: missing policy"),
+    (2, {"ok": True, "error": "secondary"}, {"error": "primary"}, "failed: primary"),
+    (0, {"ok": False, "error": "invalid policy"}, "noise", "failed: invalid policy"),
+    (2, {"errors": ["missing file", "invalid rule"]}, "", "failed: missing file; invalid rule"),
+    (2, {"ok": False}, "", "failed"),
+    (2, "", "noise", "did not finish"),
+    (2, "", {"error": "blocked CoDeX-JeFf path"}, "did not finish"),
+    (2, {"ok": False}, {"error": "Bearer abc123"}, "failed"),
+    (2, {"ok": False}, {"error": "x" * 210 + " token=abc"}, "failed"),
+    (2, "", {"error": "  bad\n\t rule\x00\x1b " + "x" * 300}, "failed: bad rule " + "x" * 191),
+    (0, {"ok": True, "writes": 1}, {"error": "ignored"}, "wrote state"),
+])
+def test_preflight_diagnostics(monkeypatch, code, stdout, stderr, expected):
+    rollout = _rollout(monkeypatch)
+    result = subprocess.CompletedProcess(
+        [], code,
+        stdout=json.dumps(stdout) if isinstance(stdout, dict) else stdout,
+        stderr=json.dumps(stderr) if isinstance(stderr, dict) else stderr,
+    )
+    monkeypatch.setattr(rollout.subprocess, "run", lambda *args, **kwargs: result)
+    with pytest.raises(rollout.RolloutError) as exc:
+        rollout.run_preflight(3, "policy_phase3.py")
+    assert str(exc.value) == "Phase 3 preflight " + expected
+
+
 def _live_root(tmp_path, monkeypatch):
     home = tmp_path / "home"
     home.mkdir()

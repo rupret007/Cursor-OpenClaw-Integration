@@ -676,11 +676,7 @@ def assert_invariants(config, agent_id):
             or not isinstance(fetch, dict) or fetch.get("readability") is not True
             or fetch.get("maxRedirects") != 0):
         raise RolloutError("Web fetch is not the bundled readability contract")
-    deny, skipped = intended_deny(None)
     actual = lookup(config, "tools", "deny")
-    if actual != deny and skipped is not None:
-        # Recomputed against the live list by the caller. Here just require shape.
-        pass
     if not isinstance(actual, list) or actual != sorted(set(actual)):
         raise RolloutError("tools.deny is not a sorted unique union")
     if any(name not in actual for name in ("paid-fallback", "send", "wiki_apply")):
@@ -1693,6 +1689,14 @@ def main(argv=None):
     os.umask(0o077)
     try:
         args = parse_args(sys.argv[1:] if argv is None else argv)
+    except RolloutError as error:
+        emit(summary("dry-run", ok=False, writes=0, extra={"error": str(error)}))
+        return 2
+    # The mode an operator asked for, so a failure before any work starts
+    # (a bad --state-root, a missing tool) is reported under that mode
+    # instead of always as "dry-run".
+    mode = "apply" if args.apply else "verify" if args.verify else "rollback" if args.rollback else "dry-run"
+    try:
         state = assert_directory(args.state_root or (Path.home() / ".openclaw"), "state root")
         openclaw = str(args.openclaw) if args.openclaw else os.environ.get("ANDREA_ROLLOUT_OPENCLAW", "")
         verifier = str(args.verify_install) if args.verify_install else os.environ.get("ANDREA_ROLLOUT_VERIFY_INSTALL", "")
@@ -1710,7 +1714,7 @@ def main(argv=None):
             return rollback(state, args.rollback, args.allow_live, health, restart)
         return dry_run(state, args.allow_live, args.callback_origin, openclaw, verifier, args.migrate_policy)
     except RolloutError as error:
-        emit(summary("dry-run", ok=False, writes=0, extra={"error": str(error)}))
+        emit(summary(mode, ok=False, writes=0, extra={"error": str(error)}))
         return 2
 
 

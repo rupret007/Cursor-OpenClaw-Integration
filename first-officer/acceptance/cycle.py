@@ -372,6 +372,7 @@ ANCHOR_MODE = "The audit anchor is not mode-restricted."
 ANCHOR_FIELDS = {"digest", "key", "mac", "root", "seq"}
 SEAL_FIELDS = {"digest", "key_id", "mac", "root", "seq"}
 PRODUCTION_ANCHOR_DIR = Path("/var/lib/openclaw-fo")
+HOST_PRODUCTION_ANCHOR_DIR = PRODUCTION_ANCHOR_DIR
 PRODUCTION_ANCHOR = PRODUCTION_ANCHOR_DIR / "audit-anchor"
 
 
@@ -385,6 +386,7 @@ def production_anchor_targets():
     The default file is required once its directory exists, including when that
     directory is the wrong type. FO_PRODUCTION_AUDIT_ANCHOR adds a path and still
     requires root:root and a mode the service can read but cannot write.
+    Inside a pytest run, the host default directory is left out (see below).
     """
     targets = []
     seen = set()
@@ -399,12 +401,25 @@ def production_anchor_targets():
     override = os.environ.get("FO_PRODUCTION_AUDIT_ANCHOR", "").strip()
     if override:
         add(Path(override).expanduser())
-    try:
-        PRODUCTION_ANCHOR_DIR.lstat()
-    except FileNotFoundError:
-        pass
-    else:
-        add(PRODUCTION_ANCHOR)
+    # The offline test suite builds throwaway audit roots. On a host where the
+    # root-owned seal is installed (bobserver), those temporary chains can never
+    # match the production seal, so every audit test would fail there while CI
+    # stays green. Under pytest, leave the host default seal out. An explicit
+    # FO_PRODUCTION_AUDIT_ANCHOR override is still honored, and production
+    # runs (no pytest) are unchanged.
+    # A test that points PRODUCTION_ANCHOR_DIR at its own temporary seal
+    # directory still exercises the default-seal logic.
+    host_default = not (
+        os.environ.get("PYTEST_CURRENT_TEST")
+        and Path(PRODUCTION_ANCHOR_DIR) == HOST_PRODUCTION_ANCHOR_DIR
+    )
+    if host_default:
+        try:
+            PRODUCTION_ANCHOR_DIR.lstat()
+        except FileNotFoundError:
+            pass
+        else:
+            add(PRODUCTION_ANCHOR)
     return targets
 
 

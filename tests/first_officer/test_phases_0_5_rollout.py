@@ -295,6 +295,32 @@ def test_missing_bundle_tts_and_live_root_refuse_before_restart(tmp_path):
     assert refused.returncode == 2
     assert "allow-live" in refused.stdout
     assert (live / "openclaw.json").read_bytes() == original
+    assert payload(missing)["mode"] == "apply"
+
+
+def test_error_payload_reports_the_attempted_mode_not_always_dry_run(tmp_path):
+    state, config, bundle = make_state(tmp_path)
+    bindir, probe = toolchain(tmp_path)
+    (bundle / "segment1" / "continuity.mjs").unlink()
+    failed_apply = run(tmp_path, state, [
+        "--apply", "--openclaw", str(bindir / "openclaw"),
+        "--verify-install", str(bindir / "verify-install.py"),
+        "--quota-source-cmd", str(probe),
+    ], path_prefix=bindir)
+    assert failed_apply.returncode == 2
+    assert payload(failed_apply)["mode"] == "apply"
+
+    verify_state = tmp_path / "verify-state"
+    verify_state.mkdir(mode=0o700)
+    failed_verify = run(tmp_path, verify_state, ["--verify"])
+    assert failed_verify.returncode == 2
+    assert payload(failed_verify)["mode"] == "verify"
+
+    rollback_state = tmp_path / "rollback-state"
+    rollback_state.mkdir(mode=0o700)
+    failed_rollback = run(tmp_path, rollback_state, ["--rollback", "does-not-exist"])
+    assert failed_rollback.returncode == 2
+    assert payload(failed_rollback)["mode"] == "rollback"
 
 
 def test_callback_origin_and_stale_quota(tmp_path):

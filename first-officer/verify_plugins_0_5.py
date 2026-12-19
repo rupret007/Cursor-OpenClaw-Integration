@@ -120,10 +120,13 @@ def check_entry(name, config, env):
         wiki = entry.get("config") if isinstance(entry.get("config"), dict) else {}
         vault = wiki.get("vault") if isinstance(wiki.get("vault"), dict) else {}
         bridge = wiki.get("bridge") if isinstance(wiki.get("bridge"), dict) else {}
+        deny = lookup(config, "tools", "deny")
         if (wiki.get("vaultMode") != "isolated" or vault.get("scope") != "agent"
                 or not isinstance(vault.get("path"), str) or not vault.get("path")
                 or bridge.get("enabled") is not False or bridge.get("readMemoryArtifacts") is not False):
             return fail("memory-wiki is not an isolated agent vault")
+        if not isinstance(deny, list) or "wiki_apply" not in deny:
+            return fail("memory-wiki can write the vault; wiki_apply is not denied")
         return ok_entry()
     if name == "policy":
         policy = entry.get("config") if isinstance(entry.get("config"), dict) else {}

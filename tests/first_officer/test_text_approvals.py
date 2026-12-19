@@ -7,7 +7,7 @@ import sys
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "first-officer"))
-from text_approvals import SIGNATURE, TextApprovals, cycle, digest, send_text
+from text_approvals import TextApprovals, cycle, digest, send_text
 
 
 @pytest.fixture
@@ -37,7 +37,7 @@ def test_only_exact_visible_draft_is_claimable(inbox):
     box, _ = inbox
     assert box.claim(dm(1, "send")) is None
     draft = propose(box, 2)
-    assert draft.text == "Good morning!\n" + SIGNATURE
+    assert draft.text == "Hi, this is Andrea, Jeff's personal assistant. Good morning!"
     assert not box.presented(draft, 3, draft.card() + "!")
     assert not box.presented(replace(draft, chat="bb:other"), 3, draft.card())
     assert box.claim(dm(4, "send")) is None
@@ -174,10 +174,10 @@ def test_uncertain_submission_never_retries(inbox, monkeypatch, failure):
     assert mac.attempts == [draft]
 
 
-def test_only_owner_instruction_can_remove_signature(inbox):
+def test_only_owner_instruction_can_remove_introduction(inbox):
     box, _ = inbox
     draft = propose(box, body="send as me")
-    assert draft.text.endswith(SIGNATURE)
+    assert draft.text == "Hi, this is Andrea, Jeff's personal assistant. send as me"
     assert box.presented(draft, 2, draft.card())
     assert propose(box, 3, body="") is None
     assert not box.claim(dm(4, "send"))

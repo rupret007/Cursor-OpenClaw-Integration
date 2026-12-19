@@ -2,14 +2,19 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import secrets
 import urllib.error
 import urllib.parse
 import urllib.request
+from importlib import import_module
 from typing import Any, Dict, Optional
 
 from ..intents import classify_intent_envelope
+from ..persona_policy import message_style
+
+telegram_owner = import_module("first-officer.telegram_owner")
 
 MENTION_RE = re.compile(r"(?<!\w)@(andrea|openclaw|cursor)\b", re.I)
 MODEL_MENTION_RE = re.compile(r"(?<!\w)@(gemini|minimax|openai|gpt)\b", re.I)
@@ -95,6 +100,23 @@ def extract_routing_hints(text: str) -> Dict[str, Any]:
     }
 
 
+def outbound_request_text(text: str) -> str:
+    """Remove only a leading bot address. Keep literal mentions and code in the body."""
+    return re.sub(r"^@(?:andrea|openclaw)\b[,:]?\s*", "", text.strip(), flags=re.IGNORECASE)
+
+
+def _configured_owner() -> str | None:
+    for key in ("ANDREA_TEXT_OWNER", "TELEGRAM_CHAT_ID"):
+        owner = os.environ.get(key, "").strip()
+        if owner:
+            return owner if re.fullmatch(r"[1-9][0-9]*", owner) else None
+
+    # A private OpenClaw deployment can have a paired owner but no chat ID in Sync's env.
+    from ..optimizer import _load_openclaw_config
+
+    return telegram_owner.private_owner(_load_openclaw_config().get("data", {}))
+
+
 def update_to_command(update: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """
     Return a command body for bus.handle_command, or None if no user text to process.
@@ -134,6 +156,16 @@ def update_to_command(update: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         "message_id": message_id,
         "reply_to_message_id": reply_to_message_id,
         "from_user": from_user,
+        "original_owner_dm": (
+            update.get("message") is msg and "edited_message" not in update
+            and isinstance(msg.get("text"), str)
+            and message_style.split_sender_instruction(outbound_request_text(msg["text"]))[1]
+            and chat.get("type") == "private" and telegram_owner.positive_id(chat_id)
+            and telegram_owner.positive_id(from_user)
+            and from_user == chat_id and msg["from"].get("is_bot") is False
+            and telegram_owner.positive_id(message_id) and telegram_owner.original_message(msg)
+            and str(from_user) == _configured_owner()
+        ),
         "from_username": (msg.get("from") or {}).get("username"),
         "auto_cursor_job": False,
     }

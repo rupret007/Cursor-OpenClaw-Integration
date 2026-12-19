@@ -3814,7 +3814,7 @@ class TestAndreaSync(unittest.TestCase):
         self.assertIn("Draft for Candace", reply)
         pending = server._load_pending_outbound_draft(result["task_id"])
         self.assertEqual(pending.get("target"), "Candace")
-        self.assertEqual(pending.get("message"), "hi from you")
+        self.assertEqual(pending.get("message"), "Hi Candace, this is Andrea, Jeff's personal assistant. hi from you")
 
     def test_outbound_confirmation_fence_accepts_only_locked_send_phrases(
         self,
@@ -3984,7 +3984,7 @@ class TestAndreaSync(unittest.TestCase):
                 server._handle_task_followups(follow["task_id"])
                 pending = server._load_pending_outbound_draft(follow["task_id"])
                 self.assertEqual(pending.get("target"), "Candace", text)
-                self.assertEqual(pending.get("message"), "hi from you", text)
+                self.assertEqual(pending.get("message"), "Hi Candace, this is Andrea, Jeff's personal assistant. hi from you", text)
             send.assert_not_called()
 
         projection = project_task_dict(server.conn, follow["task_id"], "telegram")
@@ -4034,7 +4034,7 @@ class TestAndreaSync(unittest.TestCase):
             server._handle_task_followups(drafted)
         pending = server._load_pending_outbound_draft(drafted)
         self.assertEqual(pending.get("target"), "Candace")
-        self.assertEqual(pending.get("message"), "hi from you")
+        self.assertEqual(pending.get("message"), "Hi Candace, this is Andrea, Jeff's personal assistant. hi from you")
         self.assertEqual(len(str(pending.get("digest") or "")), 64)
         self.assertEqual(pending.get("origin", {}).get("chat_id"), "9101")
 
@@ -4051,7 +4051,7 @@ class TestAndreaSync(unittest.TestCase):
             other_proj["meta"]["assistant"]["reason"],
             {"outbound_message_sent", "outbound_message_send_failed", "outbound_message_pending"},
         )
-        self.assertEqual(server._load_pending_outbound_draft(drafted).get("message"), "hi from you")
+        self.assertEqual(server._load_pending_outbound_draft(drafted).get("message"), "Hi Candace, this is Andrea, Jeff's personal assistant. hi from you")
 
         # This case is the missing tool. The installed tool is covered separately.
         server.outbound_delivery_tool = None
@@ -4189,7 +4189,7 @@ class TestAndreaSync(unittest.TestCase):
             server._handle_task_followups(drafted)
         pending = server._load_pending_outbound_draft(drafted)
         self.assertEqual(pending.get("target"), "Candace")
-        self.assertEqual(pending.get("message"), "hi from you")
+        self.assertEqual(pending.get("message"), "Hi Candace, this is Andrea, Jeff's personal assistant. hi from you")
         confirmed = submit("tg-deliver-once-confirm", "send it", 802)
         server._handle_task_followups(confirmed)
         projection = project_task_dict(server.conn, confirmed, "telegram")
@@ -4207,7 +4207,7 @@ class TestAndreaSync(unittest.TestCase):
         self.assertEqual(len(stored), 1)
         self.assertTrue(receipt_matches(pending, stored[0]))
         self.assertEqual(stored[0]["target"], "Candace")
-        self.assertEqual(stored[0]["body"], "hi from you")
+        self.assertEqual(stored[0]["body"], "Hi Candace, this is Andrea, Jeff's personal assistant. hi from you")
         self.assertEqual(stored[0]["digest"], pending["digest"])
         self.assertEqual(stored[0]["carrier"], carrier.carrier_id)
         self.assertEqual(len(carrier.seen), 1)

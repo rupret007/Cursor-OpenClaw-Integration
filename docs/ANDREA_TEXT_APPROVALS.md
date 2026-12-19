@@ -8,13 +8,17 @@ Check the [restored gateway handoff](ANDREA_RESTORED_GATEWAY.md) before using an
 | --- | --- | --- |
 | Find a chat | Mac tests cover exact title, Contacts and scope. Ambiguity requires a choice | Confirm self-thread lookup on the Mini |
 | Read a chat | Last 30 normalized messages with Contacts names and no attachment hydration | Check real ordering and contact permissions |
-| Draft | Fake Pro runtime and synthetic thread verify prose-only model contract and receipt binding | Check tone and visible signature in Jeff’s Telegram |
+| Draft | Fake Pro runtime and synthetic thread verify prose-only model contract and receipt binding | Check tone and visible introduction in Jeff’s Telegram |
 | Approve | Original private owner evidence, expiry, replay, decline, edit and restart covered | Verify actual Telegram metadata |
 | Send and verify | Fake provider and exact outgoing Mac receipt tests pass | Jeff-approved self-thread only |
 | Audit | First Officer chain records authorization time, chat hash, exact text hash and approval ID | Verify deployed anchor and live audit |
 | Other integrations | Deferred until Jeff verifies texts | Inventory before extending permissions |
 
 ## Contract
+
+New texts open with “Hi Travis, this is Andrea, Jeff's personal assistant.” or a greeting without a name for groups and uncertain names. Replies to Jeff skip this introduction. Only an original, verified private instruction from Jeff can request “send as me”. The relay requires its paired `ANDREA_TEXT_OWNER`. Sync uses that ID, then a private `TELEGRAM_CHAT_ID`, then the single owner verified by OpenClaw's Telegram allowlist, command owner and approver settings. If it cannot verify the owner, it declines the change.
+
+Format new drafts before review. Keep the exact text and binding of existing cards, including older cards with a trailing signature.
 
 The adapter supplies the trusted private Telegram message and the configured owner. Never accept owner identity or approval data from the model or the thread. Supply the canonical BlueBubbles chat identifier and the human-readable destination separately. Show the exact card as plain text. Call `presented` only after a successful Telegram receipt for this owner, with the actual returned message ID and visible text. A new request supersedes the previous draft. For an edit or “send as me”, show a replacement and wait for a new “send”.
 
@@ -38,10 +42,10 @@ After installation approval, run `python3 first-officer/text_bridge.py` as the s
 ## Jeff's live check after approval
 
 1. Restrict both chat lists to your own self-thread. Verify the signed probe reports read-only. Ask Andrea for the last messages there. Confirm the names and order.
-2. Ask for a good morning draft. Check the destination, exact wording and signature. Decline it, then say “send”. Check Messages for zero deliveries.
+2. Ask for a good morning draft. Check the destination, exact wording and introduction. Decline it, then say “send”. Check Messages for zero deliveries.
 3. Ask for another draft and change its wording. Reply “send” to the old card. Verify nothing arrives. Let the replacement expire for 15 minutes and check that “send” still does nothing.
 4. After explicitly enabling the self-thread test, request a fresh draft, approve once with “send”, and compare the one outgoing bubble to the card. Check the audit record. Repeat “send” and verify there is no second bubble. A “not confirmed” result requires manual inspection before any new draft.
-5. Request a new draft with “send as me”. Verify the signature disappears and that this alone sends nothing. Cancel it. Disable writes if any check fails.
+5. Request a new draft with “send as me”. Verify the introduction disappears and that this alone sends nothing. Cancel it. Disable writes if any check fails.
 
 
 ## Pilot release and recovery

@@ -10,6 +10,7 @@ import re
 
 from .litellm_api import litellm_chat, litellm_configured
 from .orchestration_boundary import should_answer_before_delegate
+from .persona_policy import message_style
 from .turn_intelligence import (
     _BARE_DIALOGUE_CLARIFICATION_RE,
     _COLLABORATIVE_DAY_PLAN_RE,
@@ -411,8 +412,8 @@ def _finalize_direct_surface_reply(
     raw = str(text or "").strip()
     safe = sanitize_user_surface_text(raw, fallback="", limit=2000)
     if safe and not is_stale_openclaw_narrative(raw):
-        return safe
-    return _heuristic_reply(user_seed, history=history)
+        return message_style.normalize_punctuation(safe)
+    return message_style.normalize_punctuation(_heuristic_reply(user_seed, history=history))
 
 
 def _clip(text: str, limit: int = 220) -> str:
@@ -511,12 +512,12 @@ def _contextual_fallback(
     ):
         if hint and len(hint) > 12:
             reply = (
-                f"Given what we were just discussing ({hint[:160]}), I'd take it seriously—"
-                "want me to go sharper or more cautious?"
+                f"Given what we were just discussing ({hint[:160]}), I'd take it seriously. "
+                "Want me to go sharper or more cautious?"
             )
             safe = sanitize_user_surface_text(reply, fallback="", limit=2000)
             return safe or _heuristic_reply(text, history=history)
-        reply = "Which part do you mean—something we were just discussing, or something else?"
+        reply = "Which part do you mean, something we were just discussing, or something else?"
         safe = sanitize_user_surface_text(reply, fallback="", limit=2000)
         return safe or _heuristic_reply(text, history=history)
     return _heuristic_reply(text, history=history)
@@ -553,14 +554,14 @@ def _heuristic_reply(text: str, history: list[dict[str, str]] | None = None) -> 
             )
             safe = sanitize_user_surface_text(reply, fallback="", limit=2000)
             return safe or (
-                "I'm referring to my previous message—say which part is confusing."
+                "I'm referring to my previous message. Say which part is confusing."
             )
         return (
-            "I'm referring to what I said just above—if something was unclear, tell me which part."
+            "I'm referring to what I said just above. If something was unclear, tell me which part."
         )
     if _PERSONALITY_FEEDBACK_RE.search(clean):
         return (
-            "Fair — I can turn the personality up a notch. "
+            "Fair. I can turn the personality up a notch. "
             "Tell me if you want me drier, warmer, or more playful and I'll match it on the next reply."
         )
     if _COLLABORATIVE_DAY_PLAN_RE.search(clean):
@@ -574,14 +575,14 @@ def _heuristic_reply(text: str, history: list[dict[str, str]] | None = None) -> 
             bool(re.search(r"\bthat\b", clean)) or bool(re.search(r"\bthis\b", clean))
         ):
             return (
-                f"Given what we were discussing ({h[:160]}), I'd weigh it carefully—happy to go deeper on any angle."
+                f"Given what we were discussing ({h[:160]}), I'd weigh it carefully. Happy to go deeper on any angle."
             )
         if bool(re.search(r"\bthat\b", clean)) or bool(re.search(r"\bthis\b", clean)):
             return (
-                "Which part should I weigh in on—something from our last exchange, or a new topic?"
+                "Which part should I weigh in on, something from our last exchange, or a new topic?"
             )
         return (
-            "Happy to share a take—give me the topic or a bit of context and I'll keep it concise."
+            "Happy to share a take. Give me the topic or a bit of context and I'll keep it concise."
         )
     if THANKS_RE.search(clean):
         return "You're welcome. I'm ready for the next thing whenever you are."
@@ -621,7 +622,7 @@ def _heuristic_reply(text: str, history: list[dict[str, str]] | None = None) -> 
         )
     if HELP_RE.search(clean) and len(clean.split()) <= 6:
         return (
-            "Absolutely—what would you like to tackle first?"
+            "Absolutely. What would you like to tackle first?"
         )
     if IDENTITY_RE.search(clean):
         return (
@@ -903,7 +904,7 @@ def build_direct_reply(
     if lwk in {"personality_feedback", "collaborative_day_plan"}:
         style_extra = (
             " The user is giving feedback on tone, humor, or personality: respond with a little more warmth "
-            "and voice—playful is OK—without sounding generic. Do not say things like 'say a bit more about "
+            "and voice (playful is OK) without sounding generic. Do not say things like 'say a bit more about "
             "what you want' or 'tell me what you need'. No web search, grounded lookup, or retry-lookup language."
             if lwk == "personality_feedback"
             else " The user is asking what you want to do today or what you should do together: answer as Andrea "

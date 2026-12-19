@@ -8,7 +8,6 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "first-officer"))
 from text_gateway import Gateway, TelegramInbox, TextApprovals, TextTurns, cycle
-from text_approvals import SIGNATURE
 
 
 def update(mid, text, **flags):
@@ -33,7 +32,7 @@ def session(tmp_path):
     bridge = SimpleNamespace(owner=7, find_chat=AsyncMock(return_value=[item]), read_chat=AsyncMock(return_value=[]),
                              submit=AsyncMock(return_value="bb:fixture"),
                              lookup=AsyncMock(return_value=dict(chat=item["chatJid"], guid="bb:fixture",
-                                                text="Hi!\n"+SIGNATURE, isFromMe=True)))
+                                                text="Hi, this is Andrea, Jeff's personal assistant. Hi!", isFromMe=True)))
     turns = TextTurns(inbox, box, bridge)
     return Gateway(turns, SimpleNamespace(send_message=echo)), sent, bridge
 
@@ -47,7 +46,7 @@ def test_real_update_to_fake_mac_and_back(session):
         gateway.request(call(1, challenge="wrong", prose="other"))
     response = call(1, challenge=answer["challenge"], prose="Hi!")
     assert gateway.request(response) == {"handled": True}
-    assert sent == ["To Room\n\nHi!\n"+SIGNATURE]
+    assert sent == ["To Room\n\nHi, this is Andrea, Jeff's personal assistant. Hi!"]
     bridge.submit.assert_not_awaited()
     with pytest.raises(ValueError):
         gateway.request(response)

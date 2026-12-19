@@ -870,8 +870,8 @@ def followthrough_corrective_lead(
     if reason:
         return f"Follow-through still shows an open item: {reason}"
     return (
-        "Follow-through still shows something awaiting your input or confirmation — "
-        "here is the current tracked state."
+        "Follow-through still shows something awaiting your input or confirmation. "
+        "Here is the current tracked state."
     )
 
 
@@ -1021,7 +1021,7 @@ def derive_stateful_next_step_options(
             out.append("Name the task label or rough time window if you need a tighter recap anchor.")
         elif src == "cursor_heavy_lift_context":
             out.append(
-                "Start a new heavy-lift Cursor pass from your latest instruction—I’ll track it on this thread."
+                "Start a new heavy-lift Cursor pass from your latest instruction. I’ll track it on this thread."
             )
             if same_chat_has_cursor_continuation_viability(conn, task_id, um):
                 if guidance_class == "thread_task_binding":
@@ -1107,7 +1107,7 @@ def _recall_no_clean_fallback_reply(
 
 _AMBIGUOUS_CURSOR_CONTINUE_REPLY = (
     "I see more than one recent Cursor workstream on this thread that could fit. "
-    "Which one should I continue—the newest run, or the earlier task?"
+    "Which one should I continue, the newest run, or the earlier task?"
 )
 
 _EXPLICIT_STATUS_ASK_RE = re.compile(
@@ -2275,7 +2275,7 @@ def build_blocked_state_reply_from_state(conn: Any, task_id: str) -> str:
                 rsn = str(row["reason"] or "").strip()[:200]
                 if sk or rsn:
                     lines.append(
-                        f"Risk signal on the task: {sk or 'stale'}{(' — ' + rsn) if rsn else ''}."
+                        f"Risk signal on the task: {sk or 'stale'}{(', ' + rsn) if rsn else ''}."
                     )
                     break
 
@@ -2512,7 +2512,7 @@ def collect_task_state_snippets(conn: Any, task_id: str, *, limit_each: int = 3)
         rsn = str(row["reason"] or "").strip()[:160]
         if sk or rsn:
             lines.append(
-                f"At-risk / stale signal: {sk or 'task'}{(' — ' + rsn) if rsn else ''}"
+                f"At-risk / stale signal: {sk or 'task'}{(', ' + rsn) if rsn else ''}"
             )
     meta = _projection_meta(conn, task_id)
     tm = _telegram_section(meta)
@@ -2680,7 +2680,7 @@ def _build_personal_runtime_reply(
             rsn = str(row["reason"] or "").strip()[:160]
             if sk or rsn:
                 lines.append(
-                    f"Stale / at-risk: {sk or 'signal'}{(' — ' + rsn) if rsn else ''}"
+                    f"Stale / at-risk: {sk or 'signal'}{(', ' + rsn) if rsn else ''}"
                 )
 
     def closure_block() -> None:

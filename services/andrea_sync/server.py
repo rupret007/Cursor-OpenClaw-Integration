@@ -73,6 +73,7 @@ from .dashboard import (
 from .kill_switch import is_kill_switch_engaged, kill_switch_status
 from .observability import metric_log, structured_log
 from .outbound import DeliveryUncertain, bind_draft, deliver, draft_binding_ok, new_nonce, receipt_matches
+from .persona_policy import message_style
 from .orchestration_boundary import build_decision_profile
 from .policy_learning import record_routing_alignment
 from .resource_router import rank_execution_lanes
@@ -317,19 +318,19 @@ RECENT_TEXT_SUMMARIZE_CARRY_RE = re.compile(
 )
 OUTBOUND_SEND_PATTERNS = (
     re.compile(
-        r"^\s*(?:(?:please|can you|could you)\s+)?send\s+(?:a\s+)?(?:message|text)\s+to\s+(?P<target>.+?)(?:\s+(?:that|saying|saying that)\s+(?P<body>.+))?\s*$",
+        r"^\s*(?:(?:please|can you|could you)\s+)?send\s+(?:a\s+)?(?:message|text)\s+to\s+(?P<target>.+?)(?:\s+(?:that|saying that|saying)\s+(?P<body>[\s\S]+))?\s*$",
         re.I,
     ),
     re.compile(
-        r"^\s*(?:(?:please|can you|could you)\s+)?send\s+(?P<target>.+?)\s+(?:a\s+)?(?:message|text)(?:\s+(?:that|saying|saying that)\s+(?P<body>.+))?\s*$",
+        r"^\s*(?:(?:please|can you|could you)\s+)?send\s+(?P<target>.+?)\s+(?:a\s+)?(?:message|text)(?:\s+(?:that|saying that|saying)\s+(?P<body>[\s\S]+))?\s*$",
         re.I,
     ),
     re.compile(
-        r"^\s*(?:(?:please|can you|could you)\s+)?text\s+(?P<target>.+?)(?:\s+(?P<body>.+))?\s*$",
+        r"^\s*(?:(?:please|can you|could you)\s+)?text\s+(?P<target>.+?):?(?:\s+(?P<body>[\s\S]+))?\s*$",
         re.I,
     ),
     re.compile(
-        r"^\s*(?:(?:please|can you|could you)\s+)?tell\s+(?P<target>.+?)\s+(?P<body>.+)\s*$",
+        r"^\s*(?:(?:please|can you|could you)\s+)?tell\s+(?P<target>.+?)\s+(?P<body>[\s\S]+)\s*$",
         re.I,
     ),
 )
@@ -753,7 +754,9 @@ class SyncServer:
 
         return self.with_lock(read)
 
-    def _send_telegram_message_once(self, task_id: str, phase: str, text: str) -> None:
+    def _send_telegram_message_once(
+        self, task_id: str, phase: str, text: str, *, review_digest: str = ""
+    ) -> None:
         if not self.telegram_notifier_enabled or not self.telegram_bot_token:
             return
         snapshot = self._task_snapshot(task_id)
@@ -774,16 +777,21 @@ class SyncServer:
             reply_anchor = telegram_meta.get("first_user_message_id")
             if reply_anchor is None:
                 reply_anchor = telegram_meta.get("message_id")
-            tg_adapt.send_text_message(
+            receipt = tg_adapt.send_text_message(
                 bot_token=self.telegram_bot_token,
                 chat_id=chat_id,
-                text=text,
+                text=text if review_digest else message_style.normalize_punctuation(text),
                 reply_to_message_id=reply_anchor,
                 message_thread_id=telegram_meta.get("message_thread_id"),
             )
+            if review_digest:
+                result = receipt.get("result") or {}
+                if (receipt.get("ok") is not True or result.get("text") != text
+                        or str((result.get("chat") or {}).get("id")) != str(chat_id)):
+                    raise ValueError("Telegram did not confirm the exact draft")
 
             def mark(c: sqlite3.Connection) -> None:
-                set_meta(c, marker, str(time.time()))
+                set_meta(c, marker, review_digest or str(time.time()))
 
             self.with_lock(mark)
         finally:
@@ -811,7 +819,7 @@ class SyncServer:
             tg_adapt.send_text_message(
                 bot_token=self.telegram_bot_token,
                 chat_id=chat_id,
-                text=text,
+                text=message_style.normalize_punctuation(text),
             )
 
             def mark(c: sqlite3.Connection) -> None:
@@ -1431,11 +1439,15 @@ class SyncServer:
         )
         if assistant_meta.get("route") == "direct" and status == "completed":
             try:
-                self._send_telegram_message_once(
-                    task_id,
-                    "direct",
-                    format_direct_message(str(assistant_meta.get("last_reply") or "")),
-                )
+                reply = str(assistant_meta.get("last_reply") or "")
+                # The ordinary short reply formatter clips and collapses whitespace.
+                if assistant_meta.get("reason") == "outbound_message_drafted":
+                    draft = self._load_pending_outbound_draft(task_id)
+                    if (draft and draft.get("review_task_id", task_id) == task_id
+                            and reply == self._outbound_draft_reply(draft)):
+                        self._send_telegram_message_once(task_id, "direct", reply, review_digest=draft["digest"])
+                else:
+                    self._send_telegram_message_once(task_id, "direct", format_direct_message(reply))
             except Exception as exc:  # noqa: BLE001
                 print(f"andrea_sync telegram direct reply error: {exc}", flush=True)
             return
@@ -2266,7 +2278,7 @@ class SyncServer:
                                     "why do we exist",
                                 )
                             )
-                            else "Happy to give a quick take—ask however you like and I’ll keep it concise."
+                            else "Happy to give a quick take. Ask however you like and I’ll keep it concise."
                         )
                         decision = AndreaRouteDecision(
                             mode="direct",
@@ -3051,13 +3063,13 @@ class SyncServer:
             if not match:
                 continue
             target = str(match.group("target") or "").strip(" ,.")
-            body = str(match.groupdict().get("body") or "").strip(" .")
+            body = str(match.groupdict().get("body") or "").strip()
             if target.lower().startswith("to "):
                 target = target[3:].strip()
             target_key = target.strip().lower()
             if not target:
                 return {"error": "missing_target"}
-            if target_key in OUTBOUND_INVALID_TARGETS:
+            if target_key in OUTBOUND_INVALID_TARGETS or tg_adapt.MENTION_RE.fullmatch(target):
                 continue
             if target_key in AMBIGUOUS_TARGETS:
                 return {"error": "ambiguous_target", "target": target}
@@ -3429,7 +3441,7 @@ class SyncServer:
             f"Recipient: {target}\n"
             f'Exact message to send: "{message}"\n\n'
             "Rules:\n"
-            "- Send the exact message above unless the delivery tool requires tiny punctuation cleanup.\n"
+            "- Send the exact approved message above without changing it.\n"
             "- Do not ask the user for session identifiers, runtime labels, or internal routing details.\n"
             "- If the recipient cannot be resolved or delivery cannot be verified, do not invent success.\n"
             "- Return a calm Andrea-style summary of what happened.\n"
@@ -4119,6 +4131,10 @@ class SyncServer:
         )
         if not self._outbound_context_matches(task_id, draft):
             return failure
+        if draft.get("review_task_id"):
+            marker = self._meta_key("telegram_sent_direct", draft["review_task_id"])
+            if self.with_lock(lambda c: get_meta(c, marker)) != draft["digest"]:
+                return ("I couldn’t verify the draft preview. Nothing was sent.", "outbound_review_unconfirmed")
         try:
             receipt = self._outbound_tool_receipt(draft)
         except DeliveryUncertain:
@@ -4318,6 +4334,14 @@ class SyncServer:
                 payload=payload,
             )
         pending_draft = self._load_pending_outbound_draft(task_id)
+        # Routing removes mentions and collapses whitespace, including whitespace inside code.
+        raw = tg_adapt.outbound_request_text(str(payload.get("text") or text))
+        request, as_me = message_style.split_sender_instruction(raw)
+        if as_me and (channel != "telegram" or payload.get("original_owner_dm") is not True):
+            return ("I need an original private message from Jeff to change the sender.", "outbound_sender_unverified")
+        change_sender = as_me and not request
+        if change_sender and not pending_draft:
+            return ("Please request a draft first. Nothing was sent.", "outbound_message_needs_body")
         if pending_draft:
             if OUTBOUND_CANCEL_RE.match(text):
                 self._clear_pending_outbound_draft(task_id)
@@ -4326,7 +4350,7 @@ class SyncServer:
                 return self._send_pending_outbound_message(task_id, pending_draft)
             lowered = text.lower()
             if OUTBOUND_DRAFT_TODO_CLARIFICATION_RE.search(lowered):
-                draft_message = str(pending_draft.get("message") or "").strip()
+                draft_message = message_style.outbound_text(str(pending_draft.get("message") or ""), as_me=True)
                 self._clear_pending_outbound_draft(task_id)
                 reminder = self._parse_reminder_request(text) or (
                     self._parse_reminder_request(draft_message) if draft_message else None
@@ -4379,13 +4403,14 @@ class SyncServer:
                             "reminder_created_after_outbound_clarify",
                         )
                 return (
-                    "Got it — I cancelled that text draft. Say the to-do in one line, or "
+                    "Got it. I cancelled that text draft. Say the to-do in one line, or "
                     "something like ‘remind me tomorrow to …’, and I will put it on your list.",
                     "outbound_draft_cleared_todo_intent",
                 )
             elif not (
-                MESSAGING_CAPABILITY_RE.search(text)
-                or self._parse_outbound_message_request(text)
+                change_sender
+                or MESSAGING_CAPABILITY_RE.search(text)
+                or self._parse_outbound_message_request(request)
                 or lowered.startswith("remember")
                 or lowered.startswith("remind me")
             ):
@@ -4395,7 +4420,7 @@ class SyncServer:
                     "outbound_message_pending",
                 )
 
-        outbound_request = self._parse_outbound_message_request(text)
+        outbound_request = pending_draft if change_sender else self._parse_outbound_message_request(request)
         if outbound_request is not None:
             error = str(outbound_request.get("error") or "")
             if error == "ambiguous_target":
@@ -4413,30 +4438,44 @@ class SyncServer:
                     f"I can do that. Tell me the exact message you want sent to {outbound_request['target']}, and I will draft it before sending.",
                     "outbound_message_needs_body",
                 )
-            resolved = self._resolve_messaging_capability(task_id, text)
+            if pending_draft:
+                # A failed replacement must not leave the previous wording armed.
+                self._clear_pending_outbound_draft(task_id)
+            capability = str(pending_draft.get("label") or text) if change_sender else text
+            resolved = self._resolve_messaging_capability(task_id, capability)
             if str(resolved.get("truth", {}).get("status") or "") != "verified_available":
                 return (
                     self._messaging_capability_reply(resolved, text),
                     "outbound_message_capability_unavailable",
                 )
-            source = self._latest_user_message_payload(task_id)
-            draft = bind_draft(
-                target=str(outbound_request.get("target") or "").strip(),
-                body=str(outbound_request.get("message") or "").strip(),
-                principal=self._task_principal_id(task_id),
-                origin={
-                    "channel": str(source.get("channel") or channel).strip() or "telegram",
-                    "chat_id": str(source.get("chat_id") or source.get("user_id") or "").strip(),
-                    "message_id": str(source.get("message_id") or "").strip(),
-                },
-                expires_at=int(time.time()) + int(PENDING_OUTBOUND_DRAFT_TTL_SECONDS),
-                nonce=new_nonce(),
-                skill_key=str(resolved.get("skill_key") or "bluebubbles"),
-                label=str(resolved.get("label") or "text messaging"),
-                created_at=time.time(),
-            )
+            body = str(outbound_request.get("message") or "").strip()
+            try:
+                draft = bind_draft(
+                    target=str(outbound_request.get("target") or "").strip(),
+                    body=body,
+                    as_me=as_me,
+                    principal=self._task_principal_id(task_id),
+                    origin={
+                        "channel": str(payload.get("channel") or channel).strip() or "telegram",
+                        "chat_id": str(payload.get("chat_id") or payload.get("user_id") or "").strip(),
+                        "message_id": str(payload.get("message_id") or "").strip(),
+                    },
+                    expires_at=int(time.time()) + int(PENDING_OUTBOUND_DRAFT_TTL_SECONDS),
+                    nonce=new_nonce(),
+                    skill_key=str(resolved.get("skill_key") or "bluebubbles"),
+                    label=str(resolved.get("label") or "text messaging"),
+                    created_at=time.time(),
+                )
+            except ValueError:
+                return ("I need the message body to prepare a draft.", "outbound_message_needs_body")
+            preview = self._outbound_draft_reply(draft)
+            if len(preview.encode("utf-16-le")) > 8192:
+                return ("That draft is too long to review. Please shorten it.", "outbound_message_too_long")
+            # New Telegram cards need an exact echo. Pre-existing cards retain their original contract.
+            if channel == "telegram" and self.telegram_notifier_enabled:
+                draft["review_task_id"] = task_id
             self._save_pending_outbound_draft(task_id, draft)
-            return (self._outbound_draft_reply(draft), "outbound_message_drafted")
+            return (preview, "outbound_message_drafted")
 
         news_request = self._parse_live_news_request(text)
         if news_request is not None:
@@ -6293,7 +6332,7 @@ def make_handler(server: SyncServer) -> type:
 
                 def run(c: sqlite3.Connection) -> Dict[str, Any]:
                     attach_continuation_if_applicable(c, cmd)
-                    return handle_command(c, cmd)
+                    return handle_command(c, cmd, verified_telegram=True)
 
                 result = server.with_lock(run)
                 if result.get("ok") and result.get("task_id"):

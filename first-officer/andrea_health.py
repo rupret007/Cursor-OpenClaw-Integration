@@ -13,20 +13,7 @@ import subprocess
 import time
 
 from install import FAST_MODEL, PLUGIN, PRO_PROFILE, SERVICE, STORE, probe_ready
-
-
-def private_owner(cfg):
-    telegram = cfg["channels"]["telegram"]
-    allowed = telegram.get("allowFrom")
-    if not isinstance(allowed, list) or len(allowed) != 1:
-        return False
-    owner = str(allowed[0])
-    approvals = telegram.get("execApprovals", {})
-    return (telegram.get("enabled") is True and telegram.get("dmPolicy") == "allowlist"
-            and telegram.get("groupPolicy") == "disabled" and not telegram.get("accounts")
-            and bool(re.fullmatch("[1-9][0-9]*", owner))
-            and cfg.get("commands", {}).get("ownerAllowFrom") == ["telegram:" + owner]
-            and approvals.get("enabled") is True and approvals.get("approvers") == allowed)
+from telegram_owner import private_owner
 
 
 def policy_checks(cfg):
@@ -43,7 +30,7 @@ def policy_checks(cfg):
         "plugin": conductor["enabled"] is True and conductor["llm"] == {
             "allowModelOverride": True, "allowedModels": [FAST_MODEL],
             "allowedCompletionModels": [FAST_MODEL]},
-        "private": private_owner(cfg),
+        "private": bool(private_owner(cfg)),
     }
 
 

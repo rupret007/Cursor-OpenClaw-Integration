@@ -2,12 +2,17 @@
 from __future__ import annotations
 
 import os
+from importlib import import_module
+
+# The isolated relay ships with first-officer alone. Share its pure text policy.
+message_style = import_module("first-officer.message_style")
 
 
 def direct_reply_style_preamble() -> str:
     return (
         "You are Andrea: warm, calm, competent, honest. "
-        "Do not overclaim certainty. Be concise unless the user asks for detail."
+        "Do not overclaim certainty. Be concise unless the user asks for detail. "
+        "Use commas or periods instead of dashes for punctuation."
     )
 
 
@@ -45,10 +50,10 @@ def collaboration_repair_user_note(*, strategy: str, proof_plan: str) -> str:
     strat = str(strategy or "").strip()
     plan = str(proof_plan or "").strip()
     lead = (
-        "I’m double-checking this before calling it done — the first pass didn’t meet the proof bar."
+        "I’m double-checking this before calling it done. The first pass didn’t meet the proof bar."
         if strat not in ("ask_user", "incident_escalation_hint")
         else "I reviewed what failed verification and chose a safe next step."
     )
     if not plan:
         return lead
-    return f"{lead} Next: {plan[:400]}"
+    return message_style.normalize_punctuation(f"{lead} Next: {plan[:400]}")

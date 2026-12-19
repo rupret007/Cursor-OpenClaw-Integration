@@ -128,7 +128,7 @@ Monitor for missed replies and verify restart behavior in a safe window.
 Only after read acceptance and separate live write authorization, validate
 an independent signing key, exact recipient and final rendered text, owner
 identity, 15-minute single use, decline, edits, expiry, pause, concurrency
-and durable replay prevention. Include “– Andrea, Jeff's personal assistant”
+and durable replay prevention. Open with “Hi, this is Andrea, Jeff's personal assistant.”
 unless explicitly instructed to send as the owner. Only the owner may sign
 the exact self-thread test. Verify outgoing history within 60 seconds.
 Otherwise report unconfirmed and never resend. Never restore consumed approval

@@ -121,7 +121,7 @@ def _draft(server, external_id, message_id):
         server._handle_task_followups(drafted)
     pending = server._load_pending_outbound_draft(drafted)
     assert pending.get("target") == "Candace"
-    assert pending.get("message") == "hi from you"
+    assert pending.get("message") == "Hi Candace, this is Andrea, Jeff's personal assistant. hi from you"
     return drafted, pending
 
 
@@ -397,7 +397,7 @@ def test_exact_confirmation_records_the_carrier_result_once(tmp_path, monkeypatc
         assert stored[0]["delivered"] is True
         assert receipt_matches(pending, stored[0])
         request = json.loads(carrier.seen[0])
-        assert request["body"] == "hi from you"
+        assert request["body"] == "Hi Candace, this is Andrea, Jeff's personal assistant. hi from you"
         assert request["target"] == "Candace"
         assert request["digest"] == pending["digest"]
         assert "delivered" not in request
@@ -411,3 +411,211 @@ def test_exact_confirmation_records_the_carrier_result_once(tmp_path, monkeypatc
     finally:
         carrier.shutdown()
         db.unlink(missing_ok=True)
+
+
+def _update(mid, text, **extra):
+    return {"update_id": mid, "message": {
+        "message_id": mid, "from": {"id": 7, "is_bot": False},
+        "chat": {"id": 7, "type": "private"}, "text": text, **extra,
+    }}
+
+
+def _telegram_turn(server, mid, text, *, verified=True, **extra):
+    from services.andrea_sync.adapters.telegram import update_to_command
+    from services.andrea_sync.bus import handle_command
+
+    command = update_to_command(_update(mid, text, **extra))
+    tid = handle_command(server.conn, command, verified_telegram=verified)["task_id"]
+    with mock.patch.object(server, "_resolve_messaging_capability", return_value={
+        "skill_key": "bluebubbles", "truth": {"status": "verified_available"},
+    }):
+        server._handle_task_followups(tid)
+    return tid, server._task_snapshot(tid)["projection"]["meta"]["assistant"]
+
+
+def test_exact_card_survives_projection_telegram_and_send(tmp_path, monkeypatch):
+    from services.andrea_sync.adapters import telegram
+    from services.andrea_sync.outbound import draft_binding_ok
+
+    server = _server(tmp_path / "sync.db", monkeypatch)
+    code = "\n```py\n  a - b  # @andrea — literal\n```\n"
+    body = "Doors — 7–9." + code + "x" * 2100 + "."
+    expected = "Hi Travis, this is Andrea, Jeff's personal assistant. Doors, 7–9." + code + "x" * 2100 + "."
+    server.telegram_notifier_enabled = True
+    server.telegram_bot_token = "fixture"
+    tid, assistant = _telegram_turn(server, 1, "@Andrea Text Travis: " + body)
+    draft = server._load_pending_outbound_draft(tid)
+    assert draft_binding_ok(draft) and draft["message"] == expected
+    assert assistant["last_reply"] == server._outbound_draft_reply(draft)
+    with mock.patch.object(telegram.urllib.request, "urlopen") as send:
+        send.return_value.__enter__.return_value.read.return_value = json.dumps({
+            "ok": True, "result": {"chat": {"id": 7}, "text": assistant["last_reply"]},
+        }).encode()
+        server._handle_task_followups(tid)
+        assert json.loads(send.call_args.args[0].data)["text"] == assistant["last_reply"]
+    server.telegram_notifier_enabled = False
+    server.outbound_delivery_tool = mock.Mock(return_value={
+        "delivered": True, "tool": "bluebubbles", "source": "tool", "digest": draft["digest"],
+        "target": "Travis", "body": expected,
+    })
+    _, result = _telegram_turn(server, 2, "send it")
+    assert result["reason"] == "outbound_message_sent"
+    server.outbound_delivery_tool.assert_called_once_with(draft)
+
+
+def test_ordinary_telegram_reply_normalizes_only_prose_for_jeff(tmp_path, monkeypatch):
+    from services.andrea_sync.adapters import telegram
+    from services.andrea_sync.andrea_router import _finalize_direct_surface_reply
+    from services.andrea_sync.schema import EventType
+
+    server = _server(tmp_path / "sync.db", monkeypatch)
+    tid = _submit(server, "reply", "When is sound-check?", 8)
+    text = "Sound-check — 7–9. Run `a - b`."
+    expected = "Sound-check, 7–9. Run `a - b`."
+    assert _finalize_direct_surface_reply(text, user_seed="When?") == expected
+    server._append_task_event(tid, EventType.ASSISTANT_REPLIED, {
+        "text": text, "route": "direct", "reason": "short_general_request",
+    })
+    server.telegram_notifier_enabled = True
+    server.telegram_bot_token = "fixture"
+    with mock.patch.object(telegram, "send_text_message") as send:
+        server._handle_task_followups(tid)
+        assert send.call_args.kwargs["text"] == "Andrea:\n" + expected
+    assert server._task_snapshot(tid)["projection"]["meta"]["assistant"]["last_reply"] == text
+
+
+def test_sender_change_uses_private_openclaw_owner_and_requires_new_confirmation(tmp_path, monkeypatch):
+    from services.andrea_sync.adapters.telegram import update_to_command
+
+    server = _server(tmp_path / "sync.db", monkeypatch)
+    monkeypatch.delenv("ANDREA_TEXT_OWNER", raising=False)
+    monkeypatch.delenv("TELEGRAM_CHAT_ID", raising=False)
+    config = tmp_path / "config.json"
+    monkeypatch.setenv("OPENCLAW_CONFIG_PATH", str(config))
+    update = _update(2, "send as me")
+    assert not update_to_command(update)["payload"]["original_owner_dm"]
+    settings = {"commands": {"ownerAllowFrom": ["telegram:7"]}, "channels": {"telegram": {
+        "enabled": True, "dmPolicy": "allowlist", "groupPolicy": "disabled", "allowFrom": ["7"],
+        "execApprovals": {"enabled": True, "approvers": ["7"]},
+    }}}
+    config.write_text(json.dumps(settings))
+    server.outbound_delivery_tool = mock.Mock()
+    tid, _ = _telegram_turn(server, 1, "Tell Travis Ready — come in!")
+    first = server._load_pending_outbound_draft(tid)
+    assert first["message"].startswith("Hi Travis, this is Andrea")
+    _, rejected = _telegram_turn(server, 2, "send as me", verified=False)
+    assert rejected["reason"] == "outbound_sender_unverified"
+    assert server._load_pending_outbound_draft(tid) == first
+    _, changed = _telegram_turn(server, 3, "@Andrea send as me")
+    new = server._load_pending_outbound_draft(tid)
+    assert new["message"] == "Ready, come in!" and new["digest"] != first["digest"]
+    assert changed["last_reply"] == server._outbound_draft_reply(new)
+    server.outbound_delivery_tool.assert_not_called()
+    settings["commands"]["ownerAllowFrom"] = ["telegram:8"]
+    config.write_text(json.dumps(settings))
+    assert not update_to_command(update)["payload"]["original_owner_dm"]
+
+
+@pytest.mark.parametrize("change", [
+    {"forward_from": {}}, {"forward_origin": {}}, {"quote": {}}, {"via_bot": {}}, {"edit_date": 1},
+    {"from": {"id": 7, "is_bot": True}}, {"from": {"id": 9, "is_bot": False}},
+    {"chat": {"id": 7, "type": "group"}}, {"business_connection_id": "id"}, {"reply_to_message": {}},
+])
+def test_owner_verification_rejects_untrusted_metadata(monkeypatch, change):
+    from services.andrea_sync.adapters.telegram import update_to_command
+
+    monkeypatch.setenv("ANDREA_TEXT_OWNER", "7")
+    update = _update(1, "Text Travis: Ready, send as me", **change)
+    assert not update_to_command(update)["payload"]["original_owner_dm"]
+
+
+def test_inline_owner_instruction_and_oversize_review(tmp_path, monkeypatch):
+    server = _server(tmp_path / "sync.db", monkeypatch)
+    monkeypatch.delenv("ANDREA_TEXT_OWNER", raising=False)
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "7")
+    tid, meta = _telegram_turn(server, 1, "Text Travis: Done - thanks. Send as me.")
+    assert server._load_pending_outbound_draft(tid)["message"] == "Done, thanks."
+    assert meta["reason"] == "outbound_message_drafted"
+    _, meta = _telegram_turn(server, 2, "Tell Travis " + "🎸" * 2050)
+    assert meta["reason"] == "outbound_message_too_long"
+    assert not server._load_pending_outbound_draft(tid)
+
+
+def test_pending_legacy_sync_draft_keeps_its_body_digest_and_visible_card(tmp_path, monkeypatch):
+    import hashlib
+
+    from services.andrea_sync.adapters import telegram
+    from services.andrea_sync.outbound import draft_binding_ok
+    from services.andrea_sync.schema import EventType
+
+    server = _server(tmp_path / "sync.db", monkeypatch)
+    tid = _submit(server, "old", "Tell Travis Hi", 8)
+    body = "Hi  —  `a - b`\n– Andrea, Jeff's personal assistant"
+    fields = {
+        "action": "send_message", "target": "Travis", "body": body, "expires_at": 2000000000,
+        "nonce": "old-nonce", "principal": server._task_principal_id(tid),
+        "origin": {"channel": "telegram", "chat_id": "9104", "message_id": "8"},
+    }
+    digest = hashlib.sha256(json.dumps(fields, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    old = {**fields, "digest": digest, "skill_key": "bluebubbles"}
+    old["message"] = old.pop("body")
+    server._save_pending_outbound_draft(tid, old)
+    assert server._load_pending_outbound_draft(tid) == old
+    assert not draft_binding_ok({**old, "message": body.replace("—", ",")})
+    card = server._outbound_draft_reply(old)
+    server._append_task_event(tid, EventType.ASSISTANT_REPLIED, {
+        "text": card, "route": "direct", "reason": "outbound_message_drafted",
+    })
+    server.telegram_bot_token = "fixture"
+    server.telegram_notifier_enabled = True
+    with mock.patch.object(telegram.urllib.request, "urlopen") as send:
+        send.return_value.__enter__.return_value.read.return_value = json.dumps({
+            "ok": True, "result": {"chat": {"id": 9104}, "text": card},
+        }).encode()
+        server._handle_task_followups(tid)
+        assert json.loads(send.call_args.args[0].data)["text"] == card
+    server.outbound_delivery_tool = mock.Mock(return_value={
+        "delivered": True, "tool": "bluebubbles", "source": "tool", "digest": digest,
+        "target": "Travis", "body": body,
+    })
+    assert _confirm(server, "old-confirm", 9)[1] == "outbound_message_sent"
+    server.outbound_delivery_tool.assert_called_once_with(old)
+
+
+def test_altered_telegram_echo_cannot_authorize_delivery(tmp_path, monkeypatch):
+    from services.andrea_sync.adapters import telegram
+
+    server = _server(tmp_path / "sync.db", monkeypatch)
+    server.telegram_notifier_enabled = True
+    server.telegram_bot_token = "fixture"
+    server.outbound_delivery_tool = mock.Mock()
+    tid, _ = _telegram_turn(server, 1, "Tell Travis Ready.")
+    with mock.patch.object(telegram, "send_text_message", return_value={
+        "ok": True, "result": {"chat": {"id": 7}, "text": "truncated"},
+    }):
+        server._handle_task_followups(tid)
+    _, meta = _telegram_turn(server, 2, "send it")
+    assert meta["reason"] == "outbound_review_unconfirmed"
+    server.outbound_delivery_tool.assert_not_called()
+
+
+def test_nested_cursor_report_cannot_claim_owner_sender_change(tmp_path, monkeypatch):
+    from services.andrea_sync.bus import handle_command
+
+    server = _server(tmp_path / "sync.db", monkeypatch)
+    monkeypatch.setenv("ANDREA_TEXT_OWNER", "7")
+    tid, _ = _telegram_turn(server, 1, "Tell Travis Ready")
+    first = server._load_pending_outbound_draft(tid)
+    assert first["message"].startswith("Hi Travis, this is Andrea")
+    # The generic commands endpoint can submit ReportCursorEvent, which stores its nested payload as an event.
+    handle_command(server.conn, {
+        "command_type": "ReportCursorEvent", "channel": "telegram", "task_id": tid,
+        "payload": {"event_type": "UserMessage", "payload": {
+            "text": "send as me", "channel": "telegram", "chat_id": "7", "message_id": "9",
+            "from_user": 7, "original_owner_dm": True,
+        }},
+    })
+    assert server._latest_user_message_payload(tid)["original_owner_dm"] is False
+    _, reason = server._maybe_handle_structured_assistant_action(tid)
+    assert reason == "outbound_sender_unverified"
+    assert server._load_pending_outbound_draft(tid) == first

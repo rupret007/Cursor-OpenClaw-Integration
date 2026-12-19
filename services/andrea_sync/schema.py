@@ -1364,7 +1364,9 @@ def fold_projection(
             assistant_meta["reason"] = str(payload.get("reason"))
         reply_text = str(payload.get("text") or "").strip()
         if reply_text:
-            assistant_meta["last_reply"] = reply_text[:2000]
+            # Telegram approval cards are size-checked before binding. Never clip a reviewed body.
+            card = payload.get("reason") == "outbound_message_drafted"
+            assistant_meta["last_reply"] = reply_text if card else reply_text[:2000]
             proj.summary = reply_text[:500]
     if event_type == EventType.SCENARIO_RESOLVED:
         scen_meta = _ensure_meta_dict(proj.meta, "scenario")

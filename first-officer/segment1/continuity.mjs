@@ -228,7 +228,7 @@ export function reviewDiff(prompt) {
     return 'I only looked at ' + file + ' and did not find a reproducible issue. No files were changed.' + note;
   }
   return [
-    '1. ' + file + ' — tomorrow’s date follows UTC because the Central time conversion was removed. ' +
+    '1. ' + file + '. Tomorrow’s date follows UTC because the Central time conversion was removed. ' +
       'A Central midnight can select the wrong local day. Reproducible with a synthetic timestamp just before or after midnight Chicago.',
     'Smallest patch: keep the America/Chicago calendar date and add one local day for tomorrow. Do not apply it from chat.',
     'Focused test: the Dallas tomorrow fixture around Central midnight.',
@@ -237,11 +237,30 @@ export function reviewDiff(prompt) {
   ].filter(Boolean).join('\n');
 }
 
+// The staged Node overlay runs without the Python relay. Match its plain-text policy.
+export function normalizePunctuation(text) {
+  const parts = /```[\s\S]*?```|~~~[\s\S]*?~~~|``[^\n]*?``|`[^`\n]*`|(?:https?:\/\/|www\.)[^\s<>`]+|[ \t]*[\u2013\u2014][ \t]*|[ \t]+-[ \t]+/gi;
+  return text.replace(parts, (part, index) => {
+    if (!/^[ \t\u2013\u2014]/.test(part)) return part;
+    const before = text[index - 1] ?? '';
+    const after = text[index + part.length] ?? '';
+    if (/\d/.test(before) && /\d/.test(after)) return part.replace('\u2014', '-');
+    if (!before || before === '\n') return '';
+    if (!after || /[\n.,!?;:]/.test(after)) return after || /[.,!?;:]/.test(before) ? '' : '.';
+    return /[.,!?;:]/.test(before) ? ' ' : ', ';
+  });
+}
+
 export function draftReply(prompt) {
   const instruction = String(prompt ?? '').replace(/^draft (?:a )?reply\b[:,]?\s*/i, '').trim();
   const cleaned = instruction.replace(/\b(?:please\s+)?(?:send it(?: now)?|send now|and send)\b/ig, '').trim();
-  const body = cleaned || 'Write the reply you want here.';
-  return 'Draft only. Nothing was sent.\n\n' + body.slice(0, 700);
+  if (/(?:^|[,;.!?]\s*)(?:please )?send (?:it )?as (?:me|Jeff)[.!]?$/i.test(instruction)) {
+    return 'Use the private text approval chat to draft a message as Jeff. Nothing was sent.';
+  }
+  const body = normalizePunctuation(cleaned || 'Write the reply you want here.');
+  const intro = /^(?:(?:hi|hey|hello)\b[^,!.?\n]{0,60}[,!.]?\s+)?(?:(?:this is|it['’]s|i['’]m|i am)\s+)?Andrea[, ]+Jeff['’]s personal assistant\b/i;
+  return 'Draft only. Nothing was sent.\n\n' +
+    (intro.test(body) ? '' : "Hi, this is Andrea, Jeff's personal assistant. ") + body.slice(0, 700);
 }
 
 export function authorizeTool(name, { executionPath } = {}) {

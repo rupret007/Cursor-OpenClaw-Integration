@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Dict, Optional, Set, Tuple
 
 from .kill_switch import engage_kill_switch, is_kill_switch_engaged, release_kill_switch
+from .persona_policy import message_style
 from .policy import META_DIGEST_KEY, META_DIGEST_TS_KEY
 from .schema import (
     Channel,
@@ -77,7 +78,9 @@ _ADMIN_COMMAND_TYPES: Set[CommandType] = {
 }
 
 
-def handle_command(conn: sqlite3.Connection, body: Dict[str, Any]) -> Dict[str, Any]:
+def handle_command(
+    conn: sqlite3.Connection, body: Dict[str, Any], *, verified_telegram: bool = False
+) -> Dict[str, Any]:
     """Process one command envelope. Returns JSON-serializable result."""
     ct_raw = body.get("command_type") or body.get("type")
     if not ct_raw:
@@ -96,6 +99,15 @@ def handle_command(conn: sqlite3.Connection, body: Dict[str, Any]) -> Dict[str, 
     if is_kill_switch_engaged(conn) and ctype not in (CommandType.KILL_SWITCH_RELEASE,):
         return {"ok": False, "error": "kill_switch_engaged"}
     payload = body.get("payload") if isinstance(body.get("payload"), dict) else {}
+    # The generic commands endpoint accepts JSON, including a caller-supplied channel.
+    # Only the authenticated Telegram webhook can attest original message metadata.
+    if "original_owner_dm" in payload and not (verified_telegram and channel == Channel.TELEGRAM):
+        payload = {**payload, "original_owner_dm": False}
+    # ReportCursorEvent stores its nested payload as a task event, which can become
+    # the latest user message. It never carries verified Telegram owner metadata.
+    nested = payload.get("payload")
+    if ctype == CommandType.REPORT_CURSOR_EVENT and isinstance(nested, dict) and "original_owner_dm" in nested:
+        payload = {**payload, "payload": {**nested, "original_owner_dm": False}}
     task_id_in = body.get("task_id")
     ext_id = body.get("external_id")
     idem_in = body.get("idempotency_key")
@@ -390,6 +402,7 @@ def _handle_user_message(
             "chat_type": env.payload.get("chat_type"),
             "message_id": env.payload.get("message_id"),
             "from_user": env.payload.get("from_user"),
+            "original_owner_dm": env.payload.get("original_owner_dm") is True,
             "from_username": env.payload.get("from_username"),
             "principal_id": principal_id,
         }
@@ -485,6 +498,7 @@ def _handle_user_message(
         "chat_type": env.payload.get("chat_type"),
         "message_id": env.payload.get("message_id"),
         "from_user": env.payload.get("from_user"),
+        "original_owner_dm": env.payload.get("original_owner_dm") is True,
         "from_username": env.payload.get("from_username"),
         "principal_id": principal_id,
     }
@@ -1352,7 +1366,7 @@ def _handle_run_proactive_sweep(
                 text="\n".join(
                     [
                         "Andrea:",
-                        f"Reminder: {str(row.get('message') or '').strip()}",
+                        f"Reminder: {message_style.normalize_punctuation(str(row.get('message') or '').strip())}",
                     ]
                 ),
             )

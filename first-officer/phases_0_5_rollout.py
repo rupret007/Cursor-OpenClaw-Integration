@@ -30,6 +30,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import unicodedata
 
 
 ROOT = Path(__file__).resolve().parent
@@ -274,6 +275,35 @@ def phase0_preflight():
     return {"ok": True, "phase": 0, "writes": 0}
 
 
+def preflight_reason(stderr, payload):
+    try:
+        diagnostic = json.loads(stderr)
+    except json.JSONDecodeError:
+        diagnostic = None
+    for report in (diagnostic, payload):
+        if not isinstance(report, dict):
+            continue
+        errors = report.get("errors")
+        candidates = [report.get("error")]
+        if isinstance(errors, list):
+            candidates.append("; ".join(item for item in errors if isinstance(item, str) and item.strip()))
+        for reason in candidates:
+            if not isinstance(reason, str):
+                continue
+            reason = "".join(" " if unicodedata.category(c).startswith("C") else c for c in reason)
+            reason = " ".join(reason.split())
+            if not reason:
+                continue
+            # Check the whole diagnostic before truncating a possible credential.
+            if SECRET_KEY.search(reason) or re.search(
+                r"codex-jeff|api[ _-]key|bearer|private[ _-]key|\bsk-|gh[pousr]_|github_pat_|"
+                r"xox[baprs]-|\d{6,}:[\w-]{20,}|\b(?=[a-z0-9_-]*\d)[a-z0-9_-]{32,}",
+                reason, re.I,
+            ):
+                return None
+            return reason[:200].rstrip()
+
+
 def run_preflight(phase, script):
     try:
         result = subprocess.run(
@@ -282,12 +312,17 @@ def run_preflight(phase, script):
         )
     except (OSError, subprocess.TimeoutExpired) as error:
         raise RolloutError("Phase " + str(phase) + " preflight did not finish") from error
+    failure = f"Phase {phase} preflight failed"
     try:
         payload = json.loads(result.stdout)
-    except json.JSONDecodeError as error:
-        raise RolloutError("Phase " + str(phase) + " preflight did not finish") from error
+    except json.JSONDecodeError:
+        payload = None
+        fallback = f"Phase {phase} preflight did not finish"
+    else:
+        fallback = failure
     if result.returncode != 0 or not isinstance(payload, dict) or payload.get("ok") is not True:
-        raise RolloutError("Phase " + str(phase) + " preflight failed")
+        reason = preflight_reason(result.stderr, payload)
+        raise RolloutError(f"{failure}: {reason}" if reason else fallback)
     if payload.get("writes") not in (None, 0):
         raise RolloutError("Phase " + str(phase) + " preflight wrote state")
     return payload

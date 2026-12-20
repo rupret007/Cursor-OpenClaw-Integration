@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { createCaptain, integrationCI, localState, resolveCaptainStateScript } from '../../first-officer/segment1/captain.mjs';
 import { verifyReview } from '../../first-officer/segment1/review-worker.mjs';
-import { classifyRequest } from '../../first-officer/segment1/dispatch.mjs';
+import { classifyRequest, createDispatch } from '../../first-officer/segment1/dispatch.mjs';
 import { diagnoseMacAndrea, diagnoseMacAndreaSync, runMacAndrea } from '../../first-officer/segment1/andrea-mac.mjs';
 import { andreaCommand, parseAndreaSummary } from '../../first-officer/segment1/andrea-ssh.mjs';
 import { summarizeAndrea } from '../../first-officer/segment1/tools.mjs';
@@ -46,6 +46,31 @@ test('the decisions reply asks for action only when there is a decision or block
 
 const head = 'a'.repeat(40);
 const other = 'b'.repeat(40);
+
+test('what needs me separates verified project CI from the final Telegram receipt without retrying', async (t) => {
+  const job = { request: { repository: 'example/integration', issue: 17, head },
+    commit: other, pr: 39, state: 'verified', delivery: 'delivery-unverified' };
+  const view = { lease: { state: 'held' }, jobs: [], recentProjectResults: [job] };
+  const state = t.mock.fn(async () => view);
+  const captain = createCaptain({ state });
+  const resend = t.mock.fn();
+  const ask = createDispatch({
+    authorize: () => '123456', classify: (text) => classifyRequest(text, {}), acknowledge: async () => {},
+    warn: assert.fail, projectDelivery: { reserve: assert.fail, deliver: resend },
+    registry: { captain: { run: async (request, turn) => ({ text: await captain.run(request, turn) }) } },
+  });
+  const question = { content: 'What needs me?' };
+  assert.equal((await ask(question, { messageId: '100' })).text,
+    'CI verified for PR #39, but the completion delivery is unconfirmed. Check the original Telegram conversation and the private receipt.');
+  assert.equal(job.state, 'verified');
+  assert.equal(job.delivery, 'delivery-unverified');
+  job.delivery = 'reported';
+  assert.equal((await ask(question, { messageId: '101' })).text, 'You don’t need to do anything right now.');
+  assert.equal(job.state, 'verified');
+  assert.equal(resend.mock.callCount(), 0);
+  assert.deepEqual(state.mock.calls.map(({ arguments: [op] }) => op), ['view', 'view']);
+});
+
 const readFixture = ({ latest = head, tested = head, conclusion = 'success' } = {}) => {
   let reads = 0;
   return async (path) => {

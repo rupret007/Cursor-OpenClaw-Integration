@@ -82,8 +82,10 @@ export async function projectCI(repository, pr, expectedChecks, read) {
     checks.check_runs.filter((row) => row.app?.slug === 'github-actions' && row.name === name && row.head_sha === head));
   if (valid.some((rows) => rows.length !== 1)) return { head, ci: 'unavailable' };
   const statuses = valid.flat().map((row) => row.status === 'completed' ? row.conclusion : 'pending');
-  if (statuses.includes('pending')) return { head, ci: 'pending' };
-  return { head, ci: statuses.every((result) => result === 'success') ? 'passing' : 'failing' };
+  const stableBase = sha.test(pull.base.sha) && pull.base.sha === final.base.sha && pull.base.ref === final.base.ref;
+  const ci = statuses.includes('pending') ? 'pending' :
+    statuses.every((result) => result === 'success') ? 'passing' : 'failing';
+  return { head, ci, ...(stableBase ? { base: pull.base.sha, branch: pull.base.ref } : {}) };
 }
 
 async function fleetAdmission(_signal, standalone, readState) {
@@ -150,6 +152,7 @@ function projectWork(job) {
   const { repository, issue, head } = job.request;
   const identity = repository + ' #' + issue + ' · ' + head.slice(0, 8) + '.';
   const status = {
+    reserved: 'The repository is reserved for this coding job. Awaiting admission.',
     running: 'Hatchet accepted the coding job. Awaiting its outcome.',
     retired: 'Jeff closed the reviewed run. Its receipt is archived.',
     'patch-ready': 'The worker returned a candidate. Jeff can review the patch and authorize publication for exact-commit CI.',
@@ -168,7 +171,7 @@ function projectWork(job) {
     job.pr ? 'PR #' + job.pr + '.' : '', status[job.state] ?? 'Coding submission is unresolved. Check the original Hatchet receipt before another attempt.'].filter(Boolean).join(' ');
 }
 
-function decisions(view, currentDelivery) {
+function decisions(view, currentDelivery, projects) {
   const needs = [];
   const unresolved = (view.unconfirmedProjectDelivery ?? []).filter((key) => key !== currentDelivery).length;
   if (unresolved) {
@@ -181,10 +184,19 @@ function decisions(view, currentDelivery) {
   if (view.lease.state === 'handback-pending') needs.push('Wait for the shared fence to finish transferring authority.');
   if (view.active?.overtime) needs.push(jobText(view.active));
   for (const job of view.activeProjectJobs ?? []) {
+    if (job.state === 'patch-ready') {
+      const row = projects?.snapshot?.projects.find((item) =>
+        item.repository === job.request.repository.toLowerCase() && item.issue === job.request.issue);
+      if (row?.action === 'review' || row?.action === 'stale' || row?.ci === 'pending') continue;
+    }
     if (job.state !== 'running' && job.state !== 'ci-pending') needs.push(projectWork(job));
   }
   for (const job of view.recentProjectResults ?? []) {
     if (job.state !== 'verified') needs.push(projectWork(job));
+    else if (job.delivery === 'delivery-unverified') {
+      needs.push('CI verified for PR #' + job.pr + ', but the completion delivery is unconfirmed. ' +
+        'Check the original Telegram conversation and the private receipt.');
+    }
   }
   if (view.blocked && view.blocked.reason !== 'ci-pending') needs.push('Last blocked review · Integration PR #' + view.blocked.pr + '. ' +
     blockers[view.blocked.reason]);
@@ -267,6 +279,15 @@ export function createCaptain({ registry, get, state = localState, admit = fleet
     return state('inspect-project', { repository, issue, head, epoch });
   }
 
+  function briefProjects(signal, view) {
+    if (!view || view.sharedProjectStatus === 'unavailable') throw new Error('Project reservations unavailable');
+    return projectBrief(signal, view.activeProjectJobs ?? [], {
+      recent: view.recentProjectResults,
+      verifyCandidate: view.sharedProjectStatus === 'ready'
+        ? (candidate) => state('verify-brokered-project', candidate) : undefined,
+    });
+  }
+
   async function run(request, turn) {
     const action = request.action;
     if (action === 'help') return 'Use “captain status”, “brief me”, “what needs me?”, “handoff”, or “captain this: verify CI for PR #33”.';
@@ -313,15 +334,16 @@ export function createCaptain({ registry, get, state = localState, admit = fleet
     }
     const viewPromise = state(action === 'handoff' ? 'handoff' : 'view');
     const projectEvidence = () => bounded(11_000, (signal) =>
-      viewPromise.catch(() => null).then((view) =>
-        projectBrief(AbortSignal.any([signal, turn.signal]), view?.activeProjectJobs ?? [])))
-      .catch(() => ({ summary: 'Project evidence is unavailable.', decisions: ['Project decisions could not be verified.'] }));
+      viewPromise.then((view) => briefProjects(AbortSignal.any([signal, turn.signal]), view)))
+      .catch(() => ({ summary: 'Project evidence is unavailable. Refresh the project status before proceeding.',
+        decisions: ['Project decisions could not be verified.'] }));
     if (action === 'brief') {
       const [view, quota, projects, ...evidence] = await Promise.all([
         viewPromise.catch(() => null), runnerQuota(), projectEvidence(),
         ...['fleet', 'gate', 'github-open', 'quota'].map((kind) => status(kind, turn)),
       ]);
-      return [view ? role(view) + '\n' + decisions(view).split('\n')[0] +
+      const decision = view && decisions(view, undefined, projects).split('\n')[0];
+      return [view ? role(view) + '\n' + (decision === noDecisions ? projects?.decisions?.[0] ?? decision : decision) +
         (view.active ? '\n' + jobText(view.active) : '') :
         'Captain authority and decisions are unavailable.',
         ...(view?.activeProjectJobs ?? []).filter((job) => ['running', 'ci-pending'].includes(job.state)).map(projectWork),
@@ -332,7 +354,7 @@ export function createCaptain({ registry, get, state = localState, admit = fleet
     }
     if (action === 'decisions') {
       const [view, projects] = await Promise.all([viewPromise, projectEvidence()]);
-      const captainDecisions = decisions(view);
+      const captainDecisions = decisions(view, undefined, projects);
       if (!projects) return captainDecisions;
       return [...projects.decisions,
         captainDecisions === noDecisions && projects.decisions.length ? null : captainDecisions].filter(Boolean).join('\n');
@@ -406,8 +428,14 @@ export function createCaptain({ registry, get, state = localState, admit = fleet
     lastDailyCheck = started;
     const due = await state('project-daily-due');
     if (!due) return;
-    const projects = await bounded(11_000, (signal) => projectBrief(signal, view.activeProjectJobs ?? []));
-    if (projects?.snapshot) await state('save-project-daily', { ...due, snapshot: projects.snapshot });
+    const projects = await bounded(11_000, (signal) => briefProjects(signal, view));
+    if (projects?.snapshot) {
+      // The existing daily ledger supports verify and refresh for these live decisions.
+      const saved = (row) => row?.action === 'review' ? { ...row, action: 'verify' } :
+        row?.action === 'stale' ? { ...row, action: 'refresh' } : row;
+      const snapshot = { projects: projects.snapshot.projects.map(saved), recommended: saved(projects.snapshot.recommended) };
+      await state('save-project-daily', { ...due, snapshot });
+    }
   }
 
   let checkingProject = false;

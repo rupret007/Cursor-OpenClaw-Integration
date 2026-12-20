@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createProjectBrief } from '../../first-officer/segment1/project-brief.mjs';
 import { createDispatch } from '../../first-officer/segment1/dispatch.mjs';
-import { createCaptain } from '../../first-officer/segment1/captain.mjs';
+import { createCaptain, projectCI } from '../../first-officer/segment1/captain.mjs';
 import { readProjectGithub } from '../../first-officer/segment1/tools.mjs';
 
 const integration = {
@@ -38,9 +38,135 @@ test('Captain recommends the highest-impact actionable milestone and reads each 
   dependency = 'closed';
   assert.match((await brief(signal)).summary, /Recommended next · example\/integration #17/);
   assert.equal(reads.length, 6);
-  const active = await brief(signal, [{ request: { repository: 'example/integration' } }]);
+  const active = await brief(signal, [{ request: { repository: integration.repo, issue: integration.issue }, state: 'running' }]);
   assert.match(active.summary, /Continue the existing coding run/);
   assert.match(active.summary, /Recommended next · example\/other #21/);
+});
+
+const request = { repository: integration.repo, issue: integration.issue, head: 'a'.repeat(40) };
+const candidate = { request, commit: 'b'.repeat(40), state: 'patch-ready' };
+const verified = { ...candidate, state: 'verified', pr: 39, checks: ['candidate-ci'], branch: 'main' };
+
+function candidateBrief({ projects = [integration, second], base = request.head, head = candidate.commit,
+  finalBase = base, ci = 'success', record } = {}) {
+  let pulls = 0;
+  return createProjectBrief({
+    config: async () => projects, record,
+    read: async (repo, route) => {
+      if (route.startsWith('issues/')) return issue(repo, route);
+      if (route === 'pulls/39') return { number: 39, state: 'open', head: { sha: head },
+        base: { repo: { full_name: repo }, ref: 'main', sha: ++pulls === 1 ? base : finalBase } };
+      if (route === 'commits/' + head + '/check-runs?per_page=100&filter=latest') {
+        return { total_count: 1, check_runs: [{ name: 'candidate-ci', head_sha: head, app: { slug: 'github-actions' },
+          status: ci === 'pending' ? 'in_progress' : 'completed', conclusion: ci }] };
+      }
+      throw new Error('GitHub evidence unavailable');
+    },
+    check: (project, get) => projectCI('repos/' + project.repo, project.pr, project.checks,
+      (path) => get(path.slice(('repos/' + project.repo + '/').length))),
+  });
+}
+
+test('two-project triage distinguishes a running reservation, candidate, verified patch and stale base', async () => {
+  const signal = AbortSignal.timeout(3000);
+  const brief = candidateBrief();
+  const running = await brief(signal, [{ request, state: 'running' }]);
+  assert.equal(running.snapshot.projects[0].action, 'working');
+  assert.equal(running.snapshot.recommended.repository, second.repo);
+
+  const raw = await brief(signal, [{ ...candidate, output: { state: 'verified', ci: 'passing' } }]);
+  assert.equal(raw.snapshot.projects[0].action, 'verify');
+  assert.equal(raw.snapshot.recommended.repository, integration.repo);
+  assert.match(raw.summary, /Unverified candidate · bbbbbbbb/);
+  assert.doesNotMatch(raw.summary, /Review the verified patch/);
+
+  const ready = await brief(signal, [verified]);
+  assert.equal(ready.snapshot.projects[0].action, 'review');
+  assert.equal(ready.snapshot.recommended, ready.snapshot.projects[0]);
+  assert.match(ready.summary, /Recommended next · example\/integration #17 · Review the verified patch/);
+  assert.match(ready.decisions[0], /Review the verified patch/);
+
+  const stale = await candidateBrief({ finalBase: 'c'.repeat(40) })(signal, [verified]);
+  assert.equal(stale.snapshot.projects[0].action, 'stale');
+  assert.match(stale.summary, /stale or unavailable.*Refresh/);
+  assert.match(stale.decisions[0], /Refresh/);
+  for (const result of [running, raw, ready, stale]) {
+    assert.doesNotMatch(result.decisions.join('\n'), /integration #17 · Approve/);
+  }
+});
+
+test('review requires independent checks on the exact issue, candidate and current approved base', async () => {
+  const signal = AbortSignal.timeout(3000);
+  const project = { ...integration, pr: verified.pr, checks: verified.checks, impact: 1 };
+  const projects = [second, project];
+  const ready = await candidateBrief({ projects })(signal, [candidate]);
+  assert.equal(ready.snapshot.recommended.action, 'review', 'review takes priority over a new assignment');
+  for (const [job, options] of [
+    [{ ...verified, request: { ...request, issue: 99 } }, {}],
+    [verified, { head: 'c'.repeat(40) }], [verified, { base: 'c'.repeat(40) }],
+    [verified, { base: null }], [verified, { ci: 'cancelled' }],
+    [{ ...verified, branch: 'other' }, {}], [{ ...verified, state: 'ci-unavailable' }, {}],
+    [{ ...verified, state: 'stale-candidate' }, {}],
+  ]) {
+    const result = await candidateBrief({ projects, ...options })(signal, [job]);
+    assert.equal(result.snapshot.projects[1].action, 'stale');
+    assert.doesNotMatch(result.summary, /Review the verified patch/);
+  }
+  const pending = await candidateBrief({ projects, ci: 'pending' })(signal, [candidate]);
+  assert.equal(pending.snapshot.projects[1].action, 'verify');
+});
+
+test('Captain reads the latest verified result until a new reservation takes precedence, without dispatch', async (t) => {
+  const view = { lease: { state: 'held' }, jobs: [], recentProjectResults: [verified], activeProjectJobs: [] };
+  const state = t.mock.fn(async () => view);
+  const captain = createCaptain({ state, projectBrief: candidateBrief() });
+  const ask = () => captain.run({ action: 'decisions' }, { signal: AbortSignal.timeout(3000) });
+  assert.match(await ask(), /Review the verified patch/);
+  view.activeProjectJobs.push({ request, state: 'reserved' });
+  assert.doesNotMatch(await ask(), /Review the verified patch|integration #17 · Approve/);
+  assert.deepEqual(state.mock.calls.map(({ arguments: [op] }) => op), ['view', 'view']);
+});
+
+test('a brokered candidate needs independent verification before the brief asks for review', async () => {
+  const view = { lease: { state: 'held' }, jobs: [], sharedProjectStatus: 'ready', activeProjectJobs: [candidate] };
+  let proof = { state: 'patch-ready' };
+  const captain = createCaptain({ projectBrief: candidateBrief(), state: async (op, payload) => {
+    if (op === 'view') return view;
+    assert.equal(op, 'verify-brokered-project');
+    assert.deepEqual(payload, { request, commit: candidate.commit });
+    if (!proof) throw new Error('Verifier offline');
+    return proof;
+  } });
+  const ask = () => captain.run({ action: 'decisions' }, { signal: AbortSignal.timeout(3000) });
+  assert.match(await ask(), /authorize publication/);
+  proof = { state: 'verified', pr: 39 };
+  const ready = await ask();
+  assert.match(ready, /Review the verified patch/);
+  assert.doesNotMatch(ready, /authorize publication/);
+  proof = null;
+  const unavailable = await ask();
+  assert.match(unavailable, /stale or unavailable.*Refresh/);
+  assert.doesNotMatch(unavailable, /Review the verified patch|authorize publication/);
+  view.sharedProjectStatus = 'unavailable';
+  view.activeProjectJobs = [];
+  assert.doesNotMatch(await ask(), /Approve a bounded assignment/);
+});
+
+test('the existing recommendation and daily ledgers receive compatible actions for review and stale evidence', async () => {
+  const recorded = [];
+  const projectBrief = candidateBrief({ record: (row) => recorded.push(row) });
+  const captain = createCaptain({ projectBrief, dailyProjects: true, inspectProjectJobs: false,
+    state: async (op, payload) => {
+      if (op === 'view') return { lease: { holder: 'first-officer', state: 'held' }, recentProjectResults: [verified],
+        activeProjectJobs: [{ request: { repository: second.repo, issue: second.issue }, state: 'unresolved' }] };
+      if (op === 'project-daily-due') return { date: '2026-11-23', epoch: 2 };
+      assert.equal(op, 'save-project-daily');
+      assert.deepEqual(payload.snapshot.projects.map((row) => row.action), ['verify', 'refresh']);
+      assert.deepEqual(payload.snapshot.recommended, payload.snapshot.projects[0]);
+    },
+  });
+  await captain.tickProject();
+  assert.deepEqual(recorded, [{ repo: integration.repo, issue: integration.issue, action: 'verify', head: candidate.commit }]);
 });
 
 test('Invalid profiles make no reads and unavailable live evidence cannot recommend work', async () => {

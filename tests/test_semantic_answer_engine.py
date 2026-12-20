@@ -1,17 +1,148 @@
 from __future__ import annotations
 
+import json
 import unittest
+from dataclasses import replace
+from pathlib import Path
 from unittest import mock
 
 from services.andrea_sync.semantic_answer_engine import (
+    _build_turn_contract,
+    _score_breakdown,
+    _score_candidate,
     brevity_profile_for_answer_mode,
     choose_semantic_state_reply,
 )
-from services.andrea_sync.turn_intelligence import TurnPlan
-from services.andrea_sync.turn_intelligence import openclaw_role_relevance_for_turn
+from services.andrea_sync.turn_intelligence import (
+    TurnPlan,
+    build_turn_plan,
+    openclaw_role_relevance_for_turn,
+    resolve_answer_family_profile,
+)
 
 
 class SemanticAnswerEngineTests(unittest.TestCase):
+    def test_golden_source_selection(self) -> None:
+        # Score before source filtering so cross-domain distractors compete.
+        # main (ddfa276) got 11/20. Require every case, including all baseline wins.
+        path = Path(__file__).parent / "fixtures" / "semantic_answer_golden.json"
+        cases = json.loads(path.read_text(encoding="utf-8"))
+        self.assertGreaterEqual(len(cases), 20)
+        for case in cases:
+            turn = case["turn"]
+            with self.subTest(seed=case["seed"], turn=turn):
+                plan = build_turn_plan(
+                    turn, scenario_id="statusFollowupContinue", projection_has_continuity_state=True
+                )
+                profile = resolve_answer_family_profile(turn, plan)
+                scores = {}
+                for source, text in case["candidates"].items():
+                    contract = _build_turn_contract(
+                        family=profile.family,
+                        allowed_sources=profile.allowed_sources,
+                        source=source,
+                        candidate_text=text,
+                        min_score=profile.min_score,
+                    )
+                    contract = replace(contract, primary_finding=case.get("primary_finding", ""))
+                    scores[source] = _score_breakdown(
+                        source, text, contract=contract, profile=profile
+                    )["total"]
+                winner = case["expected_source"]
+                self.assertGreater(scores[winner], max(v for k, v in scores.items() if k != winner), scores)
+
+    def test_agenda_beats_padded_multiline_goal_status(self) -> None:
+        turn = "What's on my schedule today?"
+        plan = build_turn_plan(
+            turn, scenario_id="statusFollowupContinue", projection_has_continuity_state=True
+        )
+        self.assertEqual(plan.domain, "personal_agenda")
+        profile = resolve_answer_family_profile(turn, plan)
+
+        def score(source: str, text: str) -> dict[str, int]:
+            contract = _build_turn_contract(
+                family=profile.family,
+                allowed_sources=profile.allowed_sources,
+                source=source,
+                candidate_text=text,
+                min_score=profile.min_score,
+                conn=object(),
+                task_id="agenda",
+                user_text=turn,
+            )
+            return _score_breakdown(source, text, contract=contract, profile=profile)
+
+        agenda = score("agenda_state", "Review the deploy checklist.")
+        goal = score("goal_status", "Next step: Continue tracking the deploy until it finishes.\n" * 12)
+        self.assertEqual(agenda["anchor_hits"], 1)
+        self.assertEqual((agenda["domain_fit"], goal["domain_fit"]), (10, -10))
+        self.assertEqual(goal["evidence_strength"], 3)
+        self.assertEqual(goal["length"], 2)
+        self.assertGreater(agenda["total"], goal["total"])
+
+    def test_surface_formatting_cannot_supply_evidence(self) -> None:
+        score = _score_candidate("goal_status", "Review the checklist.")
+        for text in ("Review\nthe checklist.", "Cursor recap: Review the checklist.", "Next step: Review it."):
+            self.assertEqual(_score_candidate("goal_status", text), score)
+        self.assertEqual(_score_candidate("goal_status", "padding " * 100), score + 2)
+
+    def test_thin_cursor_recap_loses_despite_length(self) -> None:
+        source = "cursor_continuity_recall"
+        rich = "Cursor verified the API cleanup and regressions."
+        thin = "I'm not finding a recent clean Cursor result to recap.\n" + "Please retry. " * 50
+        self.assertEqual(_score_candidate(source, rich) - _score_candidate(source, thin), 8 - 2)
+
+    def test_equal_evidence_favors_narrative_over_metadata(self) -> None:
+        source = "goal_status"
+        narrative = "Deploy verification awaits staging credentials."
+        contract = _build_turn_contract(
+            family="general_status", allowed_sources=(source,), source=source,
+            candidate_text=narrative, min_score=70,
+        )
+        contract = replace(contract, primary_finding=narrative)
+        plain = _score_breakdown(source, narrative, contract=contract)
+        metadata = _score_breakdown(source, "Task status: " + narrative, contract=contract)
+        self.assertEqual(plain["anchor_hits"], 1)
+        self.assertEqual(metadata["anchor_hits"], 1)
+        self.assertEqual(plain["total"] - metadata["total"], 6)
+
+    def test_scoring_requires_actual_markers_and_admissible_anchors(self) -> None:
+        source = "cursor_continuity_recall"
+        contract = _build_turn_contract(
+            family="cursor_recall", allowed_sources=(source,), source=source,
+            candidate_text="Cursor recap: Staging credentials unlocked deploy verification.", min_score=72,
+        )
+        text = "Cursor verified staging credentials."
+        empty = _score_breakdown(source, text, contract=replace(contract, primary_finding="Cursor"))
+        missed = _score_breakdown(source, text, contract=replace(contract, primary_finding="Payment retry"))
+        hit = _score_breakdown(source, text, contract=replace(contract, primary_finding="Staging credentials"))
+        self.assertEqual(empty["anchor_hits"], 1)
+        self.assertEqual(missed["total"], empty["total"])
+        self.assertEqual(hit["total"], 96 + 3 * contract.evidence_strength + 4 * 2)
+        rejected = _score_breakdown(source, "Staging credentials verified.", contract=contract)
+        self.assertFalse(rejected["admissible"])
+        self.assertEqual(rejected["total"], 0)
+
+    @mock.patch("services.andrea_sync.semantic_answer_engine.maybe_realize_stateful_reply", return_value=None)
+    @mock.patch("services.andrea_sync.semantic_answer_engine.try_goal_status_nl_reply")
+    @mock.patch("services.andrea_sync.semantic_answer_engine.build_goal_continuity_reply")
+    def test_stronger_contract_can_outweigh_source_prior(
+        self, continuity: mock.MagicMock, status: mock.MagicMock, _realize: mock.MagicMock
+    ) -> None:
+        status.return_value = "The goal is open."
+        continuity.return_value = (
+            "OpenClaw completed config audit and dependency checks.\n"
+            "Deploy verification is waiting on staging credentials."
+        )
+        result = choose_semantic_state_reply(
+            object(), "goal", user_text="Where do we stand?",
+            turn_plan=self._turn_plan(focus="none"), scenario_id="statusFollowupContinue",
+        )
+        self.assertIsNotNone(result)
+        assert result is not None
+        self.assertEqual(result.source, "goal_continuity")
+        self.assertEqual(result.to_metadata()["score_breakdown"]["evidence_strength"], 2)
+
     def _turn_plan(self, *, focus: str) -> TurnPlan:
         return TurnPlan(
             domain="project_status",
@@ -95,6 +226,10 @@ class SemanticAnswerEngineTests(unittest.TestCase):
         self.assertIn("tightened timeout", result.reply_text)
         meta = result.to_metadata()
         self.assertIn("turn_contract", meta)
+        breakdown = meta["score_breakdown"]
+        self.assertEqual(breakdown["total"], result.score)
+        self.assertEqual(breakdown["domain_fit"], 10)
+        self.assertEqual(breakdown["evidence_strength"], meta["turn_contract"]["evidence_strength"])
         contract = meta.get("turn_contract")
         self.assertIsInstance(contract, dict)
         assert isinstance(contract, dict)

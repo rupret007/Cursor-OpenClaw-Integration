@@ -2262,7 +2262,8 @@ def _principal_external_keys(channel: str, payload: Dict[str, Any]) -> List[str]
     ch = str(channel or "").strip().lower()
     if ch == Channel.TELEGRAM.value:
         if payload.get("chat_id") is not None:
-            keys.append(f"chat:{payload.get('chat_id')}")
+            # A different chat must never inherit a sender or username binding.
+            return [f"chat:{payload.get('chat_id')}"]
         if payload.get("from_user") is not None:
             keys.append(f"user:{payload.get('from_user')}")
         username = str(payload.get("from_username") or "").strip().lower()
@@ -2319,6 +2320,15 @@ def link_principal_identity(
     conn.commit()
 
 
+def linked_principal_id(conn: sqlite3.Connection, channel: str, external_key: str) -> str:
+    """Read a single channel binding without creating or changing identity links."""
+    row = conn.execute(
+        "SELECT principal_id FROM principal_links WHERE channel = ? AND external_key = ?",
+        (channel.strip().lower(), external_key.strip()),
+    ).fetchone()
+    return str(row["principal_id"]) if row else ""
+
+
 def resolve_principal_id(
     conn: sqlite3.Connection,
     *,
@@ -2330,18 +2340,11 @@ def resolve_principal_id(
     if hinted and principal_exists(conn, hinted):
         return hinted
     ch = str(channel or "").strip().lower()
-    candidate_ids: List[str] = []
     keys = _principal_external_keys(ch, payload)
-    for key in keys:
-        row = conn.execute(
-            "SELECT principal_id FROM principal_links WHERE channel = ? AND external_key = ?",
-            (ch, key),
-        ).fetchone()
-        if row:
-            pid = str(row["principal_id"])
-            if pid and pid not in candidate_ids:
-                candidate_ids.append(pid)
-    principal_id = candidate_ids[0] if candidate_ids else new_principal_id()
+    principal_id = next(
+        (pid for key in keys if (pid := linked_principal_id(conn, ch, key))),
+        "",
+    ) or new_principal_id()
     ts = time.time()
     if not principal_exists(conn, principal_id):
         conn.execute(

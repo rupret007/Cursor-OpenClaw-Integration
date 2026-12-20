@@ -131,6 +131,7 @@ from .store import (
     get_principal_preferences,
     get_task_principal_id,
     get_task_channel,
+    linked_principal_id,
     list_tasks,
     list_telegram_task_ids_for_chat,
     load_recent_principal_history,
@@ -985,19 +986,38 @@ class SyncServer:
         cleaned = [str(part or "").strip() for part in parts if str(part or "").strip()]
         return "\n\n".join(cleaned)
 
-    def _principal_memory_notes(self, task_id: str) -> list[str]:
-        principal_id = self._task_principal_id(task_id)
-        if not principal_id:
-            return []
-
+    def _principal_memory_notes(
+        self, task_id: str, *, user_payload: Dict[str, Any]
+    ) -> list[str]:
         def read(c: sqlite3.Connection) -> list[str]:
             from .memory_engine import build_memory_notes_for_principal
 
+            principal_id = get_task_principal_id(c, task_id)
+            if not principal_id or user_payload.get("principal_id", principal_id) != principal_id:
+                return []
+            channel = get_task_channel(c, task_id)
+            if not channel or user_payload.get("channel", channel) != channel:
+                return []
+            key = str(user_payload.get("principal_key") or "").strip()
+            if channel == "telegram":
+                chat_id = user_payload.get("chat_id")
+                if (
+                    not chat_id
+                    or str(chat_id).startswith("-")
+                    or user_payload.get("chat_type") not in (None, "", "private")
+                ):
+                    return []
+                key = f"chat:{chat_id}"
+            if channel == "imessage" and not key:
+                return []
+            if key and linked_principal_id(c, channel, key) != principal_id:
+                return []
             return build_memory_notes_for_principal(
                 c,
                 principal_id,
                 task_id=task_id,
                 limit_memories=6,
+                query_text=str(user_payload.get("text") or user_payload.get("routing_text") or ""),
             )
 
         return self.with_lock(read)
@@ -1820,7 +1840,7 @@ class SyncServer:
                 openclaw_primary=lane_decision.openclaw_primary,
             )
             route_memory_notes = (
-                self._principal_memory_notes(task_id)
+                self._principal_memory_notes(task_id, user_payload=user_payload)
                 if pre_turn_plan.inject_durable_memory
                 else []
             )

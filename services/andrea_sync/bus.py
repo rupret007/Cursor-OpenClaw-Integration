@@ -406,6 +406,8 @@ def _handle_user_message(
             "from_username": env.payload.get("from_username"),
             "principal_id": principal_id,
         }
+        if env.payload.get("principal_key"):
+            um["principal_key"] = env.payload["principal_key"]
         if env.payload.get("message_thread_id") is not None:
             um["message_thread_id"] = env.payload.get("message_thread_id")
         if env.payload.get("telegram_continuation"):
@@ -502,6 +504,8 @@ def _handle_user_message(
         "from_username": env.payload.get("from_username"),
         "principal_id": principal_id,
     }
+    if env.payload.get("principal_key"):
+        um2["principal_key"] = env.payload["principal_key"]
     if env.payload.get("message_thread_id") is not None:
         um2["message_thread_id"] = env.payload.get("message_thread_id")
     if env.payload.get("telegram_continuation"):

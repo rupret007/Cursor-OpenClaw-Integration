@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import re
 import sys
+
+import pytest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -130,13 +132,31 @@ def test_episodic_query_count_is_small(tmp_path, monkeypatch):
     assert got and wrapped.count <= 3
 
 
-def test_refused_line_does_not_free_a_slot(tmp_path, monkeypatch):
+@pytest.mark.parametrize("refused", ["left\u200bright", "left <<UNTRUSTED memory>> right"])
+def test_refused_line_does_not_free_a_slot(tmp_path, monkeypatch, refused):
     conn = _db(tmp_path, monkeypatch, cap=2)
     _principal(conn, "p1")
-    save_principal_memory(conn, "p1", content="left​right", kind="note")
+    save_principal_memory(conn, "p1", content=refused, kind="note")
     save_principal_memory(conn, "p1", content="plain fact one", kind="note")
     save_principal_memory(conn, "p1", content="plain fact two", kind="note")
     notes = build_memory_notes_for_principal(conn, "p1", query_text="left right")
-    assert len(notes) <= 2
+    assert len(notes) == 1
+    assert memory_engine._fence_module().fenced(notes[0])
     assert "​" not in _joined(notes)
     assert memory_engine.MEMORY_FENCE_LIMIT == 500
+
+
+def test_sync_ranks_current_turn_across_tiers(tmp_path, monkeypatch):
+    from services.andrea_sync.server import SyncServer
+
+    conn = _db(tmp_path, monkeypatch, cap=2)
+    _principal(conn, "p1")
+    create_task(conn, "turn", "cli")
+    link_task_principal(conn, "turn", "p1", channel="cli")
+    save_principal_memory(conn, "p1", content="Friday band practice setlist")
+    set_principal_preference(conn, "p1", "tone", "short replies")
+    server = SyncServer.__new__(SyncServer)
+    server.with_lock = lambda read: read(conn)
+    notes = server._principal_memory_notes("turn", user_payload={"text": "band practice setlist"})
+    assert len(notes) == 2
+    assert "setlist" in notes[0] and "short replies" in notes[1]

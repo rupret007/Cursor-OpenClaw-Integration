@@ -132,7 +132,11 @@ def build_memory_notes_for_principal(
     episodic = rank_by_relevance(ep_items, query_text)[:3]
     cap = memory_injection_cap()
     fenced: List[str] = []
-    for note in _select_with_quotas(prefs, episodic, semantic, cap):
+    selected = _select_with_quotas(prefs, episodic, semantic, cap)
+    if query_text.strip():
+        # Preserve quota order on equal scores across tiers.
+        selected = rank_by_relevance([(text, 0.0) for text in selected], query_text)
+    for note in selected:
         wrapped = _fenced_note(note)
         if wrapped:
             fenced.append(wrapped)

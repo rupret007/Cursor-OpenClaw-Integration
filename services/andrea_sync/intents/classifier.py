@@ -5,25 +5,49 @@ from __future__ import annotations
 import re
 from typing import Iterable
 
+from ..turn_intelligence import _normalize_user_turn_apostrophes
 from .model import ClassifiedIntent, IntentEnvelope
 
+_WEEKDAY = r"(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)"
+_SCHEDULE_WINDOW = (
+    rf"(?:today|tomorrow|tonight|this\s+(?:morning|afternoon|evening)|on\s+{_WEEKDAY})"
+)
+_SCHEDULE_WINDOW_RE = re.compile(rf"\b{_SCHEDULE_WINDOW}\b", re.I)
 _SCHEDULE_RE = re.compile(
     r"\b("
-    r"what(?:'s|s|\s+is)\s+on\s+my\s+schedule\s+today|"
-    r"what\s+do\s+i\s+have\s+on\s+my\s+schedule\s+today|"
-    r"what\s+do\s+i\s+have\s+today|"
-    r"what\s+are\s+my\s+plans\s+today|"
-    r"what(?:'s|s|\s+is)\s+planned\s+(?:for\s+)?today|"
-    r"what(?:'s|s|\s+is)\s+on\s+(?:the\s+)?agenda(?:\s+today)?|"
-    r"my\s+agenda(?:\s+today)?|"
-    r"plan\s+for\s+today"
+    rf"what(?:'s|s|\s+is)\s+on\s+my\s+schedule\s+(?:for\s+)?{_SCHEDULE_WINDOW}|"
+    rf"what\s+do\s+i\s+have\s+on\s+my\s+schedule\s+(?:for\s+)?{_SCHEDULE_WINDOW}|"
+    rf"what\s+do\s+i\s+have\s+{_SCHEDULE_WINDOW}|"
+    rf"what\s+are\s+my\s+plans\s+(?:for\s+)?{_SCHEDULE_WINDOW}|"
+    rf"what(?:'s|s|\s+is)\s+planned\s+(?:for\s+)?{_SCHEDULE_WINDOW}|"
+    rf"what(?:'s|s|\s+is)\s+on\s+(?:the\s+)?agenda(?:\s+(?:for\s+)?{_SCHEDULE_WINDOW})?|"
+    rf"my\s+agenda(?:\s+(?:for\s+)?{_SCHEDULE_WINDOW})?|"
+    rf"plan\s+for\s+{_SCHEDULE_WINDOW}"
     r")\b",
     re.I,
 )
-_WEATHER_RE = re.compile(
-    r"\b(weather|forecast|temperature|rain(?:ing)?|snow(?:ing)?|wind(?:y)?)\b",
+# Weather needs a weather frame: an unambiguous noun, or a condition word
+# (rain/snow/wind) alongside a weather context cue.
+_WEATHER_NOUN_RE = re.compile(r"\b(weather|forecast|temperature)\b", re.I)
+_WEATHER_CONDITION_RE = re.compile(
+    r"\b(rain(?:ing|y)?|snow(?:ing|y)?|wind(?:y)?)\b",
     re.I,
 )
+_WEATHER_CONTEXT_RE = re.compile(
+    r"\b(will\s+it|is\s+it|going\s+to|chance\s+of|today|tomorrow|outside)\b",
+    re.I,
+)
+_WEATHER_EXCLUSION_RE = re.compile(
+    r"\b(rain\s*checks?|wind(?:ing)?\s+(?:down|up)|snowballs?|brainstorm\w*)\b",
+    re.I,
+)
+# NegEx-style negation cues, checked in a short window before a destructive match.
+_NEGATION_CUE_RE = re.compile(
+    r"\b(don'?t|do\s+not|never|no\s+need\s+to|not|stop\s+asking|without)\b",
+    re.I,
+)
+_NEGATION_WINDOW_TOKENS = 4
+_NEGATION_TERMINATOR_RE = re.compile(r"[,.;:!?]")
 _TIME_RE = re.compile(
     r"\b(what\s+time\s+is\s+it|time\s+right\s+now|current\s+time)\b",
     re.I,
@@ -65,10 +89,13 @@ _CODE_ACTION_RE = re.compile(
     re.I,
 )
 _CODE_OBJECT_RE = re.compile(
-    r"\b(repo|repository|branch|pr\b|pull\s+request|file|files|docs|prompt|service|tests?|bug|feature)\b|"
+    r"\b(repo|repository|branch|pr\b|pull\s+request|service|tests?|bug|feature)\b|"
     r"[/~][\w.\-~/]+|`[^`]+`|\b\w+\.(py|ts|tsx|js|jsx|md|sh|json|yaml|yml)\b",
     re.I,
 )
+# Generic nouns that only count as code objects alongside a repo signal
+# (repo/branch/PR/path/extension/backtick, i.e. _CODE_OBJECT_RE) or an @cursor lane.
+_WEAK_CODE_OBJECT_RE = re.compile(r"\b(file|files|docs|prompt)\b", re.I)
 _EXPLICIT_LANE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("openclaw", re.compile(r"(?<!\w)@openclaw\b", re.I)),
     ("cursor", re.compile(r"(?<!\w)@cursor\b", re.I)),
@@ -82,6 +109,35 @@ _EXPLICIT_LANE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 
 def _normalize_spaces(text: str) -> str:
     return re.sub(r"\s+", " ", str(text or "")).strip()
+
+
+def _negated(raw: str, match_start: int) -> bool:
+    """True when a negation cue sits within a few tokens before ``match_start``.
+
+    Window-scan in the spirit of NegEx: look back at most
+    ``_NEGATION_WINDOW_TOKENS`` tokens, stopping at clause punctuation.
+    """
+    prefix = _normalize_user_turn_apostrophes(raw[: max(0, match_start)])
+    prefix = _NEGATION_TERMINATOR_RE.split(prefix)[-1]
+    window = " ".join(re.findall(r"[\w']+", prefix)[-_NEGATION_WINDOW_TOKENS:])
+    return bool(_NEGATION_CUE_RE.search(window))
+
+
+def _weather_match(raw: str) -> re.Match[str] | None:
+    masked = _WEATHER_EXCLUSION_RE.sub(lambda m: " " * len(m.group(0)), raw)
+    noun = _WEATHER_NOUN_RE.search(masked)
+    if noun:
+        return noun
+    condition = _WEATHER_CONDITION_RE.search(masked)
+    if condition and _WEATHER_CONTEXT_RE.search(masked):
+        return condition
+    return None
+
+
+def _has_code_object(raw: str, explicit_lane: str) -> bool:
+    if _CODE_OBJECT_RE.search(raw):
+        return True
+    return explicit_lane == "cursor" and bool(_WEAK_CODE_OBJECT_RE.search(raw))
 
 
 def _detect_explicit_lane(text: str) -> str:
@@ -135,16 +191,21 @@ def classify_intent_envelope(text: str) -> IntentEnvelope:
     raw = _normalize_spaces(text)
     explicit_lane = _detect_explicit_lane(raw)
     matches: list[tuple[int, ClassifiedIntent]] = []
+    negated_actions: list[str] = []
 
     schedule = _SCHEDULE_RE.search(raw)
     if schedule:
+        window = _SCHEDULE_WINDOW_RE.search(schedule.group(0))
+        schedule_target = (
+            re.sub(r"\s+", " ", window.group(0).lower()) if window else "today"
+        )
         matches.append(
             (
                 schedule.start(),
                 _intent_from_match(
                     type_="personal_assistant",
                     action="get_schedule_today",
-                    target="today",
+                    target=schedule_target,
                     object_="schedule",
                     protected_category="calendar",
                     source_text=schedule.group(0),
@@ -155,7 +216,7 @@ def classify_intent_envelope(text: str) -> IntentEnvelope:
             )
         )
 
-    weather = _WEATHER_RE.search(raw)
+    weather = _weather_match(raw)
     if weather:
         matches.append(
             (
@@ -213,7 +274,11 @@ def classify_intent_envelope(text: str) -> IntentEnvelope:
         )
 
     cancel_all = _CANCEL_ALL_JOBS_RE.search(raw)
-    if cancel_all:
+    if cancel_all and _negated(raw, cancel_all.start()):
+        # "don't cancel all jobs": never emit the destructive intent; surface it
+        # so callers can confirm instead of acting.
+        negated_actions.append("cancel_jobs")
+    elif cancel_all:
         matches.append(
             (
                 cancel_all.start(),
@@ -286,7 +351,7 @@ def classify_intent_envelope(text: str) -> IntentEnvelope:
             )
         )
 
-    if _CODE_ACTION_RE.search(raw) and _CODE_OBJECT_RE.search(raw):
+    if _CODE_ACTION_RE.search(raw) and _has_code_object(raw, explicit_lane):
         code_action = _CODE_ACTION_RE.search(raw)
         assert code_action is not None
         matches.append(
@@ -377,4 +442,5 @@ def classify_intent_envelope(text: str) -> IntentEnvelope:
         required_user_visible_outcomes=outcomes,
         risk_level=risk_level,
         time_sensitivity=time_sensitivity,
+        negated_actions=tuple(negated_actions),
     )

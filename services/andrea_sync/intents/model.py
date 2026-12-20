@@ -38,6 +38,7 @@ class IntentEnvelope:
     required_user_visible_outcomes: tuple[str, ...] = field(default_factory=tuple)
     risk_level: str = "low"
     time_sensitivity: str = "normal"
+    negated_actions: tuple[str, ...] = field(default_factory=tuple)
 
     @property
     def is_multi_intent(self) -> bool:
@@ -75,4 +76,5 @@ class IntentEnvelope:
             "risk_level": self.risk_level,
             "time_sensitivity": self.time_sensitivity,
             "is_multi_intent": self.is_multi_intent,
+            "negated_actions": list(self.negated_actions),
         }

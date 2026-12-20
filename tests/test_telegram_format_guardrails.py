@@ -1,0 +1,36 @@
+"""Permanent CI guardrail (Round 12): owner Telegram replies never start with
+"Andrea:". See GUARDRAILS.md GR-010.
+"""
+
+from __future__ import annotations
+
+import unittest
+
+from services.andrea_sync.telegram_format import (
+    format_ack_message,
+    format_alexa_session_summary,
+    format_continuation_notice,
+    format_direct_message,
+    format_final_message,
+    format_late_chunk_notice,
+    format_progress_message,
+    format_running_message,
+)
+
+
+class TestOwnerTelegramReplyHasNoAndreaPrefix(unittest.TestCase):
+    def test_none_of_the_owner_facing_formatters_prefix_andrea(self) -> None:
+        samples = [
+            format_direct_message("Hi! I'm doing well and ready to help."),
+            format_ack_message("tsk_demo"),
+            format_ack_message("tsk_demo", worker_label="OpenClaw"),
+            format_continuation_notice("tsk_demo"),
+            format_late_chunk_notice("tsk_demo"),
+            format_progress_message("tsk_demo", progress_text="Working on it."),
+            format_running_message("tsk_demo"),
+            format_final_message("tsk_demo", status="completed", summary="Done."),
+            format_alexa_session_summary("tsk_demo", status="completed", request_text="What's the weather?"),
+        ]
+        for text in samples:
+            self.assertFalse(text.startswith("Andrea:"), text)
+            self.assertNotIn("\nAndrea:", text)

@@ -44,6 +44,7 @@ from .assistant_answer_composer import (
 )
 from .backends.calendar_service import build_today_schedule_reply
 from .backends.cursor_control import cancel_all_jobs, list_active_jobs, list_all_jobs
+from .weather import dallas_forecast_reply
 from .goal_runtime import (
     build_goal_continuity_reply,
     ensure_delegate_goal_link,
@@ -925,6 +926,17 @@ class SyncServer:
         parts: list[str] = []
         handled = False
         for intent in envelope.intents:
+            if intent.action == "get_weather":
+                handled = True
+                day = "tomorrow" if re.search(r"\btomorrow\b", envelope.raw_text, re.I) else "today"
+                try:
+                    parts.append(dallas_forecast_reply(day))
+                except Exception:
+                    parts.append(
+                        "I couldn't verify the Dallas forecast from the National Weather Service. "
+                        "Please try again shortly."
+                    )
+                continue
             if intent.action == "get_schedule_today":
                 handled = True
                 principal_id = self._task_principal_id(task_id)

@@ -2336,11 +2336,11 @@ class TestAndreaSync(unittest.TestCase):
 
     def test_direct_message_format_is_short(self) -> None:
         text = format_direct_message("Hi! I'm doing well and ready to help.")
-        self.assertEqual(text, "Andrea:\nHi! I'm doing well and ready to help.")
+        self.assertEqual(text, "Hi! I'm doing well and ready to help.")
 
     def test_telegram_ack_message_format(self) -> None:
         text = format_ack_message("tsk_demo")
-        self.assertIn("Andrea:", text)
+        self.assertNotIn("Andrea:", text)
         self.assertIn("What happens next:", text)
         self.assertNotIn("Technical details:", text)
         self.assertIn("Cursor is queued for the heavier work", text)
@@ -2376,7 +2376,7 @@ class TestAndreaSync(unittest.TestCase):
 
     def test_telegram_running_message_format(self) -> None:
         text = format_running_message("tsk_demo", agent_url="https://cursor.com/agents/demo")
-        self.assertIn("Andrea:", text)
+        self.assertNotIn("Andrea:", text)
         self.assertIn("Cursor is actively working", text)
         self.assertNotIn("Technical details:", text)
         self.assertNotIn("Agent: https://cursor.com/agents/demo", text)
@@ -2450,7 +2450,7 @@ class TestAndreaSync(unittest.TestCase):
             pr_url="https://github.com/example/repo/pull/1",
             agent_url="https://cursor.com/agents/demo",
         )
-        self.assertIn("Andrea:", text)
+        self.assertNotIn("Andrea:", text)
         self.assertIn("What happened:", text)
         self.assertNotIn("Cursor said:", text)
         self.assertNotIn("Technical details:", text)

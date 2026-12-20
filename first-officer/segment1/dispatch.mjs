@@ -1,4 +1,5 @@
 import { classifyStandby, continuityKey, normalizePunctuation, userFacingQuotaReason } from './continuity.mjs';
+import { formatNwsForecast, resolveUsCity } from './weather.mjs';
 
 const textLimit = 1800;
 const device = /\b(?:bobserver|mac[ -]?mini|nuc[ -]?box|mac[ -]?book(?: pro)?)\b/;
@@ -40,6 +41,31 @@ export function classifyDallasWeather(ask) {
   const hasContext = tokens.some((token) => weatherContext.has(token));
   if (!hasNoun && !(hasCondition && hasContext)) return;
   return { kind: 'weather', day: tokens.includes('tomorrow') ? 'tomorrow' : 'today' };
+}
+
+// Any other US city, or an explicit miss. Runs after the Dallas fast path.
+// Same strictness as Dallas: every token must be a filler, weather word, or
+// (when a city resolves) part of that city's name, so a weather mention
+// buried in an unrelated or compound sentence is left alone. A single
+// leftover token with no recognized city reads as an unknown or non-US
+// place; that and a recognized-but-unlisted city both stay off the model
+// route with an explicit unavailable reply instead of a guess.
+export function classifyUsWeather(ask) {
+  if (typeof ask !== 'string' || !ask) return;
+  if (weatherNegation.test(ask) || weatherExclusion.test(ask)) return;
+  const tokens = ask.replace(/,/g, ' ').split(' ').filter(Boolean);
+  if (!tokens.length) return;
+  const city = resolveUsCity(ask);
+  const cityTokens = city ? new Set(city.split(' ')) : undefined;
+  const extra = tokens.filter((token) => !dallasWeatherFillers.has(token) && !cityTokens?.has(token));
+  if (city ? extra.length > 0 : extra.length > 1) return;
+  const hasNoun = tokens.some((token) => weatherNouns.has(token));
+  const hasCondition = tokens.some((token) => weatherConditions.has(token));
+  const hasContext = tokens.some((token) => weatherContext.has(token));
+  if (!hasNoun && !(hasCondition && hasContext)) return;
+  const day = tokens.includes('tomorrow') ? 'tomorrow' : 'today';
+  if (city) return { kind: 'weather-us', day, city };
+  return { kind: 'weather-unavailable' };
 }
 
 export const nodeIds = ['bobserver', 'mac-mini', 'nucbox', 'macbook-pro'];
@@ -88,6 +114,8 @@ export function classifyRequest(input, { legacyStatus, legacyRequest, isControl,
   }
   const weather = raw.length <= textLimit ? classifyDallasWeather(ask) : undefined;
   if (weather) return weather;
+  const usWeather = raw.length <= textLimit ? classifyUsWeather(ask) : undefined;
+  if (usWeather) return usWeather;
   const captain = captainRequest(raw);
   if (captain) return captain;
   if (/^confirm memory [0-9a-f]{16}$/.test(text)) return { kind: 'memory-confirm' };
@@ -239,22 +267,6 @@ export async function dallasForecast(day, signal, read = fetch, now = Date.now()
     redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]),
   });
   if (!response.ok) throw new Error('Forecast unavailable');
-  const { updateTime, periods } = (await response.json()).properties;
-  const age = now - Date.parse(updateTime);
-  if (!(age >= -300000 && age < 86400000)) throw new Error('Stale forecast');
-  const today = new Intl.DateTimeFormat('sv-SE', {
-    timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit',
-  }).format(now);
-  const target = new Date(today + 'T12:00:00Z');
-  if (day === 'tomorrow') target.setUTCDate(target.getUTCDate() + 1);
-  const date = target.toISOString().slice(0, 10);
-  const parts = periods.filter(p => p.startTime.startsWith(date + 'T') && Date.parse(p.endTime) > now)
-    .map(p => {
-      if (p.temperatureUnit !== 'F' || !Number.isFinite(p.temperature) ||
-          !/^[a-zA-Z0-9 ,.'()/-]{1,120}$/.test(p.shortForecast)) throw new Error('Invalid forecast');
-      return p.shortForecast + (p.isDaytime ? ', high ' : ', overnight low ') + p.temperature + '°F';
-    });
-  if (!parts.length) throw new Error('No forecast for date');
-  const label = target.toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'long', month: 'short', day: 'numeric' });
-  return 'Dallas, ' + label + '. ' + parts.join('. ') + '. Source: National Weather Service.';
+  const { properties } = await response.json();
+  return formatNwsForecast('Dallas', day, properties, now);
 }

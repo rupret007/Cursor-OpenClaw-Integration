@@ -15,6 +15,7 @@ import { sshAndreaSummary } from './andrea-ssh.mjs';
 import { createCaptain, localState, projectCI, resolveCaptainStateScript } from './captain.mjs';
 import { createProjectBrief } from './project-brief.mjs';
 import { classifyRequest, createDispatch, dallasForecast } from './dispatch.mjs';
+import { usCityForecast } from './weather.mjs';
 import { renderPrivateText, createQuickChat, isLocalQuickChat, quickFollowUp, standaloneSimple } from './model-router.mjs';
 import { fleetStatus, localFleetNode, openPullRequests, readIntegrationGithub, readProjectGithub, standaloneGateStatus, standaloneQuotaStatus, summarizeAndrea } from './tools.mjs';
 
@@ -317,6 +318,13 @@ function toolRegistry(api, commands, liveConfig, services, state, chat) {
     weather: {
       run: async ({ day }, { signal }) => plain(await dallasForecast(day, signal)),
       failure: 'I couldn’t verify the Dallas forecast from the National Weather Service. Please try again shortly.',
+    },
+    'weather-us': {
+      run: async ({ day, city }, { signal }) => plain(await usCityForecast(city, day, signal)),
+      failure: 'I couldn’t verify that forecast from the National Weather Service. Please try again shortly.',
+    },
+    'weather-unavailable': {
+      run: async () => plain('I can check Dallas and a handful of other US cities for weather. Name the city, or I may not have a local lookup for it yet.'),
     },
     simple: {
       run: async (request, turn) => {

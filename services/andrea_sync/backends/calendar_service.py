@@ -219,7 +219,10 @@ def build_today_schedule_reply(
     if not all_events:
         if provider_available:
             return "Nothing scheduled on your calendar today.", metadata
-        return "I don't see anything on your calendar for today.", metadata
+        # No calendar provider is configured here (no macOS Calendar, no env
+        # feed). Reporting an empty day would invent a result no provider
+        # actually checked, so say the calendar is unavailable instead.
+        return "Calendar is unavailable here, so I can't check today's schedule.", metadata
     lines = ["Here’s what you have today:"]
     for event in all_events[:8]:
         suffix = ""

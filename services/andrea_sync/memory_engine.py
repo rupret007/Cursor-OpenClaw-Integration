@@ -6,7 +6,12 @@ import json
 from pathlib import Path
 from typing import Any, List
 
-from .memory_retrieval import episodic_snippets_for_principal, preference_lines_for_principal
+from .memory_retrieval import (
+    episodic_candidates_for_principal,
+    normalize_for_dedupe,
+    preference_candidates_for_principal,
+    rank_by_relevance,
+)
 from .persona_policy import memory_injection_cap
 from .store import list_principal_memories
 
@@ -41,38 +46,93 @@ def _fenced_note(text: str) -> str:
         return ""
 
 
+def _select_with_quotas(
+    prefs: List[str], episodic: List[str], semantic: List[str], cap: int
+) -> List[str]:
+    """Pick up to `cap` notes: >=1 episodic, >=2 semantic, prefs <=40% first pass.
+
+    Leftover slots are refilled (episodic, semantic, then prefs) so none are wasted.
+    Output order is preferences, episodic, semantic; each tier keeps its rank order.
+    """
+    take = {"pref": 0, "ep": 0, "sem": 0}
+    pools = {"pref": prefs, "ep": episodic, "sem": semantic}
+    left = cap
+
+    def grant(tier: str, n: int) -> None:
+        nonlocal left
+        n = max(0, min(n, left, len(pools[tier]) - take[tier]))
+        take[tier] += n
+        left -= n
+
+    grant("ep", 1)
+    grant("sem", 2)
+    grant("pref", int(cap * 0.4))
+    grant("ep", len(episodic))
+    grant("sem", len(semantic))
+    grant("pref", len(prefs))
+    return prefs[: take["pref"]] + episodic[: take["ep"]] + semantic[: take["sem"]]
+
+
 def build_memory_notes_for_principal(
     conn: Any,
     principal_id: str,
     *,
     task_id: str = "",
     limit_memories: int = 6,
+    query_text: str = "",
 ) -> List[str]:
     """
-    Working + preference + episodic + semantic (principal_memories) in stable order.
+    Preference + episodic + semantic (principal_memories), ranked and budgeted.
+    Each tier is ranked by BM25-lite against `query_text` (recency breaks ties),
+    duplicates are dropped across tiers, and per-tier quotas share the cap.
     Each returned line is fenced. A line that hides characters or closes the
     fence is omitted. The cap is applied before fencing, so a refused line
     does not make room for a later one.
     """
-    notes: List[str] = []
-    for line in preference_lines_for_principal(conn, principal_id):
-        if line:
-            notes.append(line)
-    for snip in episodic_snippets_for_principal(conn, principal_id, limit=3):
-        if snip:
-            notes.append(snip)
-    rows = list_principal_memories(conn, principal_id, limit=limit_memories)
-    for row in rows:
+    seen: set = set()
+
+    def dedupe(items: List[tuple], body_of) -> List[tuple]:
+        out = []
+        for text, ts in items:
+            key = normalize_for_dedupe(body_of(text))
+            if key and key not in seen:
+                seen.add(key)
+                out.append((text, ts))
+        return out
+
+    sem_items: List[tuple] = []
+    pool = max(int(limit_memories) * 4, 24)
+    for row in list_principal_memories(conn, principal_id, limit=pool):
         content = str(row.get("content") or "").strip()
         if not content:
             continue
         kind = str(row.get("kind") or "note").strip()
         src = str(row.get("source") or "").strip()
         prefix = f"[{kind}]" + (f" ({src})" if src else "")
-        notes.append(f"{prefix} {content}")
+        sem_items.append((f"{prefix} {content}", float(row.get("updated_at") or 0.0)))
+
+    def tail(text: str) -> str:
+        return text.split("] ", 1)[1] if "] " in text else text
+
+    def semantic_body(text: str) -> str:
+        # strip "[kind] (source) " so equal content dedupes across kinds
+        body = tail(text)
+        if body.startswith("(") and ") " in body:
+            body = body.split(") ", 1)[1]
+        return body
+
+    # Dedupe in priority order: episodic, preference, semantic. The scarcest
+    # tier keeps its slot, so a duplicate memory cannot starve it.
+    ep_items = dedupe(episodic_candidates_for_principal(conn, principal_id), tail)
+    pref_items = dedupe(preference_candidates_for_principal(conn, principal_id), tail)
+    sem_items = dedupe(sem_items, semantic_body)
+
+    semantic = rank_by_relevance(sem_items, query_text)[: max(1, int(limit_memories))]
+    prefs = rank_by_relevance(pref_items, query_text)
+    episodic = rank_by_relevance(ep_items, query_text)[:3]
     cap = memory_injection_cap()
     fenced: List[str] = []
-    for note in [n for n in notes if n][:cap]:
+    for note in _select_with_quotas(prefs, episodic, semantic, cap):
         wrapped = _fenced_note(note)
         if wrapped:
             fenced.append(wrapped)

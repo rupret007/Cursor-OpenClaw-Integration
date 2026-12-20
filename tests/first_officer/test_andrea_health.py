@@ -13,6 +13,32 @@ def health(monkeypatch):
     return importlib.import_module("andrea_health")
 
 
+def test_quota_label_reports_state_without_file_contents(health, tmp_path):
+    missing = tmp_path / "missing.json"
+    assert health.quota_label(missing) == "missing"
+    dest = tmp_path / "quota-evidence.json"
+    now = 1_800_000_000_000
+    dest.write_text(json.dumps({
+        "version": 1, "profile": "openai:jeff-pro", "model": "openai/gpt-6-astra",
+        "remaining": 97, "observed": now, "exhausted": False, "paidFallback": False,
+        "source": "subscription", "fallbacks": [], "expiresAt": now + 600_000,
+    }), encoding="utf-8")
+    dest.chmod(0o600)
+    assert health.quota_label(dest, now) == "fresh"
+    dest.write_text("not-json", encoding="utf-8")
+    dest.chmod(0o600)
+    assert health.quota_label(dest, now) == "unreadable"
+    dest.write_text(json.dumps({
+        "version": 1, "profile": "openai:jeff-pro", "model": "openai/gpt-6-astra",
+        "remaining": 0, "observed": now, "exhausted": True, "paidFallback": False,
+        "source": "subscription", "fallbacks": [],
+    }), encoding="utf-8")
+    dest.chmod(0o600)
+    assert health.quota_label(dest, now) == "exhausted"
+    dest.chmod(0o644)
+    assert health.quota_label(dest, now) == "unreadable"
+
+
 def test_policy_fails_closed_for_drift(health):
     model = "openai/gpt-6-astra"
     cfg = {

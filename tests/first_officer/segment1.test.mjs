@@ -11,6 +11,9 @@ import { registerSegmentOne } from '../../first-officer/segment1/register.mjs';
 import { fleetStatus, openPullRequests, readFleetSnapshot, standaloneGateStatus, standaloneQuotaStatus, summarizeAndrea } from '../../first-officer/segment1/tools.mjs';
 import { andreaCommand, parseAndreaSummary } from '../../first-officer/segment1/andrea-ssh.mjs';
 import { readMacAndrea, runMacAndrea } from '../../first-officer/segment1/andrea-mac.mjs';
+// Keep the Dallas weather quota guardrail on the existing first-officer-segment1 command
+// until a token with workflow scope can add the new file to the workflow list.
+import './dallas-weather-quota.test.mjs';
 
 const fixtures = [
   ["what's running / load on each machine", 'fleet'],

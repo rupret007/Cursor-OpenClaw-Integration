@@ -20,6 +20,7 @@ SCHEMA_VERSION = 1
 
 class Channel(str, Enum):
     TELEGRAM = "telegram"
+    IMESSAGE = "imessage"
     ALEXA = "alexa"
     CLI = "cli"
     CURSOR = "cursor"

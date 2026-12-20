@@ -11,6 +11,7 @@ from .assistant_answer_composer import (
     build_agenda_reply_from_state,
     build_attention_reply_from_state,
     build_blocked_state_reply_from_state,
+    is_degenerate_cursor_recall_reply,
     is_generic_execution_wrapper_text,
     build_recent_outcome_history_reply_from_state,
     build_stateful_summary_bundle,
@@ -23,6 +24,7 @@ from .stateful_answer_realization import maybe_realize_stateful_reply
 from .semantic_continuity import user_message_suggests_anaphoric_cursor_continue
 from .goal_runtime import build_goal_continuity_reply, try_goal_status_nl_reply
 from .turn_intelligence import (
+    AnswerFamilyProfile,
     TurnPlan,
     build_turn_plan,
     is_casual_social_only_turn,
@@ -51,6 +53,7 @@ class SemanticAnswerResult:
     score: int
     family: str = "general_status"
     turn_contract: Dict[str, Any] | None = None
+    score_breakdown: Dict[str, int] | None = None
 
     def to_metadata(self) -> Dict[str, Any]:
         out: Dict[str, Any] = {
@@ -67,6 +70,8 @@ class SemanticAnswerResult:
         }
         if isinstance(self.turn_contract, dict) and self.turn_contract:
             out["turn_contract"] = dict(self.turn_contract)
+        if self.score_breakdown:
+            out["score_breakdown"] = dict(self.score_breakdown)
         return out
 
 
@@ -118,7 +123,7 @@ def _looks_thin_cursor_recap(text: str) -> bool:
     low = str(text or "").strip().lower()
     if not low:
         return True
-    if is_generic_execution_wrapper_text(text):
+    if is_degenerate_cursor_recall_reply(text) or is_generic_execution_wrapper_text(text):
         return True
     return "not finding a strong stored summary" in low
 
@@ -133,22 +138,20 @@ def _looks_metadata_led(text: str) -> bool:
     return any(low.startswith(tok) for tok in lead_tokens)
 
 
-def _narrative_richness(text: str) -> int:
-    t = str(text or "").strip()
-    if not t:
-        return 0
-    richness = 0
-    if "\n" in t:
-        richness += 4
-    if "cursor recap:" in t.lower():
-        richness += 6
-    if "next step:" in t.lower():
-        richness += 2
-    richness += min(8, len(t) // 80)
-    return richness
-
-
 def _score_candidate(source: str, text: str) -> int:
+    """Score a standalone surface without assuming any verified turn evidence."""
+    return _score_breakdown(source, text)["total"]
+
+
+def _score_breakdown(
+    source: str,
+    text: str,
+    *,
+    contract: SemanticTurnContract | None = None,
+    profile: AnswerFamilyProfile | None = None,
+    relevance: str = "allow",
+) -> Dict[str, int]:
+    """Score the final surface against the evidence collected before realization."""
     base = {
         "agenda_state": 94,
         "attention_state": 92,
@@ -158,12 +161,50 @@ def _score_candidate(source: str, text: str) -> int:
         "goal_status": 82,
         "goal_continuity": 76,
     }.get(source, 40)
-    score = base + _narrative_richness(text)
-    if source == "cursor_continuity_recall" and _looks_thin_cursor_recap(text):
-        score -= 38
-    if _looks_metadata_led(text):
-        score -= 12
-    return score
+    admissible = bool(text.strip())
+    evidence_strength = anchor_hits = 0
+    if contract is not None:
+        # conversation_eval imports the server, which imports this module.
+        from .conversation_eval import _evidence_marker_tokens, _reply_reflects_primary_finding
+
+        admissible = _contract_is_admissible(contract, candidate_text=text)
+        # The bundle and deterministic reply can cite the same lines. Count them
+        # once for ranking without changing the contract used for realization.
+        unique_lines = tuple(dict.fromkeys(contract.evidence_lines))
+        evidence_strength = contract.evidence_strength
+        if len(unique_lines) < len(contract.evidence_lines):
+            evidence_strength = _evidence_strength(unique_lines)
+        low = text.lower()
+        anchor_hits = sum(_anchor_present(a, low) for a in contract.required_anchors)
+        # The eval helper accepts an empty marker set. That is not an evidence hit.
+        finding = contract.primary_finding
+        if _evidence_marker_tokens(finding) and _reply_reflects_primary_finding(text, finding):
+            anchor_hits += 1
+
+    # Use the domain/focus profile from the original TurnPlan, before source overrides.
+    domain_fit = 0
+    if profile is not None:
+        domain_fit = 10 if source in profile.allowed_sources else -10
+    metadata_led = int(_looks_metadata_led(text))
+    thin_recap = int(source == "cursor_continuity_recall" and _looks_thin_cursor_recap(text))
+    length = min(2, len(" ".join(text.split())) // 80)
+    role_adjustment = -24 if relevance == "demote" else 0
+    total = (
+        base + 3 * evidence_strength + 4 * anchor_hits - 6 * metadata_led - 8 * thin_recap
+        + domain_fit + length + role_adjustment
+    )
+    return {
+        "base": base,
+        "evidence_strength": evidence_strength,
+        "anchor_hits": anchor_hits,
+        "metadata_led": metadata_led,
+        "thin_recap": thin_recap,
+        "domain_fit": domain_fit,
+        "length": length,
+        "role_adjustment": role_adjustment,
+        "admissible": admissible,
+        "total": total if admissible else 0,
+    }
 
 
 def _split_structured_text_lines(text: str) -> list[str]:
@@ -211,26 +252,22 @@ def _required_anchors_for(family: str, source: str, text: str) -> tuple[str, ...
     return tuple(out)
 
 
+def _anchor_present(anchor: str, low: str) -> bool:
+    return anchor in low or (
+        anchor == "blocked" and ("blocker" in low or "blocking" in low)
+    )
+
+
 def _contract_is_admissible(
     contract: SemanticTurnContract,
     *,
     candidate_text: str,
 ) -> bool:
     low = str(candidate_text or "").lower()
-    if not low.strip():
-        return False
-    if contract.required_anchors and contract.evidence_strength >= 3:
-        for anchor in contract.required_anchors:
-            if not anchor:
-                continue
-            if anchor in low:
-                continue
-            # Blocked-state surfaces often use "blocker" phrasing while the
-            # family anchor uses "blocked". Treat this set as equivalent.
-            if anchor == "blocked" and any(tok in low for tok in ("blocker", "blocking", "blocked")):
-                continue
-            return False
-    return True
+    return bool(low.strip()) and (
+        contract.evidence_strength < 3
+        or all(_anchor_present(anchor, low) for anchor in contract.required_anchors)
+    )
 
 
 def _classify_answer_mode(
@@ -499,11 +536,16 @@ def choose_semantic_state_reply(
         candidate_text = sanitize_user_surface_text(
             str(realized or cleaned).strip(), fallback=cleaned, limit=1200
         )
-        if not candidate_text:
-            continue
-        score = _score_candidate(source, candidate_text)
-        if relevance == "demote":
-            score -= 24
+        breakdown = _score_breakdown(
+            source, candidate_text, contract=contract, profile=family, relevance=relevance
+        )
+        if not breakdown["admissible"]:
+            # A rewrite may drop an anchor from an otherwise valid deterministic answer.
+            candidate_text = cleaned
+            breakdown = _score_breakdown(
+                source, cleaned, contract=contract, profile=family, relevance=relevance
+            )
+        score = breakdown["total"]
         if best is None or score > best.score:
             best = SemanticAnswerResult(
                 reply_text=candidate_text,
@@ -515,6 +557,7 @@ def choose_semantic_state_reply(
                 source=source,
                 interpretation=interpretation,
                 score=score,
+                score_breakdown=breakdown,
                 family=effective_family,
                 turn_contract=contract.to_metadata(),
             )

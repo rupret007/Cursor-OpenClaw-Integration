@@ -1,0 +1,188 @@
+[
+  {
+    "seed": "personal_agenda_state_pack",
+    "turn": "What's on my schedule today?",
+    "primary_finding": "Review deploy checklist and approval decision",
+    "candidates": {
+      "goal_status": "The deploy goal is still running. The tracked task remains open while the team works through the items previously outlined in the project plan. The current status is unchanged, and there are no new updates to share at this point in the process.\nThe previous follow-up was recorded against the same goal. Work remains in progress, with the team tracking the status of the project as it moves through the remaining stages. The latest update is consistent with the earlier report.\nThe task is still being tracked and will remain open for follow-up until the work is complete. There are no changes to the current status of the goal since the last time we checked in on this task.",
+      "agenda_state": "Review the deploy checklist and approval decision today."
+    },
+    "expected_source": "agenda_state"
+  },
+  {
+    "seed": "personal_agenda_state_pack",
+    "turn": "Ask @openclaw what do I have on my schedule today?",
+    "candidates": {
+      "cursor_continuity_recall": "Cursor recap: Deploy checks passed.",
+      "agenda_state": "Confirm production deploy timing with the team."
+    },
+    "expected_source": "agenda_state"
+  },
+  {
+    "seed": "personal_agenda_state_pack",
+    "turn": "What are my plans today?",
+    "candidates": {
+      "agenda_state": "Follow up on the deploy checklist today.",
+      "attention_state": "You have one open decision.\nNext step: Review the pending request."
+    },
+    "expected_source": "agenda_state"
+  },
+  {
+    "seed": "personal_agenda_state_pack",
+    "turn": "What needs my attention today?",
+    "candidates": {
+      "agenda_state": "Review the deploy checklist today.",
+      "attention_state": "The production deploy is waiting on your decision."
+    },
+    "expected_source": "attention_state"
+  },
+  {
+    "seed": "pending_approval_inventory",
+    "turn": "What still needs approval?",
+    "candidates": {
+      "goal_status": "Pending approvals: Confirm the production deploy window.",
+      "goal_continuity": "The deploy goal is in progress.\nNext step: Check for updates."
+    },
+    "expected_source": "goal_status"
+  },
+  {
+    "seed": "openclaw_blocker_carryover_state",
+    "turn": "What still needs approval?",
+    "candidates": {
+      "blocked_state_reply": "The main blocker is a handoff between reasoning lanes.",
+      "goal_status": "No approval requests are waiting on you."
+    },
+    "expected_source": "goal_status"
+  },
+  {
+    "seed": "pending_approval_inventory",
+    "turn": "What approvals are waiting?",
+    "candidates": {
+      "cursor_heavy_lift_context": "I can continue the last Cursor task.",
+      "goal_status": "One approval is pending for the production deploy window."
+    },
+    "expected_source": "goal_status"
+  },
+  {
+    "seed": "openclaw_blocker_carryover_state",
+    "turn": "Why was OpenClaw blocked?",
+    "candidates": {
+      "blocked_state_reply": "The blocker was the handoff between reasoning lanes.",
+      "goal_status": "The tracked task is still open."
+    },
+    "expected_source": "blocked_state_reply"
+  },
+  {
+    "seed": "openclaw_blocker_carryover_state",
+    "turn": "What is OpenClaw blocked on?",
+    "candidates": {
+      "cursor_continuity_recall": "Cursor recap: OpenClaw prepared the first pass.",
+      "blocked_state_reply": "A collaboration limitation is blocking the handoff."
+    },
+    "expected_source": "blocked_state_reply"
+  },
+  {
+    "seed": "openclaw_work_status_partial_state",
+    "turn": "What is OpenClaw waiting on?",
+    "primary_finding": "Staging credentials are blocking deploy verification.",
+    "candidates": {
+      "goal_status": "Task status: Running.\nPhase: Deploy verification.",
+      "blocked_state_reply": "Staging credentials are blocking deploy verification."
+    },
+    "expected_source": "blocked_state_reply"
+  },
+  {
+    "seed": "source_truth_over_derived_recall",
+    "turn": "What did Cursor say?",
+    "primary_finding": "SOURCE_TRUTH_UNIQUE_OPENCLAW_FACT_Z9",
+    "candidates": {
+      "goal_continuity": "Cursor recap: DERIVED_ASSISTANT_RECYCLED_SURFACE_XX last assistant update noise.",
+      "cursor_continuity_recall": "Cursor reported SOURCE_TRUTH_UNIQUE_OPENCLAW_FACT_Z9."
+    },
+    "expected_source": "cursor_continuity_recall"
+  },
+  {
+    "seed": "source_truth_rich_recall",
+    "turn": "What happened in the Cursor thread?",
+    "candidates": {
+      "cursor_continuity_recall": "Cursor verified the API cleanup and regressions.",
+      "cursor_heavy_lift_context": "I can resume the current Cursor workstream.\nNext step: Send another instruction."
+    },
+    "expected_source": "cursor_continuity_recall"
+  },
+  {
+    "seed": "recall_rejects_continuation_assistant_surface",
+    "turn": "What did Cursor say?",
+    "candidates": {
+      "cursor_heavy_lift_context": "I’m not finding a recent Cursor workstream with enough context to safely continue, so I’d need to start a new one from your latest instruction.",
+      "cursor_continuity_recall": "Cursor shipped the auth hardening."
+    },
+    "expected_source": "cursor_continuity_recall"
+  },
+  {
+    "seed": "recall_rejects_approval_status_sludge",
+    "turn": "What did Cursor say?",
+    "candidates": {
+      "goal_status": "I'm not seeing any approval requests waiting on you right now. If you expected one, tell me which goal and I'll re-check.",
+      "cursor_continuity_recall": "I’m not finding a recent clean Cursor result to recap from this thread."
+    },
+    "expected_source": "cursor_continuity_recall"
+  },
+  {
+    "seed": "recall_rejects_approval_status_sludge_thread",
+    "turn": "What happened in the Cursor thread?",
+    "candidates": {
+      "cursor_continuity_recall": "I'm not finding a strong stored summary for this Cursor thread.",
+      "goal_status": "No pending approvals.\nStatus / follow-up reply (goal_runtime_status)."
+    },
+    "expected_source": "cursor_continuity_recall"
+  },
+  {
+    "seed": "multitask_recall_thread_state",
+    "turn": "What happened there?",
+    "primary_finding": "THREAD_BETA_UNIQUE_MARKER",
+    "candidates": {
+      "cursor_continuity_recall": "Cursor reported THREAD_BETA_UNIQUE_MARKER completed work.",
+      "goal_status": "Cursor recap: THREAD_ALPHA_UNIQUE_MARKER completed work."
+    },
+    "expected_source": "cursor_continuity_recall"
+  },
+  {
+    "seed": "continue_prefers_fresher_workstream",
+    "turn": "Continue that Cursor task",
+    "primary_finding": "FRESHER_CONTINUE_WORKSTREAM_MARKER_V3 landed the payment retry fix.",
+    "candidates": {
+      "cursor_continuity_recall": "Cursor recap: STALE_VERBOSE_CONTINUE_MARKER_OLD delegated the task to a new multi-agent handoff session for the sprint.",
+      "cursor_heavy_lift_context": "Resuming FRESHER_CONTINUE_WORKSTREAM_MARKER_V3 after the payment retry fix."
+    },
+    "expected_source": "cursor_heavy_lift_context"
+  },
+  {
+    "seed": "bare_continue_rich_neighbor",
+    "turn": "Continue that Cursor task",
+    "candidates": {
+      "cursor_heavy_lift_context": "Resuming the workstream with BARE_CONTINUE_RICH_NEIGHBOR_MARKER_Q5.",
+      "goal_continuity": "The latest message was a greeting."
+    },
+    "expected_source": "cursor_heavy_lift_context"
+  },
+  {
+    "seed": "openclaw_work_status_partial_state",
+    "turn": "Where do we stand?",
+    "primary_finding": "OpenClaw completed config audit and dependency checks.",
+    "candidates": {
+      "goal_status": "Task status: Running.",
+      "goal_continuity": "OpenClaw completed config audit and dependency checks.\nDeploy verification awaits staging credentials."
+    },
+    "expected_source": "goal_continuity"
+  },
+  {
+    "seed": "pending_approval_inventory",
+    "turn": "What's the goal status?",
+    "candidates": {
+      "goal_continuity": "The deploy goal is still open.",
+      "goal_status": "Pending approvals: Confirm the deploy window before shipping to production."
+    },
+    "expected_source": "goal_status"
+  }
+]

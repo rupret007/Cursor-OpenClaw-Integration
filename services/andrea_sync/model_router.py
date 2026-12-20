@@ -15,20 +15,37 @@ CollaborationModelRole = Literal[
 ]
 
 
+_ROLE_ENV = {
+    "router": "ANDREA_MODEL_ROUTER",
+    "planner": "ANDREA_MODEL_PLANNER",
+    "worker": "ANDREA_MODEL_WORKER",
+    "verifier": "ANDREA_MODEL_VERIFIER",
+    "persona": "ANDREA_MODEL_PERSONA",
+}
+
+
 def model_for_role(role: ModelRole) -> str:
-    """Resolve model label from env with sane defaults."""
-    env_map = {
-        "router": "ANDREA_MODEL_ROUTER",
-        "planner": "ANDREA_MODEL_PLANNER",
-        "worker": "ANDREA_MODEL_WORKER",
-        "verifier": "ANDREA_MODEL_VERIFIER",
-        "persona": "ANDREA_MODEL_PERSONA",
-    }
-    key = env_map.get(role, "ANDREA_MODEL_WORKER")
-    default = (
-        os.environ.get("ANDREA_LITELLM_MODEL") or os.environ.get("ANDREA_DIRECT_OPENAI_MODEL") or "gpt-4o-mini"
+    """Resolve a role override, requiring it when strict mode is enabled."""
+    key = _ROLE_ENV.get(role, _ROLE_ENV["worker"])
+    model = os.environ.get(key, "").strip()
+    if model:
+        return model
+    if os.environ.get("ANDREA_MODEL_STRICT") == "1":
+        raise ValueError(f"{key} is required when ANDREA_MODEL_STRICT=1")
+    return (
+        os.environ.get("ANDREA_LITELLM_MODEL")
+        or os.environ.get("ANDREA_DIRECT_OPENAI_MODEL")
+        or "gpt-4o-mini"
     ).strip()
-    return (os.environ.get(key) or default).strip()
+
+
+def validate_model_slots(catalog: set[str]) -> list[str]:
+    """Return roles whose explicit model overrides are absent from the catalog."""
+    return [
+        role
+        for role, key in _ROLE_ENV.items()
+        if (model := os.environ.get(key, "").strip()) and model not in catalog
+    ]
 
 
 def model_for_collaboration_role(role: CollaborationModelRole) -> str:

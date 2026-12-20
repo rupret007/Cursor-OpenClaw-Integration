@@ -35,6 +35,57 @@ def test_identity_is_added_once_before_binding_and_removed_for_edits():
     assert not style.identifies_andrea("Tell Andrea to call Jeff.")
 
 
+FIXTURES = [
+    ("Hey Mike, it is Andrea here. Practice moved", "Mike"),
+    ("Hi Mike, practice moved", "Mike"),
+    ("Hey team! practice moved", "Rad Dad"),
+    ("Hello, it's Andrea from Jeff's team. See you at 7.", ""),
+    ("Steps:\n  - bring amp\n  - bring cables", "Mike"),
+    ("- amp\n- cables", "Mike"),
+    ("Hi team,\n  - amp\n  - cables", "Rad Dad"),
+    ("Practice is 7 - 9", "Mike"),
+    ("Yes.", "Rad Dad"),
+    ("It's Andrea's birthday — bring cake", "Mike"),
+    ("All set — see you soon.\n– Andrea, Jeff's personal assistant", "Travis"),
+]
+
+
+def test_existing_self_introduction_is_not_repeated():
+    body = "Hey Mike, it is Andrea here. Practice moved"
+    out = style.outbound_text(body, recipient="Mike")
+    assert out == body and out.count("Andrea") == 1
+    assert style.identifies_andrea(out)
+    assert style.outbound_text(out, as_me=True) == "Practice moved"
+    assert style.outbound_text("Hello, I'm Andrea from Jeffs office. Ok") == "Hello, I'm Andrea from Jeffs office. Ok"
+
+
+def test_draft_greeting_gets_intro_after_it():
+    assert (style.outbound_text("Hi Mike, practice moved", recipient="Mike")
+            == "Hi Mike, this is Andrea, Jeff's personal assistant. Practice moved")
+    assert (style.outbound_text("Hey team! practice moved", recipient="Rad Dad")
+            == "Hey team! This is Andrea, Jeff's personal assistant. Practice moved")
+    assert style.outbound_text("Yes.", recipient="Rad Dad") == "Hi, this is Andrea, Jeff's personal assistant. Yes."
+    assert style.outbound_text("Hi-fi amp is ready").startswith("Hi, this is Andrea")
+
+
+def test_list_markers_and_ranges_survive():
+    bullets = "Steps:\n  - bring amp\n  - bring cables"
+    assert style.normalize_punctuation(bullets) == bullets
+    assert style.outbound_text(bullets, recipient="Mike").endswith(bullets)
+    assert (style.outbound_text("- amp\n- cables", recipient="Mike")
+            == "Hi Mike, this is Andrea, Jeff's personal assistant.\n- amp\n- cables")
+    assert style.outbound_text("Practice is 7 - 9", recipient="Mike").endswith("Practice is 7 - 9")
+    assert not style.identifies_andrea("It's Andrea's birthday")
+
+
+@pytest.mark.parametrize(("raw", "recipient"), FIXTURES)
+def test_outbound_text_is_idempotent(raw, recipient):
+    once = style.outbound_text(raw, recipient=recipient)
+    assert style.outbound_text(once, recipient=recipient) == once
+    assert style.outbound_text(once) == once
+    assert style.identifies_andrea(once) and once.count("this is Andrea") <= 1
+
+
 @pytest.mark.parametrize(("raw", "expected"), [
     ("Text Travis: Hello, send as me", ("Text Travis: Hello", True)),
     ("Please send it as Jeff!", ("", True)),

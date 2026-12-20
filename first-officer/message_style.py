@@ -2,16 +2,22 @@
 
 import re
 
-# Consume literals first, including multiline Markdown fences and URLs.
+# Consume literals first, including multiline Markdown fences, URLs and list markers.
 _PARTS = re.compile(
-    r"(?P<literal>```[\s\S]*?```|~~~[\s\S]*?~~~|``[^\n]*?``|`[^`\n]*`|(?:https?://|www\.)[^\s<>`]+)"
-    r"|[ \t]*[\u2013\u2014][ \t]*|[ \t]+-[ \t]+", re.IGNORECASE,
+    r"(?P<literal>```[\s\S]*?```|~~~[\s\S]*?~~~|``[^\n]*?``|`[^`\n]*`|(?:https?://|www\.)[^\s<>`]+"
+    r"|^[ \t]*-[ \t]+)"
+    r"|[ \t]*[\u2013\u2014][ \t]*|[ \t]+-[ \t]+", re.IGNORECASE | re.MULTILINE,
 )
+# An opening self-introduction: the canonical card line or a short "it's Andrea here" variant.
 _INTRO = re.compile(
     r"^(?:(?:hi|hey|hello)\b[^,!.?\n]{0,60}[,!.]?\s+)?"
-    r"(?:(?:this is|it['’]s|i['’]m|i am)\s+)?Andrea\b[, ]+Jeff['’]s personal assistant\b[.!,:]?\s*",
+    r"(?:(?:(?:this is|it['’]?s|it is|i['’]m|i am)\s+)?Andrea\b[, ]+Jeff['’]s personal assistant\b"
+    r"|(?:this is|it['’]?s|it is|i['’]m|i am)\s+Andrea(?: here| from Jeff['’]?s (?:office|team))?(?![\w'’]))"
+    r"[.!,:]?\s*",
     re.IGNORECASE,
 )
+_GREETING = re.compile(r"^(?:hi|hey|hello)\b(?![-'’])[^.!?\n]{0,40}?[,!]", re.IGNORECASE)
+_CANONICAL = "this is Andrea, Jeff's personal assistant."
 _LEGACY = "\u2013 Andrea, Jeff's personal assistant"
 _AS_ME = re.compile(r"(?:^|[,;]\s*|(?<=[.!?])\s+)(?:please )?send (?:it )?as (?:me|Jeff)[.!]?$", re.IGNORECASE)
 
@@ -52,6 +58,25 @@ def outbound_text(body: str, *, recipient: str = "", as_me: bool = False) -> str
         return _INTRO.sub("", body, count=1)
     if not body or _INTRO.match(body):
         return body
+    greeting = _GREETING.match(body)
+    if greeting and body[greeting.end():].strip():
+        # Keep the draft's own greeting and introduce Andrea right after it.
+        head, rest = greeting[0], body[greeting.end():]
+        intro = _CANONICAL[0].upper() + _CANONICAL[1:] if head.endswith("!") else _CANONICAL
+        return f"{head} {intro}{_join(rest, capitalize=True)}"
     # Never put a group label, contact annotation or phone number in the greeting.
     name = " " + recipient if len(recipient) < 60 and re.fullmatch(r"[^\W\d_]+(?:[-'’][^\W\d_]+)*", recipient) else ""
-    return f"Hi{name}, this is Andrea, Jeff's personal assistant. {body}"
+    return f"Hi{name}, {_CANONICAL}{_join(body)}"
+
+
+def _join(rest: str, *, capitalize: bool = False) -> str:
+    """Attach the text after the intro without turning a leading list marker into prose."""
+    text = rest.lstrip()
+    if not text:
+        return ""
+    gap = rest[:len(rest) - len(text)]
+    if "\n" in gap:
+        return gap[gap.index("\n"):] + text
+    if text.startswith("-"):
+        return "\n" + text
+    return " " + (text[0].upper() + text[1:] if capitalize else text)

@@ -7,6 +7,35 @@ const readQuestion = /^(?:(?:please|first officer)[ ,]+)?(?:what|which|is|are|ho
 const textSummaryRequest = /^(?:(?:can|could) you )?sum{1,3}[ae]ri[sz]e (?:my )?(?:recent )?(?:texts?|text messages|imessages?|sms)$/;
 const andreaAddress = /^@andrea(?=$|[ ,:]|[?!]+$)[,:]? */;
 const andreaRecentRequest = /^(?:what (?:are|were)|show(?: me)?|read|catch me up on|what did i miss in) (?:my )?(?:recent )?(?:texts?|text messages|imessages?|sms)$/;
+const dallasWeatherFillers = new Set([
+  'please', 'can', 'could', 'would', 'you', 'tell', 'show', 'check', 'give', 'get',
+  'what', "what's", 'whats', 'how', "how's", 'hows', 'is', 'are', 'will', 'do', 'does',
+  'me', 'the', 'a', 'an', 'in', 'for', 'of', 'to', 'on', 'at', 'be', 'going', 'like',
+  'it', 'there', 'any', 'look', 'looking', 'about',
+  'dallas', 'tx', 'texas',
+  'today', 'tomorrow', 'tonight', 'now', 'outside',
+  'weather', 'forecast', 'temperature',
+  'rain', 'raining', 'rainy', 'snow', 'snowing', 'snowy', 'wind', 'windy', 'chance',
+]);
+const weatherNouns = new Set(['weather', 'forecast', 'temperature']);
+const weatherConditions = new Set(['rain', 'raining', 'rainy', 'snow', 'snowing', 'snowy', 'wind', 'windy']);
+const weatherContext = new Set(['will', 'going', 'chance', 'today', 'tomorrow', 'tonight', 'outside', 'is']);
+const weatherExclusion = /\b(?:rain\s*checks?|wind(?:ing)?\s+(?:down|up)|snowballs?|brainstorm\w*)\b/;
+const weatherNegation = /\b(?:do not|don't|dont|never|no need to)\b/;
+
+// Dallas-only local lookup. Extra tokens, other cities, negations, and idioms stay off this route.
+export function classifyDallasWeather(ask) {
+  if (typeof ask !== 'string' || !ask) return;
+  if (weatherNegation.test(ask) || weatherExclusion.test(ask)) return;
+  const tokens = ask.replace(/,/g, ' ').split(' ').filter(Boolean);
+  if (!tokens.length || tokens.some((token) => !dallasWeatherFillers.has(token))) return;
+  if (!tokens.includes('dallas')) return;
+  const hasNoun = tokens.some((token) => weatherNouns.has(token));
+  const hasCondition = tokens.some((token) => weatherConditions.has(token));
+  const hasContext = tokens.some((token) => weatherContext.has(token));
+  if (!hasNoun && !(hasCondition && hasContext)) return;
+  return { kind: 'weather', day: tokens.includes('tomorrow') ? 'tomorrow' : 'today' };
+}
 
 export const nodeIds = ['bobserver', 'mac-mini', 'nucbox', 'macbook-pro'];
 
@@ -52,9 +81,8 @@ export function classifyRequest(input, { legacyStatus, legacyRequest, isControl,
     return { kind: raw.length <= textLimit && (textSummaryRequest.test(operation) || andreaRecentRequest.test(operation))
       ? 'texts' : 'andrea-help' };
   }
-  const weather = /^(?:(?:what's|what is|how's|how is|show me|check) (?:the )?)?(?:weather|forecast|weather forecast) (?:in |for )?dallas(?:,? (?:tx|texas))?(?: (today|tomorrow))?$/.exec(ask)
-    ?? /^dallas (?:weather|forecast)(?: (today|tomorrow))?$/.exec(ask);
-  if (weather && raw.length <= textLimit) return { kind: 'weather', day: weather[1] ?? 'today' };
+  const weather = raw.length <= textLimit ? classifyDallasWeather(ask) : undefined;
+  if (weather) return weather;
   const captain = captainRequest(raw);
   if (captain) return captain;
   if (/^confirm memory [0-9a-f]{16}$/.test(text)) return { kind: 'memory-confirm' };

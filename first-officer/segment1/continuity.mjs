@@ -855,7 +855,7 @@ export const capabilityRows = Object.freeze([
     dependency: 'api.weather.gov. Not Grok.',
     permission: 'Read-only forecast fetch. No chat content is sent upstream.',
     offline: 'An NWS outage returns an explicit failure and does not invent a forecast.',
-    evidence: 'tests/first_officer/segment1.test.mjs Dallas weather case and the continuity stale case.',
+    evidence: 'tests/first_officer/segment1.test.mjs Dallas weather case, tests/first_officer/dallas-weather-quota.test.mjs, and the continuity stale case.',
   },
   {
     id: 'repo-ci',

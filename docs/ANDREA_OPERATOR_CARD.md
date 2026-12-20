@@ -50,10 +50,35 @@ Transfer does not authorize a send, merge, or deploy.
 - Phase 4 browser and documents is a repository profile only. It enables bundled `web-readability`, `document-extract`, `browser`, and `cua-computer` behind the Phase 3 policy guard and the quota check. It does not fetch a page, submit a form, or read a private home path, and it is not loaded on the live gateway. Confirm it with `python3 -B first-officer/browser_phase4.py check` and `node --test tests/first_officer/browser-phase4.test.mjs`. Roll the repository change back with `git revert` of the Phase 4 commit. Do not restart bobserver to undo it.
 - Phase 5 voice is a repository profile only. It enables bundled `talk-voice` on the local system provider, behind the Phase 3 policy guard and the quota check. It does not speak, place a call, send a message, or read a private home path, and it is not loaded on the live gateway. Confirm it with `python3 -B first-officer/voice_phase5.py check` and `node --test tests/first_officer/voice-phase5.test.mjs`. Roll the repository change back with `git revert` of the Phase 5 commit. Do not restart bobserver to undo it. The Phase 0 through Phase 5 operator rollout is `scripts/rollout_andrea_phases_0_5.sh`. Dry-run is the default. Pass `--openclaw` and `--verify-install` to validate the merged candidate in a temp file. Live `~/.openclaw` changes need `--allow-live` and a local TTS engine such as `espeak-ng`. A safe quota probe is optional; with none, apply continues degraded and does not run `codex` against `~/.codex-jeff`. `scripts/andrea_quota_probe.sh` reads `QUOTA_READING_FILE` and does not launch a model CLI. `scripts/verify_andrea_plugins_0_5.sh --config <merged.json>` is read-only: headless `cua-computer` no-display and `talk-voice` realtime-off are expected skips. The parity roadmap has the bobserver pin and rollback sequence. Live bobserver stays untouched until that command is run on the host.
 
+## Reading Andrea's health
+
+`python3 -B first-officer/andrea_health.py` (add `--transport` on bobserver;
+see [ANDREA_PRO_GATEWAY.md](ANDREA_PRO_GATEWAY.md) for the full read-only
+procedure) prints one JSON line. Two fields are new in Round 14:
+
+- `quota` is a label for the subscription evidence file: `fresh` is the only
+  state a model turn may use. `missing`, `stale`, `exhausted`, and
+  `unreadable` all mean a real model turn fails closed and Andrea answers in
+  plain language instead — that is expected, not a bug, and local tools
+  (weather, time, greetings, repo status) never need this file at all.
+  `paidFallback` means the evidence itself points at a paid or alternate
+  route; it is reported separately from `unreadable` so an operator can tell
+  "the gate is doing its job" apart from "the evidence file is corrupt".
+- `quota_remaining` is the reading's own remaining-quota number when `quota`
+  is `fresh`, `stale`, `exhausted`, or `paidFallback`; it is `null` whenever
+  the file is `missing` or `unreadable`, since there is nothing real to
+  report. This number comes straight from the evidence file; health never
+  invents or estimates it.
+
+The rest of the line is unchanged: `ok` is false if any policy check,
+startup check, or queue count is wrong, including `stalled_inbound`,
+`stalled_outbound`, `stalled_session_inputs`, and `orphaned_resume_ids`. None
+of this prints chat content, sender IDs, or credentials.
+
 ## If a reply does not show up
 
 Do not send the same request again while the result is unclear. Check the
-gateway with the read-only health command in
+gateway with the read-only health command above and in
 [ANDREA_PRO_GATEWAY.md](ANDREA_PRO_GATEWAY.md). Do not start a second Telegram
 poller. Roll back an installer-managed release only with its saved backup:
 

@@ -1,0 +1,16 @@
+{
+  "name": "missing-quota-model-turn",
+  "description": "GR-000a/GR-002: a real bobserver model turn fails closed and degrades in plain language, never the internal quota gate string, when quota evidence is missing.",
+  "channel": "telegram",
+  "mode": "register",
+  "quota": "missing",
+  "turns": [
+    {
+      "text": "define an algorithm",
+      "expectKind": "simple",
+      "replyMatches": ["Everyday chat is paused"],
+      "replyNotMatches": ["Model quota evidence is missing", "No paid route was contacted"],
+      "expectModelCalls": 0
+    }
+  ]
+}

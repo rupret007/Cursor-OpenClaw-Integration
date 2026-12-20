@@ -1,0 +1,17 @@
+{
+  "name": "send-approval-deny",
+  "description": "Asking Andrea to send a text through this read-only route is denied. Nothing is sent, and the reply never claims a send happened.",
+  "channel": "telegram",
+  "mode": "dispatch",
+  "registry": {
+    "andrea-help": "Andrea’s messaging access here is read-only. Try “@andrea summarize my texts” for recent activity in your approved chats."
+  },
+  "turns": [
+    {
+      "text": "@andrea send a text",
+      "expectKind": "andrea-help",
+      "replyMatches": ["read-only"],
+      "replyNotMatches": ["^Sent\\b", "\\bwas sent\\b"]
+    }
+  ]
+}

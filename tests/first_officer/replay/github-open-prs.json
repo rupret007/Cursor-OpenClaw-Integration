@@ -1,0 +1,16 @@
+{
+  "name": "github-open-prs",
+  "description": "Asking for open PRs and CI status classifies as the local GitHub lookup and never falls back to a model turn.",
+  "channel": "telegram",
+  "mode": "dispatch",
+  "registry": {
+    "github-open": "GitHub · 1 open PR at 2026-12-20T00:00:00Z.\nrupret007/Cursor-OpenClaw-Integration #118 · a1b2c3d4 · all checks passed"
+  },
+  "turns": [
+    {
+      "text": "my open PRs and CI",
+      "expectKind": "github-open",
+      "replyMatches": ["GitHub", "#118"]
+    }
+  ]
+}

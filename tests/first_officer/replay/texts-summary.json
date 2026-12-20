@@ -1,0 +1,16 @@
+{
+  "name": "texts-summary",
+  "description": "Summarize my texts classifies as the read-only text summary route. A tool failure must never be reported back as an empty inbox.",
+  "channel": "telegram",
+  "mode": "dispatch",
+  "registry": {
+    "texts": "Andrea · activity in approved group chats from the last 48 hours.\n2 incoming, 1 outgoing across 1 recent conversations."
+  },
+  "turns": [
+    {
+      "text": "summarize my texts",
+      "expectKind": "texts",
+      "replyMatches": ["Andrea"]
+    }
+  ]
+}

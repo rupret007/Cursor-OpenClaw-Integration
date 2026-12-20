@@ -5,8 +5,8 @@ BASE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CLI="${BASE_DIR}/scripts/cursor_openclaw.py"
 TEST_FILE="${BASE_DIR}/tests/test_cursor_openclaw.py"
 
-echo "[1/11] Validate required files..."
-for f in "$CLI" "$TEST_FILE" "${BASE_DIR}/README.md" "${BASE_DIR}/.env.example" "${BASE_DIR}/requirements-test.txt" "${BASE_DIR}/docs/ANDREA_OPENCLAW_HYBRID_SKILLS.md" "${BASE_DIR}/docs/ANDREA_LOCKSTEP_ARCHITECTURE.md" "${BASE_DIR}/docs/ANDREA_LOCKSTEP_REVIEW_FINDINGS.md" "${BASE_DIR}/docs/ANDREA_TELEGRAM_TRI_LLM_SPRINT.md" "${BASE_DIR}/docs/ANDREA_ALEXA_INTEGRATION.md" "${BASE_DIR}/docs/ANDREA_ALEXA_USER_SETUP.md" "${BASE_DIR}/docs/ALEXA_CLOUD_EDGE_TEMPLATE.md" "${BASE_DIR}/scripts/setup_admin.sh" "${BASE_DIR}/scripts/env_loader.py" "${BASE_DIR}/scripts/cursor_api_common.py" "${BASE_DIR}/scripts/handoff_context.py" "${BASE_DIR}/scripts/exhaustive_feature_check.sh" "${BASE_DIR}/scripts/alexa_edge_lambda.py" "${BASE_DIR}/scripts/andrea_capabilities.py" "${BASE_DIR}/scripts/andrea_doctor_receipt.py" "${BASE_DIR}/scripts/andrea_experience_cycle.py" "${BASE_DIR}/scripts/andrea_reliability_probes.sh" "${BASE_DIR}/scripts/dotenv_set_key.py" "${BASE_DIR}/scripts/openclaw_apply_openai_key.sh" "${BASE_DIR}/scripts/andrea_readiness_grade.py" "${BASE_DIR}/scripts/andrea_security_sanity.sh" "${BASE_DIR}/scripts/andrea_slo_check.sh" "${BASE_DIR}/scripts/andrea_doctor.sh" "${BASE_DIR}/scripts/andrea_model_guard.sh" "${BASE_DIR}/scripts/andrea_openclaw_enforce.sh" "${BASE_DIR}/scripts/andrea_release_gate.sh" "${BASE_DIR}/scripts/andrea_services.sh" "${BASE_DIR}/scripts/andrea_slo_telegram.sh" "${BASE_DIR}/scripts/andrea_slo_telegram_probe.py" "${BASE_DIR}/scripts/andrea_sync_server.py" "${BASE_DIR}/scripts/andrea_sync_health.py" "${BASE_DIR}/scripts/andrea_sync_cursor_report.py" "${BASE_DIR}/scripts/andrea_sync_publish_capabilities.py" "${BASE_DIR}/scripts/andrea_sync_openclaw_hybrid.py" "${BASE_DIR}/scripts/andrea_kill_switch.sh" "${BASE_DIR}/scripts/andrea_lockstep_telegram_e2e.py" "${BASE_DIR}/scripts/andrea_communication_smoke.sh" "${BASE_DIR}/scripts/andrea_full_cycle.sh" "${BASE_DIR}/scripts/andrea_wrap_up_prereqs.sh" "${BASE_DIR}/scripts/macos/install_andrea_launchagents.sh" "${BASE_DIR}/scripts/macos/andrea_launchagent_lib.sh" "${BASE_DIR}/scripts/macos/andrea_openclaw_gateway_refresh.sh" "${BASE_DIR}/scripts/macos/andrea_post_login_bootstrap.sh" "${BASE_DIR}/scripts/macos/com.andrea.andrea-post-login-bootstrap.plist.template" "${BASE_DIR}/scripts/macos/com.andrea.andrea-localtunnel.plist.template" "${BASE_DIR}/scripts/macos/com.andrea.openclaw-gateway-refresh.plist.template"; do
+echo "[1/12] Validate required files..."
+for f in "$CLI" "$TEST_FILE" "${BASE_DIR}/README.md" "${BASE_DIR}/GUARDRAILS.md" "${BASE_DIR}/.env.example" "${BASE_DIR}/requirements-test.txt" "${BASE_DIR}/docs/ANDREA_OPENCLAW_HYBRID_SKILLS.md" "${BASE_DIR}/docs/ANDREA_LOCKSTEP_ARCHITECTURE.md" "${BASE_DIR}/docs/ANDREA_LOCKSTEP_REVIEW_FINDINGS.md" "${BASE_DIR}/docs/ANDREA_TELEGRAM_TRI_LLM_SPRINT.md" "${BASE_DIR}/docs/ANDREA_ALEXA_INTEGRATION.md" "${BASE_DIR}/docs/ANDREA_ALEXA_USER_SETUP.md" "${BASE_DIR}/docs/ALEXA_CLOUD_EDGE_TEMPLATE.md" "${BASE_DIR}/scripts/setup_admin.sh" "${BASE_DIR}/scripts/env_loader.py" "${BASE_DIR}/scripts/cursor_api_common.py" "${BASE_DIR}/scripts/handoff_context.py" "${BASE_DIR}/scripts/exhaustive_feature_check.sh" "${BASE_DIR}/scripts/alexa_edge_lambda.py" "${BASE_DIR}/scripts/andrea_capabilities.py" "${BASE_DIR}/scripts/andrea_doctor_receipt.py" "${BASE_DIR}/scripts/andrea_experience_cycle.py" "${BASE_DIR}/scripts/andrea_reliability_probes.sh" "${BASE_DIR}/scripts/dotenv_set_key.py" "${BASE_DIR}/scripts/openclaw_apply_openai_key.sh" "${BASE_DIR}/scripts/andrea_readiness_grade.py" "${BASE_DIR}/scripts/andrea_security_sanity.sh" "${BASE_DIR}/scripts/andrea_slo_check.sh" "${BASE_DIR}/scripts/andrea_doctor.sh" "${BASE_DIR}/scripts/andrea_model_guard.sh" "${BASE_DIR}/scripts/andrea_openclaw_enforce.sh" "${BASE_DIR}/scripts/andrea_release_gate.sh" "${BASE_DIR}/scripts/andrea_services.sh" "${BASE_DIR}/scripts/andrea_slo_telegram.sh" "${BASE_DIR}/scripts/andrea_slo_telegram_probe.py" "${BASE_DIR}/scripts/andrea_sync_server.py" "${BASE_DIR}/scripts/andrea_sync_health.py" "${BASE_DIR}/scripts/andrea_sync_cursor_report.py" "${BASE_DIR}/scripts/andrea_sync_publish_capabilities.py" "${BASE_DIR}/scripts/andrea_sync_openclaw_hybrid.py" "${BASE_DIR}/scripts/andrea_kill_switch.sh" "${BASE_DIR}/scripts/andrea_lockstep_telegram_e2e.py" "${BASE_DIR}/scripts/andrea_communication_smoke.sh" "${BASE_DIR}/scripts/andrea_full_cycle.sh" "${BASE_DIR}/scripts/andrea_wrap_up_prereqs.sh" "${BASE_DIR}/scripts/macos/install_andrea_launchagents.sh" "${BASE_DIR}/scripts/macos/andrea_launchagent_lib.sh" "${BASE_DIR}/scripts/macos/andrea_openclaw_gateway_refresh.sh" "${BASE_DIR}/scripts/macos/andrea_post_login_bootstrap.sh" "${BASE_DIR}/scripts/macos/com.andrea.andrea-post-login-bootstrap.plist.template" "${BASE_DIR}/scripts/macos/com.andrea.andrea-localtunnel.plist.template" "${BASE_DIR}/scripts/macos/com.andrea.openclaw-gateway-refresh.plist.template"; do
   [[ -f "$f" ]] || { echo "Missing file: $f" >&2; exit 1; }
 done
 bash -n "${BASE_DIR}/scripts/setup_admin.sh"
@@ -85,17 +85,20 @@ for f in "${BASE_DIR}/TEST-NOW.md" "${BASE_DIR}/JEFF-ACTIONS.md"; do
   [[ -f "$f" ]] || { echo "Missing file: $f" >&2; exit 1; }
 done
 
-echo "[2/11] Python syntax compile..."
+echo "[2/12] Guardrails registry invariant..."
+python3 -m pytest -q "${BASE_DIR}/tests/test_guardrails_registry.py"
+
+echo "[3/12] Python syntax compile..."
 python3 -m py_compile "$CLI"
 
-echo "[3/11] Unit tests..."
+echo "[4/12] Unit tests..."
 python3 "${BASE_DIR}/first-officer/privacy/scan.py"
 python3 -m pytest -q "${BASE_DIR}/tests"
 
-echo "[4/11] Cursor handoff skill tests..."
+echo "[5/12] Cursor handoff skill tests..."
 python3 -m unittest discover -s "${BASE_DIR}/skills/cursor_handoff/tests" -p "test_*.py"
 
-echo "[5/11] Dry-run create payload..."
+echo "[6/12] Dry-run create payload..."
 CURSOR_API_KEY="dummy_test_key" python3 "$CLI" \
   --json create-agent \
   --prompt "Test prompt" \
@@ -118,23 +121,23 @@ CURSOR_API_KEY="dummy_test_key" python3 "$CLI" \
   --prompt "Continue the offline check." \
   --dry-run >/dev/null
 
-echo "[6/11] Diagnostic command..."
+echo "[7/12] Diagnostic command..."
 CURSOR_API_KEY="dummy_test_key" python3 "$CLI" --json diagnose >/dev/null
 
-echo "[7/11] Andrea security sanity (non-strict)..."
+echo "[8/12] Andrea security sanity (non-strict)..."
 bash "${BASE_DIR}/scripts/andrea_security_sanity.sh"
 
-echo "[8/11] Andrea reliability probes..."
+echo "[9/12] Andrea reliability probes..."
 bash "${BASE_DIR}/scripts/andrea_reliability_probes.sh" --offline
 
-echo "[9/11] Readiness grade (informational; may be B/C on minimal env)..."
+echo "[10/12] Readiness grade (informational; may be B/C on minimal env)..."
 echo "Operator path bash scripts/andrea_doctor.sh --offline is asserted in tests/test_andrea_readiness_grade.py"
 python3 "${BASE_DIR}/scripts/andrea_readiness_grade.py" --offline || true
 
-echo "[10/11] Exhaustive offline feature check..."
+echo "[11/12] Exhaustive offline feature check..."
 RUN_LIVE_API=0 bash "${BASE_DIR}/scripts/exhaustive_feature_check.sh"
 
-echo "[11/11] Optional live communication smoke (RUN_COMM_SMOKE=1)..."
+echo "[12/12] Optional live communication smoke (RUN_COMM_SMOKE=1)..."
 if [[ "${RUN_COMM_SMOKE:-0}" == "1" ]]; then
   bash "${BASE_DIR}/scripts/andrea_communication_smoke.sh"
 else

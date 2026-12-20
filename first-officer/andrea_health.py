@@ -206,36 +206,52 @@ def live_transport(gateway):
         return {"telegram_status_available": False}
 
 
-def quota_label(path=None, now_ms=None):
-    """Return a quota label only. Never print file contents or token material."""
+def quota_evidence(path=None, now_ms=None):
+    """Return quota evidence health as {"label", "remaining"}. The label is
+    one of missing, unreadable, exhausted, paidFallback, stale, or fresh.
+    `remaining` is the reading's own `remaining` number when the file parsed
+    as a number, else None; this never prints file contents or token
+    material, only the two fields an operator needs."""
     target = Path(path) if path else Path.home() / ".local/state/openclaw-firstofficer/quota-evidence.json"
     now_ms = int(time.time() * 1000) if now_ms is None else int(now_ms)
     try:
         if target.is_symlink() or not target.exists():
-            return "missing" if not target.exists() else "unreadable"
+            return {"label": "missing" if not target.exists() else "unreadable", "remaining": None}
         info = target.lstat()
         if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > 8192
                 or info.st_size == 0 or stat.S_IMODE(info.st_mode) & 0o077):
-            return "unreadable"
+            return {"label": "unreadable", "remaining": None}
         parsed = json.loads(target.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, json.JSONDecodeError, ValueError):
-        return "unreadable"
+        return {"label": "unreadable", "remaining": None}
     if not isinstance(parsed, dict):
-        return "unreadable"
+        return {"label": "unreadable", "remaining": None}
     observed = parsed.get("observed")
     remaining = parsed.get("remaining")
     expires = parsed.get("expiresAt")
-    if parsed.get("paidFallback") is not False or parsed.get("fallbacks") != []:
-        return "unreadable"
+    remaining_value = remaining if isinstance(remaining, (int, float)) and not isinstance(remaining, bool) else None
+    paid_fallback = parsed.get("paidFallback")
+    fallbacks = parsed.get("fallbacks")
+    if paid_fallback is True:
+        if not isinstance(fallbacks, list):
+            return {"label": "unreadable", "remaining": None}
+        return {"label": "paidFallback", "remaining": remaining_value}
+    if paid_fallback is not False or fallbacks != []:
+        return {"label": "unreadable", "remaining": None}
     if parsed.get("exhausted") is True or (isinstance(remaining, (int, float)) and remaining <= 0):
-        return "exhausted"
+        return {"label": "exhausted", "remaining": remaining_value}
     if not isinstance(observed, int) or isinstance(observed, bool):
-        return "unreadable"
+        return {"label": "unreadable", "remaining": None}
     if (isinstance(expires, int) and expires <= now_ms) or now_ms - observed > 10 * 60 * 1000:
-        return "stale"
+        return {"label": "stale", "remaining": remaining_value}
     if parsed.get("profile") != "openai:jeff-pro" or parsed.get("model") != "openai/gpt-6-astra":
-        return "unreadable"
-    return "fresh"
+        return {"label": "unreadable", "remaining": None}
+    return {"label": "fresh", "remaining": remaining_value}
+
+
+def quota_label(path=None, now_ms=None):
+    """Return just the quota evidence label. Kept for existing callers."""
+    return quota_evidence(path, now_ms)["label"]
 
 
 def check(*, transport=False):
@@ -266,8 +282,10 @@ def check(*, transport=False):
             checks["reply_trace_readable"] = False
     checks["active"] = command("systemctl", "--user", "is-active", SERVICE).strip() == "active"
     checks["consistent"] = invocation_id() == invocation and config_path.read_bytes() == snapshot
+    quota = quota_evidence()
     return {"ok": all(checks.values()) and not any(counts.values()), "checks": checks,
-            "resume_warning": "Skipped restart resume" in log, "quota": quota_label(), **counts}
+            "resume_warning": "Skipped restart resume" in log,
+            "quota": quota["label"], "quota_remaining": quota["remaining"], **counts}
 
 
 def main(*, transport=False):

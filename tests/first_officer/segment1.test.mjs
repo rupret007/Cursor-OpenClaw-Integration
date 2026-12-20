@@ -16,6 +16,7 @@ import { readMacAndrea, runMacAndrea } from '../../first-officer/segment1/andrea
 import './dallas-weather-quota.test.mjs';
 import './quota-refresh-guardrails.test.mjs';
 import './us-city-weather.test.mjs';
+import './replay-harness.test.mjs';
 
 const fixtures = [
   ["what's running / load on each machine", 'fleet'],

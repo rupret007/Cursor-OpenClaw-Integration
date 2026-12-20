@@ -1,0 +1,17 @@
+{
+  "name": "dallas-weather-incident",
+  "description": "GR-001/GR-002: the December 2026 Telegram incident. Natural Dallas weather phrasing must answer locally from the National Weather Service even when quota evidence is missing, with zero model calls and zero quota reads.",
+  "channel": "telegram",
+  "mode": "register",
+  "quota": "missing",
+  "turns": [
+    {
+      "text": "What is the weather going to be like tomorrow in Dallas?",
+      "expectKind": "weather",
+      "replyMatches": ["National Weather Service", "Dallas", "61°F"],
+      "replyNotMatches": ["Model quota evidence is missing", "No paid route was contacted"],
+      "expectModelCalls": 0,
+      "expectQuotaReads": 0
+    }
+  ]
+}

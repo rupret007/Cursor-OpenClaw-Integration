@@ -39,6 +39,40 @@ def test_quota_label_reports_state_without_file_contents(health, tmp_path):
     assert health.quota_label(dest, now) == "unreadable"
 
 
+def test_quota_evidence_reports_remaining_and_paid_fallback_separately(health, tmp_path):
+    dest = tmp_path / "quota-evidence.json"
+    now = 1_800_000_000_000
+    dest.write_text(json.dumps({
+        "version": 1, "profile": "openai:jeff-pro", "model": "openai/gpt-6-astra",
+        "remaining": 42, "observed": now, "exhausted": False, "paidFallback": False,
+        "source": "subscription", "fallbacks": [], "expiresAt": now + 600_000,
+    }), encoding="utf-8")
+    dest.chmod(0o600)
+    assert health.quota_evidence(dest, now) == {"label": "fresh", "remaining": 42}
+
+    dest.write_text(json.dumps({
+        "version": 1, "profile": "openai:jeff-pro", "model": "openai/gpt-6-astra",
+        "remaining": 4, "observed": now, "exhausted": False, "paidFallback": True,
+        "source": "subscription", "fallbacks": ["openai/paid"],
+    }), encoding="utf-8")
+    dest.chmod(0o600)
+    # A paid fallback is its own distinct label, never folded into "unreadable",
+    # so an operator can tell "the gate is working as designed" apart from
+    # "the evidence file is corrupt".
+    assert health.quota_evidence(dest, now) == {"label": "paidFallback", "remaining": 4}
+
+    dest.write_text(json.dumps({
+        "version": 1, "profile": "openai:jeff-pro", "model": "openai/gpt-6-astra",
+        "remaining": 4, "observed": now, "exhausted": False, "paidFallback": True,
+        "source": "subscription", "fallbacks": "not-a-list",
+    }), encoding="utf-8")
+    dest.chmod(0o600)
+    assert health.quota_evidence(dest, now) == {"label": "unreadable", "remaining": None}
+
+    missing = tmp_path / "missing.json"
+    assert health.quota_evidence(missing, now) == {"label": "missing", "remaining": None}
+
+
 def test_policy_fails_closed_for_drift(health):
     model = "openai/gpt-6-astra"
     cfg = {

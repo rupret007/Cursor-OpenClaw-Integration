@@ -15,6 +15,7 @@ import secrets
 import socket
 import stat
 import sys
+import time
 from urllib.error import HTTPError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
@@ -26,6 +27,14 @@ ENV_REF = re.compile(r"os\.environ/[A-Z_][A-Z0-9_]*")
 TOKEN = re.compile(r"sk-[A-Za-z0-9_-]{8,256}")
 ALLOWED_ROUTES = ["/chat/completions", "/v1/chat/completions", "/models", "/v1/models",
                   "/responses", "/v1/responses"]
+# LiteLLM 1.110.2 can take two scheduler ticks to apply a SpendLogs ledger
+# entry. Queue key updates directly so they can commit on the next tick.
+SPEND_SETTINGS = {
+    "proxy_batch_write_at": 1,
+    "use_redis_transaction_buffer": False,
+    "use_spend_logs_ledger": False,
+    "disable_spend_updates": False,
+}
 
 
 def model_names(values):
@@ -105,6 +114,12 @@ def candidate_config(original, plan):
             raise ValueError("A routed model has pricing that bypasses budget enforcement")
 
     general = cfg.setdefault("general_settings", {})
+    if not isinstance(general, dict):
+        raise ValueError("Expected a general_settings mapping")
+    for field, reviewed in SPEND_SETTINGS.items():
+        value = general.setdefault(field, reviewed)
+        if type(value) is not type(reviewed) or value != reviewed:
+            raise ValueError(f"general_settings.{field} conflicts with reviewed spend persistence")
     for field, variable in (("master_key", "LITELLM_MASTER_KEY"), ("database_url", "DATABASE_URL")):
         reference = general.setdefault(field, f"os.environ/{variable}")
         if not isinstance(reference, str) or not ENV_REF.fullmatch(reference):
@@ -206,7 +221,7 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def proxy_request(base_url, master_key, route, payload=None, *, resolve=None):
+def proxy_request(base_url, master_key, route, payload=None, *, resolve=None, timeout=15):
     url = urlsplit(base_url)
     if (url.scheme not in ("http", "https") or not url.hostname or url.username is not None or
             url.password is not None or url.path not in ("", "/") or url.query or url.fragment or
@@ -223,7 +238,7 @@ def proxy_request(base_url, master_key, route, payload=None, *, resolve=None):
                       headers={"Authorization": f"Bearer {master_key}", "Content-Type": "application/json"})
     try:
         with build_opener(ProxyHandler({}), NoRedirect(), pinhttp.handler(url.scheme, pins)).open(
-                request, timeout=15) as response:
+                request, timeout=timeout) as response:
             raw = response.read(65_537)
             if len(raw) > 65_536:
                 raise ValueError("LiteLLM returned an oversized management response")
@@ -237,20 +252,45 @@ def proxy_request(base_url, master_key, route, payload=None, *, resolve=None):
     raise ValueError("LiteLLM returned no usable management response")
 
 
-def key_info(base_url, master_key, key):
+def key_info(base_url, master_key, key, *, timeout=15):
     # The proxy accepts hashed keys. The live credential stays out of request URLs and server access logs.
     if not TOKEN.fullmatch(key) or key == master_key:
         raise ValueError("Expected a virtual key distinct from the master key")
     digest = hashlib.sha256(key.encode()).hexdigest()
-    info = proxy_request(base_url, master_key, "/key/info?" + urlencode({"key": digest})).get("info")
+    route = "/key/info?" + urlencode({"key": digest})
+    info = proxy_request(base_url, master_key, route, timeout=timeout).get("info")
     if not isinstance(info, dict):
         raise ValueError("LiteLLM returned no virtual key policy")
     return info
 
 
-def verify_lane(base_url, master_key, key, lane, policy):
+def verify_spend_persisted(base_url, master_key, key, expected_min, deadline_s):
+    """Return the key record once its persisted cumulative spend reaches the minimum."""
+    if type(expected_min) not in (int, float) or not 0 <= expected_min < float("inf"):
+        raise ValueError("Expected a finite nonnegative minimum spend")
+    if type(deadline_s) not in (int, float) or not 0 < deadline_s < float("inf"):
+        raise ValueError("Expected a positive finite spend deadline")
+    deadline = time.monotonic() + deadline_s
+    while (remaining := deadline - time.monotonic()) > 0:
+        info = key_info(base_url, master_key, key, timeout=min(15, remaining))
+        spend = info.get("spend")
+        if type(spend) not in (int, float) or not 0 <= spend < float("inf"):
+            raise ValueError("LiteLLM returned invalid virtual key spend")
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        if spend >= expected_min:
+            return info
+        time.sleep(min(0.1, remaining))
+    raise ValueError("LiteLLM lane spend did not persist before the deadline")
+
+
+def verify_lane(base_url, master_key, key, lane, policy, *, expected_min=None, deadline_s=12):
     expected = lane_parameters(lane, policy)
-    info = key_info(base_url, master_key, key)
+    if expected_min is None:
+        info = key_info(base_url, master_key, key)
+    else:
+        info = verify_spend_persisted(base_url, master_key, key, expected_min, deadline_s)
     if (info.get("status") != "active" or not info.get("budget_reset_at") or any(
         info.get(field) != value for field, value in expected.items()
     )):
@@ -312,7 +352,7 @@ def read_key(path):
         return handle.read(301).strip()
 
 
-def provision_file(base_url, master_key, lane, policy, credential):
+def provision_file(base_url, master_key, lane, policy, credential, *, expected_min=None):
     directory = os.open(credential.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         owner = os.fstat(directory)
@@ -323,6 +363,8 @@ def provision_file(base_url, master_key, lane, policy, credential):
         try:
             key = read_key(credential)
         except FileNotFoundError:
+            if expected_min is not None:
+                raise ValueError("Spend verification requires an existing lane credential") from None
             try:
                 key = read_key(pending)
             except FileNotFoundError:
@@ -339,7 +381,7 @@ def provision_file(base_url, master_key, lane, policy, credential):
             os.replace(pending, credential)
             os.fsync(directory)
         else:
-            verify_lane(base_url, master_key, key, lane, policy)
+            verify_lane(base_url, master_key, key, lane, policy, expected_min=expected_min)
     finally:
         os.close(directory)
 
@@ -355,6 +397,8 @@ def main():
     provision.add_argument("base_url")
     provision.add_argument("lane")
     provision.add_argument("credential", type=Path, help="Private credential file for the lane")
+    provision.add_argument("--expected-min-spend", type=float,
+                           help="Require this cumulative spend on an existing lane within 12 seconds")
     args = parser.parse_args()
     try:
         import yaml
@@ -373,7 +417,8 @@ def main():
         policy = plan["lanes"].get(args.lane)
         lane_parameters(args.lane, policy)
         master_key = os.environ.get("LITELLM_MASTER_KEY", "")
-        provision_file(args.base_url, master_key, args.lane, policy, args.credential)
+        provision_file(args.base_url, master_key, args.lane, policy, args.credential,
+                       expected_min=args.expected_min_spend)
         print("LiteLLM lane policy verified")
         return 0
     except (OSError, KeyError, AttributeError, TypeError, ValueError, yaml.YAMLError):

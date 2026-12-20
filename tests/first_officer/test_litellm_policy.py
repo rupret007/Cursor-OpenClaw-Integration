@@ -7,6 +7,7 @@ import socket
 import ssl
 import subprocess
 import threading
+from types import SimpleNamespace
 
 import pytest
 
@@ -22,6 +23,7 @@ api = importlib.util.module_from_spec(api_spec)
 api_spec.loader.exec_module(api)
 
 KEY = "sk-" + "abcd1234efgh5678"
+MASTER = "sk-" + "masterkeyvalue"
 PUBLIC = "8.8.8.8"
 PRIVATE = "10." + "0.0.5"
 
@@ -79,6 +81,31 @@ def test_a_routed_model_needs_finite_nonnegative_prices_and_one_charge():
     ):
         with pytest.raises(ValueError, match="pricing"):
             configure.candidate_config(catalog(primary, row("fallback", 0.1, 0.1)), PLAN)
+
+
+def test_candidate_pins_direct_spend_writes_without_changing_the_input():
+    original = catalog(row("primary", 0.1, 0), row("fallback", 0, 0.1))
+    original.pop("general_settings")
+    candidate = configure.candidate_config(original, PLAN)
+    assert "general_settings" not in original
+    general = candidate["general_settings"]
+    assert type(general["proxy_batch_write_at"]) is int and general["proxy_batch_write_at"] == 1
+    assert general["use_redis_transaction_buffer"] is False
+    assert general["use_spend_logs_ledger"] is False
+    assert general["disable_spend_updates"] is False
+    assert configure.candidate_config(candidate, PLAN) == candidate
+
+
+@pytest.mark.parametrize("field,value", [
+    ("proxy_batch_write_at", 60), ("proxy_batch_write_at", True),
+    ("use_redis_transaction_buffer", True), ("use_redis_transaction_buffer", 0),
+    ("use_spend_logs_ledger", True), ("disable_spend_updates", True),
+])
+def test_candidate_rejects_conflicting_spend_settings(field, value):
+    original = catalog(row("primary", 0.1, 0), row("fallback", 0, 0.1))
+    original["general_settings"][field] = value
+    with pytest.raises(ValueError, match=field):
+        configure.candidate_config(original, PLAN)
 
 
 def _answers(address):
@@ -219,6 +246,56 @@ def _digest(value):
     return hashlib.sha256(value.encode()).hexdigest()
 
 
+@pytest.fixture
+def spend_clock(monkeypatch):
+    now = 0.0
+
+    def sleep(seconds):
+        nonlocal now
+        now += seconds
+
+    clock = SimpleNamespace(monotonic=lambda: now, sleep=sleep)
+    monkeypatch.setattr(configure, "time", clock)
+    return clock
+
+
+@pytest.mark.parametrize("total", [0.1, 0.2])
+def test_lane_waits_for_persisted_spend_using_only_the_key_digest(monkeypatch, spend_clock, total):
+    policy = PLAN["lanes"]["review"]
+    record = configure.lane_parameters("review", policy)
+    amounts = iter([0, total])
+
+    def request(base, master, route, *, timeout):
+        assert route == "/key/info?key=" + _digest(KEY)
+        assert 0 < timeout <= 1 - spend_clock.monotonic()
+        return {"info": dict(record, status="active", budget_reset_at="tomorrow", spend=next(amounts))}
+
+    monkeypatch.setattr(configure, "proxy_request", request)
+    configure.verify_lane("http://localhost", MASTER, KEY, "review", policy,
+                          expected_min=0.1, deadline_s=1)
+    assert spend_clock.monotonic() == 0.1
+
+
+@pytest.mark.parametrize("late_match", [False, True])
+def test_spend_verification_rejects_stale_or_late_reads(monkeypatch, spend_clock, late_match):
+    def request(*args, **kwargs):
+        if late_match:
+            spend_clock.sleep(0.3)
+        return {"info": {"spend": 0.1 if late_match else 0}}
+
+    monkeypatch.setattr(configure, "proxy_request", request)
+    with pytest.raises(ValueError, match="spend did not persist"):
+        configure.verify_spend_persisted("http://localhost", MASTER, KEY, 0.1, 0.25)
+    assert spend_clock.monotonic() == (0.3 if late_match else 0.25)
+
+
+@pytest.mark.parametrize("spend", [None, True, "0.1", float("nan"), float("inf"), -1])
+def test_invalid_spend_cannot_satisfy_a_read_back(monkeypatch, spend):
+    monkeypatch.setattr(configure, "proxy_request", lambda *a, **kw: {"info": {"spend": spend}})
+    with pytest.raises(ValueError, match="invalid virtual key spend"):
+        configure.verify_spend_persisted("http://localhost", MASTER, KEY, 0.1, 1)
+
+
 def test_a_failed_local_write_does_not_leave_a_second_active_key(tmp_path):
     """The proxy is asked for a key only after the pending file is durable."""
     state = {"created": 0, "records": {}, "serial": 0}
@@ -279,10 +356,13 @@ def test_a_failed_local_write_does_not_leave_a_second_active_key(tmp_path):
     directory = tmp_path / "keys"
     directory.mkdir(mode=0o700)
     credential = directory / "review.key"
-    master = "sk-" + "masterkeyvalue"
+    master = MASTER
     base = f"http://127.0.0.1:{server.server_address[1]}"
     policy = PLAN["lanes"]["review"]
     try:
+        with pytest.raises(ValueError, match="existing lane credential"):
+            configure.provision_file(base, master, "review", policy, credential, expected_min=0.1)
+        assert state["created"] == 0
         directory.chmod(0o500)
         with pytest.raises(OSError):
             configure.provision_file(base, master, "review", policy, credential)
@@ -297,6 +377,8 @@ def test_a_failed_local_write_does_not_leave_a_second_active_key(tmp_path):
         assert _digest(local) in state["records"]
         assert not credential.with_name(credential.name + ".pending").exists()
         configure.provision_file(base, master, "review", policy, credential)
+        state["records"][_digest(local)]["spend"] = 0.1
+        configure.provision_file(base, master, "review", policy, credential, expected_min=0.1)
         assert state["created"] == 1
         assert list(state["records"]) == [_digest(local)]
 

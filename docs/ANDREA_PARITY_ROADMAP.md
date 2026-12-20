@@ -56,8 +56,11 @@ These four items are in this revision. They are covered by
    symlink, a loose permission bit, or a file that does not parse is left
    on disk and is not overwritten.
 3. Bobserver model calls read quota evidence before any provider request.
-   Missing, unreadable, stale, exhausted, or paid-fallback evidence returns
-   a refusal and does not call the model. Local deterministic replies
+   Missing or expired evidence may refresh once from the safe OpenClaw usage
+   probe when that probe is configured, then the file is re-read. Missing,
+   unreadable, stale, exhausted, or paid-fallback evidence still returns a
+   refusal and does not call the model. The owner sees a plain pause
+   sentence, not the internal gate string. Local deterministic replies
    (a greeting, the time, Dallas weather, a draft, a diff review) do not
    read it. A non-bobserver local Qwen route does not use this subscription
    reading.
@@ -521,8 +524,11 @@ The rollout merges Phases 0–5 for OpenClaw 2026.11.5:
   must not read `~/.codex-jeff` (that directory shares the OpenClaw
   `openai:jeff-pro` refresh token). `scripts/andrea_quota_probe.sh` prints a
   local reading from `QUOTA_READING_FILE` or `--reading` and does not launch
-  a model CLI. A wrapper around `openclaw gateway status`
-  is a safe probe only when it prints the reading JSON itself. With no safe
+  a model CLI. `scripts/andrea_quota_probe_openclaw.py` wraps
+  `openclaw status --usage --json` and prints the reading JSON. For that
+  probe, `remaining` is percent-left of the OpenAI Pro 168h window
+  (`100 - usedPercent`), not a fabricated call count. A missing window,
+  a non-Pro plan, or a paid credit balance is refused. With no safe
   probe and no fresh file, apply continues degraded, invents no `remaining`,
   and model calls stay closed. `scripts/andrea_quota_evidence.sh status`
   then reports `unconfigured` with reason `no paid quota probe configured`
@@ -673,10 +679,12 @@ KiB, or unparsable is unreadable. Unreadable evidence is a refusal.
 minutes, the same window the standby already uses for quota and repository
 evidence. `expiresAt`, when present, is an earlier deadline. `remaining`
 must be a finite number greater than zero, and `exhausted` must be false.
-`paidFallback` must be false and `fallbacks` must be an empty array. Extra
-fields are rejected.
+When the OpenClaw usage probe wrote the file, `remaining` is percent-left
+of the included Pro window, not a remaining call count. `paidFallback` must
+be false and `fallbacks` must be an empty array. Extra fields are rejected.
 
-The refusal the owner sees is one of these, and no model request follows:
+The refusal the owner sees is a plain pause sentence, and no model request
+follows. Internal gate strings stay in logs. Continuity still distinguishes:
 
 - Missing file or empty reading: the evidence is missing. `quota_evidence.py
   status` reports `unconfigured` when no paid quota probe is configured, and

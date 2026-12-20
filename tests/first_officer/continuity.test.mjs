@@ -353,7 +353,8 @@ test('a restarted ledger reports one missed reply and a live message id is not r
   const fresh = await dispatch({ content: 'Hi', isGroup: false }, { senderId: owner, messageId: '16' });
   assert.equal(fresh.text, 'Hi.');
   const model = await dispatch({ content: 'define an algorithm', isGroup: false }, { senderId: owner, messageId: '17' });
-  assert.match(model.text, /quota evidence is missing/);
+  assert.match(model.text, /Everyday chat is paused/);
+  assert.doesNotMatch(model.text, /quota evidence is missing|No paid route was contacted/);
   assert.equal(runs, 0);
   const again = await dispatch({ content: 'define an algorithm', isGroup: false }, { senderId: owner, messageId: '17' });
   assert.equal(again.text, undefined);

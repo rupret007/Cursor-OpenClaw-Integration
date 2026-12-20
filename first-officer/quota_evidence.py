@@ -9,13 +9,16 @@ paid fallbacks are refused, and paths under ``~/.codex-jeff`` are refused. The
 ``--reading`` or ``QUOTA_READING_FILE`` and does not launch a process. A probe
 never inherits ``CODEX_HOME``; its child uses a private empty directory
 instead, so a wrapper cannot refresh the OpenClaw ``openai:jeff-pro`` token in
-``~/.codex-jeff``. OpenClaw gateway status is a safe input only when a separate
-wrapper prints this command's JSON and does not call ``codex``. ``status``
-names a missing file, a stale file, and a schema mismatch separately. When
-no evidence file exists and no local reading or probe is configured,
-``status`` reports ``unconfigured``: no paid quota probe is configured,
-``remaining`` stays null, and model calls stay closed. That path never
-launches ``codex`` and never reads ``~/.codex-jeff``.
+``~/.codex-jeff``. OpenClaw ``status --usage --json`` is a safe input only when
+``scripts/andrea_quota_probe_openclaw.py`` prints this command's JSON and does
+not call ``codex``. For that OpenClaw window, ``remaining`` is percent-left
+(``100 - usedPercent``) of the included Pro 168h window, not a fabricated call
+count. If the window or ``usedPercent`` is absent, refresh fails closed.
+``status`` names a missing file, a stale file, and a schema mismatch
+separately. When no evidence file exists and no local reading or probe is
+configured, ``status`` reports ``unconfigured``: no paid quota probe is
+configured, ``remaining`` stays null, and model calls stay closed. That path
+never launches ``codex`` and never reads ``~/.codex-jeff``.
 """
 
 import argparse
@@ -196,9 +199,104 @@ def run_source(command):
     return parsed
 
 
+def finite_number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and value == value and value not in (
+        float("inf"), float("-inf"),
+    )
+
+
+def looks_like_openclaw_usage(reading):
+    if not isinstance(reading, dict):
+        return False
+    if isinstance(reading.get("usage"), dict) and isinstance(reading["usage"].get("providers"), list):
+        return True
+    return isinstance(reading.get("providers"), list) and "remaining" not in reading
+
+
+def paid_billing(entries):
+    if entries in (None, []):
+        return False
+    if not isinstance(entries, list):
+        return True
+    for item in entries:
+        if not isinstance(item, dict):
+            return True
+        amount = item.get("amount")
+        kind = item.get("type")
+        if kind == "balance" and finite_number(amount) and amount > 0:
+            return True
+        if kind == "spend" and finite_number(amount) and amount > 0:
+            return True
+        if kind == "budget":
+            used = item.get("used")
+            if finite_number(used) and used > 0:
+                return True
+        if kind not in ("balance", "spend", "budget", None) and amount not in (None, 0):
+            return True
+    return False
+
+
+def reading_from_openclaw_usage(snapshot, now):
+    """Map one OpenClaw usage snapshot onto the reading schema.
+
+    ``remaining`` is percent-left of the OpenAI Pro 168h window. A missing
+    window, a non-Pro plan, or a paid credit balance is refused. The mapper
+    never invents a remaining count.
+    """
+    if not isinstance(snapshot, dict):
+        raise QuotaError("Subscription reading was rejected")
+    usage = snapshot.get("usage") if isinstance(snapshot.get("usage"), dict) else snapshot
+    providers = usage.get("providers") if isinstance(usage, dict) else None
+    if not isinstance(providers, list):
+        raise QuotaError("OpenAI usage window is missing")
+    openai = [row for row in providers if isinstance(row, dict) and row.get("provider") == "openai"]
+    if len(openai) != 1:
+        raise QuotaError("OpenAI usage window is missing")
+    row = openai[0]
+    plan = str(row.get("plan") or "").strip().lower()
+    if plan != "pro":
+        raise QuotaError("Subscription reading is not the approved route")
+    if paid_billing(row.get("billing")):
+        raise QuotaError("Subscription reading names a paid fallback")
+    windows = row.get("windows")
+    if not isinstance(windows, list) or not windows:
+        raise QuotaError("OpenAI usage window is missing")
+    chosen = None
+    for window in windows:
+        if isinstance(window, dict) and str(window.get("label") or "") == "168h":
+            chosen = window
+            break
+    if chosen is None:
+        raise QuotaError("OpenAI usage window is missing")
+    used = chosen.get("usedPercent")
+    if not finite_number(used) or used < 0 or used > 100:
+        raise QuotaError("OpenAI usage window is missing")
+    remaining = 100 - used
+    read_at = usage.get("updatedAt")
+    if not finite_number(read_at):
+        read_at = now
+    return {
+        "remaining": remaining,
+        "readAt": int(read_at),
+        "profile": PROFILE,
+        "model": MODEL,
+        "source": "subscription",
+        "paidFallback": False,
+        "fallbacks": [],
+        "exhausted": remaining <= 0,
+    }
+
+
+def normalize_reading(reading, now):
+    if looks_like_openclaw_usage(reading):
+        return reading_from_openclaw_usage(reading, now)
+    return reading
+
+
 def evidence_from_reading(reading, now):
     if not isinstance(reading, dict):
         raise QuotaError("Subscription reading was rejected")
+    reading = normalize_reading(reading, now)
     if reading.get("paidFallback") is True or reading.get("fallbacks") not in (None, []):
         raise QuotaError("Subscription reading names a paid fallback")
     if reading.get("profile", PROFILE) != PROFILE or reading.get("model", MODEL) != MODEL:
@@ -365,6 +463,8 @@ def load_reading(path):
         raise QuotaError("Subscription reading was rejected")
     if parsed.get("paidFallback") is True or parsed.get("fallbacks") not in (None, []):
         raise QuotaError("Subscription reading names a paid fallback")
+    if looks_like_openclaw_usage(parsed):
+        return reading_from_openclaw_usage(parsed, int(time.time() * 1000))
     if "remaining" not in parsed or "readAt" not in parsed:
         raise QuotaError("Subscription reading was rejected")
     return parsed

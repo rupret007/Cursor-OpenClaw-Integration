@@ -1,4 +1,4 @@
-import { classifyStandby, continuityKey, normalizePunctuation } from './continuity.mjs';
+import { classifyStandby, continuityKey, normalizePunctuation, userFacingQuotaReason } from './continuity.mjs';
 
 const textLimit = 1800;
 const device = /\b(?:bobserver|mac[ -]?mini|nuc[ -]?box|mac[ -]?book(?: pro)?)\b/;
@@ -13,14 +13,19 @@ const dallasWeatherFillers = new Set([
   'me', 'the', 'a', 'an', 'in', 'for', 'of', 'to', 'on', 'at', 'be', 'going', 'like',
   'it', 'there', 'any', 'look', 'looking', 'about',
   'dallas', 'tx', 'texas',
-  'today', 'tomorrow', 'tonight', 'now', 'outside',
+  'today', 'tomorrow', 'tonight', 'now', 'outside', 'right', 'currently', 'this',
+  'morning', 'afternoon', 'evening',
   'weather', 'forecast', 'temperature',
   'rain', 'raining', 'rainy', 'snow', 'snowing', 'snowy', 'wind', 'windy', 'chance',
+  'hot', 'cold', 'humid', 'humidity', 'sunny', 'cloudy', 'freezing',
 ]);
 const weatherNouns = new Set(['weather', 'forecast', 'temperature']);
-const weatherConditions = new Set(['rain', 'raining', 'rainy', 'snow', 'snowing', 'snowy', 'wind', 'windy']);
-const weatherContext = new Set(['will', 'going', 'chance', 'today', 'tomorrow', 'tonight', 'outside', 'is']);
-const weatherExclusion = /\b(?:rain\s*checks?|wind(?:ing)?\s+(?:down|up)|snowballs?|brainstorm\w*)\b/;
+const weatherConditions = new Set([
+  'rain', 'raining', 'rainy', 'snow', 'snowing', 'snowy', 'wind', 'windy',
+  'hot', 'cold', 'humid', 'sunny', 'cloudy', 'freezing',
+]);
+const weatherContext = new Set(['will', 'going', 'chance', 'today', 'tomorrow', 'tonight', 'outside', 'is', 'be']);
+const weatherExclusion = /\b(?:rain\s*checks?|wind(?:ing)?\s+(?:down|up)|snowballs?|brainstorm\w*|cold\s+feet|cold\s+shoulder)\b/;
 const weatherNegation = /\b(?:do not|don't|dont|never|no need to)\b/;
 
 // Dallas-only local lookup. Extra tokens, other cities, negations, and idioms stay off this route.
@@ -196,7 +201,9 @@ export function createDispatch({ authorize, classify, acknowledge, registry, war
       final = entry
         ? await bounded(deadline, (signal) => entry.run(request, { owner, ctx, signal, delivery })).catch((error) => {
           warn('First Officer request failed or timed out (' + request.kind + ').');
-          if (error?.code === 'route-rejected' && typeof error.message === 'string') return { text: error.message };
+          if (error?.code === 'route-rejected' && typeof error.message === 'string') {
+            return { text: userFacingQuotaReason(error.message) };
+          }
           return { text: entry.failure ?? 'The live First Officer request failed.' };
         })
         : { text: 'The First Officer tool for this request is unavailable.' };

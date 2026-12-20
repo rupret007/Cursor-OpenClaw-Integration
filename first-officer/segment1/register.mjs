@@ -1,6 +1,7 @@
 import {
   acceptPickup, ambiguousTextScope, continuityLedgerPath, createContinuityLedger, createTaskStore, draftReply,
-  localReply, openContinuityLedger, resolveQuotaEvidence, reviewDiff, routeRejection, runRepoStatus, telegramSummary,
+  localReply, openContinuityLedger, resolveQuotaEvidenceForModel, reviewDiff, routeRejection, runRepoStatus,
+  telegramSummary, userFacingQuotaReason,
 } from './continuity.mjs';
 import { observeDirectReplies } from './direct-receipts.mjs';
 import { createHash, randomUUID } from 'node:crypto';
@@ -321,8 +322,11 @@ function toolRegistry(api, commands, liveConfig, services, state, chat) {
       run: async (request, turn) => {
         let quota;
         if (localFleetNode() === 'bobserver') {
-          const decision = await resolveQuotaEvidence(services);
-          if (!decision.ok) throw routeRejection(decision.reason);
+          const decision = await resolveQuotaEvidenceForModel(services);
+          if (!decision.ok) {
+            api.logger.warn('Quota gate closed: ' + decision.reason);
+            throw routeRejection(userFacingQuotaReason(decision.reason));
+          }
           quota = decision.evidence;
         }
         const answer = await chat.answer(request, turn, liveConfig(turn.owner), quota);
@@ -564,8 +568,8 @@ export function registerSegmentOne(api, commands, services) {
       const owner = telegramOwner(config, account);
       try {
         const quota = async () => {
-          const decision = await resolveQuotaEvidence(services);
-          if (!decision.ok) throw routeRejection(decision.reason);
+          const decision = await resolveQuotaEvidenceForModel(services);
+          if (!decision.ok) throw routeRejection(userFacingQuotaReason(decision.reason));
           return decision.evidence;
         };
         const result = await privateTextTurn(api, owner, liveConfig, ctx, undefined, quota);

@@ -14,6 +14,7 @@ import { readMacAndrea, runMacAndrea } from '../../first-officer/segment1/andrea
 // Keep the Dallas weather quota guardrail on the existing first-officer-segment1 command
 // until a token with workflow scope can add the new file to the workflow list.
 import './dallas-weather-quota.test.mjs';
+import './quota-refresh-guardrails.test.mjs';
 
 const fixtures = [
   ["what's running / load on each machine", 'fleet'],

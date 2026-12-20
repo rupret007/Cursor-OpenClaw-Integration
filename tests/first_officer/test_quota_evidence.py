@@ -240,3 +240,95 @@ def test_codex_jeff_destination_is_refused(tmp_path):
     assert refused.returncode == 2
     assert not dest.exists()
     assert list(hidden.iterdir()) == []
+
+
+def usage_snapshot(now, **extra):
+    provider = {
+        "provider": "openai",
+        "displayName": "OpenAI",
+        "plan": "pro",
+        "windows": [{"label": "168h", "usedPercent": 3}],
+        "billing": [{"type": "balance", "amount": 0, "unit": "credits"}],
+    }
+    provider.update(extra)
+    return {"usage": {"updatedAt": now, "providers": [provider]}}
+
+
+def test_openclaw_usage_maps_percent_left_and_refuses_a_missing_window(tmp_path):
+    dest = tmp_path / "quota-evidence.json"
+    now = int(time.time() * 1000)
+    snapshot = tmp_path / "usage.json"
+    snapshot.write_text(json.dumps(usage_snapshot(now)), encoding="utf-8")
+    probe = REPO / "scripts/andrea_quota_probe_openclaw.py"
+    env = os.environ.copy()
+    env["HOME"] = str(tmp_path / "home")
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    env["QUOTA_USAGE_JSON"] = str(snapshot)
+    env["CODEX_HOME"] = str(tmp_path / ".codex-jeff")
+    (tmp_path / "home").mkdir()
+    mapped = subprocess.run(
+        [sys.executable, "-B", str(probe)],
+        cwd=tmp_path, env=env, text=True, capture_output=True, check=False,
+    )
+    assert mapped.returncode == 0, mapped.stderr
+    reading = json.loads(mapped.stdout)
+    assert reading["remaining"] == 97
+    assert reading["paidFallback"] is False
+    assert reading["fallbacks"] == []
+    written = subprocess.run(
+        [sys.executable, "-B", str(SCRIPT), "refresh", "--dest", str(dest), "--source-cmd", str(probe)],
+        cwd=tmp_path, env=env, text=True, capture_output=True, check=False,
+    )
+    assert written.returncode == 0, written.stderr
+    body = json.loads(dest.read_text(encoding="utf-8"))
+    assert body["remaining"] == 97
+    assert body["exhausted"] is False
+    missing = tmp_path / "missing-window.json"
+    missing.write_text(json.dumps(usage_snapshot(now, windows=[])), encoding="utf-8")
+    env["QUOTA_USAGE_JSON"] = str(missing)
+    refused = subprocess.run(
+        [sys.executable, "-B", str(probe)],
+        cwd=tmp_path, env=env, text=True, capture_output=True, check=False,
+    )
+    assert refused.returncode == 2
+    assert dest.read_text(encoding="utf-8") == json.dumps(body, indent=2) + "\n"
+
+
+def test_openclaw_probe_refuses_paid_credits_codex_and_codex_jeff(tmp_path):
+    now = int(time.time() * 1000)
+    paid = tmp_path / "paid.json"
+    paid.write_text(json.dumps(usage_snapshot(now, billing=[{"type": "balance", "amount": 4, "unit": "credits"}])), encoding="utf-8")
+    probe = REPO / "scripts/andrea_quota_probe_openclaw.sh"
+    env = os.environ.copy()
+    env["HOME"] = str(tmp_path / "home")
+    env["QUOTA_USAGE_JSON"] = str(paid)
+    (tmp_path / "home").mkdir()
+    refused = subprocess.run(
+        ["bash", str(probe)], cwd=tmp_path, env=env, text=True, capture_output=True, check=False,
+    )
+    assert refused.returncode == 2
+    jeff = tmp_path / ".codex-jeff"
+    jeff.mkdir()
+    hidden = jeff / "usage.json"
+    hidden.write_text(json.dumps(usage_snapshot(now)), encoding="utf-8")
+    env["QUOTA_USAGE_JSON"] = str(hidden)
+    hidden_run = subprocess.run(
+        ["bash", str(probe)], cwd=tmp_path, env=env, text=True, capture_output=True, check=False,
+    )
+    assert hidden_run.returncode == 2
+    named = subprocess.run(
+        ["bash", str(probe), str(tmp_path / "codex")],
+        cwd=tmp_path, env=env, text=True, capture_output=True, check=False,
+    )
+    assert named.returncode == 2
+    dry = subprocess.run(
+        ["bash", str(REPO / "scripts/install_andrea_quota_timer.sh")],
+        cwd=tmp_path, env=env, text=True, capture_output=True, check=False,
+    )
+    assert dry.returncode == 0, dry.stderr
+    assert "dry-run" in dry.stdout
+    apply = subprocess.run(
+        ["bash", str(REPO / "scripts/install_andrea_quota_timer.sh"), "--apply"],
+        cwd=tmp_path, env=env, text=True, capture_output=True, check=False,
+    )
+    assert apply.returncode == 2

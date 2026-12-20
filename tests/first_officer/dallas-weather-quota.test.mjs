@@ -33,6 +33,11 @@ const weatherPhrases = [
   ['check the weather in dallas today', 'today'],
   ['show me the forecast in dallas', 'today'],
   ['weather in Dallas tonight', 'today'],
+  ['What is the temperature in Dallas tomorrow?', 'tomorrow'],
+  ['Is it cold in Dallas?', 'today'],
+  ['Will it be hot in Dallas tomorrow?', 'tomorrow'],
+  ["What's the weather right now in Dallas?", 'today'],
+  ['Dallas forecast this morning', 'today'],
 ];
 
 const notWeather = [
@@ -44,6 +49,8 @@ const notWeather = [
   'What is the weather going to be like tomorrow in Austin?',
   'Tell me a joke about the weather in Dallas and then summarize my texts',
   'define an algorithm',
+  'I have cold feet about Dallas',
+  'do not check if it is cold in Dallas',
 ];
 
 function quotaReading(now, extra = {}) {
@@ -180,19 +187,21 @@ test('Dallas weather dispatch returns an NWS forecast without reading quota evid
 test('a bobserver model turn still fails closed when quota evidence is missing, exhausted, or paid', async (t) => {
   const missing = await registerOwnerTurn(t);
   const missingReply = await missing.turn('define an algorithm');
-  assert.equal(missingReply.text, 'Model quota evidence is missing. No paid route was contacted.');
+  assert.match(missingReply.text, /Everyday chat is paused/);
+  assert.doesNotMatch(missingReply.text, /Model quota evidence is missing|No paid route was contacted/);
   assert.equal(missing.calls.model, 0);
 
   const now = Date.now();
   for (const [label, reading, pattern] of [
-    ['exhausted', quotaReading(now, { remaining: 0, exhausted: true }), /exhausted/],
-    ['paid', quotaReading(now, { paidFallback: true, fallbacks: ['openai/paid'] }), /Paid or fallback/],
+    ['exhausted', quotaReading(now, { remaining: 0, exhausted: true }), /allowance is used up/],
+    ['paid', quotaReading(now, { paidFallback: true, fallbacks: ['openai/paid'] }), /Everyday chat is paused/],
   ]) {
     const closed = await registerOwnerTurn(t, {
       subscriptionQuota: async () => reading,
     });
     const reply = await closed.turn('define an algorithm');
     assert.match(reply.text, pattern, label);
+    assert.doesNotMatch(reply.text, /No paid route was contacted/, label);
     assert.equal(closed.calls.model, 0, label);
   }
 
@@ -205,6 +214,6 @@ test('a bobserver model turn still fails closed when quota evidence is missing, 
     quotaEvidenceFile: file,
   });
   const fileReply = await fromFile.turn('define an algorithm');
-  assert.match(fileReply.text, /exhausted/);
+  assert.match(fileReply.text, /allowance is used up/);
   assert.equal(fromFile.calls.model, 0);
 });

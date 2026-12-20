@@ -206,6 +206,38 @@ def live_transport(gateway):
         return {"telegram_status_available": False}
 
 
+def quota_label(path=None, now_ms=None):
+    """Return a quota label only. Never print file contents or token material."""
+    target = Path(path) if path else Path.home() / ".local/state/openclaw-firstofficer/quota-evidence.json"
+    now_ms = int(time.time() * 1000) if now_ms is None else int(now_ms)
+    try:
+        if target.is_symlink() or not target.exists():
+            return "missing" if not target.exists() else "unreadable"
+        info = target.lstat()
+        if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > 8192
+                or info.st_size == 0 or stat.S_IMODE(info.st_mode) & 0o077):
+            return "unreadable"
+        parsed = json.loads(target.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError, ValueError):
+        return "unreadable"
+    if not isinstance(parsed, dict):
+        return "unreadable"
+    observed = parsed.get("observed")
+    remaining = parsed.get("remaining")
+    expires = parsed.get("expiresAt")
+    if parsed.get("paidFallback") is not False or parsed.get("fallbacks") != []:
+        return "unreadable"
+    if parsed.get("exhausted") is True or (isinstance(remaining, (int, float)) and remaining <= 0):
+        return "exhausted"
+    if not isinstance(observed, int) or isinstance(observed, bool):
+        return "unreadable"
+    if (isinstance(expires, int) and expires <= now_ms) or now_ms - observed > 10 * 60 * 1000:
+        return "stale"
+    if parsed.get("profile") != "openai:jeff-pro" or parsed.get("model") != "openai/gpt-6-astra":
+        return "unreadable"
+    return "fresh"
+
+
 def check(*, transport=False):
     invocation = invocation_id()
     home = Path.home() / ".openclaw"
@@ -235,7 +267,7 @@ def check(*, transport=False):
     checks["active"] = command("systemctl", "--user", "is-active", SERVICE).strip() == "active"
     checks["consistent"] = invocation_id() == invocation and config_path.read_bytes() == snapshot
     return {"ok": all(checks.values()) and not any(counts.values()), "checks": checks,
-            "resume_warning": "Skipped restart resume" in log, **counts}
+            "resume_warning": "Skipped restart resume" in log, "quota": quota_label(), **counts}
 
 
 def main(*, transport=False):

@@ -1,10 +1,12 @@
+import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { constants } from 'node:fs';
+import { constants, existsSync } from 'node:fs';
 import {
   chmodSync, closeSync, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 // Standby continuity for Andrea. Ordinary answers do not call Grok.
 // Route decisions here happen before any network access.
@@ -90,14 +92,14 @@ export async function completeApproved(complete, request, options = {}) {
 
 export function localReply(text, now = Date.now()) {
   const ask = String(text ?? '').trim().replace(/[’‘]/g, "'").replace(/\s+/g, ' ').replace(/[?.!]+$/, '');
-  if (/^(?:hi|hello|hey|good (?:morning|afternoon|evening))$/i.test(ask)) {
-    if (/^good morning$/i.test(ask)) return 'Good morning.';
-    if (/^good afternoon$/i.test(ask)) return 'Good afternoon.';
-    if (/^good evening$/i.test(ask)) return 'Good evening.';
+  if (/^(?:hi|hello|hey)(?: there| andrea)?$/i.test(ask) || /^(?:good (?:morning|afternoon|evening))(?: andrea)?$/i.test(ask)) {
+    if (/^good morning(?: andrea)?$/i.test(ask)) return 'Good morning.';
+    if (/^good afternoon(?: andrea)?$/i.test(ask)) return 'Good afternoon.';
+    if (/^good evening(?: andrea)?$/i.test(ask)) return 'Good evening.';
     return 'Hi.';
   }
   if (/^thanks(?: you)?$/i.test(ask)) return "You're welcome.";
-  if (/^(?:what(?:'s| is) the time|what time is it|what is the current time|what's the current time)(?: in (?:central|ct|chicago))?$/i.test(ask)) {
+  if (/^(?:what(?:'s| is) the time|what time is it(?: now)?|what is the current time|what's the current time|current time|time now)(?: in (?:central|ct|chicago))?$/i.test(ask)) {
     return "It's " + centralTime.format(now) + '.';
   }
   return null;
@@ -118,10 +120,13 @@ export function classifyStandby(raw) {
   if (/^what changed in (?:this|the) repo\b/.test(ask) ||
       /^what failed in (?:this|the) repo\b/.test(ask) ||
       /^what changed in this repo\? what failed$/.test(ask) ||
-      ask === 'what changed in this repo? what failed') {
+      ask === 'what changed in this repo? what failed' ||
+      /^(?:repo(?:sitory)? status|what(?:'s| is) the (?:repo|repository) status)$/.test(ask)) {
     return { kind: 'repo', prompt: raw.trim() };
   }
-  if (/^review (?:this |the )?diff\b/.test(ask)) return { kind: 'review', prompt: raw.trim() };
+  if (/^(?:(?:can|could) you )?review (?:this |the )?(?:diff|patch)\b/.test(ask)) {
+    return { kind: 'review', prompt: raw.trim() };
+  }
   if (/^draft (?:a )?reply\b/.test(ask)) return { kind: 'draft', prompt: raw.trim() };
   if (/^pick up (?:my project|this task)\b/.test(ask) || looksLikeBrief(raw)) return { kind: 'pickup', prompt: raw.trim() };
   if (/^hand(?: )?back\b/.test(ask)) return { kind: 'handback', prompt: raw.trim() };
@@ -214,7 +219,7 @@ const diffFile = /^\+\+\+ b\/([A-Za-z0-9_./-]{1,160})$/m;
 
 export function reviewDiff(prompt) {
   const raw = String(prompt ?? '');
-  const body = raw.replace(/^review (?:this |the )?diff\b[:\s]*/i, '');
+  const body = raw.replace(/^(?:(?:can|could) you )?review (?:this |the )?(?:diff|patch)\b[:\s]*/i, '');
   if (!/^diff --git /m.test(body) && !/^@@ /m.test(body)) {
     return 'Paste the diff to review, or name the authorized files. I will not change files without an authorized execution path.';
   }
@@ -836,6 +841,115 @@ export async function resolveQuotaEvidence(services = {}, now = Date.now()) {
     return assessQuotaEvidence(evidence, now);
   }
   return readQuotaEvidence(quotaEvidencePath(services), now);
+}
+
+export const quotaPausedReply = 'I can still check Dallas weather, the time, and local status. Everyday chat is paused until the included OpenAI Pro reading is current.';
+export const quotaExhaustedReply = 'I can still check Dallas weather, the time, and local status. Everyday chat is paused because the included OpenAI Pro allowance is used up.';
+
+export function userFacingQuotaReason(reason) {
+  const text = String(reason ?? '');
+  if (/exhausted/i.test(text)) return quotaExhaustedReply;
+  if (/quota evidence|paid route was contacted|subscription quota|Paid or fallback|approved subscription route/i.test(text)) {
+    return quotaPausedReply;
+  }
+  return text;
+}
+
+export function quotaNeedsRefresh(decision) {
+  if (!decision || decision.ok) return false;
+  return /missing|expired/i.test(String(decision.reason ?? ''));
+}
+
+const forbiddenHome = '.codex-' + 'jeff';
+
+function forbiddenQuotaPath(path) {
+  return typeof path === 'string' && path.toLowerCase().includes(forbiddenHome);
+}
+
+function firstExisting(paths) {
+  for (const path of paths) {
+    if (typeof path !== 'string' || !path) continue;
+    if (forbiddenQuotaPath(path)) continue;
+    if (basename(path) === 'codex') continue;
+    try {
+      if (existsSync(path)) return path;
+    } catch {
+      // A missing candidate is not a configured probe.
+    }
+  }
+}
+
+export function quotaRefreshPaths(services = {}, env = process.env) {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const home = homedir();
+  return {
+    writer: firstExisting([
+      services.quotaWriter, env.FO_QUOTA_WRITER,
+      join(home, '.local/lib/andrea/quota_evidence.py'),
+      join(here, '..', 'quota_evidence.py'),
+    ]),
+    probe: firstExisting([
+      services.quotaProbe, env.FO_QUOTA_PROBE, env.QUOTA_SOURCE_CMD,
+      join(home, '.local/lib/andrea/andrea_quota_probe_openclaw.py'),
+      join(here, '..', '..', 'scripts', 'andrea_quota_probe_openclaw.py'),
+    ]),
+  };
+}
+
+export function quotaRefreshConfigured(services = {}, env = process.env) {
+  if (typeof services.refreshQuota === 'function') return true;
+  if (typeof services.subscriptionQuota === 'function') return false;
+  if (env.NODE_TEST_CONTEXT && env.FO_QUOTA_REFRESH !== '1' && typeof services.quotaProbe !== 'string') return false;
+  const paths = quotaRefreshPaths(services, env);
+  return Boolean(paths.writer && paths.probe);
+}
+
+function runRefresh(writer, probe, dest, env) {
+  return new Promise((resolve) => {
+    const childEnv = { ...env };
+    delete childEnv.CODEX_HOME;
+    const child = spawn('python3', ['-B', writer, 'refresh', '--dest', dest, '--source-cmd', probe], {
+      env: childEnv, stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const timer = setTimeout(() => {
+      child.kill('SIGKILL');
+      resolve(false);
+    }, 25_000);
+    child.on('error', () => {
+      clearTimeout(timer);
+      resolve(false);
+    });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      resolve(code === 0);
+    });
+  });
+}
+
+export async function refreshQuotaEvidence(services = {}, env = process.env) {
+  if (typeof services.refreshQuota === 'function') {
+    await services.refreshQuota();
+    return true;
+  }
+  if (!quotaRefreshConfigured(services, env)) return false;
+  const dest = quotaEvidencePath(services, env);
+  if (!dest || forbiddenQuotaPath(dest)) return false;
+  const { writer, probe } = quotaRefreshPaths(services, env);
+  if (!writer || !probe) return false;
+  return runRefresh(writer, probe, dest, env);
+}
+
+export async function resolveQuotaEvidenceForModel(services = {}, now = Date.now(), env = process.env) {
+  let decision = await resolveQuotaEvidence(services, now);
+  if (quotaNeedsRefresh(decision) && quotaRefreshConfigured(services, env)) {
+    try {
+      await refreshQuotaEvidence(services, env);
+    } catch {
+      // Keep the original fail-closed reading when refresh cannot run.
+    }
+    decision = await resolveQuotaEvidence(services, Date.now());
+  }
+  return decision;
 }
 
 export const capabilityRows = Object.freeze([

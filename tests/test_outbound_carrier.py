@@ -480,7 +480,7 @@ def test_ordinary_telegram_reply_normalizes_only_prose_for_jeff(tmp_path, monkey
     server.telegram_bot_token = "fixture"
     with mock.patch.object(telegram, "send_text_message") as send:
         server._handle_task_followups(tid)
-        assert send.call_args.kwargs["text"] == "Andrea:\n" + expected
+        assert send.call_args.kwargs["text"] == expected
     assert server._task_snapshot(tid)["projection"]["meta"]["assistant"]["last_reply"] == text
 
 

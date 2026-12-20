@@ -62,7 +62,7 @@ To update the monitor, test the three Python files (andrea_health.py, install.py
 
 Ask Jeff to send Hi to @andrea_nanobot. Match the update timestamp with the completion log and one final reply. Typing is expected. If delivery is unclear, inspect only status, attempts and completion time in channel_ingress_events. Leave completed markers intact. Check delivery_queue_entries before taking any recovery action. Never replay the whole queue.
 
-Ask for the weather in Dallas tomorrow. This read-only handler uses the fixed downtown Dallas National Weather Service grid FWD/89,104 and Central dates. It sends no chat content, rejects redirects and refuses data aged 24 hours or more. Other cities are outside this handler. A source outage should produce an explicit unavailable response.
+Ask for the weather in Dallas tomorrow. This read-only handler uses the fixed downtown Dallas National Weather Service grid FWD/89,104 and Central dates. It sends no chat content, rejects redirects and refuses data aged 24 hours or more. A small built-in table of other US cities (Austin, Houston, and the rest of `first-officer/segment1/weather.mjs`) resolves through `api.weather.gov` `/points` then `/gridpoints`; a non-US or unlisted place gets an explicit unavailable reply instead. A source outage should produce an explicit unavailable response.
 
 For a manual rollback of an installer-managed release, supply the exact private preparation directory. The installer checks both live files against that plan before replacing either.
 

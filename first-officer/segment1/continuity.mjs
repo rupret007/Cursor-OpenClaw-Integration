@@ -972,6 +972,15 @@ export const capabilityRows = Object.freeze([
     evidence: 'tests/first_officer/segment1.test.mjs Dallas weather case, tests/first_officer/dallas-weather-quota.test.mjs, and the continuity stale case.',
   },
   {
+    id: 'us-city-weather',
+    ask: 'Weather in Austin tomorrow',
+    behavior: 'A small built-in city table resolves the US city to NWS /points, then /gridpoints forecast, Central local date, and the National Weather Service as the source. An unrecognized or non-US place says so explicitly. Never falls through to the model route.',
+    dependency: 'api.weather.gov only. Not Grok.',
+    permission: 'Read-only forecast fetch. No chat content is sent upstream.',
+    offline: 'An NWS outage or an unknown city returns an explicit unavailable reply, never an invented forecast.',
+    evidence: 'tests/first_officer/us-city-weather.test.mjs, loaded by tests/first_officer/segment1.test.mjs.',
+  },
+  {
     id: 'repo-ci',
     ask: 'What changed in this repo, and what failed',
     behavior: 'Authorized integration repo only. Fresh check-run evidence distinguishes scheduled, started, failed, and completed work and links a matching Actions run. Expired evidence is not reused. Without check runs, the existing open-PR reader can still report head CI.',

@@ -15,6 +15,7 @@ import { readMacAndrea, runMacAndrea } from '../../first-officer/segment1/andrea
 // until a token with workflow scope can add the new file to the workflow list.
 import './dallas-weather-quota.test.mjs';
 import './quota-refresh-guardrails.test.mjs';
+import './us-city-weather.test.mjs';
 
 const fixtures = [
   ["what's running / load on each machine", 'fleet'],

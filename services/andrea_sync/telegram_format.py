@@ -190,7 +190,6 @@ def format_ack_message(
         if not auto_start:
             execution_line = "- OpenClaw is queued and waiting to start."
         body = [
-            "Andrea:",
             *([prelude, ""] if prelude else []),
             "I started that and OpenClaw is taking point.",
             "",
@@ -208,7 +207,6 @@ def format_ack_message(
         execution_line = "- Cursor is queued and waiting to start."
     return "\n".join(
         [
-            "Andrea:",
             *([prelude, ""] if prelude else []),
             "I started that and Cursor is queued for the heavier work.",
             "",
@@ -234,7 +232,6 @@ def format_continuation_notice(
     preview = _clip(chunk_preview, 100)
     routing_note = _routing_note(routing_hint, collaboration_mode)
     lines = [
-        "Andrea:",
         "I added that to the active request and I’ll keep everything together in this thread.",
     ]
     if preview:
@@ -257,7 +254,6 @@ def format_late_chunk_notice(task_id: str, *, worker_label: str = "OpenClaw") ->
         headline = "I received another message while OpenClaw was already running for this task."
         meaning = "- Your latest text is saved on the task timeline, but the in-flight OpenClaw run may not include it."
     lines = [
-        "Andrea:",
         headline,
         "",
         "What this means:",
@@ -292,7 +288,6 @@ def format_progress_message(
     model_label = _model_label(provider, model)
     preferred_model_note = _preferred_model_note(preferred_model_label)
     lines = [
-        "Andrea:",
         headline,
         "",
         "What happened:",
@@ -317,12 +312,7 @@ def format_direct_message(reply_text: str) -> str:
     if not str(safe or "").strip():
         safe = _normalize_whitespace(scrubbed)
     clean = _normalize_whitespace(safe)
-    return "\n".join(
-        [
-            "Andrea:",
-            _clip(clean, 500) or "I'm here and ready to help.",
-        ]
-    )
+    return _clip(clean, 500) or "I'm here and ready to help."
 
 
 def format_running_message(
@@ -359,7 +349,6 @@ def format_running_message(
             "- I will send the result back here when it finishes.",
         ]
     lines = [
-        "Andrea:",
         headline,
         "",
         "What happened:",
@@ -461,7 +450,6 @@ def format_final_message(
             happened_line = "- Cursor ended in a failed state for this task."
 
     lines = [
-        "Andrea:",
         andrea_line,
         "",
         "What happened:",
@@ -542,7 +530,6 @@ def format_alexa_session_summary(
     elif worker_label == "Cursor":
         handled_by = "Cursor"
     lines = [
-        "Andrea:",
         "Alexa session summary.",
         "",
         "What you asked:",

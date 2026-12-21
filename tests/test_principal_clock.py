@@ -150,3 +150,30 @@ def test_cleared_zone_survives_preference_store_reopen(tmp_path):
         assert "time zone" in answer(lambda _: prefs)
     finally:
         conn.close()
+
+
+@pytest.mark.parametrize("text", [
+    "Andrea, what time is it?", "Hey Andrea, what time is it?",
+    "Quick question, what time is it?", "What’s the current time?",
+    "Tell me what time it is", "Could you tell me what time it is?",
+])
+def test_addressed_clock_requests(text):
+    assert "7:15 PM CST" in answer(lambda _: {"timezone": "America/Chicago"}, text)
+
+
+@pytest.mark.parametrize("separator", ["? ", " and "])
+def test_clock_before_a_separate_weather_question(separator):
+    with patch.object(server, "dallas_forecast_reply", return_value="Forecast fixture"):
+        reply = answer(lambda _: {"timezone": "America/Chicago"},
+                       "What time is it" + separator + "what's the weather in Dallas?")
+    assert "7:15 PM CST" in reply
+    assert "Forecast fixture" in reply
+
+
+def test_clock_keeps_location_before_weather_question():
+    prefs = Mock()
+    with patch.object(server, "dallas_forecast_reply", return_value="Forecast fixture"):
+        reply = answer(prefs, "What time is it in Tokyo and what's the weather in Dallas?")
+    assert "time zone" in reply
+    assert "Forecast fixture" in reply
+    prefs.assert_not_called()

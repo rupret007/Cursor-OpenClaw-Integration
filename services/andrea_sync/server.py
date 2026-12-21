@@ -416,12 +416,18 @@ def _clock_reply(text: str, preferences: Callable[[], Dict[str, Any]]) -> str:
     # The classifier matches a substring. A place or other qualifier must
     # never silently turn into either the principal's or the host's clock.
     clarify = "Which time zone should I use? I can check UTC or your saved local time."
+    # Split only a separate weather question. Keep location qualifiers on the clock.
+    text = " ".join(text.split()).replace("’", "'")
+    clock_text = re.split(
+        r"(?:\? | and )(?=what(?:'s| is) the weather\b)", text, maxsplit=1, flags=re.I
+    )[0]
     match = re.fullmatch(
-        r"(?:(?:hey|hi|hello)[,!]? )?(?:please )?(?:(?:can|could) you tell me )?"
-        r"(?:what time is it|time right now|(?:what(?:'s| is) )?(?:the )?current time)"
+        r"(?:(?:hey|hi|hello)[,!]? )?(?:(?:andrea|quick question)[,:!]? )?"
+        r"(?:please )?(?:(?:(?:can|could) you )?tell me )?"
+        r"(?:what time (?:is it|it is)|time right now|(?:what(?:'s| is) )?(?:the )?current time)"
         r"(?: (?:right )?now)?(?: (?:in )?(UTC|local time))?"
         r"(?: (?:right )?now)?(?:,? please)?[?!.]*",
-        " ".join(text.split()), re.I | re.ASCII,
+        clock_text, re.I | re.ASCII,
     )
     if not match:
         return clarify

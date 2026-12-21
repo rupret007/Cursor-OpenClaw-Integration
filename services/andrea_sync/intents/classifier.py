@@ -52,10 +52,11 @@ _NEGATION_TERMINATOR_RE = re.compile(r"[,.;:!?]")
 # "I'll check the current time later". Retain places for clarification.
 _TIME_RE = re.compile(
     r"(?:^|[?!.;]\s*|\band\s+)(?:(?:hey|hi|hello)[,!]?\s+)?"
+    r"(?:(?:andrea|quick\s+question)[,:!]?\s+)?"
     r"(?:in\s+[^,?!;]{1,60},\s*)?(?:please\s+)?"
-    r"(?:(?:can|could)\s+you\s+tell\s+me\s+)?"
-    r"(?:what\s+time\s+is\s+it|time\s+right\s+now|"
-    r"(?:(?:what(?:'s|\s+is)\s+)?(?:the\s+)?)current\s+time"
+    r"(?:(?:(?:can|could)\s+you\s+)?tell\s+me\s+)?"
+    r"(?:what\s+time\s+(?:is\s+it|it\s+is)|time\s+right\s+now|"
+    r"(?:(?:what(?:['’]s|\s+is)\s+)?(?:the\s+)?)current\s+time"
     r"(?=$|[?.,!;]|\s+(?:in|at|for|and|please|now|right|utc|local)\b))\b",
     re.I,
 )

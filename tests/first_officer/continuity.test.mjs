@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { spawnSync } from 'node:child_process';
 import { chmod, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -523,4 +525,26 @@ test('stale dispatch holds duplicate work before acknowledgment or handler execu
   assert.deepEqual(effects, []);
   assert.deepEqual(warnings, ['Continuity checkpoint unavailable. Request held without retry.']);
   assert.equal(await readFile(file, 'utf8'), before);
+});
+
+test('a permission failure leaves the original checkpoint intact and the same ledger usable', async t => {
+  const { file } = await monitorFixture(t);
+  const ledger = openContinuityLedger(file).ledger;
+  const before = await readFile(file, 'utf8');
+  const chmod = fs.chmodSync;
+  const fail = () => { throw new Error('synthetic permission failure'); };
+  const pathMode = t.mock.method(fs, 'chmodSync', (path, mode) =>
+    mode === 0o600 ? fail() : chmod(path, mode));
+  const fdMode = t.mock.method(fs, 'fchmodSync', fail);
+  try {
+    syncBuiltinESMExports();
+    assert.throws(() => ledger.begin('97'), /synthetic permission failure/);
+  } finally {
+    pathMode.mock.restore();
+    fdMode.mock.restore();
+    syncBuiltinESMExports();
+  }
+  assert.equal(await readFile(file, 'utf8'), before);
+  assert.equal(ledger.begin('97').fresh, true);
+  assert.equal(openContinuityLedger(file).ledger.begin('97').fresh, false);
 });

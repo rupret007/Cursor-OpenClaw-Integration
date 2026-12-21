@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { constants, existsSync } from 'node:fs';
 import {
-  chmodSync, closeSync, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync,
+  chmodSync, closeSync, fchmodSync, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -567,6 +567,7 @@ function writePrivateState(file, body, maxBytes) {
   const tmp = join(dir, '.' + basename(file) + '.' + randomBytes(8).toString('hex') + '.tmp');
   const fd = openSync(tmp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
   try {
+    fchmodSync(fd, 0o600);
     writeFileSync(fd, body);
     fsyncSync(fd);
   } catch (error) {
@@ -581,7 +582,6 @@ function writePrivateState(file, body, maxBytes) {
     try { unlinkSync(tmp); } catch { /* The temporary file is removed when rename did not claim it. */ }
     throw error;
   }
-  chmodSync(file, 0o600);
   try {
     const dirfd = openSync(dir, constants.O_RDONLY | constants.O_DIRECTORY);
     try { fsyncSync(dirfd); } finally { closeSync(dirfd); }

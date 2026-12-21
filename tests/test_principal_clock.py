@@ -117,3 +117,36 @@ def test_legacy_zone_links(name, clock):
 
 def test_invalid_primary_must_not_resurrect_a_stale_secondary():
     assert "time zone" in answer(lambda _: {"timezone": "CST", "time_zone": "America/Chicago"})
+
+
+@pytest.mark.parametrize("cleared", ["", None, False, 0, [], {}])
+def test_explicitly_cleared_primary_does_not_restore_legacy_zone(cleared):
+    prefs = {"timezone": cleared, "time_zone": "America/Chicago"}
+    assert "time zone" in answer(lambda _: prefs)
+
+
+def test_legacy_zone_only_when_primary_is_absent():
+    assert "7:15 PM CST" in answer(lambda _: {"time_zone": "America/Chicago"})
+
+
+def test_cleared_zone_survives_preference_store_reopen(tmp_path):
+    from services.andrea_sync import store
+
+    db = tmp_path / "synthetic.sqlite"
+    conn = store.connect(db)
+    try:
+        store.migrate(conn)
+        owner = store.resolve_principal_id(conn, channel="telegram", payload={})
+        store.set_principal_preference(conn, owner, "time_zone", "America/Chicago")
+        store.set_principal_preference(conn, owner, "timezone", "Asia/Tokyo")
+        assert "JST" in answer(lambda _: store.get_principal_preferences(conn, owner))
+        store.set_principal_preference(conn, owner, "timezone", None)
+    finally:
+        conn.close()
+    conn = store.connect(db)
+    try:
+        prefs = store.get_principal_preferences(conn, owner)
+        assert prefs["timezone"] is None
+        assert "time zone" in answer(lambda _: prefs)
+    finally:
+        conn.close()

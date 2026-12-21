@@ -431,7 +431,7 @@ def _clock_reply(text: str, preferences: Callable[[], Dict[str, Any]]) -> str:
         prefs = preferences()
         if not isinstance(prefs, dict):
             return clarify
-        name = prefs.get("timezone") or prefs.get("time_zone")
+        name = prefs.get("timezone", prefs.get("time_zone"))
         if not isinstance(name, str):
             return clarify
         name = name.strip()

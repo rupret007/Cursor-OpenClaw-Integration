@@ -10,6 +10,8 @@ transfer in both directions, tests and release boundaries. The private
 read pilot below is a separate milestone.
 
 For day-to-day use, read the [operator card](docs/ANDREA_OPERATOR_CARD.md).
+For missing Telegram replies, see [checkpoint recovery](docs/ANDREA_OPERATOR_CARD.md#missed-reply-checkpoints).
+The monitor reports local uncertainty and never resends a message.
 The [standby capability matrix](docs/ANDREA_STANDBY_CAPABILITY_MATRIX.md)
 records what the synthetic continuity suite currently proves. Run it with:
 

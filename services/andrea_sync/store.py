@@ -2719,6 +2719,27 @@ def list_due_reminders(
     return out
 
 
+def list_day_reminders_for_principal(
+    conn: sqlite3.Connection, principal_id: str, *, start_ts: float, end_ts: float
+) -> List[Dict[str, Any]]:
+    """Apply the local day's half-open interval before the schedule cap."""
+    pid = str(principal_id or "").strip()
+    if not pid:
+        return []
+    rows = conn.execute(
+        """
+        SELECT message, due_at FROM reminders
+        WHERE principal_id = ?
+          AND status IN ('scheduled', 'awaiting_delivery_channel')
+          AND due_at >= ? AND due_at < ?
+        ORDER BY due_at ASC, created_at ASC
+        LIMIT 12
+        """,
+        (pid, start_ts, end_ts),
+    )
+    return [dict(row) for row in rows]
+
+
 def list_upcoming_reminders_for_principal(
     conn: sqlite3.Connection,
     principal_id: str,

@@ -308,3 +308,72 @@ def test_relay_refuses_unsealed_state_before_network(tmp_path, monkeypatch, conf
     with pytest.raises(ValueError):
         relay.main()
     assert not list(state.iterdir())
+
+
+@pytest.mark.parametrize("question", [
+    "@andrea What changed overnight?",
+    "@Andrea, project progress since midnight?",
+    "@andrea What went live?",
+    "@andrea And Andrea?",
+    "@andrea please What changed overnight?",
+    "@andrea What got done overnight?",
+    "@Andrea, see real progress in all our project work overnight.",
+    "@andrea Our project progress since midnight?",
+    "@andrea Just wanted to know if you can see progress on our projects overnight.",
+    "@andrea Can you summarize what changed overnight?",
+])
+def test_progress_passes_self_relay_after_invalidation(session, question):
+    from text_turns import SelfSummaryTurns
+
+    old, sent, bridge = session
+    bridge.self_history = AsyncMock()
+    turns = SelfSummaryTurns(old.inbox, old.turns.approvals, bridge)
+    def unexpected(*args):
+        pytest.fail("progress must not send from the private reader")
+
+    gateway = Gateway(turns, SimpleNamespace(send_message=unexpected))
+    gateway.observe([update(1, question)])
+    assert gateway.request(call(1)) == {"handled": False}
+    assert not sent
+    bridge.self_history.assert_not_awaited()
+
+
+
+def test_progress_relay_mixed_instruction_stays_private(session):
+    from text_turns import SelfSummaryTurns
+
+    old, sent, bridge = session
+    turns = SelfSummaryTurns(old.inbox, old.turns.approvals, bridge)
+    bridge.self_history = AsyncMock()
+
+    def echo(owner, text, mid):
+        sent.append(text)
+        return dict(message_id=mid+1, chat=dict(id=owner, type="private"), text=text)
+
+    gateway = Gateway(turns, SimpleNamespace(send_message=echo))
+    gateway.observe([update(1, "@andrea What changed overnight? Send a text.")])
+    assert gateway.request(call(1)) == {"handled": True}
+    assert len(sent) == 1 and "Nothing was sent" in sent[0]
+    bridge.self_history.assert_not_awaited()
+
+
+def test_addressed_progress_retires_a_shown_card_before_pass_through(session):
+    from text_turns import SelfSummaryTurns
+
+    gateway, sent, bridge = session
+    gateway.observe([update(1, "look at Room and send a greeting")])
+    draft = gateway.request(call(1))
+    assert gateway.request(call(1, challenge=draft["challenge"], prose="Hi!")) == {"handled": True}
+    assert sent[-1].startswith("To Room")
+    original = gateway.turns
+    # Change only the handler. Constructing a new Gateway would invalidate
+    # the draft at startup and make a missing begin_change invisible.
+    gateway.turns = SelfSummaryTurns(gateway.inbox, original.approvals, bridge)
+    gateway.observe([update(4, "@andrea What changed overnight?")])
+    assert gateway.request(call(4)) == {"handled": False}
+    with original.approvals.transaction() as db:
+        assert db.execute("SELECT state FROM drafts").fetchone()[0] == "superseded"
+    gateway.turns = original
+    gateway.observe([update(6, "send")])
+    gateway.request(call(6))
+    bridge.submit.assert_not_awaited()

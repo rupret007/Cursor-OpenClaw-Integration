@@ -138,6 +138,30 @@ SELF_READ = re.compile(
     r"(?:my (?:texts|messages|imessages|self[- ]thread)|(?:the )?self[- ]thread)[.!?]?", re.I)
 
 
+# Explicit non-message forms only. Keep the @andrea catch-all for private
+# instructions and mixed turns. Never bypass begin_change below.
+PROJECT_QUESTION = re.compile(
+    r"(?:what (?:changed|got done|did we (?:finish|get done))|"
+    r"(?:see |show me )?(?:real )?progress (?:in|on) (?:all )?(?:our |my )?projects?(?: work)?|"
+    r"(?:our |my )?project progress) (?:overnight|overnite|since midnight|"
+    r"(?:in |over )?(?:the )?last 48 hours)(?: and what went live)?")
+
+
+def project_question(raw):
+    if len(raw) > 240 or "\n" in raw or "\r" in raw:
+        return False
+    ask = re.sub(r"[ \t]+", " ", raw.lower().replace("\u2019", "'")).rstrip("?.!")
+    if not re.match(r"^@andrea(?=[ ,:])", ask):
+        return False
+    ask = re.sub(r"^@andrea[,:]? *(?:please )?", "", ask)
+    if ask in ("what went live", "what is still stuck", "what's still stuck", "and andrea",
+               "how about andrea", "how far did we get on bandduder", "and bandduder"):
+        return True
+    ask = re.sub(r"^(?:good[,.]? )?(?:i )?just wanted to (?:see|know) if you can ", "can you ", ask)
+    ask = re.sub(r"^(?:can|could) you (?:summari[sz]e |tell me |show me )?", "", ask)
+    return bool(PROJECT_QUESTION.fullmatch(ask))
+
+
 class SelfSummaryTurns(TextTurns):
     """Reuse verified inbox handling only. Never prepare cards or submit drafts."""
 
@@ -145,6 +169,8 @@ class SelfSummaryTurns(TextTurns):
         raw = msg["text"].strip()
         if not self.approvals.begin_change(msg):
             return UNAVAILABLE
+        if project_question(raw):
+            return None
         if not SELF_READ.fullmatch(raw):
             if (re.search(r"\b(?:texts?|messages?|imessages?|threads?|chats?)\b", raw, re.I)
                     or re.match(r"@?andrea\b", raw, re.I) or DIRECT.fullmatch(raw)

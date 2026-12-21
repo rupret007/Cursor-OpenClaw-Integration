@@ -162,3 +162,95 @@ export function createProjectBrief({ config, read, check, record }) {
     };
   };
 }
+
+// Compare local calendar parts, not elapsed hours, across changes of UTC offset.
+function reportingWindow(period, zone, now) {
+  if (typeof zone !== 'string' || !/^(?:UTC|[A-Za-z_]+(?:\/[A-Za-z_+-]+)+)$/.test(zone)) return;
+  let clock;
+  try {
+    clock = new Intl.DateTimeFormat('sv-SE', { timeZone: zone, hourCycle: 'h23',
+      year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+  } catch { return; }
+  const local = (ms) => clock.format(ms);
+  const end = local(now);
+  const today = end.slice(0, 10);
+  if (period === '48h') {
+    const start = now - 48 * 3600_000;
+    return { label: 'Last 48 hours, ' + local(start) + ' to ' + end, includes: ms => ms >= start && ms <= now };
+  }
+  if (period === 'today') {
+    return { label: today + ' 00:00 to ' + end.slice(11), includes: ms => local(ms).startsWith(today) && ms <= now };
+  }
+  const yesterday = new Date(Date.parse(today + 'T00:00:00Z') - 86400_000).toISOString().slice(0, 10);
+  const start = yesterday + ' 18:00';
+  const stop = today + ' 06:00';
+  return { label: start + ' to ' + (end < stop ? end : stop),
+    includes: ms => ms <= now && local(ms) >= start && local(ms) < stop };
+}
+
+function progressRows(result, window, now) {
+  const repo = result?.data?.repository;
+  const pulls = repo?.pullRequests;
+  if (result?.errors || typeof result?.data?.viewer?.login !== 'string' || result.data.viewer.login.toLowerCase() !== 'rupret007' ||
+      repo?.nameWithOwner !== 'rupret007/Cursor-OpenClaw-Integration' ||
+      !Number.isSafeInteger(result?.observed) || result.observed > now || now - result.observed > 60_000 ||
+      !Array.isArray(pulls?.nodes) || pulls.nodes.length > 90 ||
+      typeof pulls.pageInfo?.hasNextPage !== 'boolean') return;
+  const seen = new Map();
+  for (const row of pulls.nodes) {
+    const at = Date.parse(row?.mergedAt);
+    const oid = row?.mergeCommit?.oid;
+    if (!number(row?.number) || row.baseRefName !== 'main' || typeof oid !== 'string' ||
+        !/^[a-f0-9]{40}$/.test(oid) || !Number.isFinite(at) || at > result.observed ||
+        new Date(at).toISOString().replace('.000Z', 'Z') !== row.mergedAt) return;
+    const prior = seen.get(row.number);
+    if (prior && (prior.oid !== oid || prior.at !== at)) return;
+    seen.set(row.number, { number: row.number, at, oid });
+  }
+  return [...seen.values()].filter(row => window.includes(row.at)).sort((a, b) => b.at - a.at);
+}
+
+export function createProgressReport({ read, timezone }) {
+  // One short-lived scope per registration. Never retain project data or message text.
+  let prior;
+  return {
+    clear() { prior = undefined; },
+    async run(request, { owner, ctx, signal }) {
+      const now = Date.now();
+      const zone = timezone();
+      const conversation = ctx.conversationId;
+      const previous = prior;
+      if (request.focus === 'outside') return 'BandDuder isn’t in my verified project scope. I can check Andrea’s Integration repository.';
+      const same = previous && previous.owner === owner && previous.conversation === conversation &&
+        previous.zone === zone && now >= previous.at && now - previous.at < 300_000;
+      const period = request.period ?? (same && previous.period);
+      if (!period) return 'Which project and time window should I check? Try “What changed overnight?”';
+      const anchor = request.period ? now : previous.at;
+      const window = reportingWindow(period, zone, anchor);
+      if (!window) return 'I need a verified time zone before I can check a project window.';
+      const label = window.label + ' (' + zone + ')';
+      if (typeof conversation === 'string' && conversation.trim() && conversation.length <= 160) {
+        prior = { owner, conversation, zone, period, at: anchor };
+      }
+      if (request.focus === 'live') return 'I can’t verify what went live for Integration during ' + label + '. I need deployment and health receipts.';
+      if (request.focus === 'blocked') return 'I can’t confirm blockers for Integration during ' + label + '. I need current issue and CI evidence.';
+      let result;
+      try {
+        result = await read(signal);
+      } catch {
+        return 'Integration history is unavailable for ' + label + '. I can’t verify which changes merged.';
+      }
+      const rows = progressRows(result, window, Date.now());
+      if (!rows) return 'I couldn’t verify Integration merges for ' + label + '. The project evidence is unavailable.';
+      const report = rows.length
+        ? (result.data.repository.pullRequests.pageInfo.hasNextPage ? 'At least ' : '') + rows.length + ' PR' + (rows.length === 1 ? '' : 's') + ' merged into Integration main: ' +
+          rows.slice(0, 5).map(row => '#' + row.number + ' (' + row.oid.slice(0, 8) + ')').join(', ') +
+          (rows.length > 5 ? ' and ' + (rows.length - 5) + ' more.' : '.')
+        : 'I found no Integration merges in the records checked.';
+      const limit = result.data.repository.pullRequests.pageInfo.hasNextPage ? ' More records may exist.' : '';
+      return report + '\n' + label + '. Partial coverage.' + limit +
+        ' I couldn’t check NanoBot' + (request.focus === 'andrea' ? '.' : ' or other projects.') +
+        ' Live status is unverified. Check deployment receipts next.';
+    },
+  };
+}

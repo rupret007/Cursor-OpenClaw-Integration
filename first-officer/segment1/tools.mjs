@@ -380,3 +380,42 @@ export function formatAndreaSummary({ groups, failures, complete, counts }, { gr
   if (!complete) lines.push('Andrea returned a partial chat list.');
   return lines.join('\n');
 }
+
+// Fixed to the same repository as the owner repo-status check. No prompt,
+// arbitrary repository, titles, bodies, branch text or deployment credentials.
+export async function readIntegrationProgress(signal, query = queryGithub) {
+  const nodes = [];
+  const seen = new Set();
+  let cursor = '';
+  const observed = Date.now();
+  for (let page = 0; page < 3; page++) {
+    signal.throwIfAborted();
+    const after = cursor ? ', after: ' + JSON.stringify(cursor) : '';
+    const result = await query(`query IntegrationProgress {
+      viewer { login }
+      repository(owner:"rupret007", name:"Cursor-OpenClaw-Integration") {
+        nameWithOwner
+        pullRequests(first:30, states:[MERGED], baseRefName:"main", orderBy:{field:UPDATED_AT,direction:DESC}${after}) {
+          pageInfo { hasNextPage endCursor }
+          nodes { number mergedAt baseRefName mergeCommit { oid } }
+        }
+      }
+    }`, signal);
+    const viewer = result?.data?.viewer;
+    const repository = result?.data?.repository;
+    const pulls = repository?.pullRequests;
+    if (result?.errors || typeof viewer?.login !== 'string' || viewer.login.toLowerCase() !== 'rupret007' ||
+        repository?.nameWithOwner !== 'rupret007/Cursor-OpenClaw-Integration' ||
+        !Array.isArray(pulls?.nodes) || pulls.nodes.length > 30 ||
+        typeof pulls.pageInfo?.hasNextPage !== 'boolean') throw new Error('Project evidence unavailable');
+    nodes.push(...pulls.nodes);
+    if (!pulls.pageInfo.hasNextPage || page === 2) {
+      return { observed, data: { viewer, repository: { ...repository, pullRequests: { ...pulls, nodes } } } };
+    }
+    cursor = pulls.pageInfo.endCursor;
+    if (typeof cursor !== 'string' || !/^[A-Za-z0-9+/=_-]{1,512}$/.test(cursor) || seen.has(cursor)) {
+      throw new Error('Invalid project history cursor');
+    }
+    seen.add(cursor);
+  }
+}

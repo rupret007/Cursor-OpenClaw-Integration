@@ -135,6 +135,13 @@ async function replayRegisterFixture(t, fixture) {
     else process.env.FO_LOCAL_NODE = priorNode;
   });
   const now = Date.now();
+  const forecastUrl = 'https://api.weather.gov/gridpoints/FWD/89,104/forecast';
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    requests.push(String(url));
+    assert.equal(String(url), forecastUrl);
+    return { ok: true, json: async () => ({ properties: forecastPayload(now) }) };
+  });
   const reading = quotaReadingFor(fixture.quota ?? 'missing', now);
   const services = {
     statusTopic: intentHooks.legacyStatus, parseRequest: intentHooks.legacyRequest,
@@ -162,6 +169,8 @@ async function replayRegisterFixture(t, fixture) {
     if (turn.expectModelCalls !== undefined) assert.equal(calls.model, turn.expectModelCalls, label + ': model calls');
     if (turn.expectQuotaReads !== undefined) assert.equal(calls.quota, turn.expectQuotaReads, label + ': quota reads');
   }
+  assert.deepEqual(requests, fixture.turns.filter(turn => turn.expectKind === 'weather').map(() => forecastUrl),
+    fixture.name + ' must use only the recorded forecast requests');
 }
 
 const fixtures = loadFixtures();

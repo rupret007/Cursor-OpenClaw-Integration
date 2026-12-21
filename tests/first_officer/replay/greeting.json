@@ -1,0 +1,16 @@
+{
+  "name": "greeting",
+  "description": "An ordinary greeting is a deterministic local reply. It never reaches the model router or the quota gate.",
+  "channel": "telegram",
+  "mode": "register",
+  "quota": "missing",
+  "turns": [
+    {
+      "text": "Hi",
+      "expectKind": "local",
+      "replyMatches": ["^Hi\\.$"],
+      "expectModelCalls": 0,
+      "expectQuotaReads": 0
+    }
+  ]
+}

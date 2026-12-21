@@ -387,7 +387,8 @@ export async function readIntegrationProgress(signal, query = queryGithub) {
   const nodes = [];
   const seen = new Set();
   let cursor = '';
-  const observed = Date.now();
+  const started = Date.now();
+  let previous = started;
   for (let page = 0; page < 3; page++) {
     signal.throwIfAborted();
     const after = cursor ? ', after: ' + JSON.stringify(cursor) : '';
@@ -401,6 +402,11 @@ export async function readIntegrationProgress(signal, query = queryGithub) {
         }
       }
     }`, signal);
+    // Keep the question's window fixed, but validate merges against the response time.
+    signal.throwIfAborted();
+    const observed = Date.now();
+    if (observed < previous || observed - started > 60_000) throw new Error('Project evidence expired');
+    previous = observed;
     const viewer = result?.data?.viewer;
     const repository = result?.data?.repository;
     const pulls = repository?.pullRequests;

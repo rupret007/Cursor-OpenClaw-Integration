@@ -151,12 +151,13 @@ def project_question(raw):
     if len(raw) > 240 or "\n" in raw or "\r" in raw:
         return False
     ask = re.sub(r"[ \t]+", " ", raw.lower().replace("\u2019", "'")).rstrip("?.!")
-    if not re.match(r"^@andrea(?=[ ,:])", ask):
+    if not re.match(r"^@?andrea(?=[ ,:])", ask):
         return False
-    ask = re.sub(r"^@andrea[,:]? *(?:please )?", "", ask)
+    ask = re.sub(r"^@?andrea(?:[,:] *| +)(?:please )?", "", ask)
     if ask in ("what went live", "what is still stuck", "what's still stuck", "and andrea",
                "how about andrea", "how far did we get on bandduder", "and bandduder"):
         return True
+    ask = re.sub(r"^did we make (?:any )?", "", ask)
     ask = re.sub(r"^(?:good[,.]? )?(?:i )?just wanted to (?:see|know) if you can ", "can you ", ask)
     ask = re.sub(r"^(?:can|could) you (?:summari[sz]e |tell me |show me )?", "", ask)
     return bool(PROJECT_QUESTION.fullmatch(ask))

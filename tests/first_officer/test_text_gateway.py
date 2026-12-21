@@ -321,6 +321,10 @@ def test_relay_refuses_unsealed_state_before_network(tmp_path, monkeypatch, conf
     "@andrea Our project progress since midnight?",
     "@andrea Just wanted to know if you can see progress on our projects overnight.",
     "@andrea Can you summarize what changed overnight?",
+    "Andrea, what changed overnight?",
+    "@andrea:What changed overnight?",
+    "Andrea, did we make any project progress overnight?",
+    "@andrea Did we make progress on our projects since midnight?",
 ])
 def test_progress_passes_self_relay_after_invalidation(session, question):
     from text_turns import SelfSummaryTurns
@@ -339,7 +343,8 @@ def test_progress_passes_self_relay_after_invalidation(session, question):
 
 
 
-def test_progress_relay_mixed_instruction_stays_private(session):
+@pytest.mark.parametrize("address", ["Andrea,", "@andrea"])
+def test_progress_relay_mixed_instruction_stays_private(session, address):
     from text_turns import SelfSummaryTurns
 
     old, sent, bridge = session
@@ -351,7 +356,7 @@ def test_progress_relay_mixed_instruction_stays_private(session):
         return dict(message_id=mid+1, chat=dict(id=owner, type="private"), text=text)
 
     gateway = Gateway(turns, SimpleNamespace(send_message=echo))
-    gateway.observe([update(1, "@andrea What changed overnight? Send a text.")])
+    gateway.observe([update(1, address + " What changed overnight? Send a text.")])
     assert gateway.request(call(1)) == {"handled": True}
     assert len(sent) == 1 and "Nothing was sent" in sent[0]
     bridge.self_history.assert_not_awaited()

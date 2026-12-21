@@ -78,7 +78,7 @@ function progressRequest(ask) {
       : ask.endsWith('live') ? 'live' : 'blocked';
     return { kind: 'project-progress', focus };
   }
-  const clean = ask.replace(/^(?:good[,.]? )?(?:i )?just wanted to (?:see|know) if you can /, 'can you ')
+  const clean = ask.replace(/^did we make (?:any )?/, '').replace(/^(?:good[,.]? )?(?:i )?just wanted to (?:see|know) if you can /, 'can you ')
     .replace(/^(?:can|could) you (?:summari[sz]e |tell me |show me )?/, '');
   const match = /^(?:what (?:changed|got done|did we (?:finish|get done))|(?:see |show me )?(?:real )?progress (?:in|on) (?:all )?(?:our |my )?projects?(?: work)?|(?:our |my )?project progress) (overnight|overnite|since midnight|(?:in |over )?(?:the )?last 48 hours)(?: and what went live)?$/.exec(clean);
   if (!match) return;
@@ -122,7 +122,7 @@ export function classifyRequest(input, { legacyStatus, legacyRequest, isControl,
   const raw = input.trim();
   const text = raw.slice(0, textLimit).toLowerCase().replace(/[’‘]/g, "'").replace(/\s+/g, ' ');
   const ask = text.replace(/[?.!]+$/, '').replace(/^please +/, '');
-  const progress = raw.length <= 240 && !/[\r\n]/.test(raw) && progressRequest(ask.replace(andreaAddress, '').replace(/^please +/, ''));
+  const progress = raw.length <= 240 && !/[\r\n]/.test(raw) && progressRequest(ask.replace(/^@?andrea(?:[,:] *| +)/, '').replace(/^please +/, ''));
   if (progress) return progress;
   const andrea = andreaAddress.exec(text);
   if (andrea) {

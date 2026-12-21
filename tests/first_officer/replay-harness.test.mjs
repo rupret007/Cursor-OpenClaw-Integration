@@ -463,10 +463,82 @@ test('addressed project history supports polite phrasing after the relay', async
     "@andrea Our project progress since midnight?",
     "@andrea Just wanted to know if you can see progress on our projects overnight.",
     "@andrea Can you summarize what changed overnight?",
+    "Andrea, what changed overnight?",
+    "@andrea:What changed overnight?",
+    "Andrea, did we make any project progress overnight?",
+    "@andrea Did we make progress on our projects since midnight?",
   ];
   for (const question of variants) {
     assert.equal(classifyRequest(question, intentHooks)?.kind, 'project-progress', question);
     assert.match(await ask(question), /Integration/);
   }
   assert.equal(calls.reads, variants.length);
+});
+
+test('a merge during lookup cannot erase the verified answer or move the original window', async t => {
+  let now = progressNow;
+  t.mock.method(Date, 'now', () => now);
+  const { ask } = progressHook(t, signal => readIntegrationProgress(signal, async () => {
+    now += 2000;
+    return progressSource(now, [
+      mergeRow(41, '2026-12-21T13:59:59Z'), mergeRow(42, '2026-12-21T14:00:01Z'),
+    ]);
+  }));
+  for (const question of ['Project progress since midnight?', 'And Andrea?']) {
+    const reply = await ask(question);
+    assert.match(reply, /#41\b/);
+    assert.doesNotMatch(reply, /#42\b/);
+  }
+});
+
+test('a delayed, cancelled or clock-reversed fetch cannot refresh its own evidence', async t => {
+  let now = progressNow;
+  t.mock.method(Date, 'now', () => now);
+  for (const offset of [60_001, -1, 0]) {
+    const controller = new AbortController();
+    await assert.rejects(readIntegrationProgress(controller.signal, async () => {
+      now += offset;
+      if (!offset) controller.abort();
+      return progressSource(now, []);
+    }));
+  }
+});
+
+test('staged standby cannot read progress, send or use a model', async t => {
+  const old = [process.env.FO_STANDBY_TELEGRAM, process.env.FO_STANDBY_EPOCH];
+  t.after(() => {
+    for (const [index, key] of ['FO_STANDBY_TELEGRAM', 'FO_STANDBY_EPOCH'].entries()) {
+      if (old[index] === undefined) delete process.env[key];
+      else process.env[key] = old[index];
+    }
+  });
+  process.env.FO_STANDBY_TELEGRAM = '1';
+  process.env.FO_STANDBY_EPOCH = '7';
+  let network = 0;
+  t.mock.method(globalThis, 'fetch', async () => { network++; throw new Error('offline'); });
+  const {ask, calls} = progressHook(t, () => progressSource(progressNow, []));
+  assert.match(await ask(progressAsk), /unavailable/);
+  assert.deepEqual(calls, {reads: 0, model: 0});
+  assert.equal(network, 0);
+});
+
+test('addressed progress never extracts a project question from an instruction', () => {
+  for (const text of ['Andrea, what changed overnight? Send it to everyone.',
+    'Andrea, did we make progress on our projects overnight and deploy it?',
+    'Andrea, did we make progress overnight?', 'Andrea, what changed overnight in my texts?']) {
+    assert.notEqual(classifyRequest(text, intentHooks)?.kind, 'project-progress');
+  }
+});
+
+test('a backward time jump between history pages cannot mask an inconsistent snapshot', async t => {
+  let now = progressNow;
+  t.mock.method(Date, 'now', () => now);
+  let page = 0;
+  await assert.rejects(readIntegrationProgress(new AbortController().signal, async () => {
+    now += ++page === 1 ? 3000 : -1000;
+    const response = progressSource(now, [], page === 1);
+    response.data.repository.pullRequests.pageInfo.endCursor = 'page2';
+    return response;
+  }), /expired/);
+  assert.equal(page, 2);
 });

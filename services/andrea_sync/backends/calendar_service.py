@@ -10,9 +10,9 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from ..store import list_upcoming_reminders_for_principal
+from ..store import list_day_reminders_for_principal
 
 
 @dataclass(frozen=True)
@@ -24,25 +24,27 @@ class CalendarEvent:
     calendar_name: str = ""
 
 
-def _resolve_timezone(timezone_name: str = "") -> dt.tzinfo:
+def _resolve_timezone(timezone_name: str = "") -> dt.tzinfo | None:
     raw = str(timezone_name or "").strip()
     if raw:
         try:
             return ZoneInfo(raw)
-        except Exception:
-            pass
+        except (ZoneInfoNotFoundError, ValueError, OSError):
+            return None
     return dt.datetime.now().astimezone().tzinfo or dt.timezone.utc
 
 
 def _today_bounds(*, now: dt.datetime, tz: dt.tzinfo) -> tuple[dt.datetime, dt.datetime]:
     localized = now.astimezone(tz)
-    start = localized.replace(hour=0, minute=0, second=0, microsecond=0)
+    start = localized.replace(fold=0, hour=0, minute=0, second=0, microsecond=0)
     end = start + dt.timedelta(days=1)
     return start, end
 
 
 def _parse_iso_datetime(raw: Any, *, tz: dt.tzinfo) -> dt.datetime | None:
-    text = str(raw or "").strip()
+    if not isinstance(raw, str):
+        return None
+    text = raw.strip()
     if not text:
         return None
     try:
@@ -51,20 +53,31 @@ def _parse_iso_datetime(raw: Any, *, tz: dt.tzinfo) -> dt.datetime | None:
         return None
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=tz)
-    return parsed.astimezone(tz)
+    try:
+        return parsed.astimezone(tz)
+    except OverflowError:
+        return None
 
 
-def _load_events_from_json_value(raw: Any, *, tz: dt.tzinfo) -> list[CalendarEvent]:
+def _load_events_from_json_value(raw: Any, *, tz: dt.tzinfo) -> tuple[list[CalendarEvent], bool]:
     if not isinstance(raw, list):
-        return []
+        return [], False
     events: list[CalendarEvent] = []
+    complete = True
     for item in raw:
         if not isinstance(item, dict):
             continue
         start = _parse_iso_datetime(item.get("start") or item.get("start_at"), tz=tz)
         if start is None:
             continue
-        end = _parse_iso_datetime(item.get("end") or item.get("end_at"), tz=tz)
+        raw_end = item.get("end")
+        if raw_end in (None, ""):
+            raw_end = item.get("end_at")
+        end = _parse_iso_datetime(raw_end, tz=tz)
+        # A bad end can hide an overnight event. Keep a usable start visible.
+        if raw_end not in (None, "") and (end is None or end.timestamp() < start.timestamp()):
+            complete = False
+            end = None
         title = str(item.get("title") or item.get("summary") or "").strip() or "Untitled event"
         events.append(
             CalendarEvent(
@@ -75,31 +88,32 @@ def _load_events_from_json_value(raw: Any, *, tz: dt.tzinfo) -> list[CalendarEve
                 calendar_name=str(item.get("calendar") or item.get("calendar_name") or "").strip(),
             )
         )
-    return events
+    # Measure completeness before filtering to the requested day.
+    return events, complete and len(events) == len(raw)
 
 
-def _load_events_from_env(*, tz: dt.tzinfo) -> tuple[list[CalendarEvent], bool]:
-    raw_json = (os.environ.get("ANDREA_CALENDAR_EVENTS_JSON") or "").strip()
-    if raw_json:
-        try:
-            payload = json.loads(raw_json)
-        except json.JSONDecodeError:
-            return [], False
-        return _load_events_from_json_value(payload, tz=tz), True
-    raw_path = (os.environ.get("ANDREA_CALENDAR_EVENTS_PATH") or "").strip()
-    if not raw_path:
-        return [], False
-    path = Path(raw_path).expanduser()
-    if not path.exists():
-        return [], False
+def _load_events_from_env(*, tz: dt.tzinfo) -> tuple[list[CalendarEvent], bool] | None:
+    """Only an unconfigured feed permits a different provider."""
+    raw_json = os.environ.get("ANDREA_CALENDAR_EVENTS_JSON")
+    raw_path = os.environ.get("ANDREA_CALENDAR_EVENTS_PATH")
+    if raw_json is None and raw_path is None:
+        return None
     try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except Exception:
+        if raw_json is not None:
+            text = raw_json
+        elif raw_path and raw_path.strip():
+            text = Path(raw_path.strip()).expanduser().read_text(encoding="utf-8")
+        else:
+            return [], False
+        payload = json.loads(text)
+    except (OSError, ValueError, RuntimeError):
         return [], False
-    return _load_events_from_json_value(payload, tz=tz), True
+    return _load_events_from_json_value(payload, tz=tz)
 
 
-def _load_events_from_macos_calendar(*, tz: dt.tzinfo) -> tuple[list[CalendarEvent], bool]:
+def _load_events_from_macos_calendar(
+    *, tz: dt.tzinfo, start: dt.datetime, end: dt.datetime
+) -> tuple[list[CalendarEvent], bool]:
     if sys.platform != "darwin":
         return [], False
     if str(os.environ.get("ANDREA_CALENDAR_DISABLE_MACOS") or "").strip().lower() in {"1", "true", "yes"}:
@@ -107,16 +121,15 @@ def _load_events_from_macos_calendar(*, tz: dt.tzinfo) -> tuple[list[CalendarEve
     script = """
 const app = Application('Calendar');
 const calendars = app.calendars();
-const now = new Date();
-const start = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
-const end = new Date(start.getTime());
-end.setDate(end.getDate() + 1);
+const start = new Date(START_MS);
+const end = new Date(END_MS);
 const events = [];
 for (const cal of calendars) {
   for (const ev of cal.events()) {
     const startDate = ev.startDate();
-    if (startDate >= start && startDate < end) {
+    if (startDate < end) {
       const endDate = ev.endDate();
+      if (!(startDate >= start || (endDate && endDate > start))) continue;
       events.push({
         title: ev.summary(),
         start: startDate.toISOString(),
@@ -129,6 +142,8 @@ for (const cal of calendars) {
 }
 JSON.stringify(events);
 """.strip()
+    script = script.replace("START_MS", str(int(start.timestamp() * 1000)))
+    script = script.replace("END_MS", str(int(end.timestamp() * 1000)))
     try:
         proc = subprocess.run(
             ["osascript", "-l", "JavaScript", "-e", script],
@@ -142,10 +157,10 @@ JSON.stringify(events);
     if proc.returncode != 0:
         return [], False
     try:
-        payload = json.loads((proc.stdout or "").strip() or "[]")
-    except json.JSONDecodeError:
+        payload = json.loads(proc.stdout or "")
+    except (ValueError, RecursionError):
         return [], False
-    return _load_events_from_json_value(payload, tz=tz), True
+    return _load_events_from_json_value(payload, tz=tz)
 
 
 def _format_clock(value: dt.datetime) -> str:
@@ -156,6 +171,11 @@ def _format_time_range(event: CalendarEvent) -> str:
     start = _format_clock(event.start_at)
     if event.end_at is None:
         return start
+    if event.start_at.date() != event.end_at.date():
+        return (
+            f"{event.start_at.date()} {start} to "
+            f"{event.end_at.date()} {_format_clock(event.end_at)}"
+        )
     return f"{start} to {_format_clock(event.end_at)}"
 
 
@@ -163,20 +183,13 @@ def _load_today_reminders(
     conn: Any,
     *,
     principal_id: str,
-    now: dt.datetime,
+    start: dt.datetime,
+    end: dt.datetime,
     tz: dt.tzinfo,
 ) -> list[CalendarEvent]:
-    pid = str(principal_id or "").strip()
-    if not pid:
-        return []
-    reminders = list_upcoming_reminders_for_principal(
-        conn,
-        pid,
-        now_ts=now.timestamp(),
-        horizon_seconds=86400.0,
-        limit=12,
+    reminders = list_day_reminders_for_principal(
+        conn, principal_id, start_ts=start.timestamp(), end_ts=end.timestamp()
     )
-    start, end = _today_bounds(now=now, tz=tz)
     events: list[CalendarEvent] = []
     for item in reminders:
         due_at = float(item.get("due_at") or 0.0)
@@ -200,15 +213,34 @@ def build_today_schedule_reply(
     now: dt.datetime | None = None,
 ) -> tuple[str, dict[str, Any]]:
     tz = _resolve_timezone(timezone_name)
+    if tz is None:
+        return "Calendar is unavailable because I can't verify today's time zone.", {
+            "provider_available": False,
+            "calendar_event_count": 0,
+            "reminder_event_count": 0,
+            "timezone": "",
+        }
     current = now.astimezone(tz) if isinstance(now, dt.datetime) else dt.datetime.now(tz)
     start, end = _today_bounds(now=current, tz=tz)
-    provider_events, provider_available = _load_events_from_env(tz=tz)
-    if not provider_events:
-        macos_events, macos_available = _load_events_from_macos_calendar(tz=tz)
-        provider_events = macos_events
-        provider_available = provider_available or macos_available
-    provider_events = [event for event in provider_events if start <= event.start_at < end]
-    reminder_events = _load_today_reminders(conn, principal_id=principal_id, now=current, tz=tz)
+    feed = _load_events_from_env(tz=tz)
+    if feed is None:
+        feed = _load_events_from_macos_calendar(tz=tz, start=start, end=end)
+    provider_events, provider_available = feed
+    warning = ""
+    if not provider_available:
+        warning = (
+            "Calendar coverage is incomplete. Some events may be missing."
+            if provider_events
+            else "Calendar is unavailable here, so I can't check today's schedule."
+        )
+    provider_events = [
+        event for event in provider_events
+        if event.start_at < end
+        and (event.start_at >= start or (event.end_at is not None and event.end_at > start))
+    ]
+    reminder_events = _load_today_reminders(
+        conn, principal_id=principal_id, start=start, end=end, tz=tz
+    )
     all_events = sorted(provider_events + reminder_events, key=lambda item: item.start_at)
     metadata = {
         "provider_available": provider_available,
@@ -219,11 +251,9 @@ def build_today_schedule_reply(
     if not all_events:
         if provider_available:
             return "Nothing scheduled on your calendar today.", metadata
-        # No calendar provider is configured here (no macOS Calendar, no env
-        # feed). Reporting an empty day would invent a result no provider
-        # actually checked, so say the calendar is unavailable instead.
-        return "Calendar is unavailable here, so I can't check today's schedule.", metadata
-    lines = ["Here’s what you have today:"]
+        return warning, metadata
+    lines = [warning] if warning else []
+    lines.append("Here’s what you have today:")
     for event in all_events[:8]:
         suffix = ""
         if event.source == "reminder":

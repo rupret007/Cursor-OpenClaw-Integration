@@ -18,6 +18,7 @@ import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from queue import Empty, Queue
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from typing import Any, Callable, Dict, Optional, Sequence
 
 from .adapters import alexa as alexa_adapt
@@ -398,6 +399,56 @@ def _format_due_time_local(due_at: float) -> str:
     if when.date() == (now + dt.timedelta(days=1)).date():
         return when.strftime("tomorrow at %-I:%M %p")
     return when.strftime("%b %-d at %-I:%M %p")
+
+
+_ZONE_LINKS = {
+    "Japan": "Asia/Tokyo", "Singapore": "Asia/Singapore",
+    "US/Eastern": "America/New_York", "US/Central": "America/Chicago",
+    "US/Mountain": "America/Denver", "US/Pacific": "America/Los_Angeles",
+    "US/Alaska": "America/Anchorage", "US/Aleutian": "America/Adak",
+    "US/Arizona": "America/Phoenix", "US/Hawaii": "Pacific/Honolulu",
+    "US/East-Indiana": "America/Indiana/Indianapolis", "US/Indiana-Starke": "America/Indiana/Knox",
+    "US/Michigan": "America/Detroit", "US/Samoa": "Pacific/Pago_Pago",
+}
+
+
+def _clock_reply(text: str, preferences: Callable[[], Dict[str, Any]]) -> str:
+    # The classifier matches a substring. A place or other qualifier must
+    # never silently turn into either the principal's or the host's clock.
+    clarify = "Which time zone should I use? I can check UTC or your saved local time."
+    match = re.fullmatch(
+        r"(?:(?:hey|hi|hello)[,!]? )?(?:please )?(?:(?:can|could) you tell me )?"
+        r"(?:what time is it|time right now|(?:what(?:'s| is) )?(?:the )?current time)"
+        r"(?: (?:right )?now)?(?: (?:in )?(UTC|local time))?"
+        r"(?: (?:right )?now)?(?:,? please)?[?!.]*",
+        " ".join(text.split()), re.I | re.ASCII,
+    )
+    if not match:
+        return clarify
+    if (match[1] or "").upper() == "UTC":
+        name = "UTC"
+    else:
+        prefs = preferences()
+        if not isinstance(prefs, dict):
+            return clarify
+        name = prefs.get("timezone") or prefs.get("time_zone")
+        if not isinstance(name, str):
+            return clarify
+        name = name.strip()
+        # Minimal tzdata installations may omit the backward compatibility link.
+        name = _ZONE_LINKS.get(name, name)
+        if len(name) > 100 or not re.fullmatch(
+            r"UTC|GMT|(?!(?:posix|right)/)[A-Za-z]+"
+            r"(?:/[A-Za-z0-9_+-]+)+", name
+        ):
+            return clarify
+    try:
+        zone = ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError, OSError):
+        return clarify
+    now = dt.datetime.now(zone)
+    clock = now.strftime("%I:%M %p %Z %z").lstrip("0")
+    return f"It’s {now.date()} {clock}."
 
 
 class SyncServer:
@@ -952,9 +1003,7 @@ class SyncServer:
                 continue
             if intent.action == "get_time":
                 handled = True
-                now = dt.datetime.now().astimezone()
-                clock = now.strftime("%I:%M %p").lstrip("0") or now.strftime("%H:%M")
-                parts.append(f"It’s {clock} right now.")
+                parts.append(_clock_reply(envelope.raw_text, lambda: self._principal_preferences(task_id)))
                 continue
             if intent.action == "cancel_jobs":
                 handled = True

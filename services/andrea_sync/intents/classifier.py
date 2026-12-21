@@ -48,8 +48,15 @@ _NEGATION_CUE_RE = re.compile(
 )
 _NEGATION_WINDOW_TOKENS = 4
 _NEGATION_TERMINATOR_RE = re.compile(r"[,.;:!?]")
+# Distinguish a clock question from incidental mentions such as
+# "I'll check the current time later". Retain places for clarification.
 _TIME_RE = re.compile(
-    r"\b(what\s+time\s+is\s+it|time\s+right\s+now|current\s+time)\b",
+    r"(?:^|[?!.;]\s*|\band\s+)(?:(?:hey|hi|hello)[,!]?\s+)?"
+    r"(?:in\s+[^,?!;]{1,60},\s*)?(?:please\s+)?"
+    r"(?:(?:can|could)\s+you\s+tell\s+me\s+)?"
+    r"(?:what\s+time\s+is\s+it|time\s+right\s+now|"
+    r"(?:(?:what(?:'s|\s+is)\s+)?(?:the\s+)?)current\s+time"
+    r"(?=$|[?.,!;]|\s+(?:in|at|for|and|please|now|right|utc|local)\b))\b",
     re.I,
 )
 _AVAILABILITY_RE = re.compile(

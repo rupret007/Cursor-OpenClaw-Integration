@@ -657,11 +657,19 @@ export function openContinuityLedger(file, options = {}) {
   if (!file) return { ledger: createContinuityLedger([], options), persistent: false };
   const text = readPrivateState(file, ledgerBytes);
   const loaded = text === null ? { rows: [], alerts: [] } : parseContinuityState(text);
+  let expected = text;
   const ledger = createContinuityLedger(loaded.rows, {
     ...options,
     alerts: loaded.alerts,
     onChange(state) {
-      writePrivateState(file, JSON.stringify(compactContinuity(state, Date.now())), ledgerBytes);
+      // Synchronous single-writer check across registrations. A stale callback
+      // must never replace newer rows. This does not lock out another process.
+      if (readPrivateState(file, ledgerBytes) !== expected) {
+        throw continuityError('continuity-stale', 'Continuity ledger changed. Reopen before writing.');
+      }
+      const next = JSON.stringify(compactContinuity(state, Date.now()));
+      writePrivateState(file, next, ledgerBytes);
+      expected = next;
     },
   });
   return { ledger, persistent: true };
@@ -772,7 +780,15 @@ export function createContinuityLedger(restored = [], options = {}) {
         alerts.add(key);
         missed.push({ updateId: row.updateId, messageId: id, phase: row.phase, resend: false });
       }
-      if (missed.length) save();
+      if (missed.length) {
+        try {
+          publish();
+        } catch {
+          // Retry only uncommitted diagnostics on the next monitor tick.
+          for (const row of missed) alerts.delete(row.messageId + ':missed');
+          throw continuityError('continuity-checkpoint', 'Missed reply checkpoint failed');
+        }
+      }
       return missed;
     },
   };

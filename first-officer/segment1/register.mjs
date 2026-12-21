@@ -13,11 +13,11 @@ import { join } from 'node:path';
 import { readMacAndrea } from './andrea-mac.mjs';
 import { sshAndreaSummary } from './andrea-ssh.mjs';
 import { createCaptain, localState, projectCI, resolveCaptainStateScript } from './captain.mjs';
-import { createProjectBrief } from './project-brief.mjs';
+import { createProjectBrief, createProgressReport } from './project-brief.mjs';
 import { classifyRequest, createDispatch, dallasForecast } from './dispatch.mjs';
 import { usCityForecast } from './weather.mjs';
 import { renderPrivateText, createQuickChat, isLocalQuickChat, quickFollowUp, standaloneSimple } from './model-router.mjs';
-import { fleetStatus, localFleetNode, openPullRequests, readIntegrationGithub, readProjectGithub, standaloneGateStatus, standaloneQuotaStatus, summarizeAndrea } from './tools.mjs';
+import { fleetStatus, localFleetNode, openPullRequests, readIntegrationGithub, readIntegrationProgress, readProjectGithub, standaloneGateStatus, standaloneQuotaStatus, summarizeAndrea } from './tools.mjs';
 
 const account = 'default';
 const expectedGithubAccount = 'rupret007';
@@ -462,6 +462,16 @@ export function registerSegmentOne(api, commands, services) {
     api.logger.warn('Continuity ledger could not be restored. Pending replies were left in place and were not resent.');
   }
   const registry = toolRegistry(api, commands, liveConfig, services, state, chat);
+  const progress = createProgressReport({
+    timezone: () => currentConfig().agents?.defaults?.userTimezone,
+    read: services.readProjectProgress ?? readIntegrationProgress,
+  });
+  registry['project-progress'] = {
+    run: async (request, turn) => plain(request.unavailable
+      ? 'Project evidence is unavailable in this session.'
+      : await progress.run(request, turn)),
+    failure: 'Project evidence is unavailable. I couldn’t verify the requested changes.',
+  };
   if (stagedStandby) {
     for (const kind of ['remember', 'recall', 'memory-confirm']) {
       registry[kind] = {
@@ -538,7 +548,7 @@ export function registerSegmentOne(api, commands, services) {
         return telegramOwner(cfg, account);
       }
     },
-    classify(text, event) {
+    classify(text, event, ctx) {
       let followUp = false;
       const request = classifyRequest(text, {
         legacyStatus: statusTopic, legacyRequest: parseRequest, isControl: controlIntent,
@@ -547,6 +557,12 @@ export function registerSegmentOne(api, commands, services) {
           return followUp || standaloneSimple(raw, routeFor, event);
         },
       });
+      if (request?.kind !== 'project-progress') progress.clear();
+      else if (brokered || localFleetNode() !== 'bobserver' || ctx.channelId !== 'telegram' ||
+          event.isGroup !== false || event.media?.length || event.mediaStagingPending) {
+        progress.clear();
+        return { ...request, unavailable: true };
+      }
       if (stagedStandby && (!request ||
           request.kind === 'captain' && !['role', 'brief', 'decisions', 'handoff', 'help', 'advance-project'].includes(request.action))) {
         return { kind: 'standby' };

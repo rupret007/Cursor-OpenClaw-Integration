@@ -70,6 +70,22 @@ export function classifyUsWeather(ask) {
 
 export const nodeIds = ['bobserver', 'mac-mini', 'nucbox', 'macbook-pro'];
 
+// Only full, read-only utterances. Do not extract a fragment from an instruction.
+function progressRequest(ask) {
+  if (['what went live', 'what is still stuck', "what's still stuck", 'and andrea', 'how about andrea',
+    'how far did we get on bandduder', 'and bandduder'].includes(ask)) {
+    const focus = ask.endsWith('bandduder') ? 'outside' : ask.endsWith('andrea') ? 'andrea'
+      : ask.endsWith('live') ? 'live' : 'blocked';
+    return { kind: 'project-progress', focus };
+  }
+  const clean = ask.replace(/^did we make (?:any )?/, '').replace(/^(?:good[,.]? )?(?:i )?just wanted to (?:see|know) if you can /, 'can you ')
+    .replace(/^(?:can|could) you (?:summari[sz]e |tell me |show me )?/, '');
+  const match = /^(?:what (?:changed|got done|did we (?:finish|get done))|(?:see |show me )?(?:real )?progress (?:in|on) (?:all )?(?:our |my )?projects?(?: work)?|(?:our |my )?project progress) (overnight|overnite|since midnight|(?:in |over )?(?:the )?last 48 hours)(?: and what went live)?$/.exec(clean);
+  if (!match) return;
+  const period = match[1].endsWith('hours') ? '48h' : match[1] === 'since midnight' ? 'today' : 'overnight';
+  return { kind: 'project-progress', period };
+}
+
 export function captainRequest(raw) {
   const normalized = raw.trim().toLowerCase().replace(/[?.!]+$/, '').replace(/ +/g, ' ');
   const daily = { 'brief me': 'brief', 'what needs me': 'decisions', handoff: 'handoff', 'captain status': 'role' };
@@ -106,6 +122,8 @@ export function classifyRequest(input, { legacyStatus, legacyRequest, isControl,
   const raw = input.trim();
   const text = raw.slice(0, textLimit).toLowerCase().replace(/[’‘]/g, "'").replace(/\s+/g, ' ');
   const ask = text.replace(/[?.!]+$/, '').replace(/^please +/, '');
+  const progress = raw.length <= 240 && !/[\r\n]/.test(raw) && progressRequest(ask.replace(/^@?andrea(?:[,:] *| +)/, '').replace(/^please +/, ''));
+  if (progress) return progress;
   const andrea = andreaAddress.exec(text);
   if (andrea) {
     const operation = ask.slice(andrea[0].length).replace(/^please +/, '');

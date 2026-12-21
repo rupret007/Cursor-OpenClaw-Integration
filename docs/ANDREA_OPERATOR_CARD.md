@@ -137,3 +137,30 @@ Leave stored preferences intact. Older versions can display host-local time.
 
 Ask for the time first when combining it with a weather question. A location
 before the clock can refer to either request, so Andrea asks for clarification.
+
+## Overnight progress
+
+In the private owner chat, ask “Andrea, what changed overnight?” or
+“Did we make any project progress overnight?” The First Officer route on
+bobserver checks up to 90 merged pull requests from Integration main.
+It uses the configured user time zone. Overnight starts at 6 PM on the
+previous local date and ends at 6 AM today or the question time, whichever
+comes first. “Since midnight” and “in the last 48 hours” are also supported.
+
+The answer lists up to five PR numbers and short commit IDs, with counts
+and a window. It excludes titles, descriptions and chat content. A full
+page budget can leave older results unchecked. No matches in the checked
+records cannot establish that no work occurred. Other repositories,
+including NanoBot, are outside this lookup.
+
+Within five minutes in the same conversation, try “And Andrea?” or
+“What went live?” The follow-up keeps the original time window. A merge
+alone cannot verify a deployment, health or current blockers. No work,
+messages or deployments are authorized by the question. Mixed messaging
+instructions remain with the private reader. The brokered standby path
+does not perform this GitHub lookup.
+
+If results are unavailable, check the configured zone, read access and
+freshness before asking again. Never resend an earlier message or reset
+approvals for this check. Roll back the progress change as a unit so the
+relay and First Officer keep matching. No data migration is required.

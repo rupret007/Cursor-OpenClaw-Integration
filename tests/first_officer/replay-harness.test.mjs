@@ -139,7 +139,8 @@ async function replayRegisterFixture(t, fixture) {
     else process.env.FO_LOCAL_NODE = priorNode;
   });
   // Keep the injected reading and the local forecast on one side of Central midnight.
-  const now = Date.parse('2026-12-21T05:59:59.999Z');
+  // At Central noon, UTC today differs from Central tomorrow, guarding against a UTC-today fallback.
+  const now = Date.parse(fixture.quota === 'paid' ? '2026-12-20T18:00:00Z' : '2026-12-21T05:59:59.999Z');
   t.mock.method(Date, 'now', () => now);
   const forecastUrl = 'https://api.weather.gov/gridpoints/FWD/89,104/forecast';
   const requests = [];
@@ -179,10 +180,15 @@ async function replayRegisterFixture(t, fixture) {
       assert.match(pauses[0], reason[fixture.quota], label);
       if (turn.expectKind === 'weather') {
         assert.match(reply.text, /National Weather Service/);
-        assert.match(reply.text, /Dallas/);
+        assert.match(reply.text, /Dallas, Monday, Dec 21/);
+        assert.match(reply.text, /Partly Sunny/);
+        assert.doesNotMatch(reply.text, /Everyday chat is paused|Model quota evidence|No paid route|Paid or fallback routes/);
         assert.match(reply.text, /61\u00b0F/);
       } else {
+        const exhausted = fixture.quota === 'exhausted';
         assert.match(reply.text, /Everyday chat is paused/);
+        assert.match(reply.text, exhausted ? /allowance is used up/ : /reading is current/);
+        assert.doesNotMatch(reply.text, exhausted ? /reading is current/ : /allowance is used up/);
         assert.doesNotMatch(reply.text, /Model quota evidence|No paid route|Paid or fallback routes/);
       }
     }

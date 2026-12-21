@@ -8,7 +8,7 @@ does not send messages because a draft or a summary looked right.
 ## Prompts that are covered
 
 - `Hi`
-- `What time is it?` — Central time, one reply
+- `What time is it?` — in Andrea Sync direct intents, use the task owner's saved time zone
 - `What’s the weather in Dallas tomorrow?`
 - `My open PRs and CI`
 - `What changed in this repo?` — needs fresh authorized check evidence for job-level status; otherwise she says the evidence is unavailable
@@ -92,3 +92,48 @@ For what the synthetic suite proves, see the
 [standby capability matrix](ANDREA_STANDBY_CAPABILITY_MATRIX.md).
 The longer path to Grok Bot parity, using bundled OpenClaw plugins before
 new code, is the [parity roadmap](ANDREA_PARITY_ROADMAP.md).
+
+## Missed reply checkpoints
+
+With a persistent ledger, First Officer checks pending rows at registration
+and every 30 seconds while the monitor runs. A row older than three minutes
+can produce a local warning. This is a local processing signal. A returned
+answer does not establish Telegram delivery, and a missing warning does not
+guarantee a reply.
+
+- **Missed reply** means the monitor saved the diagnostic marker. Inspect
+  the existing delivery receipt before deciding what happened. Never replay
+  the request based on this warning.
+- **Continuity missed-reply check failed** means the monitor could not save
+  its result. It can retry the diagnostic on another tick. It sends nothing.
+- **Request held without retry** means tracking could not safely begin.
+  The dispatch handler did not run. Check the existing job before taking
+  action. There is no automatic queue for this request.
+
+Check private file ownership, free space, directory mode 0700, file mode
+0600 and whether an older registration remains. Preserve the ledger.
+A stale registration must reopen the current file under the approved
+service recovery procedure. Never replace newer state with an old copy.
+The snapshot comparison assumes a single writer. It does not coordinate
+concurrent processes. A crash between saving the marker and writing the
+log can lose a warning. Memory-only operation has no restart guarantee.
+
+For rollback, restore the previous application revision under the normal
+release procedure while retaining the current version 1 ledger. Confirm
+one writer and verify a synthetic pending and accepted row before resuming.
+The previous version lacks the stale registration protection.
+
+## Checking the clock
+
+In the Andrea Sync direct-intent path, ask “What time is it?” for the
+task owner's saved local date, time and offset. Ask “What time is it in
+UTC?” to bypass the preference. A missing or invalid zone needs clarification.
+A cleared timezone takes precedence over any older time_zone entry.
+Named places require clarification. This change does not alter the separate
+First Officer clock or calendar provider.
+
+For rollback, revert the clock code and its matching server test pin together.
+Leave stored preferences intact. Older versions can display host-local time.
+
+Ask for the time first when combining it with a weather question. A location
+before the clock can refer to either request, so Andrea asks for clarification.

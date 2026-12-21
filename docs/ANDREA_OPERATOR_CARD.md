@@ -8,7 +8,7 @@ does not send messages because a draft or a summary looked right.
 ## Prompts that are covered
 
 - `Hi`
-- `What time is it?` — Central time, one reply
+- `What time is it?` — in Andrea Sync direct intents, use the task owner's saved time zone
 - `What’s the weather in Dallas tomorrow?`
 - `My open PRs and CI`
 - `What changed in this repo?` — needs fresh authorized check evidence for job-level status; otherwise she says the evidence is unavailable
@@ -122,3 +122,18 @@ For rollback, restore the previous application revision under the normal
 release procedure while retaining the current version 1 ledger. Confirm
 one writer and verify a synthetic pending and accepted row before resuming.
 The previous version lacks the stale registration protection.
+
+## Checking the clock
+
+In the Andrea Sync direct-intent path, ask “What time is it?” for the
+task owner's saved local date, time and offset. Ask “What time is it in
+UTC?” to bypass the preference. A missing or invalid zone needs clarification.
+A cleared timezone takes precedence over any older time_zone entry.
+Named places require clarification. This change does not alter the separate
+First Officer clock or calendar provider.
+
+For rollback, revert the clock code and its matching server test pin together.
+Leave stored preferences intact. Older versions can display host-local time.
+
+Ask for the time first when combining it with a weather question. A location
+before the clock can refer to either request, so Andrea asks for clarification.

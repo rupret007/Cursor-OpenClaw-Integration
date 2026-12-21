@@ -434,7 +434,10 @@ def _clock_reply(text: str, preferences: Callable[[], Dict[str, Any]]) -> str:
     if (match[1] or "").upper() == "UTC":
         name = "UTC"
     else:
-        prefs = preferences()
+        try:
+            prefs = preferences()
+        except (sqlite3.Error, OSError):
+            return "I couldn't read your saved time zone. I can still check UTC."
         if not isinstance(prefs, dict):
             return clarify
         name = prefs.get("timezone", prefs.get("time_zone"))

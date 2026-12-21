@@ -207,3 +207,14 @@ def test_ambiguous_clock_qualifier_stays_out_of_weather_context():
     assert "time zone" in reply
     assert "Forecast fixture" in reply
     prefs.assert_not_called()
+
+
+def test_preference_store_outage_preserves_other_answers():
+    prefs = Mock(side_effect=server.sqlite3.OperationalError("synthetic private detail"))
+    with patch.object(server, "dallas_forecast_reply", return_value="Forecast fixture"):
+        reply = answer(prefs, "What time is it and what's the weather in Dallas?")
+    assert "saved time zone" in reply
+    assert "Forecast fixture" in reply
+    assert "synthetic" not in reply
+    assert "UTC" in answer(prefs, "What time is it in UTC?")
+    prefs.assert_called_once_with("first")

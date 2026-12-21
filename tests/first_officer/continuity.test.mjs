@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { spawnSync } from 'node:child_process';
 import { chmod, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -391,4 +393,158 @@ test('standby draft identifies Andrea while normal owner replies only clean punc
   assert.equal(draftReply('Draft a reply: Doors open - come in.'), card);
   assert.equal(draftReply('Draft a reply: ' + intro + 'Doors open—come in.'), card);
   assert.match(draftReply('Draft a reply: hello, send as me'), /private text approval chat/);
+});
+
+async function monitorFixture(t) {
+  const dir = await mkdtemp(join(tmpdir(), 'fo-monitor-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await chmod(dir, 0o700);
+  const file = join(dir, 'continuity-ledger.json');
+  const start = Date.now();
+  let now = start;
+  t.mock.method(Date, 'now', () => now);
+  const timers = new Set();
+  t.mock.method(globalThis, 'setInterval', (fn, ms) => {
+    assert.equal(ms, 30_000);
+    timers.add(fn);
+    return fn;
+  });
+  t.mock.method(globalThis, 'clearInterval', fn => timers.delete(fn));
+  const warnings = [];
+  function register() {
+    let monitor;
+    registerSegmentOne({
+      config: { channels: { telegram: {} } },
+      on() {},
+      logger: { warn: line => warnings.push(line) },
+      runtime: {},
+      registerService(service) {
+        if (service.id === 'fo-continuity-monitor') monitor = service;
+      },
+    }, new Map(), {
+      statusTopic: hooks.legacyStatus, parseRequest: hooks.legacyRequest, controlIntent: hooks.isControl,
+      routeFor: () => ({ reason: 'short-chat' }), redacted: text => text,
+      incomingOwner: () => false, telegramOwner: () => '7',
+      continuityFile: file, andreaSshDirectory: join(dir, 'missing-ssh'),
+      quotaEvidenceFile: join(dir, 'missing-quota.json'),
+    });
+    return monitor;
+  }
+  openContinuityLedger(file).ledger.begin('93');
+  return { file, warnings, register, timers, tick(elapsed) {
+    now = start + elapsed;
+    for (const fn of timers) fn();
+  } };
+}
+
+test('registered monitor retries only a failed diagnostic checkpoint and survives restart', async t => {
+  const { file, warnings, register, timers, tick } = await monitorFixture(t);
+  const monitor = register();
+  monitor.start();
+  monitor.start();
+  assert.equal(timers.size, 1);
+  tick(180_000);
+  assert.deepEqual(warnings, []);
+  const before = await readFile(file, 'utf8');
+  await chmod(file, 0o644);
+  tick(210_000);
+  tick(240_000);
+  assert.equal(await readFile(file, 'utf8'), before);
+  assert.deepEqual(warnings, Array(2).fill('Continuity missed-reply check failed. Pending replies were not resent.'));
+  await chmod(file, 0o600);
+  tick(270_000);
+  tick(300_000);
+  monitor.stop();
+  assert.equal(timers.size, 0);
+  const next = register();
+  next.start();
+  tick(330_000);
+  next.stop();
+  assert.deepEqual(warnings.slice(2), ['Missed reply 93 during dispatch. Not resent.']);
+  assert.equal(openContinuityLedger(file).ledger.begin('93').fresh, false);
+});
+
+test('a stale monitor cannot overwrite a newer registration or report an accepted reply', async t => {
+  const { file, warnings, register, tick } = await monitorFixture(t);
+  const old = register();
+  old.start();
+  const newer = openContinuityLedger(file).ledger;
+  newer.accept('93');
+  newer.begin('94');
+  const before = await readFile(file, 'utf8');
+  tick(210_000);
+  old.stop();
+  assert.equal(await readFile(file, 'utf8'), before);
+  register();
+  assert.deepEqual(warnings.filter(line => line.startsWith('Missed reply')), ['Missed reply 94 during dispatch. Not resent.']);
+  assert.equal(openContinuityLedger(file).ledger.begin('94').fresh, false);
+});
+
+test('missed diagnostics survive a failed checkpoint without duplicating after reopen', () => {
+  let now = 1000, offline = false, saved;
+  const ledger = createContinuityLedger([], {
+    now: () => now,
+    onChange(state) {
+      if (offline) throw new Error('private synthetic detail');
+      saved = state;
+    },
+  });
+  ledger.begin('92');
+  now += 180001;
+  assert.deepEqual(ledger.correlate(now).map(r => r.messageId), ['92']);
+  ledger.begin('93');
+  ledger.begin('94');
+  now += 180001;
+  offline = true;
+  assert.throws(() => ledger.correlate(now), {message: 'Missed reply checkpoint failed'});
+  assert.deepEqual(saved.alerts, ['92:missed']);
+  offline = false;
+  ledger.accept('94');
+  assert.equal(saved.rows.find(row => row.updateId === '94').phase, 'accepted');
+  assert.deepEqual(ledger.correlate(now).map(r => [r.messageId, r.resend]), [['93', false]]);
+  const reopened = createContinuityLedger(saved.rows, {now: () => now, alerts: saved.alerts});
+  assert.deepEqual(reopened.correlate(now), []);
+  assert.equal(reopened.begin('93').fresh, false);
+});
+
+test('stale dispatch holds duplicate work before acknowledgment or handler execution', async t => {
+  const { file, warnings } = await monitorFixture(t);
+  const stale = openContinuityLedger(file).ledger;
+  openContinuityLedger(file).ledger.begin('96');
+  const before = await readFile(file, 'utf8');
+  const effects = [];
+  const dispatch = createDispatch({
+    authorize: () => '7',
+    classify: () => ({ kind: 'local' }),
+    acknowledge: async () => effects.push('ack'),
+    registry: { local: { run() { effects.push('run'); } } },
+    warn: line => warnings.push(line),
+    continuity: stale,
+  });
+  assert.deepEqual(await dispatch({ content: 'Hi' }, { messageId: '96' }), { handled: true });
+  assert.deepEqual(effects, []);
+  assert.deepEqual(warnings, ['Continuity checkpoint unavailable. Request held without retry.']);
+  assert.equal(await readFile(file, 'utf8'), before);
+});
+
+test('a permission failure leaves the original checkpoint intact and the same ledger usable', async t => {
+  const { file } = await monitorFixture(t);
+  const ledger = openContinuityLedger(file).ledger;
+  const before = await readFile(file, 'utf8');
+  const chmod = fs.chmodSync;
+  const fail = () => { throw new Error('synthetic permission failure'); };
+  const pathMode = t.mock.method(fs, 'chmodSync', (path, mode) =>
+    mode === 0o600 ? fail() : chmod(path, mode));
+  const fdMode = t.mock.method(fs, 'fchmodSync', fail);
+  try {
+    syncBuiltinESMExports();
+    assert.throws(() => ledger.begin('97'), /synthetic permission failure/);
+  } finally {
+    pathMode.mock.restore();
+    fdMode.mock.restore();
+    syncBuiltinESMExports();
+  }
+  assert.equal(await readFile(file, 'utf8'), before);
+  assert.equal(ledger.begin('97').fresh, true);
+  assert.equal(openContinuityLedger(file).ledger.begin('97').fresh, false);
 });

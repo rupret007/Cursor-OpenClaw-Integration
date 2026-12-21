@@ -209,7 +209,13 @@ export function createDispatch({ authorize, classify, acknowledge, registry, war
     if (continuity && request) {
       const key = continuityKey(ctx);
       if (key) {
-        const prior = continuity.begin(key.id, { source: key.source });
+        let prior;
+        try {
+          prior = continuity.begin(key.id, { source: key.source });
+        } catch {
+          warn('Continuity checkpoint unavailable. Request held without retry.');
+          return { handled: true };
+        }
         if (!prior.fresh) return { handled: true };
         if (prior.tracked) trackedId = key.id;
       }

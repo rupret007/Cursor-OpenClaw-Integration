@@ -134,3 +134,6 @@ First Officer clock or calendar provider.
 
 For rollback, revert the clock code and its matching server test pin together.
 Leave stored preferences intact. Older versions can display host-local time.
+
+Ask for the time first when combining it with a weather question. A location
+before the clock can refer to either request, so Andrea asks for clarification.

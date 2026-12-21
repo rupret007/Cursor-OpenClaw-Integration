@@ -177,3 +177,33 @@ def test_clock_keeps_location_before_weather_question():
     assert "time zone" in reply
     assert "Forecast fixture" in reply
     prefs.assert_not_called()
+
+
+def test_task_lookup_isolation_on_temporary_store(tmp_path):
+    from services.andrea_sync import store
+
+    conn = store.connect(tmp_path / "tasks.sqlite")
+    try:
+        store.migrate(conn)
+        sync = object.__new__(server.SyncServer)
+        sync.with_lock = lambda read: read(conn)
+        sync._task_snapshot = lambda _: None
+        for task, zone in [("first", "America/Chicago"), ("second", "Asia/Tokyo")]:
+            store.create_task(conn, task, "telegram")
+            owner = store.resolve_principal_id(conn, channel="telegram", payload={})
+            store.link_task_principal(conn, task, owner, channel="telegram")
+            store.set_principal_preference(conn, owner, "timezone", zone)
+        assert "CST" in answer(sync._principal_preferences)
+        assert "JST" in answer(sync._principal_preferences, task="second")
+        assert "time zone" in answer(sync._principal_preferences, task="unknown")
+    finally:
+        conn.close()
+
+
+def test_ambiguous_clock_qualifier_stays_out_of_weather_context():
+    prefs = Mock()
+    with patch.object(server, "dallas_forecast_reply", return_value="Forecast fixture"):
+        reply = answer(prefs, "What's the weather in Dallas and what time is it?")
+    assert "time zone" in reply
+    assert "Forecast fixture" in reply
+    prefs.assert_not_called()

@@ -76,6 +76,7 @@ const quotaReadingFor = (shape, now) => {
     exhausted: false, paidFallback: false, source: 'subscription', fallbacks: [],
   };
   if (shape === 'fresh') return base;
+  if (shape === 'expired') return { ...base, observed: now - 11 * 60_000 };
   if (shape === 'exhausted') return { ...base, remaining: 0, exhausted: true };
   if (shape === 'paid') return { ...base, paidFallback: true, fallbacks: ['openai/paid'] };
   throw new Error('Unknown replay quota shape: ' + shape);
@@ -115,11 +116,14 @@ async function replayRegisterFixture(t, fixture) {
   await chmod(dir, 0o700);
   t.after(() => rm(dir, { recursive: true, force: true }));
   const calls = { model: 0, quota: 0 };
+  const pauses = [];
   let dispatch;
   const api = {
     config: { channels: { telegram: {} } },
     on(hook, fn) { if (hook === 'before_dispatch') dispatch = fn; },
-    logger: { warn() {} },
+    logger: { warn(message) {
+      if (message.startsWith('Quota gate closed:')) pauses.push(message);
+    } },
     runtime: {
       llm: { complete() { calls.model += 1; throw new Error('Replay fixtures never reach a real model'); } },
       channel: {
@@ -134,7 +138,10 @@ async function replayRegisterFixture(t, fixture) {
     if (priorNode === undefined) delete process.env.FO_LOCAL_NODE;
     else process.env.FO_LOCAL_NODE = priorNode;
   });
-  const now = Date.now();
+  // Keep the injected reading and the local forecast on one side of Central midnight.
+  // At Central noon, UTC today differs from Central tomorrow, guarding against a UTC-today fallback.
+  const now = Date.parse(fixture.quota === 'paid' ? '2026-12-20T18:00:00Z' : '2026-12-21T05:59:59.999Z');
+  t.mock.method(Date, 'now', () => now);
   const forecastUrl = 'https://api.weather.gov/gridpoints/FWD/89,104/forecast';
   const requests = [];
   t.mock.method(globalThis, 'fetch', async (url) => {
@@ -158,6 +165,7 @@ async function replayRegisterFixture(t, fixture) {
       },
     } : {}),
   };
+  const expectedRequests = [];
   registerSegmentOne(api, new Map(), services);
   let nextId = 1;
   for (const turn of fixture.turns) {
@@ -166,17 +174,39 @@ async function replayRegisterFixture(t, fixture) {
     if (turn.expectKind !== undefined) assert.equal(classified?.kind, turn.expectKind, label);
     const reply = await dispatch({ content: turn.text, isGroup: false }, { senderId: owner, messageId: String(nextId++) });
     assertReply(reply, turn, label);
-    if (turn.expectModelCalls !== undefined) assert.equal(calls.model, turn.expectModelCalls, label + ': model calls');
+    if (recoveryQuotas.has(fixture.name)) {
+      const reason = { paid: /Paid or fallback routes/, expired: /evidence is expired/, exhausted: /quota is exhausted/ };
+      assert.equal(pauses.length, 1, label + ': expected one quota hold');
+      assert.match(pauses[0], reason[fixture.quota], label);
+      if (turn.expectKind === 'weather') {
+        assert.match(reply.text, /National Weather Service/);
+        assert.match(reply.text, /Dallas, Monday, Dec 21/);
+        assert.match(reply.text, /Partly Sunny/);
+        assert.doesNotMatch(reply.text, /Everyday chat is paused|Model quota evidence|No paid route|Paid or fallback routes/);
+        assert.match(reply.text, /61\u00b0F/);
+      } else {
+        const exhausted = fixture.quota === 'exhausted';
+        assert.match(reply.text, /Everyday chat is paused/);
+        assert.match(reply.text, exhausted ? /allowance is used up/ : /reading is current/);
+        assert.doesNotMatch(reply.text, exhausted ? /reading is current/ : /allowance is used up/);
+        assert.doesNotMatch(reply.text, /Model quota evidence|No paid route|Paid or fallback routes/);
+      }
+    }
+    if (turn.expectKind === 'weather') expectedRequests.push(forecastUrl);
+    assert.deepEqual(requests, expectedRequests, label + ': forecast requests');
+    assert.equal(calls.model, turn.expectModelCalls, label + ': model calls');
     if (turn.expectQuotaReads !== undefined) assert.equal(calls.quota, turn.expectQuotaReads, label + ': quota reads');
   }
-  assert.deepEqual(requests, fixture.turns.filter(turn => turn.expectKind === 'weather').map(() => forecastUrl),
-    fixture.name + ' must use only the recorded forecast requests');
 }
 
 const fixtures = loadFixtures();
+const recoveryQuotas = new Map([
+  ['exhausted-quota-recovery', 'exhausted'],
+  ['paid-fallback-quota-recovery', 'paid'],
+  ['expired-quota-recovery', 'expired'],
+]);
 
 test('every replay fixture file is well-formed', () => {
-  assert.ok(fixtures.length >= 6, 'expected at least the six Round 14 replay fixtures');
   const names = new Set();
   for (const { file, fixture } of fixtures) {
     assert.equal(fixture.name, file.replace(/\.json$/, ''), file + ': name must match its filename');
@@ -184,6 +214,21 @@ test('every replay fixture file is well-formed', () => {
     names.add(fixture.name);
     assert.ok(['dispatch', 'register'].includes(fixture.mode), file + ': unknown mode');
     assert.ok(Array.isArray(fixture.turns) && fixture.turns.length > 0, file + ': needs at least one turn');
+    if (recoveryQuotas.has(fixture.name)) {
+      assert.equal(fixture.mode, 'register', file);
+      assert.equal(fixture.quota, recoveryQuotas.get(fixture.name), file);
+      assert.deepEqual(fixture.turns.map(turn => turn.expectKind), ['simple', 'weather'], file);
+      for (const turn of fixture.turns) {
+        assert.equal(turn.expectModelCalls, 0, file);
+        assert.equal(turn.expectQuotaReads, 1, file);
+      }
+    }
+  }
+  for (const name of [
+    'dallas-weather-incident', 'missing-quota-model-turn', 'greeting',
+    'github-open-prs', 'texts-summary', 'send-approval-deny', ...recoveryQuotas.keys(),
+  ]) {
+    assert.ok(names.has(name), 'missing required replay fixture: ' + name);
   }
 });
 

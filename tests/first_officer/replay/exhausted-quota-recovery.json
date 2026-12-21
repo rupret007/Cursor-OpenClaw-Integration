@@ -1,0 +1,25 @@
+{
+  "name": "exhausted-quota-recovery",
+  "description": "GR-017: Pause chat on exhausted evidence, then answer Dallas weather locally.",
+  "channel": "telegram",
+  "mode": "register",
+  "quota": "exhausted",
+  "turns": [
+    {
+      "text": "define an algorithm",
+      "expectKind": "simple",
+      "replyMatches": ["Everyday chat is paused because the included OpenAI Pro allowance is used up"],
+      "replyNotMatches": ["Model quota evidence", "No paid route was contacted", "Paid or fallback routes"],
+      "expectModelCalls": 0,
+      "expectQuotaReads": 1
+    },
+    {
+      "text": "What is the weather going to be like tomorrow in Dallas?",
+      "expectKind": "weather",
+      "replyMatches": ["National Weather Service", "Dallas", "61°F", "Partly Sunny"],
+      "replyNotMatches": ["Everyday chat is paused", "Model quota evidence", "No paid route was contacted", "Paid or fallback routes"],
+      "expectModelCalls": 0,
+      "expectQuotaReads": 1
+    }
+  ]
+}

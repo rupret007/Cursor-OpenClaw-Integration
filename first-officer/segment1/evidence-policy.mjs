@@ -137,3 +137,105 @@ export function takeDeferred(api, ctx) {
   entries?.delete(id);
   return confirm;
 }
+
+// One instance per private conductor registration. The existing queue
+// already groups equal text. A text match alone must never choose between
+// runs or override contradictory Telegram evidence.
+export function createFinalReceipts(owner, { now = () => performance.now(), capacity = 1024 } = {}) {
+  const bound = new WeakMap();
+  const seen = new Map();
+  const lifetime = 300_000;
+  // Keep exact recent IDs so receipts may arrive out of order. After
+  // retirement, hold older IDs even if legitimate. Forgetting them outright
+  // could let a delayed repeat acknowledge a different question.
+  let retiredThrough = 0;
+
+  function fresh(id) {
+    const at = now();
+    if (seen.has(id) || Number(id) <= retiredThrough) return false;
+    for (const [key, until] of seen) {
+      if (at < until && seen.size < capacity) break;
+      retiredThrough = Math.max(retiredThrough, Number(key));
+      seen.delete(key);
+    }
+    if (Number(id) <= retiredThrough) return false;
+    seen.set(id, at + lifetime);
+    return true;
+  }
+
+  return {
+    bind(record, remaining, prompt, ctx) {
+      const duplicates = remaining.filter(other => other.text === record.text);
+      if (duplicates.length) {
+        // Removing the first identical request cannot make the next one unique.
+        for (const other of duplicates) other.confirm = undefined;
+        return;
+      }
+      if (!record.confirm || prompt.trim() !== record.text || !present(ctx.runId)) return;
+      bound.set(record.turn, { runId: ctx.runId, session: ctx.sessionKey, sessionId: ctx.sessionId,
+        confirm: record.confirm, ambiguous: false, failureTraced: false });
+    },
+    queued(rows) {
+      if (rows.length < 2) return;
+      for (const turn of rows) {
+        const item = bound.get(turn);
+        if (item) item.ambiguous = true;
+      }
+    },
+    take(rows, event, ctx) {
+      if (!rows?.length) return;
+      const id = event.messageId;
+      const key = typeof id === 'number' ? String(id) : id;
+      const validId = typeof key === 'string' && /^[1-9][0-9]{0,15}$/.test(key) && Number.isSafeInteger(Number(key));
+      if (!rows.some(turn => bound.has(turn))) {
+        // The conductor already gated outbound(). Direct-only queues are
+        // trace-only and historically accept even ID-less callbacks. Only
+        // cache IDs in the same private chat as the deferred questions.
+        if (event.success === true && validId && matches(String(event.to), owner) && !fresh(key)) return;
+        return rows.shift();
+      }
+      if (ctx.channelId !== 'telegram' || ctx.accountId !== 'default' || ctx.threadId != null ||
+          !matches(String(event.to), owner) ||
+          (ctx.conversationId != null && !matches(String(ctx.conversationId), owner))) return;
+      const failed = event.success === false;
+      if (!failed && (event.success !== true || typeof id !== 'string' || !validId ||
+          (ctx.messageId != null && String(ctx.messageId) !== id))) return;
+      if (!present(event.sessionKey) ||
+          (ctx.sessionKey != null && ctx.sessionKey !== event.sessionKey) ||
+          (ctx.runId != null && event.runId != null && ctx.runId !== event.runId)) return;
+      const run = event.runId ?? ctx.runId;
+      const inSession = rows.filter(turn => {
+        const item = bound.get(turn);
+        return item && item.session === event.sessionKey &&
+          (ctx.sessionId == null || ctx.sessionId === item.sessionId);
+      });
+      if (!inSession.length) return;
+      const candidates = inSession.filter(turn => {
+        const item = bound.get(turn);
+        return run == null ? !item.ambiguous && rows.length === 1 : item.runId === run;
+      });
+      // Without run evidence a delayed failure could blame the next
+      // identical answer. Trace once per run and keep waiting for success.
+      if (failed) {
+        if (run == null || candidates.length !== 1) return;
+        const item = bound.get(candidates[0]);
+        if (item.failureTraced) return;
+        item.failureTraced = true;
+        return candidates[0];
+      }
+      // Don't attribute a mixed queue by arrival order. Remember the
+      // ambiguous observation so it cannot later consume a direct reply.
+      if (!candidates.length && run == null && rows.length > 1) {
+        fresh(id);
+        return;
+      }
+      if (candidates.length !== 1 || !fresh(id)) return;
+      const [turn] = candidates;
+      const item = bound.get(turn);
+      bound.delete(turn);
+      rows.splice(rows.indexOf(turn), 1);
+      item.confirm(event, ctx);
+      return turn;
+    },
+  };
+}

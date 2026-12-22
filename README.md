@@ -16,6 +16,7 @@ For owner-local time and explicit UTC, see [Checking the clock](docs/ANDREA_OPER
 For private project questions and evidence limits, see [Overnight progress](docs/ANDREA_OPERATOR_CARD.md#overnight-progress).
 For “What’s on my calendar tomorrow afternoon?” see [Schedule windows](docs/ANDREA_OPERATOR_CARD.md#schedule-windows).
 For the optional [native OpenClaw evidence tool](docs/ANDREA_OPENCLAW_EVIDENCE.md), run the isolated discovery check and [staged Telegram replay](docs/ANDREA_OPENCLAW_EVIDENCE.md#rehearse-a-telegram-turn). The pilot stays off by default.
+See [deferred reply verification](docs/ANDREA_OPENCLAW_EVIDENCE.md#verify-a-deferred-reply) when two answers look identical.
 The [standby capability matrix](docs/ANDREA_STANDBY_CAPABILITY_MATRIX.md)
 records what the synthetic continuity suite currently proves. Run it with:
 

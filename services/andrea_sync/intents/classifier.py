@@ -10,13 +10,18 @@ from .model import ClassifiedIntent, IntentEnvelope
 
 _WEEKDAY = r"(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)"
 _SCHEDULE_WINDOW = (
-    rf"(?:today|tomorrow|tonight|this\s+(?:morning|afternoon|evening)|on\s+{_WEEKDAY})"
+    r"(?:(?:today|tomorrow)(?:\s+(?:morning|afternoon|evening|night))?|"
+    r"tonight|this\s+(?:morning|afternoon|evening|night)|"
+    rf"(?:on\s+)?(?:(?:this|next)\s+)?{_WEEKDAY}(?:\s+(?:morning|afternoon|evening|night))?|"
+    r"at\s+(?:noon|midnight|\d{1,2}(?::\d{2})?(?:\s*[ap]m)?))"
 )
 _SCHEDULE_WINDOW_RE = re.compile(rf"\b{_SCHEDULE_WINDOW}\b", re.I)
+# Only known non-temporal suffixes may follow a complete window.
+_SCHEDULE_SUFFIXES = {"at home", "at the office", "this is urgent", "for me"}
 _SCHEDULE_RE = re.compile(
     r"\b("
-    rf"what(?:'s|s|\s+is)\s+on\s+my\s+schedule\s+(?:for\s+)?{_SCHEDULE_WINDOW}|"
-    rf"what\s+do\s+i\s+have\s+on\s+my\s+schedule\s+(?:for\s+)?{_SCHEDULE_WINDOW}|"
+    rf"what(?:['’]s|s|\s+is)\s+on\s+my\s+(?:schedule|calendar)\s+(?:for\s+)?{_SCHEDULE_WINDOW}|"
+    rf"what\s+do\s+i\s+have\s+on\s+my\s+(?:schedule|calendar)\s+(?:for\s+)?{_SCHEDULE_WINDOW}|"
     rf"what\s+do\s+i\s+have\s+{_SCHEDULE_WINDOW}|"
     rf"what\s+are\s+my\s+plans\s+(?:for\s+)?{_SCHEDULE_WINDOW}|"
     rf"what(?:'s|s|\s+is)\s+planned\s+(?:for\s+)?{_SCHEDULE_WINDOW}|"
@@ -207,6 +212,10 @@ def classify_intent_envelope(text: str) -> IntentEnvelope:
         schedule_target = (
             re.sub(r"\s+", " ", window.group(0).lower()) if window else "today"
         )
+        # A prefix match must not silently widen a time or discard a second date.
+        tail = raw[schedule.end():].strip(" ,?!;.").lower()
+        if tail and tail != "please" and not (window and tail in _SCHEDULE_SUFFIXES):
+            schedule_target = "clarify"
         matches.append(
             (
                 schedule.start(),
@@ -217,7 +226,7 @@ def classify_intent_envelope(text: str) -> IntentEnvelope:
                     object_="schedule",
                     protected_category="calendar",
                     source_text=schedule.group(0),
-                    required_user_visible_outcome="today schedule answer",
+                    required_user_visible_outcome="requested schedule window or clarification",
                     time_sensitivity="high",
                     coalescing_eligible=False,
                 ),

@@ -4,14 +4,14 @@ import json
 import os
 import tempfile
 import unittest
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
 
 def _calendar_events_json_for_today(*, title: str, hour_local: int = 15) -> str:
-    """Single event on the host's local day, matching schedule lookup bounds."""
-    start = datetime.now().astimezone().replace(
+    """Single event on the synthetic owner's UTC day, matching schedule lookup bounds."""
+    start = datetime.now(timezone.utc).replace(
         hour=hour_local,
         minute=0,
         second=0,
@@ -23,7 +23,7 @@ from services.andrea_sync.adapters import telegram as tg_adapt
 from services.andrea_sync.backends.cursor_control import CursorControlItemResult, CursorControlResult
 from services.andrea_sync.bus import handle_command
 from services.andrea_sync.server import SyncServer
-from services.andrea_sync.store import connect, migrate
+from services.andrea_sync.store import connect, migrate, set_principal_preference
 from services.andrea_sync.telegram_continuation import attach_continuation_if_applicable
 
 
@@ -101,6 +101,9 @@ class TestScheduleAndControlRouting(unittest.TestCase):
             title="Design review", hour_local=15
         )
         task_id = self._telegram_submit(2001, "Ask @openclaw what's on my schedule today")
+        owner = self.server._task_principal_id(task_id)
+        set_principal_preference(self.server.conn, owner, "timezone", "UTC")
+        self.enterContext(mock.patch.dict(os.environ, ANDREA_CALENDAR_OWNER_PRINCIPAL_ID=owner))
         decision, applied = self.server._route_task_with_decision(
             task_id,
             history=[],
@@ -156,6 +159,9 @@ class TestScheduleAndControlRouting(unittest.TestCase):
             2003,
             "Cancel all jobs and tell me what's on my schedule today",
         )
+        owner = self.server._task_principal_id(task_id)
+        set_principal_preference(self.server.conn, owner, "timezone", "UTC")
+        self.enterContext(mock.patch.dict(os.environ, ANDREA_CALENDAR_OWNER_PRINCIPAL_ID=owner))
         decision, applied = self.server._route_task_with_decision(
             task_id,
             history=[],

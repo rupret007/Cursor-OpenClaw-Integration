@@ -1,0 +1,29 @@
+{
+  "id": "andrea-evidence",
+  "name": "Andrea evidence",
+  "description": "Read-only Integration project evidence for the private Telegram owner.",
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "enabled": {
+        "type": "boolean",
+        "default": false
+      }
+    }
+  },
+  "version": "0.1.0",
+  "activation": {
+    "onStartup": true
+  },
+  "contracts": {
+    "tools": [
+      "andrea_project_progress"
+    ]
+  },
+  "toolMetadata": {
+    "andrea_project_progress": {
+      "optional": true
+    }
+  }
+}

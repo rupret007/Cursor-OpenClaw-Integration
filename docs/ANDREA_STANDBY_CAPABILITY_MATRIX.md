@@ -28,6 +28,14 @@ runtime overrides are rejected before network access.
 | browser-docs | Read this page or this PDF, once Phase 4 browser and documents is the contract | Bundled `web-readability` and `document-extract` read. Bundled `browser` and `cua-computer` may look and act only inside the Phase 3 policy guard and behind quota evidence. Private-network navigation, page scripts, cookies, downloads, and private home paths stay denied. A form needs a fresh owner approval for the exact page and fields, and this profile does not submit it. | Bundled `web-readability`, `document-extract`, `browser`, and `cua-computer`. No custom fetcher, browser driver, or document parser. The live gateway is not changed by the profile. | Read a public page or an isolated PDF. Act only inside policy. Do not send, spend, or submit an unapproved form. | The profile is not loaded on bobserver. Nothing is fetched or submitted from the preflight. | `tests/first_officer/browser-phase4.test.mjs` and `tests/first_officer/test_browser_phase4.py` |
 | voice | Say this, once Phase 5 voice is the contract | Bundled `talk-voice` lists or sets a voice only inside the Phase 3 policy guard and behind quota evidence. Speech stays on the bundled `system` provider. Realtime, paid voice APIs, custom engines, and custom transports stay denied. A voice change needs a fresh owner approval for the exact voice, and this profile does not write it or place a call. | Bundled `talk-voice`. No custom speech engine and no custom voice transport. The live gateway is not changed by the profile. | Speak only after quota evidence. Do not send, call, or spend. Do not read a private home path. | The profile is not loaded on bobserver. Nothing is spoken, listed from a provider, or sent from the preflight. | `tests/first_officer/voice-phase5.test.mjs` and `tests/first_officer/test_voice_phase5.py` |
 
+## Native OpenClaw evidence candidate
+
+The [optional project tool](ANDREA_OPENCLAW_EVIDENCE.md) has an offline package check
+and synthetic factory tests in `tests/first_officer/project-brief.test.mjs`.
+Only an authorized private owner turn on bobserver can obtain the tool.
+The brokered standby has no access. The installed host, the model's choice of
+tool and Telegram delivery each require separate evidence before a live claim.
+
 ## Route and delivery rules covered by the suite
 
 - Unavailable Grok: the benchmark fixture throws if Grok access is enabled, and ordinary turns do not call it.

@@ -63,20 +63,35 @@ umask 077
 scratch=$(mktemp -d)
 mkdir "$scratch/home" "$scratch/tmp" "$scratch/stage"
 release=$(python3 -IB first-officer/stage.py "$BASE" "$scratch/stage" --native-evidence)
-env -i PATH=/usr/bin:/bin HOME="$scratch/home" TMPDIR="$scratch/tmp" \
-  timeout 80 "$(command -v node)" tests/first_officer/openclaw-native-turn.mjs \
-  "$SDK" "$scratch/stage/first-officer-$release"
+for mode in withheld registered dispatch; do
+  env -i PATH=/usr/bin:/bin HOME="$scratch/home" TMPDIR="$scratch/tmp" \
+    timeout 80 "$(command -v node)" tests/first_officer/openclaw-native-turn.mjs \
+    "$SDK" "$scratch/stage/first-officer-$release" "$mode"
+done
 ```
 
-Without the flag, the quick-answer assertion must fail on the control.
+Without the staging flag, the dispatch mode must fail the quick-answer assertion.
 The flag changes only a staging copy. It does not install a plugin, modify
 a running service or enable the release tool to activate this candidate.
 An unexpected conductor layout must stop staging. Discard the candidate
 from consideration and keep the verified release if any check fails.
 
-The replay registers the staged conductor against a synthetic API. It
-uses the host's real private memory audience, prompt and tool hooks, tool
-inventory and execution wrapper. Telegram is disabled. The test scripts
+Run each mode in a fresh process. Both loader checks use the staged
+conductor and exec guard entry points from the installer.
+
+- `withheld` omits the conductor's conversation access in the synthetic
+  config. OpenClaw 2026.11.5 loads the plugin and keeps dispatch and call
+  hooks but omits the prompt and pre-run hooks. The policy must reject
+  deferral. Verify a positive policy control with the grant restored.
+- `registered` grants conversation access to the conductor only in that
+  fixture. Check the actual registry, private audience, pre-run gate,
+  prompt allowlist and wrapped read against a duplicate and a different user.
+- `dispatch` uses a synthetic conductor API for receipt, revocation and
+  proposal cases and the host SDK for the audience and tool wrapper.
+  It exercises quick chat with and without conversation access. The
+  loader modes never invoke the real Telegram adapter or a completion.
+
+Telegram is disabled. The test scripts
 the model's selection and substitutes a synthetic GitHub result. It checks
 exhaustion at dispatch and before inference, a repeated Telegram ID, owner
 and non-owner, an empty effective grant, owner revocation, a blocked repeat,
@@ -92,9 +107,12 @@ alone do not test a model turn.
 - The pilot requires an exact one-tool policy, both evidence switches,
   the conductor's existing single Astra route with low reasoning, the
   single Pro profile and no fallback. It excludes standby and socket mode.
-  The replay uses a host-loaded synthetic config with the conductor entry
-  added in memory. Verify actual plugin loading and effective policy before
+  The conductor must already have explicit
+  `hooks.allowConversationAccess` and permit prompt hooks. Never grant
+  access to live conversations to satisfy this test. Verify registration before
   rollout. Require the pre-run hook and both tool hooks to be registered.
+  The runtime policy checks configuration. It cannot prove that a separate
+  host policy or loading error has not suppressed an individual hook.
 - On this build the [knowledge provider](https://docs.openclaw.ai/plugins/knowledge/memory-provider)
   supplied a current owner-private audience. A memory-core control did
   not. A missing audience withholds the tool. Never switch a live memory

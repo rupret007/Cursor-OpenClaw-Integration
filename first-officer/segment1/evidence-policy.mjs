@@ -24,7 +24,9 @@ export function nativeEvidenceOwner(api, resolveOwner, host = hostname) {
   const main = config?.agents?.entries?.main;
   if (entry?.enabled !== true || entry.config?.enabled !== true ||
       config.plugins.slots?.memory !== 'knowledge' || !only(config.tools?.allow, tool) ||
-      conductor?.enabled !== true || conductor.llm?.allowModelOverride !== true ||
+      // A loaded external plugin can still lack the prompt and pre-run hooks.
+      conductor?.enabled !== true || conductor.hooks?.allowConversationAccess !== true ||
+      conductor.hooks.allowPromptInjection === false || conductor.llm?.allowModelOverride !== true ||
       !only(conductor.llm.allowedModels, model) || !only(conductor.llm.allowedCompletionModels, model) ||
       !pinned(defaults?.model) || !pinned(main?.model === undefined ? defaults.model : main.model) ||
       !only(defaults.modelPolicy?.allow, model) || main?.thinkingDefault !== 'low' ||

@@ -873,3 +873,38 @@ def test_summary_receipt_baseline_preserves_hooks_and_upgrades_router(tmp_path, 
     hooks.write_text("changed", encoding="utf-8")
     with pytest.raises(ValueError, match="inventory|checksum|match"):
         stage.stage_release(baseline, dest)
+
+
+def test_native_evidence_requires_reviewed_dispatch_and_receipt_anchors(tmp_path):
+    import stage
+
+    root = tmp_path / "first-officer-conductor.mjs"
+    runtime = tmp_path / stage.RUNTIME / root.name
+    runtime.parent.mkdir(parents=True)
+    original = """  register(api) {
+        toolsAllow: [],
+      const state = approvalPlans.get(event.runId ?? ctx.runId);
+      approvalPlans.delete(runId);
+"""
+    root.write_text(original)
+    replies = tmp_path / "telegram-replies.mjs"
+    replies.write_text("""  const finals = new Map();
+    records.push({ text, turn });
+    runs.set(ctx.runId, record.turn);
+    queue.push(turn);
+    const turn = rows?.shift();
+""")
+    runtime.write_text("unsupported")
+    with pytest.raises(ValueError, match="expected edit"):
+        stage.wire_native_evidence(tmp_path)
+    assert root.read_text() == original
+    runtime.write_text("    registerSegmentOne(api, memoryCommands, {")
+    stage.wire_native_evidence(tmp_path)
+    assert "nativeEvidence: true" in runtime.read_text()
+    assert "before_agent_run" in root.read_text()
+    assert "takeDeferred" in replies.read_text()
+    assert "evidence.offer" in root.read_text()
+    assert "evidence.check" in root.read_text()
+    assert "evidence.end" in root.read_text()
+    with pytest.raises(ValueError, match="expected edit"):
+        stage.wire_native_evidence(tmp_path)

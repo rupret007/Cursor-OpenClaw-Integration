@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { createEvidenceTool, definition } from '../../first-officer/andrea-evidence/evidence.mjs';
 import test from 'node:test';
 import { createProjectBrief } from '../../first-officer/segment1/project-brief.mjs';
-import { createDispatch } from '../../first-officer/segment1/dispatch.mjs';
+import { evidencePolicy, trackDeferred, takeDeferred } from '../../first-officer/segment1/evidence-policy.mjs';
+import { createDispatch, deferToAgent } from '../../first-officer/segment1/dispatch.mjs';
 import { createCaptain, projectCI } from '../../first-officer/segment1/captain.mjs';
 import { readProjectGithub } from '../../first-officer/segment1/tools.mjs';
 
@@ -508,4 +509,147 @@ test('OpenClaw offline artifact imports independently and declares exactly its r
   const plugin = await import(pathToFileURL(join(path, 'evidence.mjs')));
   assert.equal(manifest.configSchema.properties.enabled.default, false);
   assert.deepEqual([plugin.definition.name], manifest.contracts.tools);
+});
+
+function nativeTurn() {
+  const tool = 'andrea_project_progress', model = 'openai/gpt-6-astra';
+  const config = {
+    auth: { order: { openai: ['openai:jeff-pro'] } },
+    tools: { allow: [tool] },
+    agents: {
+      defaults: { model: { primary: model, fallbacks: [] }, modelPolicy: { allow: [model] } },
+      entries: { main: { thinkingDefault: 'low' } },
+    },
+    plugins: { slots: { memory: 'knowledge' }, entries: {
+      'andrea-evidence': { enabled: true, config: { enabled: true } },
+      'first-officer-conductor': { enabled: true, llm: {
+        allowModelOverride: true, allowedModels: [model], allowedCompletionModels: [model],
+      } },
+    } },
+  };
+  const run = {
+    agentId: 'main', runId: 'run', sessionKey: 'agent:main:telegram:direct:70007', sessionId: 'session',
+    chatId: '70007', senderId: '70007', accountId: 'default', trigger: 'user', channel: 'telegram',
+    modelId: 'gpt-6-astra', modelProviderId: 'openai', inputProvenance: { kind: 'external_user' },
+    memoryAudience: { kind: 'owner-private', agentId: 'main' },
+    assertMemoryAudienceCurrent() { if (!state.valid) throw Error('expired'); },
+  };
+  const event = { toolName: tool, params: { period: 'today' }, runId: 'run', toolCallId: 'id' };
+  const call = { ...run, toolName: tool, toolCallId: 'id',
+    requester: { channel: 'telegram', accountId: 'default', senderId: '70007', senderIsOwner: true } };
+  const state = { time: 0, host: 'bobserver', valid: true, owner: '70007' };
+  const policy = evidencePolicy({ runtime: { config: { current: () => config } } },
+    () => state.owner, { host: () => state.host, now: () => state.time, quota: () => !state.exhausted });
+  return { config, run, event, call, state, policy, tool };
+}
+
+test('native prompt admits only the current private owner on the pinned subscription route', () => {
+  const { policy, run } = nativeTurn();
+  for (const changes of [
+    { senderId: '70008' }, { chatId: '70008' }, { trigger: 'cron' }, { agentId: 'other' },
+    { inputProvenance: { kind: 'external_user', sourceRole: 'agent' } }, { modelProviderId: 'other' },
+    { sessionKey: 'agent:main:telegram:group:70007' }, { memoryAudience: undefined },
+    { runId: undefined }, { channel: 'webchat' }, { accountId: 'other' }, { assertMemoryAudienceCurrent: undefined },
+  ]) assert.deepEqual(policy.offer({ ...run, ...changes }, true), []);
+  assert.deepEqual(policy.offer(run, false), []);
+  for (const change of [
+    t => t.config.plugins.entries['andrea-evidence'].config.enabled = false,
+    t => t.config.plugins.slots.memory = 'memory-core',
+    t => t.config.agents.defaults.model.fallbacks.push('unapproved'),
+    t => t.config.agents.entries.main.model = { primary: 'other', fallbacks: [] },
+    t => t.config.auth.order.openai.push('other'),
+    t => t.config.plugins.entries['first-officer-conductor'].llm.allowedModels.push('other'),
+    t => t.config.tools.allow.push('exec'),
+    t => t.state.exhausted = true,
+    t => t.state.host = 'other',
+    t => t.state.owner = '70008',
+  ]) {
+    const t = nativeTurn();
+    assert.deepEqual(t.policy.offer(t.run, true), [t.tool]);
+    change(t);
+    assert.equal(t.policy.check(t.event, t.call, false).block, true);
+    assert.deepEqual(t.policy.offer({ ...t.run, runId: 'new' }, true), []);
+  }
+});
+
+test('native read is bound to one run, call, session, requester and current audience', () => {
+  for (const change of [
+    t => t.call.requester.senderIsOwner = false,
+    t => t.call.requester.senderId = '70008',
+    t => t.call.sessionKey += ':other',
+    t => t.call.sessionId = 'other',
+    t => t.call.toolCallId = 'other',
+    t => t.call.trigger = 'cron',
+    t => t.call.abortSignal = AbortSignal.abort(),
+    t => t.event.runId = 'other',
+    t => t.event.toolName = 'exec',
+    t => t.event.params.period = 'all',
+    t => t.event.params.repo = 'another',
+    t => t.state.valid = false,
+    t => t.state.time = 60000,
+    t => t.policy.end(t.run.runId),
+    t => t.approval = true,
+  ]) {
+    const t = nativeTurn();
+    assert.deepEqual(t.policy.offer(t.run, true), [t.tool]);
+    change(t);
+    assert.equal(t.policy.check(t.event, t.call, Boolean(t.approval)).block, true);
+  }
+  const { policy, run, event, call, tool } = nativeTurn();
+  assert.deepEqual(policy.offer(run, true), [tool]);
+  assert.deepEqual(policy.check(event, call, false), { params: { period: 'today' } });
+  assert.equal(policy.check(event, call, false).block, true);
+  for (let i = 0; i < 3; i++) assert.deepEqual(policy.offer(run, true), []);
+});
+
+test('quick chat deferral keeps its dedupe reservation without claiming downstream delivery', async () => {
+  let reservations = 0, runs = 0;
+  const dispatch = createDispatch({
+    authorize: () => '70007', classify: () => ({ kind: 'simple' }), acknowledge() {}, warn: assert.fail,
+    registry: { simple: { run() { runs++; return deferToAgent; } } },
+    continuity: { begin() { return { tracked: true, fresh: ++reservations === 1 }; },
+      finish: assert.fail, accept: assert.fail },
+  });
+  const ask = () => dispatch({ content: 'A new question' }, { messageId: '101' });
+  assert.equal(await ask(), undefined);
+  assert.deepEqual(await ask(), { handled: true });
+  assert.equal(runs, 1);
+});
+
+test('rebuilding the same prompt never extends a grant or reopens a spent call', () => {
+  const { run, policy, tool, state, event, call } = nativeTurn();
+  assert.deepEqual(policy.offer(run, true), [tool]);
+  state.time = 59999;
+  assert.deepEqual(policy.offer(run, true), [tool]);
+  state.time = 60000;
+  assert.deepEqual(policy.offer(run, true), []);
+  assert.equal(policy.check(event, call, false).block, true);
+  state.exhausted = true;
+  assert.equal(policy.beforeRun({ senderIsOwner: true }, run).outcome, 'block');
+  assert.equal(policy.beforeRun({}, { ...run, runId: 'other', channel: 'other' }), undefined);
+  state.exhausted = false;
+  state.owner = '70008';
+  assert.equal(policy.beforeRun({ senderIsOwner: true }, run).outcome, 'block');
+});
+
+test('unconfirmed handoffs remain visible after restart, never retried', async () => {
+  const { createContinuityLedger } = await import('../../first-officer/segment1/continuity.mjs');
+  const api = {}, ctx = { messageId: '101', sessionKey: 's' };
+  let saved;
+  const ledger = createContinuityLedger([], { now: () => 1, onChange: snapshot => { saved = snapshot; } });
+  ledger.begin('101', { source: 'messageId' });
+  trackDeferred(api, ctx, '101', '70007', ledger);
+  assert.equal(takeDeferred({}, ctx), undefined);
+  const confirm = takeDeferred(api, ctx);
+  assert.equal(takeDeferred(api, ctx), undefined);
+  const receipt = { success: true, sessionKey: 's', messageId: '202', to: '70007' };
+  for (const changed of [{ success: false }, { to: '70008' }, { sessionKey: 'other' }, { messageId: undefined }]) {
+    confirm({ ...receipt, ...changed }, { channelId: 'telegram', accountId: 'default' });
+  }
+  const restored = createContinuityLedger(saved.rows);
+  assert.equal(restored.begin('101').fresh, false);
+  const missed = restored.correlate(saved.rows[0].at + 180001);
+  assert.equal(missed.length, 1);
+  assert.equal(missed[0].resend, false);
+  assert.deepEqual(restored.correlate(saved.rows[0].at + 180002), []);
 });

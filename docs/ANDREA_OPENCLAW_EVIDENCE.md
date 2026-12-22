@@ -43,6 +43,83 @@ The source imports shared modules from the repository. Load only the resulting
 self-contained directory in a compatible OpenClaw host. The host supplies its SDK. The package declares the tested OpenClaw peer version.
 Run the offline verifier again before accepting any host upgrade. Do not install another host as a dependency.
 
+## Rehearse a Telegram turn
+
+An available plugin can still be invisible to the agent. In the pinned
+conductor the default prompt hook returns an empty allowlist, the call hook
+requires an approval plan and the quick answer can consume a question first.
+The opt-in candidate lets OpenClaw interpret unfamiliar wording after the
+subscription check. Existing direct handlers retain priority. This changes
+all eligible simple questions, so compare latency and quota before rollout.
+
+On bobserver use a reviewed code-only release supported by stage.py, an
+empty private destination and the trusted OpenClaw 2026.11.5 installation.
+Use Node 24 for both SDK tests. From the checkout, with BASE and SDK set
+to the verified release directory and OpenClaw package root, run
+
+```sh
+set -eu
+umask 077
+scratch=$(mktemp -d)
+mkdir "$scratch/home" "$scratch/tmp" "$scratch/stage"
+release=$(python3 -IB first-officer/stage.py "$BASE" "$scratch/stage" --native-evidence)
+env -i PATH=/usr/bin:/bin HOME="$scratch/home" TMPDIR="$scratch/tmp" \
+  timeout 80 "$(command -v node)" tests/first_officer/openclaw-native-turn.mjs \
+  "$SDK" "$scratch/stage/first-officer-$release"
+```
+
+Without the flag, the quick-answer assertion must fail on the control.
+The flag changes only a staging copy. It does not install a plugin, modify
+a running service or enable the release tool to activate this candidate.
+An unexpected conductor layout must stop staging. Discard the candidate
+from consideration and keep the verified release if any check fails.
+
+The replay registers the staged conductor against a synthetic API. It
+uses the host's real private memory audience, prompt and tool hooks, tool
+inventory and execution wrapper. Telegram is disabled. The test scripts
+the model's selection and substitutes a synthetic GitHub result. It checks
+exhaustion at dispatch and before inference, a repeated Telegram ID, owner
+and non-owner, an empty effective grant, owner revocation, a blocked repeat,
+partial results and approval decisions. Apply the embedded runner's final
+allowlist filter. Raw tool construction alone can include a withheld tool.
+An approval proposal is checked in memory only. No command is executed.
+Version-specific internal imports belong only to this test. Revalidate them
+on SDK upgrade. CLI discovery and [tools.effective](https://docs.openclaw.ai/gateway/protocol/operator-methods)
+alone do not test a model turn.
+
+### Candidate boundaries
+
+- The pilot requires an exact one-tool policy, both evidence switches,
+  the conductor's existing single Astra route with low reasoning, the
+  single Pro profile and no fallback. It excludes standby and socket mode.
+  The replay uses a host-loaded synthetic config with the conductor entry
+  added in memory. Verify actual plugin loading and effective policy before
+  rollout. Require the pre-run hook and both tool hooks to be registered.
+- On this build the [knowledge provider](https://docs.openclaw.ai/plugins/knowledge/memory-provider)
+  supplied a current owner-private audience. A memory-core control did
+  not. A missing audience withholds the tool. Never switch a live memory
+  provider just to satisfy a test.
+- Admission lasts at most 60 seconds. The hook checks the same run,
+  session, owner, model policy and active audience before one read. It
+  blocks conflicting proposals. A pending approval still requires an exact
+  command and explicit gateway approval. A one-tool host policy may keep
+  exec unavailable. Never broaden access to make a rehearsal pass.
+- A deferred question stays pending in the existing ledger until a
+  successful synthetic or real receipt matches the original private
+  session and owner through the conductor's final queue. Require the
+  exact prompt and a unique final. Missing metadata, transformed payloads,
+  collisions and restarts can leave a pending row. Inspect the missed-reply
+  alert after three minutes and verify history. Never resend automatically.
+- Refresh the existing subscription evidence independently. The pilot
+  rechecks it at offer, before the agent run and at the tool call. Rebuilding
+  the prompt cannot extend an active grant. These checks do not establish
+  the upstream provider's actual remaining allowance.
+- For comparison use the same synthetic records and unseen questions
+  for both assistants. Score tool availability, actual selection, correct
+  window, citations, unsupported claims, refusal, delivery and latency
+  separately. Preserve failures and unknowns. An unauthorized read,
+  duplicate effect or paid route fails the pilot.
+
 ## Acceptance before live use
 
 1. Keep the live plugin disabled until a separate rollout. Back up the existing

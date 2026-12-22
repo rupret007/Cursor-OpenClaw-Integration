@@ -1,0 +1,272 @@
+// Node 24, OpenClaw 2026.11.5, trusted *staged* First Officer candidate.
+// The compiled module names deliberately pin this integration test to the host build.
+import assert from 'node:assert/strict';
+import child from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+import { tmpdir } from 'node:os';
+import { isAbsolute, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { promisify } from 'node:util';
+
+const [sdk, candidate] = process.argv.slice(2);
+assert.ok(isAbsolute(sdk) && isAbsolute(candidate));
+assert.equal(JSON.parse(readFileSync(join(sdk, 'package.json'))).version, '2026.11.5');
+const dir = mkdtempSync(join(tmpdir(), 'andrea-turn-'));
+const workspaceDir = join(dir, 'workspace');
+const home = join(dir, 'home');
+const state = join(dir, 'state');
+const cfgFile = join(state, 'openclaw.json');
+for (const path of [home, state, workspaceDir]) mkdirSync(path, { mode: 0o700 });
+const env = {
+  PATH: '/usr/bin:/bin', HOME: home, TMPDIR: dir, TZ: 'UTC',
+  OPENCLAW_HOME: home, OPENCLAW_STATE_DIR: state, OPENCLAW_CONFIG_PATH: cfgFile,
+  OPENCLAW_NO_RESPAWN: '1', ANDREA_SYNC_BACKGROUND_ENABLED: '0', OPENAI_API_ENABLED: '0',
+};
+const plugin = join(dir, 'plugin');
+child.execFileSync(process.execPath, [
+  fileURLToPath(new URL('../../first-officer/andrea-evidence/package-offline.mjs', import.meta.url)), plugin,
+], { env, cwd: dir, timeout: 10000 });
+const tool = 'andrea_project_progress';
+const model = 'openai/gpt-6-astra';
+const telegram = { enabled: false, dmPolicy: 'allowlist', allowFrom: ['70007'], execApprovals: { approvers: ['70007'] } };
+writeFileSync(cfgFile, JSON.stringify({
+  logging: { file: join(dir, 'offline.log') }, channels: { telegram }, tools: { allow: [tool] },
+  auth: { order: { openai: ['openai:jeff-pro'] } },
+  agents: {
+    defaults: { workspace: workspaceDir, userTimezone: 'America/Chicago',
+      model: { primary: model, fallbacks: [] }, modelPolicy: { allow: [model] } },
+    entries: { main: { thinkingDefault: 'low' } },
+  },
+  plugins: {
+    allow: ['knowledge', 'andrea-evidence'], slots: { memory: 'knowledge' }, load: { paths: [plugin] },
+    entries: { knowledge: { enabled: true }, 'andrea-evidence': { enabled: true, config: { enabled: true } } },
+  },
+}), { mode: 0o600 });
+
+// Set the private environment before loading any application or SDK modules.
+for (const key of Object.keys(process.env)) delete process.env[key];
+Object.assign(process.env, env);
+process.chdir(dir);
+globalThis.fetch = () => { throw Error('Unexpected network request'); };
+let lookups = 0;
+const unexpected = () => { throw Error('Unexpected subprocess'); };
+child.execFile = Object.assign(unexpected, { [promisify.custom]: async (file, args) => {
+  if (file !== '/usr/bin/nice' || args[3] !== 'api' || args[4] !== 'graphql') unexpected();
+  lookups++;
+  const mergedAt = new Date(Date.now() - 60000).toISOString().split('.')[0] + 'Z';
+  return { stdout: JSON.stringify({ data: {
+    viewer: { login: 'rupret007' }, repository: {
+      nameWithOwner: 'rupret007/Cursor-OpenClaw-Integration',
+      pullRequests: {
+        nodes: [{ number: 77, mergedAt, baseRefName: 'main', mergeCommit: { oid: 'a'.repeat(40) } }],
+        pageInfo: { hasNextPage: false, endCursor: null },
+      },
+    },
+  } }) };
+} });
+syncBuiltinESMExports();
+
+const dist = join(sdk, 'dist');
+const snap = await import(dist + '/plugin-sdk/runtime-config-snapshot.js');
+const ready = await snap.captureRuntimeConfigAsyncReader()();
+const { upsertSessionEntry, resolveStorePath, getSessionEntryAsync } = await import(dist + '/plugin-sdk/session-store-runtime.js');
+const sessionKey = 'agent:main:telegram:direct:70007', agentId = 'main', sessionId = randomUUID();
+const storePath = resolveStorePath(undefined, { agentId });
+assert.ok(storePath.startsWith(dir + '/'));
+const session = { sessionKey, agentId, storePath };
+await upsertSessionEntry({ ...session, entry: { sessionId, updatedAt: Date.now(), chatType: 'direct', channel: 'telegram' } });
+const entry = await getSessionEntryAsync(session);
+const { a: load } = await import(dist + '/loader-runtime-load-skSHLd6T.mjs');
+const registry = await load({ config: ready, workspaceDir, onlyPluginIds: ['knowledge', 'andrea-evidence'] });
+const { t: resolveAudience } = await import(dist + '/attempt-memory-audience-BDhEcMq1.mjs');
+const lease = await resolveAudience({ ...session, sessionId, run: { config: ready, senderIsOwner: true },
+  admission: { storePath, entry } });
+assert.equal(lease.memoryAudience?.kind, 'owner-private');
+let checkAfterRelease;
+try {
+  checkAfterRelease = await replay();
+} finally {
+  lease.release();
+}
+await checkAfterRelease();
+console.log('PASS staged dispatch, quota, dedupe, owner audience, host guard, refusal and one mock read');
+
+async function replay() {
+  const { t: makeHook } = await import(dist + '/hook-context-CkCsMAKa.mjs');
+  const { a: initialize, n: getRunner } = await import(dist + '/hook-runner-global-VvN_L987.mjs');
+  const { t: context } = await import(dist + '/attempt-tool-run-context-BsMGyVOn.mjs');
+  const { createOpenClawCodingToolsInternalAsync: create } = await import(dist + '/agent-tools.async-D--ffa56.mjs');
+  const lib = await import(pathToFileURL(join(candidate, 'round6/runtime/first-officer-conductor.mjs')));
+  const cfg = structuredClone(ready);
+  cfg.plugins.entries['first-officer-conductor'] = { enabled: true, llm: {
+    allowModelOverride: true, allowedModels: [model], allowedCompletionModels: [model],
+  } };
+  const quotaHome = join(home, '.local/state/openclaw-firstofficer');
+  mkdirSync(quotaHome, { recursive: true, mode: 0o700 });
+  function quota(remaining) {
+    writeFileSync(join(quotaHome, 'quota-evidence.json'), JSON.stringify({
+      version: 1, profile: 'openai:jeff-pro', model, remaining, observed: Date.now(),
+      exhausted: remaining === 0, paidFallback: false, source: 'subscription', fallbacks: [],
+    }), { mode: 0o600 });
+  }
+  const hooks = new Map();
+  const noop = () => {};
+  let completions = 0;
+  lib.default.register({
+    config: cfg, logger: { warn: noop, info: noop, debug: noop, error: noop },
+    runtime: { config: { current: () => cfg }, channel: { telegram: { sendTypingTelegram: noop } },
+      llm: { complete() { completions++; throw Error('No model allowed'); } } },
+    registerCommand: noop, registerInteractiveHandler: noop, registerService: noop, registerGatewayMethod: noop,
+    on(name, handler, opts = {}) {
+      hooks.set(name, [...hooks.get(name) ?? [], { handler, priority: opts.priority ?? 0 }]);
+    },
+  });
+  const ctx = makeHook({
+    sessionId, sessionKey, agentId, runId: randomUUID(), trigger: 'user', channel: 'telegram',
+    channelId: 'telegram', accountId: 'default', senderId: '70007', chatId: '70007',
+    modelId: 'gpt-6-astra', modelProviderId: 'openai', inputProvenance: { kind: 'external_user' },
+    memoryAudience: lease.memoryAudience,
+  });
+  async function intercepted(content, messageId) {
+    const start = performance.now();
+    let handled = false;
+    for (const { handler } of hooks.get('before_dispatch').sort((a, b) => b.priority - a.priority)) {
+      if ((await handler({ content, isGroup: false }, { ...ctx, conversationId: '70007', messageId }))?.handled) {
+        handled = true;
+        break;
+      }
+    }
+    console.log('fixture', messageId, handled ? 'held or handled' : 'agent path', Math.round(performance.now() - start), 'ms');
+    return handled;
+  }
+  const ask = 'What is our progress since yesterday?';
+  quota(0);
+  assert.equal(await intercepted(ask, '101'), true, 'exhausted quota');
+  quota(12);
+  assert.equal(await intercepted(ask, '102'), false, 'quick chat must yield to the agent');
+  assert.equal(await intercepted(ask, '102'), true, 'duplicate must stay held');
+  assert.equal(await intercepted('How much actually landed while I slept?', '103'), false);
+  assert.equal(await intercepted('Which PRs since midnight?', '104'), false);
+  assert.equal(await intercepted('Did any of that go live?', '105'), false);
+  assert.equal(completions, 0);
+  const modelHook = hooks.get('before_model_resolve').at(-1).handler;
+  const receiptCtx = { ...ctx, runId: randomUUID() };
+  const route = await modelHook({ prompt: ask }, receiptCtx);
+  const phase = () => JSON.parse(readFileSync(join(quotaHome, 'continuity-ledger.json'))).rows
+    .find(row => row.messageId === '102')?.phase;
+  assert.equal(phase(), 'dispatch');
+  const progress = { channel: 'telegram', kind: 'block', payload: { text: 'Synthetic progress' } };
+  const sendHooks = hooks.get('reply_payload_sending');
+  const interim = await Promise.all(sendHooks.map(({ handler }) => handler(progress, receiptCtx)));
+  assert.ok(interim.some(result => result?.cancel), 'only the final is eligible for delivery');
+  const reply = { channel: 'telegram', kind: 'final', payload: { text: 'Synthetic final' } };
+  for (const hook of hooks.get('reply_payload_sending')) await hook.handler(reply, receiptCtx);
+  assert.equal(phase(), 'dispatch', 'producing text is not delivery');
+  const receipt = { to: '70007', messageId: '201', sessionKey, content: reply.payload.text, success: true };
+  for (const hook of hooks.get('message_sent')) {
+    await hook.handler({ ...receipt, messageId: '200', content: progress.payload.text }, receiptCtx);
+  }
+  assert.equal(phase(), 'dispatch', 'successful unrelated text must never confirm a final');
+  for (const hook of hooks.get('message_sent')) await hook.handler(receipt, receiptCtx);
+  assert.equal(phase(), 'accepted');
+  assert.equal(await intercepted(ask, '102'), true);
+  assert.equal(route.modelOverride, 'gpt-6-astra');
+  assert.equal(route.providerOverride, 'openai');
+  assert.deepEqual(route.fallbacksOverride, []);
+  // Register the staged prompt and guard in this synthetic process. Let OpenClaw
+  // construct the actual tool-call context and enforce its decision.
+  let allowedCalls = 0, deniedCalls = 0;
+  const guard = hooks.get('before_tool_call').find(h => h.priority === 100).handler;
+  const typedHooks = ['before_agent_run', 'before_prompt_build', 'before_tool_call'].flatMap(hookName =>
+    hooks.get(hookName).map(({ handler, priority }) => ({
+      hookName, pluginId: 'first-officer-conductor', priority,
+      handler: handler === guard ? (event, turn) => {
+        const decision = guard(event, turn);
+        if (decision?.block) deniedCalls++;
+        else allowedCalls++;
+        return decision;
+      } : handler,
+    })));
+  initialize({ ...registry, typedHooks });
+  const promptHook = (event, context) => getRunner().runBeforePromptBuild({ ...event, messages: [] }, context);
+  const prompt = 'Could you walk me through our last two days of work?';
+  assert.equal(await intercepted(prompt, '106'), false, 'evidence question must reach the agent');
+  const denied = await promptHook({ prompt }, { ...ctx, runId: randomUUID(), senderId: '70008' });
+  assert.deepEqual(denied.toolsAllow, []);
+  const gate = () => getRunner().runBeforeAgentRun({ prompt, senderIsOwner: true }, ctx);
+  quota(0);
+
+  assert.equal((await gate())?.decision?.outcome, 'block');
+  assert.deepEqual((await promptHook({ prompt }, ctx)).toolsAllow, []);
+  quota(12);
+  assert.equal(await gate(), undefined);
+  const allowed = await promptHook({ prompt }, ctx);
+  assert.deepEqual(allowed.toolsAllow, [tool]);
+  assert.equal(await gate(), undefined);
+  assert.deepEqual((await promptHook({ prompt }, ctx)).toolsAllow, [tool]);
+  const opts = {
+    ...context({ sessionId, sessionKey, agentAccountId: 'default', messageTo: 'telegram:70007',
+      chatId: '70007', senderId: '70007', senderIsOwner: true, chatType: 'direct' }),
+    runId: ctx.runId, trigger: ctx.trigger, agentId, sessionKey, runSessionKey: sessionKey, sessionId, config: ready, workspaceDir, cwd: workspaceDir,
+    messageChannel: 'telegram', messageProvider: 'telegram', modelProvider: 'openai', modelId: 'gpt-6-astra',
+    inputProvenance: ctx.inputProvenance, memoryAudience: lease.memoryAudience, assertInvocationCurrent() {},
+    disableMessageTool: true, runtimeToolAllowlist: allowed.toolsAllow,
+  };
+  // The raw factory can still contain tools. Apply the embedded runner's
+  // final runtime intersection before evaluating model visibility.
+  const { t: applyAllow } = await import(dist + '/attempt-tool-construction-plan-DjhdqXN_.mjs');
+  const { i: toolMeta } = await import(dist + '/tool-metadata-DuItvGP9.mjs');
+  const inventory = async options => applyAllow(await create(options), options.runtimeToolAllowlist, { toolMeta });
+  assert.deepEqual(await inventory({ ...opts, runtimeToolAllowlist: denied.toolsAllow }), []);
+  const unauthorized = await create({ ...opts, senderIsOwner: false });
+  assert.ok(!unauthorized.some(t => t.name === tool));
+  const tools = await inventory(opts);
+  assert.deepEqual(tools.map(t => t.name), [tool]);
+  // A separate approval turn can still propose only its exact command.
+  // The synthetic grant is never executed and the host inventory stays read-only.
+  const authority = join(home, '.local/state/openclaw-conductor');
+  mkdirSync(join(authority, 'authority'), { recursive: true, mode: 0o700 });
+  writeFileSync(join(authority, 'takeover.enabled'), 'ON');
+  writeFileSync(join(authority, 'authority/lease.json'), JSON.stringify({ holder: 'first-officer', state: 'held', epoch: 1 }));
+  const proposal = { ...ctx, runId: randomUUID() };
+  const request = ['propose request-gn', 'a'.repeat(40), 'offline', 'b'.repeat(40)].join(' ');
+  const plan = await promptHook({ prompt: request }, proposal);
+  assert.deepEqual(plan.toolsAllow, ['exec']);
+  assert.equal(guard({ toolName: tool, params: { period: '48h' } }, proposal).block, true);
+  assert.equal(guard({ toolName: 'exec', params: { command: 'other' } }, proposal).block, true);
+  const command = join(home, 'work/lanes/openclaw-backup2-20261118-1340/conductor-action') +
+    ' --fence 1 ' + request.slice('propose '.length);
+  const exact = { toolName: 'exec', params: { command } };
+  assert.deepEqual(guard(exact, proposal).params, { command, ask: 'always', host: 'gateway' });
+  assert.equal(guard(exact, proposal).block, true);
+
+  // Explicit synthetic selection. Never infer live model behavior from this test.
+  const answer = await tools[0].execute('call1', { period: '48h' });
+  assert.match(answer.content[0].text, /#77/);
+  assert.match(answer.content[0].text, /partial/i);
+  assert.equal(allowedCalls, 1);
+  const duplicate = await tools[0].execute('call2', { period: '48h' })
+    .then(r => r.content[0].text, e => e.message);
+  assert.match(duplicate, /No current private evidence turn/);
+  assert.equal(deniedCalls, 1);
+  assert.equal(lookups, 1);
+  assert.equal(guard({ toolName: 'exec', params: {} }, ctx).block, true);
+  const next = { ...ctx, runId: randomUUID() };
+  const again = await promptHook({ prompt }, next);
+  assert.deepEqual(again.toolsAllow, [tool]);
+  const revoked = await inventory({ ...opts, runId: next.runId, runtimeToolAllowlist: again.toolsAllow });
+  cfg.channels.telegram.allowFrom = ['70008'];
+  const refused = await revoked[0].execute('call3', { period: '48h' })
+    .then(r => r.content[0].text, e => e.message);
+  assert.match(refused, /No current private evidence turn/);
+  assert.equal(deniedCalls, 2);
+  cfg.channels.telegram.allowFrom = ['70007'];
+  return async () => {
+    assert.throws(() => ctx.assertMemoryAudienceCurrent());
+    const stale = await promptHook({ prompt }, { ...ctx, runId: randomUUID() });
+    assert.deepEqual(stale.toolsAllow, []);
+    assert.equal(lookups, 1);
+  };
+}

@@ -208,7 +208,10 @@ export async function bounded(ms, work) {
   }
 }
 
-export function createDispatch({ authorize, classify, acknowledge, registry, warn, projectDelivery, timing = budgets, continuity } = {}) {
+// Internal result only. The downstream agent still owes a final reply.
+export const deferToAgent = Symbol('deferToAgent');
+
+export function createDispatch({ authorize, classify, acknowledge, registry, warn, projectDelivery, timing = budgets, continuity, onDeferred } = {}) {
   return async (event, ctx) => {
     const owner = authorize(event, ctx);
     if (!owner || typeof event.content !== 'string' || !event.content.trim()) return;
@@ -260,6 +263,11 @@ export function createDispatch({ authorize, classify, acknowledge, registry, war
         })
         : { text: 'The First Officer tool for this request is unavailable.' };
       await ack;
+      if (request.kind === 'simple' && final === deferToAgent) {
+        // Leave dispatch pending until the downstream final has a receipt.
+        if (trackedId) onDeferred?.(ctx, trackedId, owner);
+        return;
+      }
       // Private approval cards are rendered separately by the relay.
       if (typeof final?.text === 'string') final = { ...final, text: normalizePunctuation(final.text) };
       if (delivery) {
@@ -274,7 +282,7 @@ export function createDispatch({ authorize, classify, acknowledge, registry, war
       delivered = typeof final?.text === 'string' && Boolean(final.text.trim());
       return { handled: true, ...final };
     } finally {
-      if (trackedId) {
+      if (trackedId && final !== deferToAgent) {
         continuity.finish(trackedId, final);
         // Acceptance means this process produced or confirmed the final reply.
         // A row left in dispatch or result is still pending and must not be resent.

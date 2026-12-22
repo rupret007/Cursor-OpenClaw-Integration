@@ -14,7 +14,8 @@ import { readMacAndrea } from './andrea-mac.mjs';
 import { sshAndreaSummary } from './andrea-ssh.mjs';
 import { createCaptain, localState, projectCI, resolveCaptainStateScript } from './captain.mjs';
 import { createProjectBrief, createProgressReport } from './project-brief.mjs';
-import { classifyRequest, createDispatch, dallasForecast } from './dispatch.mjs';
+import { nativeEvidenceOwner, trackDeferred } from './evidence-policy.mjs';
+import { classifyRequest, createDispatch, dallasForecast, deferToAgent } from './dispatch.mjs';
 import { usCityForecast } from './weather.mjs';
 import { renderPrivateText, createQuickChat, isLocalQuickChat, quickFollowUp, standaloneSimple } from './model-router.mjs';
 import { fleetStatus, localFleetNode, openPullRequests, readIntegrationGithub, readIntegrationProgress, readProjectGithub, standaloneGateStatus, standaloneQuotaStatus, summarizeAndrea } from './tools.mjs';
@@ -336,6 +337,11 @@ function toolRegistry(api, commands, liveConfig, services, state, chat) {
             throw routeRejection(userFacingQuotaReason(decision.reason));
           }
           quota = decision.evidence;
+          if (services.nativeEvidence === true && turn.ctx.channelId === 'telegram' &&
+              nativeEvidenceOwner(api, services.telegramOwner) === turn.owner) {
+            turn.signal.throwIfAborted();
+            return deferToAgent;
+          }
         }
         const answer = await chat.answer(request, turn, liveConfig(turn.owner), quota);
         if (!answer) throw new Error('Fast answer unavailable');
@@ -458,6 +464,7 @@ export function registerSegmentOne(api, commands, services) {
   try {
     continuity = openContinuityLedger(continuityLedgerPath(services)).ledger;
   } catch {
+    services.nativeEvidence = false;
     continuity = createContinuityLedger();
     api.logger.warn('Continuity ledger could not be restored. Pending replies were left in place and were not resent.');
   }
@@ -579,6 +586,7 @@ export function registerSegmentOne(api, commands, services) {
     registry,
     warn: (line) => api.logger.warn(line),
     continuity,
+    onDeferred: (ctx, id, owner) => trackDeferred(api, ctx, id, owner, continuity),
   });
   // The existing inbound safety hook runs at 250. Guarded operations retain
   // their handlers because control requests pass through to them.

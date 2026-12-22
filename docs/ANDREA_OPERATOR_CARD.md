@@ -142,6 +142,8 @@ before the clock can refer to either request, so Andrea asks for clarification.
 
 The optional [OpenClaw project tool](ANDREA_OPENCLAW_EVIDENCE.md) gives the agent a way
 to choose an evidence window from conversation. It is disabled by default.
+Use the [isolated turn check](ANDREA_OPENCLAW_EVIDENCE.md#rehearse-a-telegram-turn)
+to distinguish a withheld tool from a model that never selected it.
 The following direct requests still use the existing First Officer path.
 
 In the private owner chat, ask “Andrea, what changed overnight?” or

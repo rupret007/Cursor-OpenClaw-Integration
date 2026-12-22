@@ -291,6 +291,8 @@ def build_schedule_reply(
     tz = _resolve_timezone(timezone_name) if timezone_name is not None else None
     if tz is None:
         return f"Calendar is unavailable. Which time zone should I use for {window}?", unavailable
+    if now is not None and (not isinstance(now, dt.datetime) or now.utcoffset() is None):
+        return "I can't verify the current time for that calendar request.", unavailable
     day = (now.astimezone(tz) if now is not None else _local_now(tz)).date()
     if day_word == "tomorrow":
         day += dt.timedelta(days=1)

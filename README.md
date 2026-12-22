@@ -5,6 +5,7 @@
 ## Andrea as a backup for Grok Bot
 
 See the [private calendar follow-up contract](docs/ANDREA_CALENDAR_FOLLOWUPS.md) for offline behavior, integration requirements and limits.
+See the [native OpenClaw calendar tool](docs/ANDREA_NATIVE_CALENDAR.md) for the isolated SDK replay and the remaining host requirements.
 
 Start with the [Grok Bot developer handoff](docs/GROK_BOT_ANDREA_HANDOFF.md).
 It covers independent Telegram operation, low-token work, verified task

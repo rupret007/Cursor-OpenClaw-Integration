@@ -1,5 +1,6 @@
 
 import assert from 'node:assert/strict';
+import { createEvidenceTool, definition } from '../../first-officer/andrea-evidence/evidence.mjs';
 import test from 'node:test';
 import { createProjectBrief } from '../../first-officer/segment1/project-brief.mjs';
 import { createDispatch } from '../../first-officer/segment1/dispatch.mjs';
@@ -385,4 +386,126 @@ test('Stale PR heads cannot be recommended and private Captain replies expose pr
   assert.match(decisions, /example\/other #21 · Approve a bounded assignment/);
   assert.match(decisions, /Project decisions could not be fully verified/);
   assert.doesNotMatch(decisions, /No captain decisions/);
+});
+
+function nativeProject(t, read, enabled = true, host = 'bobserver') {
+  const previous = process.env.FO_STANDBY_TELEGRAM;
+  delete process.env.FO_STANDBY_TELEGRAM;
+  t.after(() => {
+    if (previous === undefined) delete process.env.FO_STANDBY_TELEGRAM;
+    else process.env.FO_STANDBY_TELEGRAM = previous;
+  });
+  const config = {
+    agents: { defaults: { userTimezone: 'America/Chicago' } },
+    plugins: { entries: { 'andrea-evidence': { enabled, config: { enabled } } } },
+    channels: { telegram: { dmPolicy: 'allowlist', allowFrom: ['7'], execApprovals: { approvers: ['7'] } } },
+  };
+  const api = { pluginConfig: { enabled }, runtime: { config: { current: () => config } } };
+  const create = context => createEvidenceTool(api, context, { host: () => host, read });
+  const ctx = {
+    agentId: 'main', messageChannel: 'telegram', agentAccountId: 'default',
+    senderIsOwner: true, requesterSenderId: '7', nativeChannelId: '7',
+    deliveryContext: { channel: 'telegram', accountId: 'default', to: 'telegram:7' },
+    memoryAudience: { kind: 'owner-private', agentId: 'main' },
+    inputProvenance: { kind: 'external_user' },
+    activeModel: { provider: 'openai', modelId: 'gpt-6-astra' },
+    assertInvocationCurrent() {}, assertMemoryAudienceCurrent() {},
+  };
+  return { create, ctx, config };
+}
+
+test('OpenClaw project tool stays absent by default', t => {
+  const { create, ctx } = nativeProject(t, assert.fail, false);
+  assert.equal(create(ctx), null);
+});
+
+test('OpenClaw project tool rejects other hosts', t => {
+  const { create, ctx } = nativeProject(t, assert.fail, true, 'other');
+  assert.equal(create(ctx), null);
+});
+
+test('OpenClaw selects an evidence window without forwarding a prompt or accepting a target', async t => {
+  const at = Date.parse('2026-12-21T14:00:00Z');
+  t.mock.method(Date, 'now', () => at);
+  let reads = 0;
+  const { create, ctx } = nativeProject(t, async (...args) => {
+    reads++;
+    assert.equal(args.length, 1);
+    assert.ok(args[0] instanceof AbortSignal);
+    return { observed: at, data: { viewer: { login: 'rupret007' }, repository: {
+      nameWithOwner: 'rupret007/Cursor-OpenClaw-Integration',
+      pullRequests: { nodes: [{ number: 77, baseRefName: 'main', mergedAt: '2026-12-21T03:00:00Z',
+        mergeCommit: { oid: 'a'.repeat(40) }, title: 'UNTRUSTED' }], pageInfo: { hasNextPage: true } },
+    } } };
+  });
+  assert.equal(definition.optional, true);
+  const tool = create(ctx);
+  assert.equal(tool.name, 'andrea_project_progress');
+  assert.equal(tool.parameters.additionalProperties, false);
+  const result = await tool.execute('a', { period: 'overnight' });
+  assert.match(result.content[0].text, /At least 1 PR.*#77/);
+  assert.match(result.content[0].text, /unverified/);
+  assert.doesNotMatch(JSON.stringify(result), /UNTRUSTED/);
+  assert.doesNotMatch((await tool.execute('b', { period: 'today' })).content[0].text, /#77/);
+  for (const args of [null, {}, { period: 'week' }, { period: 'today', repo: 'other' },
+    { period: 'today', action: 'send' }, { period: 'today', owner: '7' }]) {
+    await assert.rejects(tool.execute('bad', args), /unavailable/);
+  }
+  assert.equal(reads, 2);
+});
+
+test('OpenClaw refuses other audiences, revoked turns and late project results', async t => {
+  let reads = 0;
+  const { create, ctx, config } = nativeProject(t, async () => { reads++; config.channels.telegram.allowFrom = ['8']; });
+  for (const patch of [{ senderIsOwner: false }, { requesterSenderId: '8' }, { nativeChannelId: '-8' },
+    { agentAccountId: 'other' }, { messageChannel: 'webchat' }, { agentId: 'other' },
+    { inputProvenance: { kind: 'internal_system' } }, { memoryAudience: { kind: 'conversation' } },
+    { deliveryContext: { ...ctx.deliveryContext, to: '8' } },
+    { deliveryContext: { ...ctx.deliveryContext, threadId: 1 } },
+    { assertInvocationCurrent: undefined }, { activeModel: undefined }, { oneShotCliRun: true }]) {
+    assert.equal(create({ ...ctx, ...patch }), null);
+  }
+  const args = { period: '48h' };
+  const entry = config.plugins.entries['andrea-evidence'];
+  entry.enabled = false;
+  assert.equal(create(ctx), null);
+  entry.enabled = true;
+  config.channels.telegram.allowFrom.push('8');
+  assert.equal(create(ctx), null);
+  config.channels.telegram.allowFrom.pop();
+  for (const key of ['assertInvocationCurrent', 'assertMemoryAudienceCurrent']) {
+    const tool = create({ ...ctx, [key]() { throw new Error('PRIVATE'); } });
+    await assert.rejects(tool.execute('bad', args), /unavailable/);
+  }
+  const tool = create(ctx);
+  process.env.FO_STANDBY_TELEGRAM = '1';
+  assert.equal(create(ctx), null);
+  await assert.rejects(tool.execute('standby', args), /unavailable/);
+  delete process.env.FO_STANDBY_TELEGRAM;
+  await assert.rejects(tool.execute('bad', args, AbortSignal.abort()), /unavailable/);
+  assert.equal(reads, 0);
+  await assert.rejects(tool.execute('late', args), /unavailable/);
+  assert.equal(reads, 1);
+});
+
+test('OpenClaw offline artifact imports independently and declares exactly its registered tool', async t => {
+  const { mkdtemp, readFile, rm } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { fileURLToPath, pathToFileURL } = await import('node:url');
+  const { spawnSync } = await import('node:child_process');
+  const work = await mkdtemp(join(tmpdir(), 'andrea-evidence-'));
+  t.after(() => rm(work, { recursive: true, force: true }));
+  const path = join(work, 'plugin');
+  const builder = new URL('../../first-officer/andrea-evidence/package-offline.mjs', import.meta.url);
+  const build = () => spawnSync(process.execPath, [fileURLToPath(builder), path], { encoding: 'utf8' });
+  const result = build();
+  assert.equal(result.status, 0, result.stderr);
+  assert.notEqual(build().status, 0);
+  const manifest = JSON.parse(await readFile(join(path, 'openclaw.plugin.json'), 'utf8'));
+  const pkg = JSON.parse(await readFile(join(path, 'package.json'), 'utf8'));
+  assert.deepEqual(pkg.openclaw.extensions, ['./index.mjs']);
+  const plugin = await import(pathToFileURL(join(path, 'evidence.mjs')));
+  assert.equal(manifest.configSchema.properties.enabled.default, false);
+  assert.deepEqual([plugin.definition.name], manifest.contracts.tools);
 });

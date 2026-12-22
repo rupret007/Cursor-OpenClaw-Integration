@@ -140,6 +140,10 @@ before the clock can refer to either request, so Andrea asks for clarification.
 
 ## Overnight progress
 
+The optional [OpenClaw project tool](ANDREA_OPENCLAW_EVIDENCE.md) gives the agent a way
+to choose an evidence window from conversation. It is disabled by default.
+The following direct requests still use the existing First Officer path.
+
 In the private owner chat, ask “Andrea, what changed overnight?” or
 “Did we make any project progress overnight?” The First Officer route on
 bobserver checks up to 90 merged pull requests from Integration main.

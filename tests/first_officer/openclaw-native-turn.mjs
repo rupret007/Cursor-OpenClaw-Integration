@@ -157,10 +157,18 @@ async function replay() {
   const phase = () => JSON.parse(readFileSync(join(quotaHome, 'continuity-ledger.json'))).rows
     .find(row => row.messageId === '102')?.phase;
   assert.equal(phase(), 'dispatch');
+  const progress = { channel: 'telegram', kind: 'block', payload: { text: 'Synthetic progress' } };
+  const sendHooks = hooks.get('reply_payload_sending');
+  const interim = await Promise.all(sendHooks.map(({ handler }) => handler(progress, receiptCtx)));
+  assert.ok(interim.some(result => result?.cancel), 'only the final is eligible for delivery');
   const reply = { channel: 'telegram', kind: 'final', payload: { text: 'Synthetic final' } };
   for (const hook of hooks.get('reply_payload_sending')) await hook.handler(reply, receiptCtx);
   assert.equal(phase(), 'dispatch', 'producing text is not delivery');
   const receipt = { to: '70007', messageId: '201', sessionKey, content: reply.payload.text, success: true };
+  for (const hook of hooks.get('message_sent')) {
+    await hook.handler({ ...receipt, messageId: '200', content: progress.payload.text }, receiptCtx);
+  }
+  assert.equal(phase(), 'dispatch', 'successful unrelated text must never confirm a final');
   for (const hook of hooks.get('message_sent')) await hook.handler(receipt, receiptCtx);
   assert.equal(phase(), 'accepted');
   assert.equal(await intercepted(ask, '102'), true);

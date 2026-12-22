@@ -14,7 +14,8 @@ For missing Telegram replies, see [checkpoint recovery](docs/ANDREA_OPERATOR_CAR
 The monitor reports local uncertainty and never resends a message.
 For owner-local time and explicit UTC, see [Checking the clock](docs/ANDREA_OPERATOR_CARD.md#checking-the-clock).
 For private project questions and evidence limits, see [Overnight progress](docs/ANDREA_OPERATOR_CARD.md#overnight-progress).
-For “What’s on my calendar tomorrow afternoon?” see [Schedule windows](docs/ANDREA_OPERATOR_CARD.md#schedule-windows).
+For afternoon appointments, reminders and limits on free-time claims, see [Schedule windows](docs/ANDREA_OPERATOR_CARD.md#schedule-windows).
+For a missing Telegram answer, use [the last observed reply stage](docs/ANDREA_OPENCLAW_EVIDENCE.md#reading-project-times-and-diagnosing-absent-replies). A prepared reply can still lack a delivery receipt.
 For the optional [native OpenClaw evidence tool](docs/ANDREA_OPENCLAW_EVIDENCE.md), run the isolated discovery check and [staged Telegram replay](docs/ANDREA_OPENCLAW_EVIDENCE.md#rehearse-a-telegram-turn). The pilot stays off by default.
 See [deferred reply verification](docs/ANDREA_OPENCLAW_EVIDENCE.md#verify-a-deferred-reply) when two answers look identical.
 The [standby capability matrix](docs/ANDREA_STANDBY_CAPABILITY_MATRIX.md)

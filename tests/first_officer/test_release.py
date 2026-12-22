@@ -851,12 +851,31 @@ def test_no_release_step_pushes_merges_or_sends_telegram_traffic(monkeypatch):
             assert "sudo" not in text or entry["argv"][0] == "sudo"
 
 
+ROUTE_TRACE = """    turn.route = `litellm/${selection.model}`;
+    trace.event(turn, 'model-route', {
+      name: selection.model, provider: 'litellm', reason: selection.reason,
+    });
+"""
+
+
+@pytest.mark.parametrize("source", [ROUTE_TRACE * 2, ROUTE_TRACE.split("trace.event")[0],
+                                    ROUTE_TRACE.split("\n", 1)[1]], ids=["duplicate", "missing-field", "missing-route"])
+def test_route_trace_rejects_changed_or_duplicate_markers_without_partial_edits(tmp_path, source):
+    import stage
+
+    replies = tmp_path / "telegram-replies.mjs"
+    replies.write_text(source, encoding="utf-8")
+    with pytest.raises(ValueError, match="expected edit"):
+        stage.wire_route_trace(tmp_path)
+    assert replies.read_text(encoding="utf-8") == source
+
+
 def test_summary_receipt_baseline_preserves_hooks_and_upgrades_router(tmp_path, monkeypatch):
     stage = importlib.import_module("stage")
     assert stage.PRO_SUMMARY_RECEIPTS in stage.SUPPORTED_BASES
     baseline, _ = _stage_synthetic_prior(tmp_path, monkeypatch, {"round6/runtime/owner.mjs": ""}, "fixture")
     hooks = baseline / "telegram-replies.mjs"
-    hooks.write_text("// Already wired for private receipts\n", encoding="utf-8")
+    hooks.write_text("// Already wired for private receipts\n" + ROUTE_TRACE, encoding="utf-8")
     inventory = baseline / stage.INVENTORY
     inventory.write_bytes(inventory.read_bytes() +
                           f"{stage.digest(hooks.read_bytes())}  telegram-replies.mjs\n".encode())
@@ -866,7 +885,13 @@ def test_summary_receipt_baseline_preserves_hooks_and_upgrades_router(tmp_path, 
     dest = tmp_path / "next"
     dest.mkdir()
     candidate = dest / ("first-officer-" + stage.stage_release(baseline, dest))
-    assert (candidate / hooks.name).read_bytes() == hooks.read_bytes()
+    traced = (candidate / hooks.name).read_text(encoding="utf-8")
+    assert "// Already wired for private receipts" in traced
+    assert "import { fastProvider } from './round6/runtime/segment1/model-router.mjs';" in traced
+    assert "turn.route = `${fastProvider}/${selection.model}`;" in traced
+    assert "name: selection.model, provider: fastProvider," in traced
+    assert "litellm" not in traced
+    assert hooks.read_text(encoding="utf-8").endswith(ROUTE_TRACE)
     conductor = (candidate / "first-officer-conductor.mjs").read_text()
     assert "ownerFallbacks" not in conductor
     assert "routeOwnerModel(event, api.config, routeFor)" in conductor

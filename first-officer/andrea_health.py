@@ -101,7 +101,14 @@ def invocation_id():
     return invocation
 
 
-def trace_rows(directory):
+# Timing is evidence of progress only. Neither an attempt nor a prepared
+# payload confirms delivery. Equal timestamps use this fixed precedence.
+STAGE_LIMIT = 4096
+STAGES = ("inbound_only", "route_selected", "model_activity",
+          "model_error", "reply_prepared", "delivery_failed")
+
+
+def trace_rows(directory, *, progress=None):
     # Follow the conductor's four-file rotation. Only retain correlation metadata.
     for suffix in ("", ".1", ".2", ".3"):
         path = directory / ("exchanges.jsonl" + suffix)
@@ -114,14 +121,19 @@ def trace_rows(directory):
             if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
                     or info.st_mode & 0o077 or info.st_size > 1024 * 1024):
                 raise ValueError("Invalid exchange trace")
-            for line in stream.read(info.st_size).split(b"\n")[:-1]:
+            data = stream.read(info.st_size)
+            if len(data) != info.st_size:
+                raise ValueError("Incomplete exchange trace")
+            for line in data.split(b"\n")[:-1]:
                 row = json.loads(line)
                 event = row.get("event")
                 if event in ("inbound", "delivery"):
                     yield row["at"], row["exchange"], event, row.get("error")
+                elif progress is not None and event in ("model-route", "model", "model-call", "reply"):
+                    progress(row.get("at"), row.get("exchange"), event, row.get("error") is not None)
 
 
-def reply_counts(rows, now_ms):
+def _summarize_replies(rows, now_ms, latest=None, status="complete"):
     """Only a matched final send can clear an admitted owner exchange."""
     starts = {}
     delivered = {}
@@ -132,19 +144,63 @@ def reply_counts(rows, now_ms):
         if now_ms - stamp > 7_200_000:
             continue
         if event == "inbound":
+            if key in starts and starts[key] != stamp:
+                status = "ambiguous_inbound"
             starts[key] = min(starts.get(key, stamp), stamp)
         elif event == "delivery":
             receipts = failed if error is not None else delivered
             receipts[key] = max(receipts.get(key, stamp), stamp)
     counts = {"unconfirmed_replies": 0, "failed_replies": 0}
+    stages = dict.fromkeys(STAGES, 0) if latest is not None and status == "complete" else None
     for key, start in starts.items():
         if delivered.get(key, -1) >= start:
             continue
         if failed.get(key, -1) >= start:
             counts["failed_replies"] += 1
+            if stages is not None:
+                stages["delivery_failed"] += 1
         elif now_ms - start > 180_000:
             counts["unconfirmed_replies"] += 1
-    return counts
+            if stages is not None:
+                at, index = latest.get(key, (-1, 0))
+                stages[STAGES[index if at >= start else 0]] += 1
+    return counts, stages, status
+
+
+def reply_counts(rows, now_ms):
+    return _summarize_replies(rows, now_ms)[0]
+
+
+def reply_report(directory, now_ms=None):
+    """One trace snapshot. Only aggregate counts and fixed labels leave this function."""
+    latest = {}
+    status = "complete"
+
+    def observe(at, key, event, failed):
+        nonlocal status
+        if status != "complete":
+            return
+        if type(at) is not int or at < 0 or not isinstance(key, str) or not 0 < len(key) <= 128:
+            status = "invalid_progress"
+            return
+        if key not in latest and len(latest) >= STAGE_LIMIT:
+            status = "capped"
+            return
+        if event == "reply":
+            stage = "reply_prepared"
+        elif event == "model-route":
+            stage = "route_selected"
+        else:
+            stage = "model_error" if failed else "model_activity"
+        latest[key] = max(latest.get(key, (-1, 0)), (at, STAGES.index(stage)))
+
+    rows = list(trace_rows(directory, progress=observe))
+    # Clock after snapshot to avoid flagging a concurrent append as future data.
+    if now_ms is None:
+        now_ms = int(time.time() * 1000)
+    if any(at > now_ms for at, _ in latest.values()):
+        status = "invalid_progress"
+    return _summarize_replies(rows, now_ms, latest, status)
 
 
 def reply_activity(account, now_ms):
@@ -272,11 +328,14 @@ def check(*, transport=False):
     agent_db = home / "agents/main/agent/openclaw-agent.sqlite"
     with closing(sqlite3.connect(agent_db.as_uri() + "?mode=ro", uri=True, timeout=2)) as db:
         counts.update(pending_counts(db, int(time.time() * 1000)))
+    details = {}
     if transport:
         checks.update(live_transport(cfg["gateway"]))
         try:
-            rows = list(trace_rows(home / "logs/conductor"))
-            counts.update(reply_counts(rows, int(time.time() * 1000)))
+            replies, stages, status = reply_report(home / "logs/conductor")
+            details.update(reply_stages=stages, reply_stage_status=status)
+            checks["reply_exchange_consistent"] = status != "ambiguous_inbound"
+            counts.update(replies)
             checks["reply_trace_readable"] = True
         except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
             checks["reply_trace_readable"] = False
@@ -285,7 +344,7 @@ def check(*, transport=False):
     quota = quota_evidence()
     return {"ok": all(checks.values()) and not any(counts.values()), "checks": checks,
             "resume_warning": "Skipped restart resume" in log,
-            "quota": quota["label"], "quota_remaining": quota["remaining"], **counts}
+            "quota": quota["label"], "quota_remaining": quota["remaining"], **counts, **details}
 
 
 def main(*, transport=False):

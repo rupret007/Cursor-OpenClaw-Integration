@@ -201,3 +201,30 @@ There is no storage migration or background sender.
 6. On failure disable the plugin and remove its specific tool grant through
    the approved configuration rollback. Verify the inventory and legacy
    paths again. Revert the source change as a unit through CI if needed.
+
+## Reading project times and diagnosing absent replies
+
+The five displayed merges carry their local date, time and short zone from the verified merge timestamp. The full reporting window still identifies the configured zone. Repeated wall hours can have different offsets. A count can be a lower bound. Use a deployment and health receipt for the same revision and environment before claiming a change is live. Only the fixed Integration repository is read. Titles, bodies and other free text from a pull request remain excluded.
+
+On the operator's existing transport health report, `unconfirmed_replies` and `failed_replies` still govern alerting. `reply_stages` is a breakdown of these already counted exchanges. Each unresolved exchange contributes to one category. Use the last timestamp with a fixed precedence for ties. Failed delivery takes priority until there is a matched success.
+
+| Label | What is known | Follow-up |
+| --- | --- | --- |
+| inbound_only | No later stage was observed for this exchange. | Check eligibility, dispatch and queue state. Missing telemetry is possible. |
+| route_selected | A route was selected. | Compare against call records before attributing provider usage. |
+| model_activity | An output or call event was observed. | Check finalization and delivery records. |
+| model_error | A model failure was recorded. | Review the redacted failure category and quota. Do not enable a fallback. |
+| reply_prepared | A final answer was prepared. | Reconcile the receipt with Telegram. Do not resend on a timeout. |
+| delivery_failed | A matched failure was recorded with no matched success. | Check transport evidence and the original idempotency record. |
+
+An exchange without a matching receipt enters the unconfirmed count after 180 seconds. The reporting window is two hours. Aging out does not prove success. A receipt establishes transport acceptance only. If the trace is unreadable, rely on the existing failed health check. Check `reply_stage_status` with the breakdown. Invalid observations return `invalid_progress` and a 4,096-key overflow returns `capped`. Both withhold detail. Repeated starts for the same exchange at different timestamps report `ambiguous_inbound`, withhold detail and fail the transport consistency check. Identical repeated starts are safe. The original alert counts still apply. No identifiers or message content appear in the breakdown. Never infer human delivery from a model or payload event.
+
+The selected route and provider event now share the router's provider value. Model call and output events retain the reported provider, even when different. Stage into a fresh, private directory and inspect both fields. An earlier pinned release must reject changed modules. Do not repin, replace the old target or activate as part of this test. Preserve the known-good pair for rollback.
+
+## Quota and permission recovery
+
+The optional private evidence profile permits one project tool. Adding another tool to its allowlist invalidates that profile. When the pre-run hook is registered, an invalid opted-in profile blocks the eligible Telegram run before inference. Recheck the hook registration and the exact model, account and tool configuration in isolation. Restore the last reviewed configuration through the release process.
+
+A failed quota check, audience exception or owner change consumes an outstanding grant. A later recovery cannot restore it. Start a fresh authorized turn and check that only one read succeeds. Keep any earlier send with an uncertain outcome on hold. No retry, weather permission or calendar permission is added by these changes.
+
+Use the offline tests in `tests/first_officer/project-brief.test.mjs` and `tests/first_officer/test_andrea_health.py`. Source changes create new release bytes. Rebuild and verify a separate inventory before any activation decision. Previous release pins must continue to reject changes.

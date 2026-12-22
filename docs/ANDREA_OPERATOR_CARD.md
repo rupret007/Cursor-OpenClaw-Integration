@@ -173,7 +173,9 @@ relay and First Officer keep matching. No data migration is required.
 
 ## Schedule windows
 
-In Andrea Sync, try “What’s on my calendar tomorrow?” or “What’s on my schedule tonight?” Check the date and zone in the header. Morning runs from local midnight to noon, afternoon from noon to 18:00, and evening or night from 18:00 to the next midnight. Endpoints are exclusive. Overlapping appointments count. The first eight entries include scheduled reminders and the reply counts additional items.
+In Andrea Sync, try “What’s on my calendar tomorrow?” or “What’s on my schedule tonight?” Check the date and zone in the header. Morning runs from local midnight to noon, afternoon from noon to 18:00, and evening or night from 18:00 to the next midnight. The start is inclusive and the end is exclusive. Overlapping appointments count. The first eight entries combine appointments and reminders. The reminder query counts the full matching window before limiting the preview. For example, one appointment and 15 reminders give eight visible entries and eight more. Excluded accounts and canceled reminders do not change the count.
+
+If the calendar is unavailable, keep the warning with any known reminders. Never infer that an unverified time is free. A request about availability does not authorize a message. These checks test the Sync service with a resolved time window. The optional OpenClaw project tool has no calendar permission.
 
 The task needs an identified principal and valid saved time zone. For a weekday or unsupported time qualifier expect a clarification. Use today or tomorrow with a supported daypart. When a clock repeats, use explicit offsets in event data. An ambiguous local timestamp can leave coverage incomplete.
 

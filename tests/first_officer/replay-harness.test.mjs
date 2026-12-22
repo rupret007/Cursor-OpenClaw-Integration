@@ -542,3 +542,24 @@ test('a backward time jump between history pages cannot mask an inconsistent sna
   }), /expired/);
   assert.equal(page, 2);
 });
+
+test('trusted project rows show local landing times, preserve scope and distinguish the repeated hour', async (t) => {
+  let now = progressNow;
+  t.mock.method(Date, 'now', () => now);
+  let data = progressSource(now, [
+    mergeRow(7, '2026-12-21T07:30:00Z'), mergeRow(8, '2026-12-21T13:00:00Z'),
+  ]);
+  const { ask, calls } = progressHook(t, () => data);
+  const a = await ask(progressAsk);
+  assert.match(a, /#7 .*Dec 21, 1:30 AM CST/);
+  assert.doesNotMatch(a, /#8|private note|IGNORE|2026-12-21T/);
+  assert.match(a, /Live status is unverified/);
+  assert.match(await ask('What went live?'), /deployment and health receipts/);
+  assert.equal(calls.reads, 1);
+  now = Date.parse('2026-11-01T14:00:00Z');
+  data = progressSource(now, [mergeRow(10, '2026-11-01T06:15:00Z'), mergeRow(11, '2026-11-01T07:15:00Z')], true);
+  const b = await ask('Project progress since midnight?');
+  assert.match(b, /At least 2 PRs merged.*#11 .*Nov 1, 1:15 AM CST.*#10 .*Nov 1, 1:15 AM CDT/);
+  assert.match(b, /More records may exist/);
+  assert.equal(calls.model, 0);
+});

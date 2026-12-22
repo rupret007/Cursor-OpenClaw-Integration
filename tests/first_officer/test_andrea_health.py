@@ -389,3 +389,155 @@ def test_packaged_receipt_canary_rejects_protocol_drift(tmp_path):
     assert check(rows) != 0  # Identical totals, wrong exchange.
     rows[4].pop("error")
     assert check(rows) != 0
+
+
+def test_reply_stage_counts_without_identifiers_or_content(health, tmp_path):
+    private = "synthetic-private"
+    start = 1_000
+    now = start + 180_001
+    events = [(start, f"{private}-{i}", "inbound", None) for i in range(7)]
+    events += [
+        (start + 5, private + "-1", "model-route", None),
+        (start + 6, private + "-2", "model-call", None),
+        (start + 7, private + "-3", "model-call", "MODEL_UNAVAILABLE"),
+        (start + 2, private + "-4", "model", None),
+        (start + 8, private + "-4", "reply", None),
+        (start + 9, private + "-5", "delivery", "TELEGRAM_SEND"),
+        (start + 10, private + "-6", "delivery", None),
+    ]
+    # Place newer observations before the starts in the rotation traversal.
+    for suffix, records in [(".2", events[:7]), ("", events[7:] + events[7:])]:
+        path = tmp_path / ("exchanges.jsonl" + suffix)
+        path.write_text("".join(json.dumps({"at": t, "exchange": k, "event": e, "error": err,
+                                            "inbound": private, "firstLine": private}) + "\n"
+                                for t, k, e, err in records))
+        path.chmod(0o600)
+    counts, stages, _ = health.reply_report(tmp_path, now)
+    assert counts == {"unconfirmed_replies": 5, "failed_replies": 1}
+    assert stages == {"inbound_only": 1, "route_selected": 1, "model_activity": 1,
+                      "model_error": 1, "reply_prepared": 1, "delivery_failed": 1}
+    assert private not in json.dumps([counts, stages])
+    assert counts == health.reply_counts(health.trace_rows(tmp_path), now)
+    assert sum(health.reply_report(tmp_path, start + 180_000)[1].values()) == 1
+    assert not any(health.reply_report(tmp_path, start + 7_200_001)[1].values())
+
+
+def test_reply_stage_uses_latest_observation_with_stable_ties(health, tmp_path):
+    rows = [
+        (100, "inbound", None), (99, "reply", None),
+        (104, "model-call", "MODEL_UNAVAILABLE"), (105, "model", None),
+        (105, "reply", None), (99, "delivery", None),
+    ]
+    path = tmp_path / "exchanges.jsonl"
+    for sequence in [rows, list(reversed(rows))]:
+        path.write_text("".join(json.dumps(dict(at=at, exchange="turn", event=event, error=error))
+                                + "\n" for at, event, error in sequence)
+                        + '{"at":106,"exchange":"turn","event":"delivery"}')
+        path.chmod(0o600)
+        counts, stages, _ = health.reply_report(tmp_path, 200_000)
+        assert counts["unconfirmed_replies"] == stages["reply_prepared"] == 1
+        assert sum(stages.values()) == 1
+        with path.open("a") as stream:
+            stream.write("\n")
+        counts, stages, _ = health.reply_report(tmp_path, 200_000)
+        assert not any(counts.values()) and not any(stages.values())
+
+
+def test_reply_stage_overflow_and_malformed_metadata_preserve_alerts(health, tmp_path, monkeypatch):
+    path = tmp_path / "exchanges.jsonl"
+    monkeypatch.setattr(health, "STAGE_LIMIT", 1)
+    for extra in [dict(at=5, exchange="other"), dict(at=True, exchange="a"),
+                  dict(at=201_000, exchange="a"), dict(at=20, exchange=None)]:
+        rows = [dict(at=1, exchange="a", event="inbound"),
+                dict(at=2, exchange="a", event="reply"), dict(event="model", **extra)]
+        path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+        path.chmod(0o600)
+        counts, stages, _ = health.reply_report(tmp_path, 200_000)
+        assert counts == {"unconfirmed_replies": 1, "failed_replies": 0}
+        assert stages is None
+    path.write_text("invalid\n")
+    with pytest.raises(ValueError):
+        health.reply_report(tmp_path, 200_000)
+
+
+
+@pytest.mark.parametrize("record,healthy,stage", [
+    (None, True, None),
+    ("reply", False, "reply_prepared"),
+    ("delivery", True, None),
+    ("conflict", False, None),
+])
+def test_transport_stage_detail_does_not_change_health(health, tmp_path, monkeypatch, record, healthy, stage):
+    home = tmp_path / ".openclaw"
+    directory = home / "logs/conductor"
+    directory.mkdir(parents=True)
+    (home / "openclaw.json").write_text('{"gateway": {}}')
+    path = directory / "exchanges.jsonl"
+    now = 2_000_000
+    if record:
+        events = [dict(at=now - 180_001, exchange="private-id", event="inbound"),
+                  dict(at=now, exchange="private-id", event=record)]
+        if record == "conflict":
+            events[1].update(event="delivery", at=now - 100)
+            events.append(dict(at=now - 10, exchange="private-id", event="inbound"))
+        path.write_text("".join(json.dumps(row) + "\n" for row in events))
+        path.chmod(0o600)
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(health.time, "time", lambda: now / 1000)
+    monkeypatch.setattr(health, "invocation_id", lambda: "a" * 32)
+    monkeypatch.setattr(health, "command", lambda *args: "active")
+    monkeypatch.setattr(health, "probe_ready", lambda cfg: True)
+    for name in ("policy_checks", "startup_checks", "live_transport", "queue_counts", "pending_counts"):
+        monkeypatch.setattr(health, name, lambda *args: {})
+    connect = sqlite3.connect
+    monkeypatch.setattr(health.sqlite3, "connect", lambda *a, **kw: connect(":memory:"))
+    assert "reply_stages" not in health.check()
+    result = health.check(transport=True)
+    assert result["ok"] is healthy
+    assert result["checks"]["reply_trace_readable"]
+    if record == "conflict":
+        assert result["reply_stage_status"] == "ambiguous_inbound"
+        assert result["reply_stages"] is None
+        assert not result["checks"]["reply_exchange_consistent"]
+        assert result["failed_replies"] == result["unconfirmed_replies"] == 0
+    else:
+        assert result["reply_stage_status"] == "complete"
+        assert sum(result["reply_stages"].values()) == int(bool(stage))
+    if stage:
+        assert result["reply_stages"][stage] == 1
+    assert "private-id" not in json.dumps(result)
+
+
+
+def test_reply_stage_repeated_id_with_distinct_starts_is_ambiguous(health, tmp_path):
+    path = tmp_path / "exchanges.jsonl"
+    path.touch(mode=0o600)
+    for other, expected in [(100, "complete"), (300, "ambiguous_inbound")]:
+        rows = [(other, "inbound"), (100, "inbound"), (200, "delivery")]
+        path.write_text("".join(json.dumps(dict(at=at, event=e, exchange="same")) + "\n"
+                                for at, e in rows))
+        result = health.reply_report(tmp_path, 200_000)
+        assert result[2] == expected
+        assert result[0] == health.reply_counts(health.trace_rows(tmp_path), 200_000)
+        assert (result[1] is None) == (expected != "complete")
+
+
+def test_reply_stage_detail_cap_is_explicit_and_keeps_legacy_alert(health, tmp_path):
+    path = tmp_path / "exchanges.jsonl"
+    path.touch(mode=0o600)
+    with path.open("w") as f:
+        f.write('{"at":1,"event":"inbound","exchange":"owner"}\n')
+        for i in range(health.STAGE_LIMIT + 1):
+            f.write(json.dumps(dict(event="model", at=5, exchange=str(i))) + "\n")
+    result = health.reply_report(tmp_path, 200_000)
+    assert result[0]["unconfirmed_replies"] == 1
+    assert result[1:] == (None, "capped")
+
+
+def test_reply_stage_oversized_file_is_never_silently_truncated(health, tmp_path):
+    path = tmp_path / "exchanges.jsonl"
+    path.touch(mode=0o600)
+    path.write_text('{"at":1,"exchange":"a","event":"inbound"}\n' + " " * (1024 * 1024)
+                    + '{"at":2,"exchange":"a","event":"delivery"}\n')
+    with pytest.raises(ValueError, match="Invalid exchange trace"):
+        health.reply_report(tmp_path, 200_000)

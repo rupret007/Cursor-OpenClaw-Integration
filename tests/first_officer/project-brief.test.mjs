@@ -829,3 +829,81 @@ test('capacity retires older IDs conservatively without a sliding denial window'
   take('23');
   assert.deepEqual(accepted, ['one', 'two', 'three']);
 });
+
+test('an opted-in unsupported evidence profile stops before inference even with unused quota', () => {
+  for (const exhausted of [true, false]) {
+    for (const change of [
+      t => t.config.tools.allow.push('fixture_hourly'),
+      t => t.config.tools.allow = [],
+      t => t.config.agents.defaults.model.fallbacks.push('other'),
+      t => t.state.owner = undefined,
+    ]) {
+      const t = nativeTurn();
+      change(t);
+      t.state.exhausted = exhausted;
+      assert.equal(t.policy.beforeRun({senderIsOwner: true}, t.run)?.outcome, 'block');
+      assert.deepEqual(t.policy.offer(t.run, true), []);
+      assert.equal(t.policy.check(t.event, t.call, false).block, true);
+    }
+  }
+});
+
+test('native eligibility keeps inactive, unrelated and valid profiles separate', () => {
+  const t = nativeTurn();
+  const check = (changes = {}) => t.policy.beforeRun({senderIsOwner: true}, {...t.run, ...changes});
+  assert.equal(check(), undefined);
+  t.state.exhausted = true;
+  assert.equal(check().outcome, 'block');
+  t.config.tools.allow.push('fixture_hourly');
+  for (const key of ['accountId', 'agentId', 'trigger', 'channel']) assert.equal(check({[key]: 'other'}), undefined);
+  t.state.host = 'other';
+  assert.equal(check(), undefined);
+  t.state.host = 'bobserver';
+  t.config.plugins.entries['andrea-evidence'].config.enabled = false;
+  assert.equal(check(), undefined);
+});
+
+test('boundary review: losing configuration before first offer denies all evidence', () => {
+  const t=nativeTurn();
+  assert.equal(t.policy.beforeRun({senderIsOwner:true},t.run),undefined);
+  delete t.config.plugins.entries['andrea-evidence'];
+  assert.deepEqual(t.policy.offer(t.run,true),[]);
+  assert.equal(t.policy.check(t.event,t.call,false).block,true);
+});
+
+test('boundary review: unrelated channels never invoke config or quota readers', () => {
+  const t=nativeTurn();
+  const fail=()=>{ throw Error('synthetic outage'); };
+  const policy=evidencePolicy({runtime:{config:{current:fail}}},fail,{host:fail,quota:fail});
+  for (const key of ['channel','trigger','agentId','accountId'])
+    assert.equal(policy.beforeRun({}, {...t.run,[key]:'unrelated'}),undefined);
+});
+
+for(const fault of ['config','quota','owner','audience']) {
+  test('boundary review: '+fault+' exception must return explicit block and revoke current grant',()=>{
+    const t=nativeTurn();
+    let broken=false;
+    const read=(name,value)=>{
+      if (broken && name===fault) throw Error('synthetic outage');
+      return value;
+    };
+    const policy=evidencePolicy({runtime:{config:{current:()=>read('config',t.config)}}},
+      ()=>read('owner',t.state.owner),{host:()=>t.state.host,quota:()=>read('quota',true)});
+    t.run.assertMemoryAudienceCurrent=()=>read('audience',true);
+    assert.deepEqual(policy.offer(t.run,true),[t.tool]);
+    broken=true;
+    assert.equal(policy.beforeRun({senderIsOwner:true},t.run)?.outcome,'block');
+    broken=false;
+    assert.equal(policy.check(t.event,t.call,false).block,true);
+  });
+}
+
+test('a quota refusal consumes an outstanding grant even if quota recovers', () => {
+  const {policy,run,tool,event,call,state}=nativeTurn();
+  assert.deepEqual(policy.offer(run,true),[tool]);
+  state.exhausted=true;
+  assert.equal(policy.beforeRun({senderIsOwner:true},run)?.outcome,'block');
+  state.exhausted=false;
+  assert.deepEqual(policy.offer(run,true),[]);
+  assert.equal(policy.check(event,call,false).block,true);
+});

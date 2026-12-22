@@ -179,6 +179,18 @@ def wire_direct_receipts(root):
     write_source(replies, "import { bindDirectReceipts } from './round6/runtime/segment1/direct-receipts.mjs';\n" + text)
 
 
+def wire_route_trace(root):
+    """Trace the provider selected by the same router used for the host override."""
+    replies = root / "telegram-replies.mjs"
+    text = replies.read_text(encoding="utf-8")
+    text = replace_once(text, "turn.route = `litellm/${selection.model}`;",
+                        "turn.route = `${fastProvider}/${selection.model}`;")
+    text = replace_once(text, "name: selection.model, provider: 'litellm',",
+                        "name: selection.model, provider: fastProvider,")
+    source = "import { fastProvider } from './round6/runtime/segment1/model-router.mjs';\n"
+    write_source(replies, source + text)
+
+
 def wire_model_router(root, *, already_wired):
     conductor = root / "first-officer-conductor.mjs"
     text = conductor.read_text(encoding="utf-8")
@@ -382,6 +394,8 @@ def stage_release(baseline, destination, *, reviewed_head=None, native_evidence=
             wire_direct_receipts(working)
         if pin != PRO_RECEIPTS:
             wire_model_router(working, already_wired=pin != BASELINE)
+        if (working / "telegram-replies.mjs").is_file():
+            wire_route_trace(working)
         if pin in (BASELINE, SEGMENT1):
             wire_captain(working)
         if native_evidence:

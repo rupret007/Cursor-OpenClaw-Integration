@@ -2722,17 +2722,18 @@ def list_due_reminders(
 def list_day_reminders_for_principal(
     conn: sqlite3.Connection, principal_id: str, *, start_ts: float, end_ts: float
 ) -> List[Dict[str, Any]]:
-    """Apply the local day's half-open interval before the schedule cap."""
+    """Count matching reminders and return only the bounded preview in one snapshot."""
     pid = str(principal_id or "").strip()
     if not pid:
         return []
     rows = conn.execute(
         """
-        SELECT message, due_at FROM reminders
+        SELECT message, due_at, COUNT(*) OVER () AS window_total FROM reminders
         WHERE principal_id = ?
           AND status IN ('scheduled', 'awaiting_delivery_channel')
-          AND due_at >= ? AND due_at < ?
-        ORDER BY due_at ASC, created_at ASC
+          AND due_at > 0 AND due_at >= ? AND due_at < ?
+          AND trim(message, char(9, 10, 11, 12, 13, 32)) <> ''
+        ORDER BY due_at ASC, created_at ASC, reminder_id ASC
         LIMIT 12
         """,
         (pid, start_ts, end_ts),

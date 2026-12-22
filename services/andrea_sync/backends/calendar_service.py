@@ -222,7 +222,7 @@ def _load_window_reminders(
     start: dt.datetime,
     end: dt.datetime,
     tz: dt.tzinfo,
-) -> list[CalendarEvent]:
+) -> tuple[list[CalendarEvent], int]:
     reminders = list_day_reminders_for_principal(
         conn, principal_id, start_ts=start.timestamp(), end_ts=end.timestamp()
     )
@@ -238,7 +238,7 @@ def _load_window_reminders(
         if not title:
             continue
         events.append(CalendarEvent(title=title, start_at=due, source="reminder"))
-    return events
+    return events, int(reminders[0]["window_total"]) if reminders else 0
 
 
 def build_today_schedule_reply(
@@ -332,14 +332,14 @@ def build_schedule_reply(
         if event.start_at.timestamp() < upper
         and (event.start_at.timestamp() >= lower or (event.end_at is not None and event.end_at.timestamp() > lower))
     ]
-    reminder_events = _load_window_reminders(
+    reminder_events, reminder_count = _load_window_reminders(
         conn, principal_id=principal_id, start=start, end=end, tz=tz
     )
     all_events = sorted(provider_events + reminder_events, key=lambda item: item.start_at.timestamp())
     metadata = {
         "provider_available": provider_available,
         "calendar_event_count": len(provider_events),
-        "reminder_event_count": len(reminder_events),
+        "reminder_event_count": reminder_count,
         "timezone": str(getattr(tz, "key", tz)),
     }
     if not all_events:
@@ -350,13 +350,16 @@ def build_schedule_reply(
     if warning:
         lines.append(warning)
     lines.append(f"Here’s what you have {window}:")
-    for event in all_events[:8]:
+    preview = all_events[:8]
+    for event in preview:
         suffix = ""
         if event.source == "reminder":
             suffix = " (reminder)"
         elif event.calendar_name:
             suffix = f" ({event.calendar_name})"
         lines.append(f"- {_format_time_range(event)}: {event.title}{suffix}")
-    if len(all_events) > 8:
-        lines.append(f"- Plus {len(all_events) - 8} more item(s) in this window.")
+    remaining = len(provider_events) + reminder_count - len(preview)
+    if remaining > 0:
+        noun = "item" if remaining == 1 else "items"
+        lines.append(f"- Plus {remaining} more {noun} in this window.")
     return "\n".join(lines), metadata

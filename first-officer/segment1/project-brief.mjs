@@ -242,9 +242,16 @@ export function createProgressReport({ read, timezone }) {
       }
       const rows = progressRows(result, window, Date.now());
       if (!rows) return 'I couldn’t verify Integration merges for ' + label + '. The project evidence is unavailable.';
+      // The UTC merge timestamp has passed progressRows validation. Include
+      // the day and zone so two occurrences of a repeated hour stay distinct.
+      const landed = new Intl.DateTimeFormat('en-US', {
+        timeZone: zone, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
+        hour12: true, timeZoneName: 'short',
+      });
       const report = rows.length
         ? (result.data.repository.pullRequests.pageInfo.hasNextPage ? 'At least ' : '') + rows.length + ' PR' + (rows.length === 1 ? '' : 's') + ' merged into Integration main: ' +
-          rows.slice(0, 5).map(row => '#' + row.number + ' (' + row.oid.slice(0, 8) + ')').join(', ') +
+          rows.slice(0, 5).map(row => '#' + row.number + ' (' + row.oid.slice(0, 8) +
+            ') · ' + landed.format(row.at)).join('  /  ') +
           (rows.length > 5 ? ' and ' + (rows.length - 5) + ' more.' : '.')
         : 'I found no Integration merges in the records checked.';
       const limit = result.data.repository.pullRequests.pageInfo.hasNextPage ? ' More records may exist.' : '';

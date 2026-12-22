@@ -312,6 +312,62 @@ class TestCalendarUnavailableOnLinux(unittest.TestCase):
         self.assertIn("1:58 AM CDT -0500 to 1:02 AM CST -0600", reply)
         self.assertIn("1:01 AM CST -0600: Call (reminder)", reply)
 
+    def test_spring_afternoon_includes_overlap_and_scoped_reminders(self):
+        # March 7 at 23:35 Chicago. The host UTC date is already March 8.
+        self.reminder("Confirm room", dt.datetime.fromisoformat("2026-03-08T13:00-05:00").timestamp())
+        self.reminder("Foreign reminder", dt.datetime.fromisoformat("2026-03-08T14:00-05:00").timestamp(),
+                      principal="other")
+        self.reminder("At cutoff", dt.datetime.fromisoformat("2026-03-08T18:00-05:00").timestamp())
+        reply = self.schedule_reply(
+            "What do I have tomorrow afternoon?",
+            json.dumps([
+                {"principal_id": "owner-1", "title": "Carry", "start": "2026-03-08T11:45", "end": "2026-03-08T12:15"},
+                {"principal_id": "owner-1", "title": "Ends noon", "start": "2026-03-08T11:30", "end": "2026-03-08T12:00"},
+                {"principal_id": "owner-1", "title": "Evening", "start": "2026-03-08T18:00"},
+                {"principal_id": "other", "title": "Foreign event", "start": "2026-03-08T15:00"},
+            ]), instant="2026-03-08T05:35:00Z",
+        )
+        self.assertIn("2026-03-08 (12:00–18:00 America/Chicago)", reply)
+        self.assertIn("11:45 AM to 12:15 PM: Carry", reply)
+        self.assertIn("1:00 PM: Confirm room (reminder)", reply)
+        self.assertEqual(reply.count("\n- "), 2)
+        for excluded in ("Foreign", "cutoff", "Ends noon", "Evening"):
+            self.assertNotIn(excluded, reply)
+
+    def test_unavailable_morning_retains_reminder_without_claiming_availability(self):
+        self.reminder("Check room", self.now.timestamp())
+        reply = self.schedule_reply("What do I have this morning?", "broken", instant=self.now.isoformat())
+        self.assertIn("Calendar coverage is unknown", reply)
+        self.assertIn("9:00 AM: Check room (reminder)", reply)
+        self.assertNotRegex(reply.lower(), r"\b(free|open|nothing scheduled)\b")
+
+    def test_busy_window_counts_hidden_items_after_scope_and_time_filters(self):
+        due = self.now.timestamp()
+        for i in range(15):
+            self.reminder(f"Task {i:02}", due + i * 60)
+        self.reminder("Other", due, principal="other")
+        self.reminder("Later day", due + 86400)
+        self.reminder("Cancelled", due, status="cancelled")
+        self.reminder("Blank fixture", due - 60)
+        self.conn.execute("UPDATE reminders SET message = ? WHERE message = ?", ("   ", "Blank fixture"))
+        reply, meta = self.configured_reply("JSON", '[{"title":"Early","start":"2026-01-05T08:00"}]')
+        self.assertEqual(meta["reminder_event_count"], 15)
+        self.assertEqual(meta["calendar_event_count"], 1)
+        self.assertIn("Early", reply)
+        self.assertIn("Task 06", reply)
+        self.assertIn("Plus 8 more items in this window.", reply)
+        for excluded in ("Task 07", "Task 14", "Cancelled", "Other", "Later day"):
+            self.assertNotIn(excluded, reply)
+
+    def test_busy_unavailable_window_counts_only_known_reminders(self):
+        for i in range(13):
+            self.reminder(f"Task {i:02}", self.now.timestamp() + i * 60)
+        reply, meta = self.configured_reply("JSON", "broken")
+        self.assertFalse(meta["provider_available"])
+        self.assertIn("coverage is unknown", reply)
+        self.assertIn("Plus 5 more items in this window.", reply)
+        self.assertEqual(meta["reminder_event_count"], 13)
+
     def test_handler_dayparts(self):
         feed = json.dumps([
             {"title": "Breakfast", "start": "2026-01-05T09:00"},

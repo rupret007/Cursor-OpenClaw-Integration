@@ -14,16 +14,20 @@ const model = 'openai/gpt-6-astra';
 const pinned = route => route?.primary === model &&
   Array.isArray(route.fallbacks) && route.fallbacks.length === 0;
 
-export function nativeEvidenceOwner(api, resolveOwner, host = hostname) {
+function activeProfile(api, host) {
   if (host().split('.')[0] !== 'bobserver' || process.env.FO_STANDBY_TELEGRAM === '1' ||
       process.env.FO_ANDREA_PRO_SOCKET !== undefined) return;
   const config = api.runtime?.config?.current?.();
   const entry = config?.plugins?.entries?.['andrea-evidence'];
-  const conductor = config?.plugins?.entries?.['first-officer-conductor'];
-  const defaults = config?.agents?.defaults;
-  const main = config?.agents?.entries?.main;
-  if (entry?.enabled !== true || entry.config?.enabled !== true ||
-      config.plugins.slots?.memory !== 'knowledge' || !only(config.tools?.allow, tool) ||
+  if (entry?.enabled === true && entry.config?.enabled === true) return config;
+}
+
+function profileOwner(config, resolveOwner) {
+  if (!config) return;
+  const conductor = config.plugins.entries['first-officer-conductor'];
+  const defaults = config.agents?.defaults;
+  const main = config.agents?.entries?.main;
+  if (config.plugins.slots?.memory !== 'knowledge' || !only(config.tools?.allow, tool) ||
       // A loaded external plugin can still lack the prompt and pre-run hooks.
       conductor?.enabled !== true || conductor.hooks?.allowConversationAccess !== true ||
       conductor.hooks.allowPromptInjection === false || conductor.llm?.allowModelOverride !== true ||
@@ -35,6 +39,10 @@ export function nativeEvidenceOwner(api, resolveOwner, host = hostname) {
   if (typeof id === 'string' && /^[1-9][0-9]*$/.test(id)) return id;
 }
 
+export function nativeEvidenceOwner(api, resolveOwner, host = hostname) {
+  return profileOwner(activeProfile(api, host), resolveOwner);
+}
+
 export function evidencePolicy(api, resolveOwner, { host = hostname, now = () => performance.now(),
   quota = () => readQuotaEvidence(quotaEvidencePath()).ok } = {}) {
   const turns = new Map();
@@ -44,15 +52,25 @@ export function evidencePolicy(api, resolveOwner, { host = hostname, now = () =>
       const record = turns.get(ctx.runId);
       const eligible = ctx.agentId === 'main' && ctx.channel === 'telegram' &&
         ctx.trigger === 'user' && ctx.accountId === 'default';
-      const id = eligible && owner();
-      if (record && (record.id !== id || record.sessionKey !== ctx.sessionKey ||
-          record.sessionId !== ctx.sessionId || !matches(ctx.senderId, id) ||
-          event.senderIsOwner !== true || !matches(ctx.chatId, id))) {
-        record.used = true;
-        return { outcome: 'block', reason: 'Private evidence turn changed before inference.' };
+      const deny = reason => {
+        if (record) record.used = true;
+        return { outcome: 'block', reason };
+      };
+      try {
+        const profile = eligible && activeProfile(api, host);
+        const id = profileOwner(profile, resolveOwner);
+        if (record && (record.id !== id || record.sessionKey !== ctx.sessionKey ||
+            record.sessionId !== ctx.sessionId || !matches(ctx.senderId, id) ||
+            event.senderIsOwner !== true || !matches(ctx.chatId, id))) {
+          return deny('Private evidence turn changed before inference.');
+        }
+        // Invalid opt-in must not silently lose the subscription gate.
+        if (profile && !id) return deny('Private evidence configuration unavailable.');
+        if (record) record.assertCurrent();
+        if (id && !quota()) return deny('Subscription quota evidence unavailable or exhausted.');
+      } catch {
+        return deny('Private evidence checks unavailable.');
       }
-      if (record) record.assertCurrent();
-      if (id && !quota()) return { outcome: 'block', reason: 'Subscription quota evidence unavailable or exhausted.' };
     },
     offer(ctx, allowedOwner) {
       const { runId, sessionId, sessionKey } = ctx;

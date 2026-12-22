@@ -332,3 +332,49 @@ def test_openclaw_probe_refuses_paid_credits_codex_and_codex_jeff(tmp_path):
         cwd=tmp_path, env=env, text=True, capture_output=True, check=False,
     )
     assert apply.returncode == 2
+
+
+@pytest.mark.parametrize("explicit, name, parent, child", [
+    (False, "andrea_quota_probe_openclaw.py", 50, 45),
+    (True, "andrea_quota_probe_openclaw.py", 30, 25),
+    (False, "other.py", 30, 25),
+])
+def test_background_probe_has_bounded_headroom_without_extending_chat(
+        tmp_path, monkeypatch, explicit, name, parent, child):
+    import importlib.util
+
+    def load(path):
+        spec = importlib.util.spec_from_file_location(path.stem, path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    writer = load(SCRIPT)
+    path = tmp_path / name
+    write_exe(path, "#!/usr/bin/env python3\n")
+    monkeypatch.setenv("QUOTA_SOURCE_CMD", str(path))
+    monkeypatch.setenv("ANDREA_BACKGROUND_QUOTA", "1")  # Must not leak into the explicit path.
+    observed = []
+
+    def capture(command, **kwargs):
+        observed.append(kwargs["timeout"])
+        if len(observed) == 1:
+            assert command == [str(path)]
+            assert kwargs["timeout"] == parent
+            with monkeypatch.context() as context:
+                context.delenv("ANDREA_BACKGROUND_QUOTA", raising=False)
+                if "ANDREA_BACKGROUND_QUOTA" in kwargs["env"]:
+                    context.setenv("ANDREA_BACKGROUND_QUOTA", kwargs["env"]["ANDREA_BACKGROUND_QUOTA"])
+                probe = load(REPO / "scripts/andrea_quota_probe_openclaw.py")
+                context.setattr(probe, "openclaw_bin", lambda: tmp_path / "openclaw")
+                probe.live_snapshot()
+        else:
+            assert command[1:4] == ["status", "--usage", "--json"]
+        return subprocess.CompletedProcess(command, 0, b'{"remaining":1,"readAt":1}')
+
+    monkeypatch.setattr(writer.subprocess, "run", capture)
+    writer.run_source(path if explicit else None)
+    assert observed == [parent, child]
+    assert writer.WINDOW_MS == 600000
+    with pytest.raises(writer.QuotaError):
+        writer.evidence_from_reading({"remaining": 1, "readAt": 1}, 130001)

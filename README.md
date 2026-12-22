@@ -4,6 +4,8 @@
 
 ## Andrea as a backup for Grok Bot
 
+See the [private calendar follow-up contract](docs/ANDREA_CALENDAR_FOLLOWUPS.md) for offline behavior, integration requirements and limits.
+
 Start with the [Grok Bot developer handoff](docs/GROK_BOT_ANDREA_HANDOFF.md).
 It covers independent Telegram operation, low-token work, verified task
 transfer in both directions, tests and release boundaries. The private

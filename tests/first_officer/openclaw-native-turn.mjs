@@ -10,7 +10,9 @@ import { isAbsolute, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 
-const [sdk, candidate] = process.argv.slice(2);
+const [sdk, candidate, mode = 'dispatch'] = process.argv.slice(2);
+assert.ok(['dispatch', 'registered', 'withheld'].includes(mode));
+const registered = mode !== 'dispatch';
 assert.ok(isAbsolute(sdk) && isAbsolute(candidate));
 assert.equal(JSON.parse(readFileSync(join(sdk, 'package.json'))).version, '2026.11.5');
 const dir = mkdtempSync(join(tmpdir(), 'andrea-turn-'));
@@ -30,6 +32,18 @@ child.execFileSync(process.execPath, [
 ], { env, cwd: dir, timeout: 10000 });
 const tool = 'andrea_project_progress';
 const model = 'openai/gpt-6-astra';
+const conductor = 'first-officer-conductor';
+const guardId = 'first-officer-exec-guard';
+const conductorEntry = {
+  enabled: true, hooks: mode === 'withheld' ? {} : { allowConversationAccess: true },
+  llm: { allowModelOverride: true, allowedModels: [model], allowedCompletionModels: [model] },
+};
+const ids = ['knowledge', 'andrea-evidence'];
+const paths = [plugin];
+if (registered) {
+  ids.unshift(guardId, conductor);
+  paths.unshift(join(candidate, guardId + '.mjs'), join(candidate, 'round6/runtime', conductor + '.mjs'));
+}
 const telegram = { enabled: false, dmPolicy: 'allowlist', allowFrom: ['70007'], execApprovals: { approvers: ['70007'] } };
 writeFileSync(cfgFile, JSON.stringify({
   logging: { file: join(dir, 'offline.log') }, channels: { telegram }, tools: { allow: [tool] },
@@ -40,8 +54,11 @@ writeFileSync(cfgFile, JSON.stringify({
     entries: { main: { thinkingDefault: 'low' } },
   },
   plugins: {
-    allow: ['knowledge', 'andrea-evidence'], slots: { memory: 'knowledge' }, load: { paths: [plugin] },
-    entries: { knowledge: { enabled: true }, 'andrea-evidence': { enabled: true, config: { enabled: true } } },
+    allow: ids, slots: { memory: 'knowledge' }, load: { paths },
+    entries: {
+      knowledge: { enabled: true }, 'andrea-evidence': { enabled: true, config: { enabled: true } },
+      ...(registered ? { [guardId]: { enabled: true }, [conductor]: conductorEntry } : {}),
+    },
   },
 }), { mode: 0o600 });
 
@@ -79,30 +96,46 @@ const session = { sessionKey, agentId, storePath };
 await upsertSessionEntry({ ...session, entry: { sessionId, updatedAt: Date.now(), chatType: 'direct', channel: 'telegram' } });
 const entry = await getSessionEntryAsync(session);
 const { a: load } = await import(dist + '/loader-runtime-load-skSHLd6T.mjs');
-const registry = await load({ config: ready, workspaceDir, onlyPluginIds: ['knowledge', 'andrea-evidence'] });
-const { t: resolveAudience } = await import(dist + '/attempt-memory-audience-BDhEcMq1.mjs');
-const lease = await resolveAudience({ ...session, sessionId, run: { config: ready, senderIsOwner: true },
-  admission: { storePath, entry } });
-assert.equal(lease.memoryAudience?.kind, 'owner-private');
-let checkAfterRelease;
-try {
-  checkAfterRelease = await replay();
-} finally {
-  lease.release();
+const registry = await load({ config: ready, workspaceDir, onlyPluginIds: ids });
+for (const id of ids) assert.equal(registry.plugins.find(p => p.id === id)?.status, 'loaded', id);
+if (registered) {
+  const has = name => registry.typedHooks.some(row => row.pluginId === conductor && row.hookName === name);
+  for (const name of ['before_dispatch', 'before_tool_call', 'message_sent']) assert.ok(has(name), name);
+  for (const name of ['before_agent_run', 'before_prompt_build']) assert.equal(has(name), mode === 'registered', name);
+  if (mode === 'withheld') {
+    const runtime = join(candidate, 'round6/runtime');
+    const { nativeEvidenceOwner } = await import(pathToFileURL(join(runtime, 'segment1/evidence-policy.mjs')));
+    const { telegramOwner } = await import(pathToFileURL(join(runtime, 'owner.mjs')));
+    const eligible = config => nativeEvidenceOwner({ runtime: { config: { current: () => config } } },
+      telegramOwner, () => 'bobserver');
+    assert.equal(eligible(ready), undefined);
+    const positive = structuredClone(ready);
+    positive.plugins.entries[conductor].hooks = { allowConversationAccess: true };
+    assert.equal(eligible(positive), '70007');
+    assert.equal(lookups, 0);
+    console.log('PASS withheld conductor hooks, no offer, positive control');
+  }
 }
-await checkAfterRelease();
-console.log('PASS staged dispatch, quota, dedupe, owner audience, host guard, refusal and one mock read');
+if (mode !== 'withheld') {
+  const { t: resolveAudience } = await import(dist + '/attempt-memory-audience-BDhEcMq1.mjs');
+  const lease = await resolveAudience({ ...session, sessionId, run: { config: ready, senderIsOwner: true },
+    admission: { storePath, entry } });
+  assert.equal(lease.memoryAudience?.kind, 'owner-private');
+  let checkAfterRelease;
+  try {
+    checkAfterRelease = await replay(lease);
+  } finally {
+    lease.release();
+  }
+  await checkAfterRelease();
+  console.log('PASS', mode, 'quota, owner audience, host guard, refusal and one mock read');
+}
 
-async function replay() {
+async function replay(lease) {
   const { t: makeHook } = await import(dist + '/hook-context-CkCsMAKa.mjs');
   const { a: initialize, n: getRunner } = await import(dist + '/hook-runner-global-VvN_L987.mjs');
   const { t: context } = await import(dist + '/attempt-tool-run-context-BsMGyVOn.mjs');
   const { createOpenClawCodingToolsInternalAsync: create } = await import(dist + '/agent-tools.async-D--ffa56.mjs');
-  const lib = await import(pathToFileURL(join(candidate, 'round6/runtime/first-officer-conductor.mjs')));
-  const cfg = structuredClone(ready);
-  cfg.plugins.entries['first-officer-conductor'] = { enabled: true, llm: {
-    allowModelOverride: true, allowedModels: [model], allowedCompletionModels: [model],
-  } };
   const quotaHome = join(home, '.local/state/openclaw-firstofficer');
   mkdirSync(quotaHome, { recursive: true, mode: 0o700 });
   function quota(remaining) {
@@ -111,88 +144,101 @@ async function replay() {
       exhausted: remaining === 0, paidFallback: false, source: 'subscription', fallbacks: [],
     }), { mode: 0o600 });
   }
-  const hooks = new Map();
-  const noop = () => {};
-  let completions = 0;
-  lib.default.register({
-    config: cfg, logger: { warn: noop, info: noop, debug: noop, error: noop },
-    runtime: { config: { current: () => cfg }, channel: { telegram: { sendTypingTelegram: noop } },
-      llm: { complete() { completions++; throw Error('No model allowed'); } } },
-    registerCommand: noop, registerInteractiveHandler: noop, registerService: noop, registerGatewayMethod: noop,
-    on(name, handler, opts = {}) {
-      hooks.set(name, [...hooks.get(name) ?? [], { handler, priority: opts.priority ?? 0 }]);
-    },
-  });
   const ctx = makeHook({
     sessionId, sessionKey, agentId, runId: randomUUID(), trigger: 'user', channel: 'telegram',
     channelId: 'telegram', accountId: 'default', senderId: '70007', chatId: '70007',
     modelId: 'gpt-6-astra', modelProviderId: 'openai', inputProvenance: { kind: 'external_user' },
     memoryAudience: lease.memoryAudience,
   });
-  async function intercepted(content, messageId) {
-    const start = performance.now();
-    let handled = false;
-    for (const { handler } of hooks.get('before_dispatch').sort((a, b) => b.priority - a.priority)) {
-      if ((await handler({ content, isGroup: false }, { ...ctx, conversationId: '70007', messageId }))?.handled) {
-        handled = true;
-        break;
-      }
-    }
-    console.log('fixture', messageId, handled ? 'held or handled' : 'agent path', Math.round(performance.now() - start), 'ms');
-    return handled;
-  }
-  const ask = 'What is our progress since yesterday?';
-  quota(0);
-  assert.equal(await intercepted(ask, '101'), true, 'exhausted quota');
-  quota(12);
-  assert.equal(await intercepted(ask, '102'), false, 'quick chat must yield to the agent');
-  assert.equal(await intercepted(ask, '102'), true, 'duplicate must stay held');
-  assert.equal(await intercepted('How much actually landed while I slept?', '103'), false);
-  assert.equal(await intercepted('Which PRs since midnight?', '104'), false);
-  assert.equal(await intercepted('Did any of that go live?', '105'), false);
-  assert.equal(completions, 0);
-  const modelHook = hooks.get('before_model_resolve').at(-1).handler;
-  const receiptCtx = { ...ctx, runId: randomUUID() };
-  const route = await modelHook({ prompt: ask }, receiptCtx);
-  const phase = () => JSON.parse(readFileSync(join(quotaHome, 'continuity-ledger.json'))).rows
-    .find(row => row.messageId === '102')?.phase;
-  assert.equal(phase(), 'dispatch');
-  const progress = { channel: 'telegram', kind: 'block', payload: { text: 'Synthetic progress' } };
-  const sendHooks = hooks.get('reply_payload_sending');
-  const interim = await Promise.all(sendHooks.map(({ handler }) => handler(progress, receiptCtx)));
-  assert.ok(interim.some(result => result?.cancel), 'only the final is eligible for delivery');
-  const reply = { channel: 'telegram', kind: 'final', payload: { text: 'Synthetic final' } };
-  for (const hook of hooks.get('reply_payload_sending')) await hook.handler(reply, receiptCtx);
-  assert.equal(phase(), 'dispatch', 'producing text is not delivery');
-  const receipt = { to: '70007', messageId: '201', sessionKey, content: reply.payload.text, success: true };
-  for (const hook of hooks.get('message_sent')) {
-    await hook.handler({ ...receipt, messageId: '200', content: progress.payload.text }, receiptCtx);
-  }
-  assert.equal(phase(), 'dispatch', 'successful unrelated text must never confirm a final');
-  for (const hook of hooks.get('message_sent')) await hook.handler(receipt, receiptCtx);
-  assert.equal(phase(), 'accepted');
-  assert.equal(await intercepted(ask, '102'), true);
-  assert.equal(route.modelOverride, 'gpt-6-astra');
-  assert.equal(route.providerOverride, 'openai');
-  assert.deepEqual(route.fallbacksOverride, []);
-  // Register the staged prompt and guard in this synthetic process. Let OpenClaw
-  // construct the actual tool-call context and enforce its decision.
-  let allowedCalls = 0, deniedCalls = 0;
-  const guard = hooks.get('before_tool_call').find(h => h.priority === 100).handler;
-  const typedHooks = ['before_agent_run', 'before_prompt_build', 'before_tool_call'].flatMap(hookName =>
-    hooks.get(hookName).map(({ handler, priority }) => ({
-      hookName, pluginId: 'first-officer-conductor', priority,
-      handler: handler === guard ? (event, turn) => {
-        const decision = guard(event, turn);
-        if (decision?.block) deniedCalls++;
-        else allowedCalls++;
-        return decision;
-      } : handler,
-    })));
-  initialize({ ...registry, typedHooks });
-  const promptHook = (event, context) => getRunner().runBeforePromptBuild({ ...event, messages: [] }, context);
   const prompt = 'Could you walk me through our last two days of work?';
-  assert.equal(await intercepted(prompt, '106'), false, 'evidence question must reach the agent');
+  let allowedCalls = 0, deniedCalls = 0;
+  const cfg = structuredClone(ready);
+  let guard;
+  if (registered) {
+    quota(12);
+    initialize(registry);
+  } else {
+    const lib = await import(pathToFileURL(join(candidate, 'round6/runtime/first-officer-conductor.mjs')));
+    cfg.plugins.entries[conductor] = conductorEntry;
+    const hooks = new Map();
+    const noop = () => {};
+    let completions = 0;
+    lib.default.register({
+      config: cfg, logger: { warn: noop, info: noop, debug: noop, error: noop },
+      runtime: { config: { current: () => cfg }, channel: { telegram: { sendTypingTelegram: noop } },
+        llm: { complete() { completions++; throw Error('No model allowed'); } } },
+      registerCommand: noop, registerInteractiveHandler: noop, registerService: noop, registerGatewayMethod: noop,
+      on(name, handler, opts = {}) {
+        hooks.set(name, [...hooks.get(name) ?? [], { handler, priority: opts.priority ?? 0 }]);
+      },
+    });
+    async function intercepted(content, messageId) {
+      const start = performance.now();
+      let handled = false;
+      for (const { handler } of hooks.get('before_dispatch').sort((a, b) => b.priority - a.priority)) {
+        if ((await handler({ content, isGroup: false }, { ...ctx, conversationId: '70007', messageId }))?.handled) {
+          handled = true;
+          break;
+        }
+      }
+      console.log('fixture', messageId, handled ? 'held or handled' : 'agent path', Math.round(performance.now() - start), 'ms');
+      return handled;
+    }
+    const ask = 'What is our progress since yesterday?';
+    quota(0);
+    assert.equal(await intercepted(ask, '101'), true, 'exhausted quota');
+    quota(12);
+    cfg.plugins.entries[conductor].hooks = {};
+    assert.equal(await intercepted(ask, '100'), true, 'no conversation grant must keep quick chat in control');
+    assert.equal(completions, 1, 'only the synthetic quick completion was attempted');
+    cfg.plugins.entries[conductor].hooks = { allowConversationAccess: true };
+    assert.equal(await intercepted(ask, '102'), false, 'quick chat must yield to the agent');
+    assert.equal(await intercepted(ask, '102'), true, 'duplicate must stay held');
+    assert.equal(await intercepted('How much actually landed while I slept?', '103'), false);
+    assert.equal(await intercepted('Which PRs since midnight?', '104'), false);
+    assert.equal(await intercepted('Did any of that go live?', '105'), false);
+    assert.equal(completions, 1);
+    const modelHook = hooks.get('before_model_resolve').at(-1).handler;
+    const receiptCtx = { ...ctx, runId: randomUUID() };
+    const route = await modelHook({ prompt: ask }, receiptCtx);
+    const phase = () => JSON.parse(readFileSync(join(quotaHome, 'continuity-ledger.json'))).rows
+      .find(row => row.messageId === '102')?.phase;
+    assert.equal(phase(), 'dispatch');
+    const progress = { channel: 'telegram', kind: 'block', payload: { text: 'Synthetic progress' } };
+    const sendHooks = hooks.get('reply_payload_sending');
+    const interim = await Promise.all(sendHooks.map(({ handler }) => handler(progress, receiptCtx)));
+    assert.ok(interim.some(result => result?.cancel), 'only the final is eligible for delivery');
+    const reply = { channel: 'telegram', kind: 'final', payload: { text: 'Synthetic final' } };
+    for (const hook of hooks.get('reply_payload_sending')) await hook.handler(reply, receiptCtx);
+    assert.equal(phase(), 'dispatch', 'producing text is not delivery');
+    const receipt = { to: '70007', messageId: '201', sessionKey, content: reply.payload.text, success: true };
+    for (const hook of hooks.get('message_sent')) {
+      await hook.handler({ ...receipt, messageId: '200', content: progress.payload.text }, receiptCtx);
+    }
+    assert.equal(phase(), 'dispatch', 'successful unrelated text must never confirm a final');
+    for (const hook of hooks.get('message_sent')) await hook.handler(receipt, receiptCtx);
+    assert.equal(phase(), 'accepted');
+    assert.equal(await intercepted(ask, '102'), true);
+    assert.equal(route.modelOverride, 'gpt-6-astra');
+    assert.equal(route.providerOverride, 'openai');
+    assert.deepEqual(route.fallbacksOverride, []);
+    // Register the staged prompt and guard in this synthetic process. Let OpenClaw
+    // construct the actual tool-call context and enforce its decision.
+    guard = hooks.get('before_tool_call').find(h => h.priority === 100).handler;
+    const typedHooks = ['before_agent_run', 'before_prompt_build', 'before_tool_call'].flatMap(hookName =>
+      hooks.get(hookName).map(({ handler, priority }) => ({
+        hookName, pluginId: 'first-officer-conductor', priority,
+        handler: handler === guard ? (event, turn) => {
+          const decision = guard(event, turn);
+          if (decision?.block) deniedCalls++;
+          else allowedCalls++;
+          return decision;
+        } : handler,
+      })));
+    initialize({ ...registry, typedHooks });
+    assert.equal(await intercepted(prompt, '106'), false, 'evidence question must reach the agent');
+  }
+  const promptHook = (event, context) => getRunner().runBeforePromptBuild({ ...event, messages: [] }, context);
   const denied = await promptHook({ prompt }, { ...ctx, runId: randomUUID(), senderId: '70008' });
   assert.deepEqual(denied.toolsAllow, []);
   const gate = () => getRunner().runBeforeAgentRun({ prompt, senderIsOwner: true }, ctx);
@@ -224,45 +270,49 @@ async function replay() {
   assert.ok(!unauthorized.some(t => t.name === tool));
   const tools = await inventory(opts);
   assert.deepEqual(tools.map(t => t.name), [tool]);
-  // A separate approval turn can still propose only its exact command.
-  // The synthetic grant is never executed and the host inventory stays read-only.
-  const authority = join(home, '.local/state/openclaw-conductor');
-  mkdirSync(join(authority, 'authority'), { recursive: true, mode: 0o700 });
-  writeFileSync(join(authority, 'takeover.enabled'), 'ON');
-  writeFileSync(join(authority, 'authority/lease.json'), JSON.stringify({ holder: 'first-officer', state: 'held', epoch: 1 }));
-  const proposal = { ...ctx, runId: randomUUID() };
-  const request = ['propose request-gn', 'a'.repeat(40), 'offline', 'b'.repeat(40)].join(' ');
-  const plan = await promptHook({ prompt: request }, proposal);
-  assert.deepEqual(plan.toolsAllow, ['exec']);
-  assert.equal(guard({ toolName: tool, params: { period: '48h' } }, proposal).block, true);
-  assert.equal(guard({ toolName: 'exec', params: { command: 'other' } }, proposal).block, true);
-  const command = join(home, 'work/lanes/openclaw-backup2-20261118-1340/conductor-action') +
-    ' --fence 1 ' + request.slice('propose '.length);
-  const exact = { toolName: 'exec', params: { command } };
-  assert.deepEqual(guard(exact, proposal).params, { command, ask: 'always', host: 'gateway' });
-  assert.equal(guard(exact, proposal).block, true);
+  if (!registered) {
+    // A separate approval turn can still propose only its exact command.
+    // The synthetic grant is never executed and the host inventory stays read-only.
+    const authority = join(home, '.local/state/openclaw-conductor');
+    mkdirSync(join(authority, 'authority'), { recursive: true, mode: 0o700 });
+    writeFileSync(join(authority, 'takeover.enabled'), 'ON');
+    writeFileSync(join(authority, 'authority/lease.json'), JSON.stringify({ holder: 'first-officer', state: 'held', epoch: 1 }));
+    const proposal = { ...ctx, runId: randomUUID() };
+    const request = ['propose request-gn', 'a'.repeat(40), 'offline', 'b'.repeat(40)].join(' ');
+    const plan = await promptHook({ prompt: request }, proposal);
+    assert.deepEqual(plan.toolsAllow, ['exec']);
+    assert.equal(guard({ toolName: tool, params: { period: '48h' } }, proposal).block, true);
+    assert.equal(guard({ toolName: 'exec', params: { command: 'other' } }, proposal).block, true);
+    const command = join(home, 'work/lanes/openclaw-backup2-20261118-1340/conductor-action') +
+      ' --fence 1 ' + request.slice('propose '.length);
+    const exact = { toolName: 'exec', params: { command } };
+    assert.deepEqual(guard(exact, proposal).params, { command, ask: 'always', host: 'gateway' });
+    assert.equal(guard(exact, proposal).block, true);
+  }
 
   // Explicit synthetic selection. Never infer live model behavior from this test.
   const answer = await tools[0].execute('call1', { period: '48h' });
   assert.match(answer.content[0].text, /#77/);
   assert.match(answer.content[0].text, /partial/i);
-  assert.equal(allowedCalls, 1);
+  if (!registered) assert.equal(allowedCalls, 1);
   const duplicate = await tools[0].execute('call2', { period: '48h' })
     .then(r => r.content[0].text, e => e.message);
   assert.match(duplicate, /No current private evidence turn/);
-  assert.equal(deniedCalls, 1);
+  if (!registered) assert.equal(deniedCalls, 1);
   assert.equal(lookups, 1);
-  assert.equal(guard({ toolName: 'exec', params: {} }, ctx).block, true);
-  const next = { ...ctx, runId: randomUUID() };
-  const again = await promptHook({ prompt }, next);
-  assert.deepEqual(again.toolsAllow, [tool]);
-  const revoked = await inventory({ ...opts, runId: next.runId, runtimeToolAllowlist: again.toolsAllow });
-  cfg.channels.telegram.allowFrom = ['70008'];
-  const refused = await revoked[0].execute('call3', { period: '48h' })
-    .then(r => r.content[0].text, e => e.message);
-  assert.match(refused, /No current private evidence turn/);
-  assert.equal(deniedCalls, 2);
-  cfg.channels.telegram.allowFrom = ['70007'];
+  if (!registered) {
+    assert.equal(guard({ toolName: 'exec', params: {} }, ctx).block, true);
+    const next = { ...ctx, runId: randomUUID() };
+    const again = await promptHook({ prompt }, next);
+    assert.deepEqual(again.toolsAllow, [tool]);
+    const revoked = await inventory({ ...opts, runId: next.runId, runtimeToolAllowlist: again.toolsAllow });
+    cfg.channels.telegram.allowFrom = ['70008'];
+    const refused = await revoked[0].execute('call3', { period: '48h' })
+      .then(r => r.content[0].text, e => e.message);
+    assert.match(refused, /No current private evidence turn/);
+    assert.equal(deniedCalls, 2);
+    cfg.channels.telegram.allowFrom = ['70007'];
+  }
   return async () => {
     assert.throws(() => ctx.assertMemoryAudienceCurrent());
     const stale = await promptHook({ prompt }, { ...ctx, runId: randomUUID() });

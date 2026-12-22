@@ -522,7 +522,7 @@ function nativeTurn() {
     },
     plugins: { slots: { memory: 'knowledge' }, entries: {
       'andrea-evidence': { enabled: true, config: { enabled: true } },
-      'first-officer-conductor': { enabled: true, llm: {
+      'first-officer-conductor': { enabled: true, hooks: { allowConversationAccess: true }, llm: {
         allowModelOverride: true, allowedModels: [model], allowedCompletionModels: [model],
       } },
     } },
@@ -559,6 +559,9 @@ test('native prompt admits only the current private owner on the pinned subscrip
     t => t.config.agents.entries.main.model = { primary: 'other', fallbacks: [] },
     t => t.config.auth.order.openai.push('other'),
     t => t.config.plugins.entries['first-officer-conductor'].llm.allowedModels.push('other'),
+    t => delete t.config.plugins.entries['first-officer-conductor'].hooks,
+    t => t.config.plugins.entries['first-officer-conductor'].hooks.allowConversationAccess = false,
+    t => t.config.plugins.entries['first-officer-conductor'].hooks.allowPromptInjection = false,
     t => t.config.tools.allow.push('exec'),
     t => t.state.exhausted = true,
     t => t.state.host = 'other',

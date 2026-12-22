@@ -329,21 +329,19 @@ def wire_native_evidence(root):
     replies = root / "telegram-replies.mjs"
     delivery = replies.read_text(encoding="utf-8")
     delivery = replace_once(delivery, "  const finals = new Map();",
-                            "  const finals = new Map();\n  const confirmations = new WeakMap();")
+                            "  const finals = new Map();\n  const receipts = createFinalReceipts(owner);")
     delivery = replace_once(delivery, "records.push({ text, turn });",
                             "records.push({ text, turn, confirm: takeDeferred(api, ctx) });")
     anchor = "    runs.set(ctx.runId, record.turn);"
     delivery = replace_once(delivery, anchor, anchor + """
-    if (record.confirm && prompt.trim() === record.text && !records.some(row => row.text === record.text)) {
-      confirmations.set(record.turn, record.confirm);
-    }""")
+    receipts.bind(record, records, prompt, ctx);""")
     delivery = replace_once(delivery, "    queue.push(turn);", """    queue.push(turn);
-    if (queue.length > 1) for (const item of queue) confirmations.delete(item);""")
+    receipts.queued(queue);""")
     anchor = "    const turn = rows?.shift();"
-    delivery = replace_once(delivery, anchor, anchor + "\n    confirmations.get(turn)?.(event, ctx);")
+    delivery = replace_once(delivery, anchor, "    const turn = receipts.take(rows, event, ctx);")
     write_source(conductor, imports + text)
     write_source(runtime, wired)
-    write_source(replies, "import { takeDeferred } from './round6/runtime/segment1/evidence-policy.mjs';\n" + delivery)
+    write_source(replies, "import { createFinalReceipts, takeDeferred } from './round6/runtime/segment1/evidence-policy.mjs';\n" + delivery)
 
 
 def stage_release(baseline, destination, *, reviewed_head=None, native_evidence=False):

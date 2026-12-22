@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createEvidenceTool, definition } from '../../first-officer/andrea-evidence/evidence.mjs';
 import test from 'node:test';
 import { createProjectBrief } from '../../first-officer/segment1/project-brief.mjs';
-import { evidencePolicy, trackDeferred, takeDeferred } from '../../first-officer/segment1/evidence-policy.mjs';
+import { createFinalReceipts, evidencePolicy, trackDeferred, takeDeferred } from '../../first-officer/segment1/evidence-policy.mjs';
 import { createDispatch, deferToAgent } from '../../first-officer/segment1/dispatch.mjs';
 import { createCaptain, projectCI } from '../../first-officer/segment1/captain.mjs';
 import { readProjectGithub } from '../../first-officer/segment1/tools.mjs';
@@ -655,4 +655,177 @@ test('unconfirmed handoffs remain visible after restart, never retried', async (
   assert.equal(missed.length, 1);
   assert.equal(missed[0].resend, false);
   assert.deepEqual(restored.correlate(saved.rows[0].at + 180002), []);
+});
+
+// Telegram can report the same text for different turns, sometimes without a run ID.
+function finalQueue(options) {
+  const tracker = createFinalReceipts('70007', options);
+  const rows = [], accepted = [];
+  const ctx = { channelId: 'telegram', accountId: 'default', conversationId: '70007',
+    sessionKey: 'session', sessionId: 's1' };
+  function enqueue(runId, changes = {}) {
+    const record = { turn: {}, text: 'question', confirm: () => accepted.push(runId) };
+    tracker.bind(record, [], record.text, { ...ctx, runId, ...changes });
+    rows.push(record.turn);
+    tracker.queued(rows);
+    return record.turn;
+  }
+  const take = (id, changes = {}, context = {}) => tracker.take(rows, {
+    success: true, messageId: id, sessionKey: 'session', to: '70007', ...changes,
+  }, { ...ctx, ...context });
+  return { tracker, rows, accepted, enqueue, take, ctx };
+}
+
+test('a delayed receipt for a prior identical answer cannot acknowledge another question', () => {
+  const { rows, accepted, enqueue, take } = finalQueue();
+  const first = enqueue('first');
+  assert.equal(take('91'), first);
+  const next = enqueue('next');
+  assert.equal(take('91'), undefined);
+  assert.deepEqual(rows, [next]);
+  assert.deepEqual(accepted, ['first']);
+  assert.equal(take('92'), next);
+  assert.deepEqual(accepted, ['first', 'next']);
+});
+
+test('contradictory, failed and malformed observations never consume the waiting final', () => {
+  const { accepted, enqueue, take, rows } = finalQueue();
+  const target = enqueue('expected');
+  for (const id of ['', '0', '-1', '01', '1.5', 'abc', '9007199254740992', null, undefined]) {
+    assert.equal(take(id), undefined);
+  }
+  assert.equal(take(undefined, { success: false, runId: 'expected' }), target, 'a bound failure gets a trace');
+  assert.deepEqual(rows, [target], 'failure must not claim delivery');
+  for (const change of [{ success: undefined }, { to: '70008' }, { sessionKey: 'other' }, { sessionKey: undefined },
+    { runId: 'other' }, { runId: '' }]) assert.equal(take('101', change), undefined);
+  for (const change of [{ channelId: 'other' }, { accountId: 'other' }, { conversationId: '70008' },
+    { sessionId: 'other' }, { sessionKey: 'other' }, { messageId: '103' }, { threadId: 42 },
+    { runId: 'other' }]) assert.equal(take('102', { runId: 'expected' }, change), undefined);
+  assert.deepEqual(accepted, []);
+  assert.equal(rows.length, 1);
+  assert.equal(take('104', {}, { runId: 'expected' }), target);
+  assert.deepEqual(accepted, ['expected']);
+});
+
+test('a delayed failure cannot blame a newer question or double count a failed turn', () => {
+  const { accepted, enqueue, take, rows } = finalQueue();
+  const original = enqueue('previous');
+  assert.equal(take('191'), original);
+  const next = enqueue('next');
+  assert.equal(take(undefined, { success: false }), undefined);
+  assert.equal(take('191', { success: false }), undefined);
+  assert.equal(take('192', { success: false, runId: 'previous' }), undefined);
+  assert.equal(take('192', { success: false, runId: 'next' }), next);
+  assert.equal(take('192', { success: false, runId: 'next' }), undefined);
+  assert.equal(take(undefined, { success: false, runId: 'next' }), undefined);
+  assert.deepEqual(rows, [next]);
+  assert.equal(take('192', { runId: 'next' }), next);
+  assert.deepEqual(accepted, ['previous', 'next']);
+});
+
+test('a shared final needs a unique run even if the other receipt arrives out of order', () => {
+  const { accepted, enqueue, take } = finalQueue();
+  const a = enqueue('A'), b = enqueue('B');
+  assert.equal(take('101'), undefined);
+  assert.equal(take('102', { sessionKey: 'unrelated' }, { sessionKey: 'unrelated' }), undefined);
+  assert.equal(take('102', { runId: 'B' }), b);
+  assert.equal(take('103'), undefined);
+  assert.equal(take('104', { runId: 'A' }), a);
+  assert.deepEqual(accepted, ['B', 'A']);
+});
+
+test('legacy receipts retain their queue and cannot be reused for deferred text', () => {
+  const { accepted, enqueue, take, rows } = finalQueue();
+  const direct = {};
+  rows.push(direct);
+  assert.equal(take('107'), direct);
+  const target = enqueue('new');
+  assert.equal(take('107'), undefined);
+  assert.equal(take('108'), target);
+  assert.deepEqual(accepted, ['new']);
+});
+
+test('legacy trace handles absent and numeric IDs without stealing the next receipt', () => {
+  const { rows, take, enqueue, accepted } = finalQueue();
+  const one = {}, two = {}, three = {};
+  rows.push(one, two, three);
+  assert.equal(take(undefined), one);
+  assert.equal(take(101), two);
+  assert.equal(take('101'), undefined);
+  assert.equal(take('102'), three);
+  const agent = enqueue('new');
+  assert.equal(take('101'), undefined);
+  assert.deepEqual(rows, [agent]);
+  assert.deepEqual(accepted, []);
+});
+
+test('two indistinguishable inbound prompts and a wrapped prompt remain unresolved', () => {
+  const { rows, tracker, ctx, accepted, take } = finalQueue();
+  const a = { text: 'ask', turn: {}, confirm: () => accepted.push('A') };
+  const b = { text: 'ask', turn: {}, confirm: () => accepted.push('B') };
+  const c = { text: 'ask', turn: {}, confirm: () => accepted.push('C') };
+  tracker.bind(a, [b], 'ask', { ...ctx, runId: 'A' });
+  tracker.bind(b, [], 'ask', { ...ctx, runId: 'B' });
+  tracker.bind(c, [], 'prefixed ask', { ...ctx, runId: 'C' });
+  rows.push(a.turn, b.turn, c.turn);
+  for (const [index, runId] of ['A', 'B', 'C'].entries()) take(String(111 + index), { runId });
+  assert.deepEqual(accepted, []);
+});
+
+test('legacy and deferred finals sharing text never consume one another', () => {
+  const { rows, accepted, enqueue, take, tracker } = finalQueue();
+  const direct = { direct: true };
+  rows.push(direct);
+  const agent = enqueue('A');
+  assert.equal(take('201'), undefined, 'without a run neither can safely be attributed');
+  assert.deepEqual(rows, [direct, agent]);
+  assert.equal(take('203', { runId: 'A' }), agent);
+  assert.equal(take('203'), undefined, 'replay must not remove the direct final');
+  assert.equal(take('201'), undefined, 'ambiguous evidence must stay unusable');
+  assert.equal(take('202'), direct, 'out of order but distinct receipt');
+  assert.deepEqual(accepted, ['A']);
+  const second = { direct: true };
+  rows.push(second);
+  tracker.queued(rows);
+  assert.equal(take('202'), undefined);
+  assert.deepEqual(rows, [second]);
+});
+
+test('unrelated sends cannot consume receipt capacity or advance the retired ID boundary', () => {
+  const { enqueue, take, accepted } = finalQueue({ capacity: 1 });
+  take('500');
+  take('600');
+  enqueue('new');
+  take('700', { sessionKey: 'other' });
+  take('800', {}, { conversationId: '79999' });
+  take('900', { runId: 'other' });
+  take('100');
+  assert.deepEqual(accepted, ['new']);
+});
+
+test('a retired receipt cannot confirm an identical answer still waiting at expiry', () => {
+  let clock = 0;
+  const { enqueue, take, accepted } = finalQueue({ now: () => clock });
+  enqueue('original');
+  take('200');
+  clock = 299999;
+  enqueue('later');
+  clock = 300001;
+  assert.equal(take('200'), undefined);
+  assert.deepEqual(accepted, ['original']);
+  take('201');
+  assert.deepEqual(accepted, ['original', 'later']);
+});
+
+test('capacity retires older IDs conservatively without a sliding denial window', () => {
+  const { enqueue, take, accepted } = finalQueue({ capacity: 1 });
+  enqueue('one');
+  take('20');
+  enqueue('two');
+  take('22');
+  enqueue('three');
+  assert.equal(take('20'), undefined);
+  assert.equal(take('19'), undefined);
+  take('23');
+  assert.deepEqual(accepted, ['one', 'two', 'three']);
 });

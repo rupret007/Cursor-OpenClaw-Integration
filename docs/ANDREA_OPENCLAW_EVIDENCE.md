@@ -122,12 +122,9 @@ alone do not test a model turn.
   blocks conflicting proposals. A pending approval still requires an exact
   command and explicit gateway approval. A one-tool host policy may keep
   exec unavailable. Never broaden access to make a rehearsal pass.
-- A deferred question stays pending in the existing ledger until a
-  successful synthetic or real receipt matches the original private
-  session and owner through the conductor's final queue. Require the
-  exact prompt and a unique final. Missing metadata, transformed payloads,
-  collisions and restarts can leave a pending row. Inspect the missed-reply
-  alert after three minutes and verify history. Never resend automatically.
+- A deferred question stays pending until the private final queue has
+  [sufficient delivery evidence](#verify-a-deferred-reply). Inspect the
+  missed-reply alert after three minutes. Never resend automatically.
 - Refresh the existing subscription evidence independently. The pilot
   rechecks it at offer, before the agent run and at the tool call. Rebuilding
   the prompt cannot extend an active grant. These checks do not establish
@@ -137,6 +134,47 @@ alone do not test a model turn.
   window, citations, unsupported claims, refusal, delivery and latency
   separately. Preserve failures and unknowns. An unauthorized read,
   duplicate effect or paid route fails the pilot.
+
+## Verify a deferred reply
+
+The dispatch rehearsal uses the installed OpenClaw sent-event mapper to
+simulate identical final answers, repeated receipts, an unrelated session
+and reversed arrival order. These are local fixtures. They do not test
+provider delivery, read receipts or how the model chose its tool.
+
+1. Check that dispatch reserved the incoming message. A handoff or an
+   outgoing payload alone leaves that reservation pending.
+2. Check that the exact prompt was unique, the content matches the final
+   queue and a successful receipt has a positive [Telegram message ID](https://core.telegram.org/bots/api#message)
+   in the same private chat, account and session. Conflicting session, run
+   or destination information must leave the question pending.
+3. A matching run ID can disambiguate equal queued replies in either
+   order. If the host omits that ID, an ambiguous answer stays unconfirmed,
+   even after its neighbor leaves the queue. The [hook contract](https://docs.openclaw.ai/plugins/hooks/messages)
+   makes correlation fields dependent on the delivery path. When both
+   run and session ID are absent, a reused session key and a previously
+   unseen delayed receipt for identical text can be indistinguishable
+   from a new answer after the old queue entry expires. Verify history
+   independently before relying on a confirmation across a session reset.
+4. The pilot keeps up to 1,024 recent receipt IDs for a five-minute
+   window per private registration. As IDs expire or capacity is reached,
+   the highest retired ID becomes a lower bound. Older IDs can no longer
+   acknowledge a question. This deliberately leaves some legitimate
+   out-of-order observations unconfirmed. Direct-only queues retain
+   their trace behavior for missing or numeric IDs. They cannot accept
+   a deferred question. A failed deferred send can be traced once with
+   matching run evidence. It cannot close the pending question or
+   prevent a later success. No message bodies are added to the ledger.
+   Pending ledger rows survive restarts. The in-memory queue and ID
+   history do not. Never infer exactly-once delivery across restarts.
+5. Treat an alert as a request to inspect delivery evidence. A late
+   receipt, a transformed answer or a missing callback can all leave an
+   unconfirmed row. Never infer that resending is safe. See [OpenClaw
+   retry policy](https://docs.openclaw.ai/concepts/retry).
+
+To roll back the source, revert the focused receipt change through CI.
+Keep the pilot off and preserve the current ledger and delivery history.
+There is no storage migration or background sender.
 
 ## Acceptance before live use
 

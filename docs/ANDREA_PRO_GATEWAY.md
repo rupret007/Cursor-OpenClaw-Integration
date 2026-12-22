@@ -56,6 +56,10 @@ With `--transport`, the timer reads the four local First Officer exchange logs a
 
 Releases built with direct receipts register handled owner text finals (including greetings and Dallas forecasts) in the existing send queue. They record a random exchange and timing without the prompt or answer. Pass-through and intentionally textless results create no shortcut record. Correlation starts when the handler returns a final. The queue matches exact text in memory for five minutes, in registration order for identical replies. A restart, formatting change or an expired match can lose evidence. Duplicate identical replies cannot be distinguished if Telegram reports them out of order. Keep the account activity check for these gaps and older releases.
 
+The opt-in native pilot applies [additional checks to deferred questions](ANDREA_OPENCLAW_EVIDENCE.md#verify-a-deferred-reply).
+For those questions, verify the continuity ledger independently. A direct
+shortcut trace cannot establish that a different agent turn was answered.
+
 Inspect the next sample and current gateway errors locally. Confirm the owner still needs an answer before responding. Never replay a queued message automatically. The monitor neither sends messages nor changes gateway state. To roll back the monitor, restore the backed-up script and run `systemctl --user start andrea-pro-health.service`.
 
 To update the monitor, test the three Python files (andrea_health.py, install.py and stage.py) in a private directory against the live read-only checks. Back up the installed files first. Replace only changed files atomically, run `systemctl --user start andrea-pro-health.service` and verify the journal result. If it fails, restore the saved files and repeat the check. Leave the gateway running.

@@ -201,8 +201,8 @@ async function replay(lease) {
     const modelHook = hooks.get('before_model_resolve').at(-1).handler;
     const receiptCtx = { ...ctx, runId: randomUUID() };
     const route = await modelHook({ prompt: ask }, receiptCtx);
-    const phase = () => JSON.parse(readFileSync(join(quotaHome, 'continuity-ledger.json'))).rows
-      .find(row => row.messageId === '102')?.phase;
+    const phase = (id = '102') => JSON.parse(readFileSync(join(quotaHome, 'continuity-ledger.json'))).rows
+      .find(row => row.messageId === id)?.phase;
     assert.equal(phase(), 'dispatch');
     const progress = { channel: 'telegram', kind: 'block', payload: { text: 'Synthetic progress' } };
     const sendHooks = hooks.get('reply_payload_sending');
@@ -211,14 +211,55 @@ async function replay(lease) {
     const reply = { channel: 'telegram', kind: 'final', payload: { text: 'Synthetic final' } };
     for (const hook of hooks.get('reply_payload_sending')) await hook.handler(reply, receiptCtx);
     assert.equal(phase(), 'dispatch', 'producing text is not delivery');
-    const receipt = { to: '70007', messageId: '201', sessionKey, content: reply.payload.text, success: true };
-    for (const hook of hooks.get('message_sent')) {
-      await hook.handler({ ...receipt, messageId: '200', content: progress.payload.text }, receiptCtx);
+    // Project sent events through the installed Telegram mapper. This path
+    // normally omits runId even when an inbound run was available.
+    const { t: canonical, d: sent, l: sentContext } = await import(dist + '/message-hook-mappers-CW_TdsCT.mjs');
+    async function observed(messageId, content, extra = {}, context = {}) {
+      const item = canonical({ messageId, content, sessionKey, success: true, channelId: 'telegram',
+        accountId: 'default', to: '70007', conversationId: '70007', ...extra });
+      assert.equal(sent(item).runId, extra.runId);
+      for (const hook of hooks.get('message_sent')) await hook.handler(sent(item), { ...sentContext(item), ...context });
     }
+    async function another(id, text) {
+      assert.equal(await intercepted(ask, id), false);
+      const run = { ...ctx, runId: randomUUID() };
+      await modelHook({ prompt: ask }, run);
+      for (const hook of sendHooks) await hook.handler({ ...reply, payload: { text } }, run);
+      assert.equal(phase(id), 'dispatch');
+      return run.runId;
+    }
+    await observed('200', progress.payload.text);
     assert.equal(phase(), 'dispatch', 'successful unrelated text must never confirm a final');
-    for (const hook of hooks.get('message_sent')) await hook.handler(receipt, receiptCtx);
+    await observed('201', reply.payload.text);
     assert.equal(phase(), 'accepted');
     assert.equal(await intercepted(ask, '102'), true);
+
+    await another('107', reply.payload.text);
+    await observed('991', 'Different text from an unrelated send');
+    await observed('992', progress.payload.text);
+    assert.equal(phase('107'), 'dispatch', 'a different final hash cannot consume the queued turn');
+    await observed('201', reply.payload.text);
+    assert.equal(phase('107'), 'dispatch', 'an earlier receipt must not close a new question');
+    await observed('202', reply.payload.text, { sessionKey: sessionKey + ':different' });
+    await observed('203', reply.payload.text, { runId: 'different-run' });
+    await observed('0', reply.payload.text);
+    await observed('210', reply.payload.text, {}, { sessionId: 'replacement-session' });
+    assert.equal(phase('107'), 'dispatch', 'conflicting identity or zero ID');
+    await observed('204', reply.payload.text);
+    assert.equal(phase('107'), 'accepted', 'valid receipt still finds its final');
+
+    const same = 'Two indistinguishable finals';
+    const first = await another('108', same);
+    const second = await another('109', same);
+    await observed('205', same);
+    assert.deepEqual([phase('108'), phase('109')], ['dispatch', 'dispatch']);
+    await observed('206', same, { runId: second });
+    assert.deepEqual([phase('108'), phase('109')], ['dispatch', 'accepted']);
+    await observed('207', same);
+    assert.equal(phase('108'), 'dispatch', 'prior ambiguity persists without run evidence');
+    await observed('208', same, { runId: first });
+    assert.equal(phase('108'), 'accepted');
+    assert.equal(completions, 1);
     assert.equal(route.modelOverride, 'gpt-6-astra');
     assert.equal(route.providerOverride, 'openai');
     assert.deepEqual(route.fallbacksOverride, []);

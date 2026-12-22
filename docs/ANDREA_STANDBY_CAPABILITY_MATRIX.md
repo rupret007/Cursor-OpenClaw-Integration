@@ -32,6 +32,8 @@ runtime overrides are rejected before network access.
 
 The [optional project tool](ANDREA_OPENCLAW_EVIDENCE.md) has an offline package check
 and synthetic factory tests in `tests/first_officer/project-brief.test.mjs`.
+The [isolated Telegram replay](ANDREA_OPENCLAW_EVIDENCE.md#rehearse-a-telegram-turn)
+checks the opt-in primary candidate with the real SDK and scripted selection.
 Only an authorized private owner turn on bobserver can obtain the tool.
 The brokered standby has no access. The installed host, the model's choice of
 tool and Telegram delivery each require separate evidence before a live claim.

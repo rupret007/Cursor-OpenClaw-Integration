@@ -29,7 +29,7 @@ SUPPORTED_BASES = (BASELINE, SEGMENT1, CAPTAIN, ANDREA_SUMMARY, PRO_PATCH, PRO_T
 ROLLBACK_SLOT = "4759047e8a16d1691499d55c4b6656882e67bc2275a3297d2283aa9b01538753"
 RUNTIME = Path("round6/runtime")
 MODULES = ("andrea-mac.mjs", "andrea-ssh.mjs", "benchmark.mjs", "captain.mjs", "captain-state.py", "continuity.mjs", "direct-receipts.mjs",
-           "dispatch.mjs", "model-router.mjs", "pro-socket.mjs", "project-brief.mjs", "register.mjs", "review-worker.mjs", "runner-quota.py",
+           "dispatch.mjs", "evidence-policy.mjs", "model-router.mjs", "pro-socket.mjs", "project-brief.mjs", "register.mjs", "review-worker.mjs", "runner-quota.py",
            "tools.mjs", "weather.mjs")
 OVERLAY = Path(__file__).resolve().parent / "segment1"
 QUEUE_MODULES = {
@@ -305,7 +305,48 @@ def _reviewed_overlay(head):
             for name, path in overlay_sources().items()}
 
 
-def stage_release(baseline, destination, *, reviewed_head=None):
+def wire_native_evidence(root):
+    """Opt-in only. The original approval-backed exec branch is left intact."""
+    conductor = root / "first-officer-conductor.mjs"
+    text = conductor.read_text(encoding="utf-8")
+    anchor = "  register(api) {"
+    text = replace_once(text, anchor, anchor + "\n    const evidence = evidencePolicy(api, telegramOwner);"
+                        "\n    api.on('before_agent_run', (event, ctx) => evidence.beforeRun(event, ctx));")
+    text = replace_once(text, "        toolsAllow: [],",
+                        "        toolsAllow: evidence.offer(ctx, allowedOwner && !approvalPlans.has(ctx.runId)),")
+    anchor = "      const state = approvalPlans.get(event.runId ?? ctx.runId);"
+    text = replace_once(text, anchor, anchor + """
+      if (event.toolName === 'andrea_project_progress') {
+        return evidence.check(event, ctx, Boolean(state));
+      }""")
+    anchor = "      approvalPlans.delete(runId);"
+    text = replace_once(text, anchor, anchor + "\n      evidence.end(runId);")
+    imports = ("import { evidencePolicy } from './round6/runtime/segment1/evidence-policy.mjs';\n"
+               "import { telegramOwner } from './round6/runtime/owner.mjs';\n")
+    runtime = root / RUNTIME / "first-officer-conductor.mjs"
+    anchor = "    registerSegmentOne(api, memoryCommands, {"
+    wired = replace_once(runtime.read_text(encoding="utf-8"), anchor, anchor + "\n      nativeEvidence: true,")
+    replies = root / "telegram-replies.mjs"
+    delivery = replies.read_text(encoding="utf-8")
+    delivery = replace_once(delivery, "  const finals = new Map();",
+                            "  const finals = new Map();\n  const confirmations = new WeakMap();")
+    delivery = replace_once(delivery, "records.push({ text, turn });",
+                            "records.push({ text, turn, confirm: takeDeferred(api, ctx) });")
+    anchor = "    runs.set(ctx.runId, record.turn);"
+    delivery = replace_once(delivery, anchor, anchor + """
+    if (record.confirm && prompt.trim() === record.text && !records.some(row => row.text === record.text)) {
+      confirmations.set(record.turn, record.confirm);
+    }""")
+    delivery = replace_once(delivery, "    queue.push(turn);", """    queue.push(turn);
+    if (queue.length > 1) for (const item of queue) confirmations.delete(item);""")
+    anchor = "    const turn = rows?.shift();"
+    delivery = replace_once(delivery, anchor, anchor + "\n    confirmations.get(turn)?.(event, ctx);")
+    write_source(conductor, imports + text)
+    write_source(runtime, wired)
+    write_source(replies, "import { takeDeferred } from './round6/runtime/segment1/evidence-policy.mjs';\n" + delivery)
+
+
+def stage_release(baseline, destination, *, reviewed_head=None, native_evidence=False):
     baseline = baseline.resolve(strict=True)
     destination = destination.resolve(strict=True)
     if not destination.is_dir() or destination.is_relative_to(baseline):
@@ -345,6 +386,8 @@ def stage_release(baseline, destination, *, reviewed_head=None):
             wire_model_router(working, already_wired=pin != BASELINE)
         if pin in (BASELINE, SEGMENT1):
             wire_captain(working)
+        if native_evidence:
+            wire_native_evidence(working)
         sanitize_packaged_prior_bundle(working)
         names = sorted(file.relative_to(working).as_posix() for file in working.rglob("*")
                        if file.is_file() and file.name != INVENTORY)
@@ -364,11 +407,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("baseline", type=Path, help="Verified First Officer release directory")
     parser.add_argument("staging_directory", type=Path, help="Private directory for the candidate")
+    parser.add_argument("--native-evidence", action="store_true",
+                        help="Stage the opt-in OpenClaw read-only evidence hook. Does not activate it.")
     parser.add_argument("--reviewed-head", help="Full approved Git commit for the overlay")
     args = parser.parse_args()
     os.umask(0o077)
     try:
-        print(stage_release(args.baseline, args.staging_directory, reviewed_head=args.reviewed_head))
+        print(stage_release(args.baseline, args.staging_directory, reviewed_head=args.reviewed_head,
+                            native_evidence=args.native_evidence))
     except (OSError, ValueError) as error:
         # OS exceptions can disclose local paths or unexpected filenames.
         print(str(error) if type(error) is ValueError else "Could not read or stage the release", file=sys.stderr)

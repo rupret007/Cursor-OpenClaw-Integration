@@ -164,3 +164,13 @@ If results are unavailable, check the configured zone, read access and
 freshness before asking again. Never resend an earlier message or reset
 approvals for this check. Roll back the progress change as a unit so the
 relay and First Officer keep matching. No data migration is required.
+
+## Schedule windows
+
+In Andrea Sync, try “What’s on my calendar tomorrow?” or “What’s on my schedule tonight?” Check the date and zone in the header. Morning runs from local midnight to noon, afternoon from noon to 18:00, and evening or night from 18:00 to the next midnight. Endpoints are exclusive. Overlapping appointments count. The first eight entries include scheduled reminders and the reply counts additional items.
+
+The task needs an identified principal and valid saved time zone. For a weekday or unsupported time qualifier expect a clarification. Use today or tomorrow with a supported daypart. When a clock repeats, use explicit offsets in event data. An ambiguous local timestamp can leave coverage incomplete.
+
+The calendar adapter filters tagged rows by principal. The local macOS adapter and untagged data, including empty lists, require a matching deployment binding in `ANDREA_CALENDAR_OWNER_PRINCIPAL_ID`. An unbound source stays unavailable. Check the binding and feed validity if only reminders appear. Missing coverage leaves availability unknown. Never use a shared default identity to suppress that warning.
+
+This change does not provision calendars or activate a gateway. Rehearse on Linux with synthetic fixtures using `python -m pytest tests/test_calendar_unavailable.py tests/test_schedule_and_control_routing.py tests/test_principal_clock.py`. To roll back the source, revert the calendar squash through CI as a unit including its server fence. Preserve deployment configuration and reminder data.

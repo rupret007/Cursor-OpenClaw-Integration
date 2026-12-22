@@ -14,6 +14,7 @@ For missing Telegram replies, see [checkpoint recovery](docs/ANDREA_OPERATOR_CAR
 The monitor reports local uncertainty and never resends a message.
 For owner-local time and explicit UTC, see [Checking the clock](docs/ANDREA_OPERATOR_CARD.md#checking-the-clock).
 For private project questions and evidence limits, see [Overnight progress](docs/ANDREA_OPERATOR_CARD.md#overnight-progress).
+For “What’s on my calendar tomorrow afternoon?” see [Schedule windows](docs/ANDREA_OPERATOR_CARD.md#schedule-windows).
 The [standby capability matrix](docs/ANDREA_STANDBY_CAPABILITY_MATRIX.md)
 records what the synthetic continuity suite currently proves. Run it with:
 

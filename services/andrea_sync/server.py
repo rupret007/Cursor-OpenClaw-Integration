@@ -43,7 +43,7 @@ from .assistant_answer_composer import (
     same_chat_has_cursor_continuation_viability,
     try_composer_early_short_circuit,
 )
-from .backends.calendar_service import build_today_schedule_reply
+from .backends.calendar_service import build_schedule_reply
 from .backends.cursor_control import cancel_all_jobs, list_active_jobs, list_all_jobs
 from .weather import dallas_forecast_reply
 from .goal_runtime import (
@@ -412,6 +412,23 @@ _ZONE_LINKS = {
 }
 
 
+def _saved_zone_name(prefs: Any) -> str | None:
+    if not isinstance(prefs, dict):
+        return None
+    name = prefs.get("timezone", prefs.get("time_zone"))
+    if not isinstance(name, str):
+        return None
+    name = name.strip()
+    # Minimal tzdata installations may omit the backward compatibility link.
+    name = _ZONE_LINKS.get(name, name)
+    if len(name) > 100 or not re.fullmatch(
+        r"UTC|GMT|(?!(?:posix|right)/)[A-Za-z]+"
+        r"(?:/[A-Za-z0-9_+-]+)+", name
+    ):
+        return None
+    return name
+
+
 def _clock_reply(text: str, preferences: Callable[[], Dict[str, Any]]) -> str:
     # The classifier matches a substring. A place or other qualifier must
     # never silently turn into either the principal's or the host's clock.
@@ -438,18 +455,8 @@ def _clock_reply(text: str, preferences: Callable[[], Dict[str, Any]]) -> str:
             prefs = preferences()
         except (sqlite3.Error, OSError):
             return "I couldn't read your saved time zone. I can still check UTC."
-        if not isinstance(prefs, dict):
-            return clarify
-        name = prefs.get("timezone", prefs.get("time_zone"))
-        if not isinstance(name, str):
-            return clarify
-        name = name.strip()
-        # Minimal tzdata installations may omit the backward compatibility link.
-        name = _ZONE_LINKS.get(name, name)
-        if len(name) > 100 or not re.fullmatch(
-            r"UTC|GMT|(?!(?:posix|right)/)[A-Za-z]+"
-            r"(?:/[A-Za-z0-9_+-]+)+", name
-        ):
+        name = _saved_zone_name(prefs)
+        if not name:
             return clarify
     try:
         zone = ZoneInfo(name)
@@ -939,14 +946,11 @@ class SyncServer:
 
         return self.with_lock(read)
 
-    def _task_timezone_name(self, task_id: str) -> str:
-        prefs = self._principal_preferences(task_id)
-        return str(
-            prefs.get("timezone")
-            or prefs.get("time_zone")
-            or os.environ.get("TZ")
-            or ""
-        ).strip()
+    def _task_timezone_name(self, task_id: str) -> str | None:
+        try:
+            return _saved_zone_name(self._principal_preferences(task_id))
+        except (sqlite3.Error, OSError):
+            return None
 
     def _format_cursor_control_reply(self, result: Any) -> str:
         action = str(getattr(result, "action", "") or "").strip()
@@ -1001,9 +1005,10 @@ class SyncServer:
                 handled = True
                 principal_id = self._task_principal_id(task_id)
                 reply_text, _meta = self.with_lock(
-                    lambda c: build_today_schedule_reply(
+                    lambda c: build_schedule_reply(
                         c,
                         principal_id=principal_id,
+                        window=intent.target,
                         timezone_name=self._task_timezone_name(task_id),
                     )
                 )

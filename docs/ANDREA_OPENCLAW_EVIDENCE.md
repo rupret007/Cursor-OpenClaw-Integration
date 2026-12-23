@@ -221,6 +221,14 @@ An exchange without a matching receipt enters the unconfirmed count after 180 se
 
 The selected route and provider event now share the router's provider value. Model call and output events retain the reported provider, even when different. Stage into a fresh, private directory and inspect both fields. An earlier pinned release must reject changed modules. Do not repin, replace the old target or activate as part of this test. Preserve the known-good pair for rollback.
 
+## Overlapping progress requests
+
+If a newer check finishes first, Andrea can point to that report instead of returning a late count or timeout. This applies within one running direct dispatcher when the owner, conversation, session identifiers, time zone, period, displayed window and focus match. The newer read must finish pagination for Integration and be at least as current as the delayed result. A partial page or a failed lookup cannot displace another answer. Completing an Integration lookup says nothing about other repositories, production deployment or Telegram delivery.
+
+A follow-up such as “And Andrea?” reuses the original reporting window for less than five minutes and reads fresh evidence. A changed or missing previously supplied session key or ID prompts for a window. Malformed identifiers cannot establish shared context. Hosts that supply neither identifier retain owner and conversation scoping. A session reset with unchanged identifiers cannot be detected here. Independent native tool calls still require their own period.
+
+To test offline, run `node --test tests/first_officer/replay-harness.test.mjs` on Node 24. Check for separate answers across conversations and for preserved uncertainty when a source fails. To roll back the source change, revert the release commit through review and rerun the replay and standby tests. Preserve the inbox, effect records and continuity ledger. No migration is required.
+
 ## Quota and permission recovery
 
 The optional private evidence profile permits one project tool. Adding another tool to its allowlist invalidates that profile. When the pre-run hook is registered, an invalid opted-in profile blocks the eligible Telegram run before inference. Recheck the hook registration and the exact model, account and tool configuration in isolation. Restore the last reviewed configuration through the release process.

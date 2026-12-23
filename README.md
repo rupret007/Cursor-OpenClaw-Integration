@@ -20,6 +20,8 @@ For private project questions and evidence limits, see [Overnight progress](docs
 For afternoon appointments, reminders and limits on free-time claims, see [Schedule windows](docs/ANDREA_OPERATOR_CARD.md#schedule-windows).
 For a missing Telegram answer, use [the last observed reply stage](docs/ANDREA_OPENCLAW_EVIDENCE.md#reading-project-times-and-diagnosing-absent-replies). A prepared reply can still lack a delivery receipt.
 For the optional [native OpenClaw evidence tool](docs/ANDREA_OPENCLAW_EVIDENCE.md), run the isolated discovery check and [staged Telegram replay](docs/ANDREA_OPENCLAW_EVIDENCE.md#rehearse-a-telegram-turn). The pilot stays off by default.
+For overlapping project questions, see [which progress report to use](docs/ANDREA_OPENCLAW_EVIDENCE.md#overlapping-progress-requests). For a pending inbox after a final Telegram action, [check the observation result](CAPTAIN.md#when-the-inbox-is-still-pending) before considering any further action.
+
 See [deferred reply verification](docs/ANDREA_OPENCLAW_EVIDENCE.md#verify-a-deferred-reply) when two answers look identical.
 The [standby capability matrix](docs/ANDREA_STANDBY_CAPABILITY_MATRIX.md)
 records what the synthetic continuity suite currently proves. Run it with:

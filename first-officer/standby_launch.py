@@ -275,6 +275,10 @@ def verify_broker(profile_path, holder, epoch, timeout, *, previous=None):
     raise TimeoutError("Broker did not report a renewed gateway and recent Telegram polling")
 
 
+class _PendingFinalTimeout(TimeoutError):
+    """Only fixed observation diagnostics may reach the CLI."""
+
+
 def observe_delivery(profile, state, holder, epoch, timeout, *, previous=None):
     # Telegram gives whole seconds. Exclude the second in which we armed.
     since = int(time.time()) + 1
@@ -282,12 +286,16 @@ def observe_delivery(profile, state, holder, epoch, timeout, *, previous=None):
     deadline = started + timeout
     print("Observation armed on the surviving host.", flush=True)
     verify_broker(profile, holder, epoch, timeout, previous=previous)
+    pending_final = {}
     while (remaining := deadline - time.monotonic()) > 0:
         receipts = telegram_delivery_report(state, since)
         if len(receipts) > 1:
             raise ValueError("More than one owner message entered the observation window")
+        pending_final = {}
         if receipts:
             receipt = receipts[0]
+            if receipt["outcome"] == "pending":
+                pending_final = receipt["phases"].get("final", {})
             if receipt["outcome"] == "unconfirmed":
                 raise ValueError("The final Telegram effect is unconfirmed")
             if receipt["outcome"] == "confirmed":
@@ -302,6 +310,16 @@ def observe_delivery(profile, state, holder, epoch, timeout, *, previous=None):
                     break
                 return {"armedSeconds": round(elapsed, 3), **receipt}
         time.sleep(min(0.25, remaining))
+    # The effect and inbox are committed separately. Never promote a partial
+    # receipt to success, even if the effect was confirmed by this holder.
+    if pending_final.get("state") == "unconfirmed":
+        raise _PendingFinalTimeout("Final Telegram effect unconfirmed, inbox pending. Do not resend.")
+    if pending_final.get("state") == "confirmed":
+        if pending_final.get("host") is None or pending_final.get("epoch") is None:
+            raise _PendingFinalTimeout("Final Telegram receipt has an unverified holder or epoch, inbox pending.")
+        if (pending_final.get("host"), pending_final.get("epoch")) != (holder, epoch):
+            raise _PendingFinalTimeout("Final Telegram receipt belongs to a different holder or epoch, inbox pending.")
+        raise _PendingFinalTimeout("Final Telegram effect confirmed, inbox pending. Do not resend.")
     raise TimeoutError("No confirmed final reply before the observation deadline")
 
 
@@ -329,6 +347,9 @@ def verify_broker_main(argv, *, observe=False):
         try:
             receipt = observe_delivery(args.profile, args.state, args.holder, args.epoch, args.timeout,
                                        previous=previous)
+        except _PendingFinalTimeout as error:
+            print(error, file=sys.stderr)
+            return 1
         except TimeoutError:
             print("Timed out before the expected final Telegram receipt.", file=sys.stderr)
             return 1

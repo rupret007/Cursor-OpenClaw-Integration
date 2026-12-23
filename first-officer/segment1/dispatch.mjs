@@ -250,16 +250,17 @@ export function createDispatch({ authorize, classify, acknowledge, registry, war
     }
 
     const entry = registry[request.kind];
+    const progress = request.kind === 'project-progress' ? { ack } : undefined;
     const deadline = request.kind === 'simple' ? timing.simple : timing.status;
     let final;
     try {
       final = entry
-        ? await bounded(deadline, (signal) => entry.run(request, { owner, ctx, signal, delivery })).catch((error) => {
+        ? await bounded(deadline, (signal) => entry.run(request, { owner, ctx, signal, delivery, progress })).catch((error) => {
           warn('First Officer request failed or timed out (' + request.kind + ').');
           if (error?.code === 'route-rejected' && typeof error.message === 'string') {
             return { text: userFacingQuotaReason(error.message) };
           }
-          return { text: entry.failure ?? 'The live First Officer request failed.' };
+          return { text: progress?.superseded ?? entry.failure ?? 'The live First Officer request failed.' };
         })
         : { text: 'The First Officer tool for this request is unavailable.' };
       await ack;

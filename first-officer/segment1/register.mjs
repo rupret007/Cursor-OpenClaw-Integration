@@ -14,7 +14,7 @@ import { readMacAndrea } from './andrea-mac.mjs';
 import { sshAndreaSummary } from './andrea-ssh.mjs';
 import { createCaptain, localState, projectCI, resolveCaptainStateScript } from './captain.mjs';
 import { createProjectBrief, createProgressReport } from './project-brief.mjs';
-import { directCatalogEnabled, readHostRelease } from './host-release.mjs';
+import { installedDirectRoute, readHostRelease } from './host-release.mjs';
 import { nativeEvidenceOwner, trackDeferred } from './evidence-policy.mjs';
 import { classifyRequest, createDispatch, dallasForecast, deferToAgent } from './dispatch.mjs';
 import { usCityForecast } from './weather.mjs';
@@ -483,7 +483,7 @@ export function registerSegmentOne(api, commands, services) {
       // The regular gateway keeps the existing private dispatch and does not
       // expose any new tool to the model. Only root can enable this path.
       const direct = !brokered && services.nativeEvidence !== true &&
-        turn.owner && await directCatalogEnabled();
+        turn.owner && installedDirectRoute();
       const authorized = () => turn.owner && (direct
         ? telegramOwner(currentConfig(), account) === turn.owner
         : receiptOwner() === turn.owner);

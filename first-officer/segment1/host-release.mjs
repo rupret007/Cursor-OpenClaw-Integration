@@ -99,17 +99,12 @@ async function readFixed(path) {
   }
 }
 
-export async function directCatalogEnabled() {
-  if (hostname().split('.')[0] !== 'bobserver' || !process.getuid?.() ||
-      process.env.FO_STANDBY_TELEGRAM === '1' || process.env.FO_ANDREA_PRO_SOCKET !== undefined) return false;
-  try {
-    const catalog = parseCatalog((await readFixed(catalogPath)).toString());
-    // Never consult production journals from a development checkout or a test copy.
-    return catalog.direct && import.meta.url ===
-      'file:///opt/openclaw-fo/first-officer-' + catalog.bundle + '/round6/runtime/segment1/host-release.mjs';
-  } catch {
-    return false;
-  }
+// Never introduce an async boundary before progress.run records arrival
+// order and follow-up scope. Consult the catalog inside the bounded read.
+export function installedDirectRoute() {
+  return hostname().split('.')[0] === 'bobserver' && Boolean(process.getuid?.()) &&
+    process.env.FO_STANDBY_TELEGRAM !== '1' && process.env.FO_ANDREA_PRO_SOCKET === undefined &&
+    /^file:\/\/\/opt\/openclaw-fo\/first-officer-[0-9a-f]{64}\/round6\/runtime\/segment1\/host-release\.mjs$/.test(import.meta.url);
 }
 
 export async function readHostRelease(signal, direct = false) {
@@ -117,7 +112,8 @@ export async function readHostRelease(signal, direct = false) {
   const started = performance.now();
   const bytes = await readFixed(catalogPath);
   const catalog = parseCatalog(bytes.toString());
-  if (direct && !catalog.direct) return;
+  if (direct && (!installedDirectRoute() || !catalog.direct || import.meta.url !==
+      'file:///opt/openclaw-fo/first-officer-' + catalog.bundle + '/round6/runtime/segment1/host-release.mjs')) return;
   const { bundle } = catalog;
   const uid = process.getuid();
   const options = { signal, timeout: 1500, killSignal: 'SIGKILL', maxBuffer: 32768,

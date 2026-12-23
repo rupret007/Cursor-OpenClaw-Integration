@@ -19,6 +19,23 @@ The old gateway may be intentionally masked to prevent duplicate Telegram pollin
 
 The Telegram backup runs as rupret007's openclaw-gateway user unit. First Officer uses openai/gpt-6-astra with the openai:jeff-pro subscription profile and low reasoning. The owner hook discards all fallback suggestions. The installer restricts gateway policy and both plugin model lists. The independent local standby keeps its loopback Qwen route. Never run Codex with the shared login, enable API billing, or copy credentials.
 
+## December 23 Telegram rollout
+
+On December 23, 2026, the regular bobserver gateway switched from inventory `8ca247ad` to `48dade52` built from [Integration 407b5211](https://github.com/rupret007/Cursor-OpenClaw-Integration/commit/407b5211ecb035f6ddc7ce3150b4f45104e99770). The original user unit resumed isolated polling at 01:09:46 Central, 99 seconds after shutdown began. This measures the interval between log events. It does not measure delivery latency. The provider label now comes from the selected router. The account policy remains private, Pro-only, Astra at low reasoning with no fallback.
+
+The build used the regular `452489ce` source inventory. The private operator tooling verified the exact prior and target inventories and the provider-label transform, preserving receipt handling, plugin entry points and bridge code. The installed gateway passed readiness, transport and rollback verification. The existing health timer now reports missing-reply stages. Its check during the restart failed and its post-switch check passed. The separate quota reader experienced intermittent rejected readings before and after the switch. Check freshness independently of gateway readiness. Never change the expiry or use a paid fallback to recover.
+
+An installed-handler replay used a local reply destination and two real read-only repository queries. It found #136 and its merge hash, separated sessions, rejected four unauthorized contexts and required deployment evidence for live status. It made zero model calls. This is not proof of an owner round trip. For acceptance, ask about project progress since midnight, follow up about live status and send a greeting. Correlate each inbound with its own final receipt and independently check the model route for any model-backed reply. Never publish message content or identifiers. The optional native calendar, private iMessage pilot and experimental job transfer were not activated.
+
+### Recovery for this switch
+
+Use the private switch directory on bobserver from the operator record. The version of the generic installer on this source revision does not recognize the running overlay as a build base. Do not restage an installed overlay or swap only the service pin.
+
+1. Check for work in flight and other release activity. Run `"$backup/rollback.sh" --check` to verify the current pair and prior release. Stop on drift. Keep the audit seal and all delivery and approval records.
+2. For an approved gateway recovery use `"$backup/rollback.sh" --restore` under the service account. This takes the release lock, restores both the prior config and systemd pin, then checks transport. Verify the old inventory, stable invocation, healthy loop, fresh polling and queue counts independently.
+3. For a monitor-only regression, wait for the health job to be idle. Run `"$backup/monitor/restore.sh" --check` and then `"$backup/monitor/restore.sh" --restore` before checking the original health job. This leaves the gateway and quota timer alone.
+4. Never replay an uncertain message. Use the [stage diagnostics](ANDREA_OPENCLAW_EVIDENCE.md#reading-project-times-and-diagnosing-absent-replies) and reconcile existing receipts.
+
 ## Before switching
 
 Use the release workflow in first-officer/release.py with a reviewed commit, the installed inventory digest as --from-release and a fresh private backup directory. The December 14 weather release starts with 74a18ac1. The narrow summary and receipt release starts with 452489ce. It already tracks direct replies but still needs the router adapter upgrade when staging the next full bundle. Keep its receipt hooks intact. Verify the entire digest against the approved inventory in stage.py. Keep the old immutable release and the matching config and systemd pin together. Validate the candidate before stopping the unit. For a Pro-only rollback, start from a known working Pro release. Never activate an old LiteLLM plan.

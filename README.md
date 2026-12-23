@@ -4,6 +4,8 @@
 
 ## Andrea as a backup for Grok Bot
 
+See the [December 23 Telegram rollout and recovery notes](docs/ANDREA_PRO_GATEWAY.md#december-23-telegram-rollout) for the installed release, verification limits and paired rollback.
+
 See the [private calendar follow-up contract](docs/ANDREA_CALENDAR_FOLLOWUPS.md) for offline behavior, integration requirements and limits.
 See the [native OpenClaw calendar tool](docs/ANDREA_NATIVE_CALENDAR.md) for the isolated SDK replay and the remaining host requirements.
 

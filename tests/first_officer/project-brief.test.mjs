@@ -389,7 +389,7 @@ test('Stale PR heads cannot be recommended and private Captain replies expose pr
   assert.doesNotMatch(decisions, /No captain decisions/);
 });
 
-function nativeProject(t, read, enabled = true, host = 'bobserver') {
+function nativeProject(t, read, enabled = true, host = 'bobserver', readRelease) {
   const previous = process.env.FO_STANDBY_TELEGRAM;
   delete process.env.FO_STANDBY_TELEGRAM;
   t.after(() => {
@@ -402,7 +402,7 @@ function nativeProject(t, read, enabled = true, host = 'bobserver') {
     channels: { telegram: { dmPolicy: 'allowlist', allowFrom: ['7'], execApprovals: { approvers: ['7'] } } },
   };
   const api = { pluginConfig: { enabled }, runtime: { config: { current: () => config } } };
-  const create = context => createEvidenceTool(api, context, { host: () => host, read });
+  const create = context => createEvidenceTool(api, context, { host: () => host, read, readRelease });
   const ctx = {
     agentId: 'main', messageChannel: 'telegram', agentAccountId: 'default',
     senderIsOwner: true, requesterSenderId: '7', nativeChannelId: '7',
@@ -906,4 +906,157 @@ test('a quota refusal consumes an outstanding grant even if quota recovers', () 
   state.exhausted=false;
   assert.deepEqual(policy.offer(run,true),[]);
   assert.equal(policy.check(event,call,false).block,true);
+});
+
+// A report is about a specific activation, never every merge in the window.
+function releaseCase(t, mutate = () => {}, options = {}) {
+  const now = Date.parse('2026-12-21T14:00:00Z');
+  let clock = now;
+  t.mock.method(Date, 'now', () => clock);
+  const identity = { repo: 'rupret007/Cursor-OpenClaw-Integration', environment: 'bobserver/andrea',
+    commit: 'a'.repeat(40), bundle: 'b'.repeat(64), activation: 'c'.repeat(32) };
+  const deployment = { ...identity, state: 'active', at: Date.parse('2026-12-21T04:00:00Z') };
+  const health = { ...identity, healthy: true, at: now - 5000 };
+  const row = { number: 77, baseRefName: 'main', mergedAt: '2026-12-21T03:00:00Z',
+    mergeCommit: { oid: identity.commit } };
+  const nodes = [row];
+  mutate({ deployment, health, nodes, now });
+  let calls = 0;
+  const { create, ctx, config } = nativeProject(t, async () => ({
+    observed: now, data: { viewer: { login: 'rupret007' }, repository: {
+      nameWithOwner: identity.repo, pullRequests: { nodes, pageInfo: { hasNextPage: true } },
+    } },
+  }), true, 'bobserver', async (...args) => {
+    calls++;
+    assert.equal(args.length, 1);
+    assert.ok(args[0] instanceof AbortSignal);
+    if (options.revoke) config.channels.telegram.allowFrom = [];
+    if (options.advance) clock += options.advance;
+    if (options.fail) throw Error('PRIVATE');
+    return { deployment, health, confirm: options.confirm, note: 'PRIVATE',
+      isCurrent: options.missing ? undefined : options.current ?? (() => !options.superseded) };
+  });
+  const tool = create(ctx);
+  return { tool, create, ctx, calls: () => calls,
+    answer: async (period = 'overnight') => (await tool.execute('read', { period })).content[0].text };
+}
+
+test('release proof joins exact activation to healthy running build and one matching merge', async t => {
+  const probe = releaseCase(t);
+  const text = await probe.answer();
+  assert.match(text, /#77 .*went live on bobserver/);
+  assert.match(text, /healthy at/);
+  assert.match(text, /Partial coverage/);
+  assert.doesNotMatch(text, /PRIVATE|Live status is unverified|bbbbbbbb/);
+  assert.equal(probe.calls(), 1);
+  assert.match(await probe.answer('today'), /Live status is unverified/);
+});
+
+for (const [name, change] of Object.entries({
+  rollback: ({ deployment }) => deployment.state = 'rolled_back',
+  unhealthy: ({ health }) => health.healthy = false,
+  stale: ({ health, now }) => health.at = now - 60001,
+  future: ({ health, now }) => health.at = now + 1,
+  beforeMerge: ({ deployment }) => deployment.at -= 3600001,
+  beforeActivation: ({ deployment, health }) => health.at = deployment.at - 1,
+  outsideWindow: ({ deployment, now }) => deployment.at = now - 10000,
+  missing: ({ health }) => delete health.activation,
+  wrongHost: ({ health, deployment }) => health.environment = deployment.environment = 'other',
+  wrongRepo: ({ health, deployment }) => health.repo = deployment.repo = 'other',
+  restart: ({ health }) => health.activation = 'd'.repeat(32),
+  differentBundle: ({ health }) => health.bundle = 'd'.repeat(64),
+  prefixOnly: ({ health, deployment }) => health.commit = deployment.commit = 'a'.repeat(39) + 'd',
+  ambiguous: ({ nodes }) => nodes.push({ ...nodes[0], number: 78 }),
+  malformed: ({ health, deployment }) => health.bundle = deployment.bundle = 'junk',
+})) {
+  test('release proof withholds status on ' + name, async t => {
+    const probe = releaseCase(t, change);
+    assert.match(await probe.answer(), /Live status is unverified/);
+    assert.equal(probe.calls(), 1);
+  });
+}
+
+test('release proof blocks nonowners, injected inputs and revocation during lookup', async t => {
+  const probe = releaseCase(t, undefined, { revoke: true });
+  assert.equal(probe.create({ ...probe.ctx, senderIsOwner: false }), null);
+  await assert.rejects(probe.tool.execute('wrong', { period: 'today', deployment: {} }), /unavailable/);
+  assert.equal(probe.calls(), 0);
+  await assert.rejects(probe.answer(), /unavailable/);
+  assert.equal(probe.calls(), 1);
+});
+
+test('release proof degrades to merge evidence on reader failure', async t => {
+  const text = await releaseCase(t, undefined, { fail: true }).answer();
+  assert.match(text, /#77/);
+  assert.match(text, /Live status is unverified/);
+  assert.doesNotMatch(text, /PRIVATE/);
+});
+test('release proof rechecks freshness after the lookup', async t => {
+  assert.match(await releaseCase(t, undefined, { advance: 56000 }).answer(), /Live status is unverified/);
+});
+
+test('release proof ignores a healthy snapshot superseded by rollback before return', async t => {
+  const probe = releaseCase(t, undefined, { superseded: true });
+  assert.match(await probe.answer(), /Live status is unverified/);
+});
+
+test('release proof requires the host to attest current activation', async t => {
+  assert.match(await releaseCase(t, undefined, { missing: true }).answer(), /Live status is unverified/);
+});
+
+test('release proof rejects a rollback at the final tool boundary', async t => {
+  let checks = 0;
+  const probe = releaseCase(t, undefined, { current: () => ++checks === 1 });
+  await assert.rejects(probe.answer(), /unavailable/);
+  assert.equal(checks, 2);
+});
+
+test('release proof never generalizes one healthy activation to adjacent merges', async t => {
+  const probe = releaseCase(t, ({ nodes }) => {
+    nodes.push({ ...nodes[0], number: 78, mergeCommit: { oid: 'd'.repeat(40) } });
+    nodes.push({ ...nodes[0], number: 79, mergedAt: '2026-12-21T13:00:00Z' });
+  });
+  const text = await probe.answer();
+  assert.match(text, /#78/);
+  assert.doesNotMatch(text, /#79/);
+  assert.match(text, /#77 \(aaaaaaaa\) went live/);
+  assert.doesNotMatch(text, /#78 \(dddddddd\) went live/);
+  assert.match(text, /Other deployments are unverified/);
+});
+
+test('host receipt binds a verified transition to the current service and latest monitor', async () => {
+  const { matchRecords } = await import('../../first-officer/segment1/host-release.mjs');
+  const service = { InvocationID: '1'.repeat(32), ActiveState: 'active', SubState: 'running',
+    NeedDaemonReload: 'no', MainPID: '123' };
+  const monitor = { InvocationID: '3'.repeat(32), ActiveState: 'inactive', Result: 'success' };
+  const start = { _SYSTEMD_USER_UNIT: 'openclaw-gateway.service', _TRANSPORT: 'stdout',
+    _EXE: '/usr/bin/python3.14', _BOOT_ID: 'a'.repeat(32), _SYSTEMD_INVOCATION_ID: service.InvocationID,
+    __REALTIME_TIMESTAMP: '1798009691053122',
+    MESSAGE: 'First Officer installation verified 48dade52d9bb75e9fab40103fded509363b63c2843ff19eb27aa443cc242579d' };
+  const prior = { ...start, _SYSTEMD_INVOCATION_ID: '2'.repeat(32), __REALTIME_TIMESTAMP: '1797912441610759',
+    MESSAGE: 'First Officer installation verified 8ca247adb8d92e104557082a6e6d9b926291945bc9cdf9a236b69a33c87bd020' };
+  const sample = { ...start, _SYSTEMD_USER_UNIT: 'andrea-pro-health.service',
+    _SYSTEMD_INVOCATION_ID: monitor.InvocationID, __REALTIME_TIMESTAMP: '1798009791053122',
+    MESSAGE: JSON.stringify({ ok: true, failed_replies: 0, unconfirmed_replies: 0,
+      checks: { active: true, consistent: true, ready: true, verified_bundle: true,
+        private: true, profile: true, model: true, runtime_model: true, telegram_connected: true,
+        telegram_fresh: true, polling_started: true } }) };
+  const input = [service, [start, prior], monitor, sample];
+  assert.equal(matchRecords(...input).deployment.commit, '407b5211ecb035f6ddc7ce3150b4f45104e99770');
+  for (const change of [
+    x => x[0].ActiveState = 'failed', x => x[0].NeedDaemonReload = 'yes',
+    x => x[0].InvocationID = '4'.repeat(32), x => x[1].pop(),
+    x => x[1][1].MESSAGE = start.MESSAGE, x => x[1][0].MESSAGE = prior.MESSAGE,
+    x => x[1][0]._EXE = '/tmp/not-the-verifier', x => x[2].Result = 'failed',
+    x => x[3]._BOOT_ID = '0'.repeat(32), x => x[3].__REALTIME_TIMESTAMP = prior.__REALTIME_TIMESTAMP,
+    x => x[3]._SYSTEMD_INVOCATION_ID = service.InvocationID, x => x[3].MESSAGE = '{"ok":true}',
+  ]) {
+    const copy = structuredClone(input);
+    change(copy);
+    assert.equal(matchRecords(...copy), undefined);
+  }
+});
+test('release proof loses authority during final systemd identity check', async t => {
+  const probe = releaseCase(t, undefined, { confirm: async () => false });
+  assert.match(await probe.answer(), /Live status is unverified/);
 });

@@ -7,7 +7,7 @@ export default defineToolPlugin({
   description: 'Read-only Integration project evidence for the private Telegram owner.',
   configSchema: {
     type: 'object', additionalProperties: false,
-    properties: { enabled: { type: 'boolean', default: false } },
+    properties: { enabled: { type: 'boolean', default: false }, verifiedReleases: { type: 'boolean', default: false } },
   },
   tools: tool => [tool({
     ...definition,

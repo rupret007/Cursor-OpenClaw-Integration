@@ -236,3 +236,93 @@ The optional private evidence profile permits one project tool. Adding another t
 A failed quota check, audience exception or owner change consumes an outstanding grant. A later recovery cannot restore it. Start a fresh authorized turn and check that only one read succeeds. Keep any earlier send with an uncertain outcome on hold. No retry, weather permission or calendar permission is added by these changes.
 
 Use the offline tests in `tests/first_officer/project-brief.test.mjs` and `tests/first_officer/test_andrea_health.py`. Source changes create new release bytes. Rebuild and verify a separate inventory before any activation decision. Previous release pins must continue to reject changes.
+
+## Testing a deployment follow-up
+
+The optional project tool still takes only `period`. With verifiedReleases omitted, the packaged plugin and direct route continue
+to withhold live status. A model cannot supply a receipt. The synthetic
+test adapter is installed only in a new temporary test package.
+
+Run the earlier staging procedure, then use the same private directories.
+
+```sh
+env -i PATH=/usr/bin:/bin HOME="$scratch/home" TMPDIR="$scratch/tmp" \
+  timeout 85 "$(command -v node)" tests/first_officer/openclaw-native-turn.mjs \
+  "$SDK" "$scratch/stage/first-officer-$release" registered receipt
+```
+
+The registered test chooses the tool explicitly. The synthetic host reader
+sees only an abort signal. It provides an active deployment, a separate
+healthy runtime observation and a synchronous `isCurrent()` check. The two
+observations must agree on the Integration repo, environment
+`bobserver/andrea`, full merge SHA, bundle digest and unique activation
+(32 lowercase hex characters). Both times are Unix milliseconds. The merge
+and activation must fall inside the requested period, in that order. Health
+must follow activation, may be outside that period and expires after 60 seconds.
+Only a unique matching merge among the checked records is named. Coverage
+remains partial. A deployment of an older merge, a rebuild with a different
+SHA or other changes carried in the release may be omitted.
+
+A host reader must bound its reads, honor cancellation and withhold the
+result if the service, monitor, release or owner changes during verification.
+A stale snapshot at lookup leaves live status unknown. A last-moment change
+after formatting withholds the entire tool result. This cannot establish
+that a release is still active after the tool returns. Recheck freshness
+before any eventual channel delivery. Do not enable an adapter until real
+host provenance and revocation, the model's choice of tool, and final answer
+accuracy have been tested separately. Remove the isolated candidate from
+consideration on any failure. No running service depends on it.
+
+## bobserver release records
+
+The optional native profile can read the December 23 rollout. The new
+`verifiedReleases` boolean defaults to false in the andrea-evidence plugin.
+It must be true in both the configured plugin and its active runtime. The
+staged direct path also requires the existing native profile, Telegram owner
+and model restrictions. It retains the five-minute, same-session project
+window for “What went live?”. No new chat phrases or model arguments are
+needed. Standby and the ordinary unmodified installation remain unchanged.
+
+The reader joins these records on bobserver.
+
+1. The root-owned service pin and SHA256SUMS digest identify the approved
+   regular bundle. An isolated rebuild of source 407b5211 against base
+   452489ce produced exactly 48dade52. The full digests and SHA are in
+   `first-officer/segment1/host-release.mjs`.
+2. The latest two verifier events must show the reviewed transition from
+   8ca247ad to 48dade52 in distinct invocations. A restart with the same
+   digest, another transition or missing history yields unknown. The
+   activation time is the verifier timestamp, not polling readiness.
+3. The current user service must be running under the matching invocation.
+   The latest successful health unit and its own stdout record must agree
+   on the same boot after activation. Require verified bundle, healthy
+   private transport, expected profile and zero unconfirmed or failed
+   replies. The monitor samples about every five minutes. Only a sample
+   no older than 60 seconds can support a positive answer. Expect unknown
+   between samples. Do not trigger a refresh on every message.
+4. Recheck unit identities and pins after reads and again before formatting.
+   A result expires after five seconds of host lookup. No model arguments
+   select commands, repositories, log filters, environment or principals.
+   This trusts the host and its existing service account, not a remote
+   attestation. A compromise of that account is outside this evidence model.
+
+Run `node tests/first_officer/host-release-check.mjs` as the service user on
+bobserver for the December 23 fixture window. This operator check reads real
+GitHub metadata and the user journal. It creates synthetic identities and
+intercepts typing and replies locally. Keep those identities out of a live
+session. Run once outside and once just inside a fresh monitor interval.
+The replay depends on the current date and visible PR history. After the
+window expires it cannot attest this particular example. Run the portable
+tests in project-brief.test.mjs for repeatable synthetic results.
+
+An opt-in setting in source does not install or enable a plugin. Before a
+future rollout rebuild the candidate in isolation, independently validate
+the actual source-to-inventory mapping and expected previous release, and
+review any changes to the service or monitor contract. This reader cannot
+identify a newly built regular bundle without a new reviewed mapping.
+Do not embed a bundle's own digest in its input files. Prefer a separate
+reviewed release catalog outside the bundle for future transitions.
+Keep the switch off if any binding is unknown. To back out, remove the
+optional setting via the normal approved configuration rollback, verify
+the old unverified response and retain prior records. No scheduler,
+database mutation, send or restart is part of this check.

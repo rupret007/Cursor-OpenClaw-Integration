@@ -1,3 +1,4 @@
+import { readHostRelease } from '../segment1/host-release.mjs';
 import { hostname } from 'node:os';
 import { bounded } from '../segment1/dispatch.mjs';
 import { createProgressReport } from '../segment1/project-brief.mjs';
@@ -28,7 +29,7 @@ export const definition = {
   },
   optional: true, workspaceAccess: false,
 };
-export function createEvidenceTool(api, ctx, { host = hostname, read = readIntegrationProgress } = {}) {
+export function createEvidenceTool(api, ctx, { host = hostname, read = readIntegrationProgress, readRelease } = {}) {
   const enabled = () => api.pluginConfig?.enabled === true && host().split('.')[0] === 'bobserver' &&
     process.env.FO_STANDBY_TELEGRAM !== '1' && typeof api.runtime?.config?.current === 'function';
   if (!enabled()) return null;
@@ -56,6 +57,16 @@ export function createEvidenceTool(api, ctx, { host = hostname, read = readInteg
       ctx.activeModel?.provider === 'openai' && ctx.activeModel.modelId === 'gpt-6-astra' &&
       typeof ctx.assertInvocationCurrent === 'function' && typeof ctx.assertMemoryAudienceCurrent === 'function';
   }
+  const releaseEnabled = () => api.pluginConfig?.verifiedReleases === true &&
+    current()?.plugins?.entries?.['andrea-evidence']?.config?.verifiedReleases === true;
+  if (!readRelease && releaseEnabled()) {
+    readRelease = async signal => {
+      if (!releaseEnabled()) return;
+      const snapshot = await readHostRelease(signal);
+      if (!snapshot) return;
+      return { ...snapshot, isCurrent: () => releaseEnabled() && snapshot.isCurrent() };
+    };
+  }
   const id = owner();
   if (!allowed(ctx, id)) return null;
   return {
@@ -77,12 +88,29 @@ export function createEvidenceTool(api, ctx, { host = hostname, read = readInteg
           ctx.assertMemoryAudienceCurrent();
         }
         check();
+        let stillCurrent;
         const text = await bounded(18_000, deadline => {
           check();
-          return createProgressReport({ read, timezone: () => zone }).run(
+          const release = readRelease && (async readSignal => {
+            check();
+            const snapshot = await readRelease(readSignal);
+            check();
+            if (typeof snapshot?.isCurrent !== 'function') return;
+            return { ...snapshot, isCurrent() {
+              if (snapshot.isCurrent() !== true) return false;
+              const at = snapshot.health.at;
+              stillCurrent = () => {
+                const now = Date.now();
+                return now >= at && now - at <= 60_000 && snapshot.isCurrent() === true;
+              };
+              return true;
+            } };
+          });
+          return createProgressReport({ read, timezone: () => zone, readRelease: release }).run(
             { period }, { owner: id, ctx: {}, signal: signal ? AbortSignal.any([signal, deadline]) : deadline });
         });
         check();
+        if (stillCurrent && !stillCurrent()) throw unavailable();
         return { content: [{ type: 'text', text }], details: {} };
       } catch {
         throw unavailable();

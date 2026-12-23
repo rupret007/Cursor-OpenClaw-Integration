@@ -6,6 +6,7 @@
     "type": "object",
     "additionalProperties": false,
     "properties": {
+      "verifiedReleases": { "type": "boolean", "default": false },
       "enabled": {
         "type": "boolean",
         "default": false

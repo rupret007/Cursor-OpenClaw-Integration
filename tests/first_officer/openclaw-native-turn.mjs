@@ -10,7 +10,7 @@ import { isAbsolute, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 
-const [sdk, candidate, mode = 'dispatch'] = process.argv.slice(2);
+const [sdk, candidate, mode = 'dispatch', fixture] = process.argv.slice(2);
 assert.ok(['dispatch', 'registered', 'withheld'].includes(mode));
 const registered = mode !== 'dispatch';
 assert.ok(isAbsolute(sdk) && isAbsolute(candidate));
@@ -30,6 +30,24 @@ const plugin = join(dir, 'plugin');
 child.execFileSync(process.execPath, [
   fileURLToPath(new URL('../../first-officer/andrea-evidence/package-offline.mjs', import.meta.url)), plugin,
 ], { env, cwd: dir, timeout: 10000 });
+// Only the temporary test package receives a synthetic host adapter.
+if (fixture !== undefined) {
+  assert.equal(fixture, 'receipt');
+  assert.equal(mode, 'registered');
+  const entry = join(plugin, 'index.mjs');
+  const source = readFileSync(entry, 'utf8');
+  const factory = 'createEvidenceTool(api, toolContext)';
+  assert.ok(source.includes(factory));
+  writeFileSync(entry, source.replace(factory, `createEvidenceTool(api, toolContext, {
+    async readRelease() {
+      const id = { repo: 'rupret007/Cursor-OpenClaw-Integration',
+        environment: 'bobserver/andrea', commit: 'a'.repeat(40),
+        bundle: 'b'.repeat(64), activation: 'c'.repeat(32) };
+      return { deployment: { ...id, state: 'active', at: Date.now() - 30000 },
+        health: { ...id, healthy: true, at: Date.now() - 1000 }, isCurrent: () => true };
+    }
+  })`));
+}
 const tool = 'andrea_project_progress';
 const model = 'openai/gpt-6-astra';
 const conductor = 'first-officer-conductor';
@@ -335,6 +353,8 @@ async function replay(lease) {
   const answer = await tools[0].execute('call1', { period: '48h' });
   assert.match(answer.content[0].text, /#77/);
   assert.match(answer.content[0].text, /partial/i);
+  if (fixture) assert.match(answer.content[0].text, /#77 .*went live on bobserver/);
+  else assert.match(answer.content[0].text, /Live status is unverified/);
   if (!registered) assert.equal(allowedCalls, 1);
   const duplicate = await tools[0].execute('call2', { period: '48h' })
     .then(r => r.content[0].text, e => e.message);

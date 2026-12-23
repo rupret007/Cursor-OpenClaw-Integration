@@ -43,12 +43,12 @@ const timestamp = row => /^[1-9][0-9]{15}$/.test(row.__REALTIME_TIMESTAMP)
 export function matchRecords(service, starts, monitorState, sample, catalog) {
   if (!catalog || !sample || starts.length < 2) return;
   const { bundle, previous, commit } = catalog;
-  // journalctl -n returns oldest first. Walk back over a bounded sequence
+  // Explicit --reverse yields newest first. Walk back over a bounded sequence
   // of same-build restarts, preserving the time of the original transition.
-  const current = starts.at(-1);
+  const current = starts[0];
   const ids = new Set();
   let activation, prior;
-  for (const record of [...starts].reverse()) {
+  for (const record of starts) {
     const invocation = record?._SYSTEMD_INVOCATION_ID;
     if (!id.test(invocation) || ids.has(invocation) ||
         record._SYSTEMD_USER_UNIT !== unit || record._TRANSPORT !== 'stdout' ||
@@ -145,7 +145,7 @@ export async function readHostRelease(signal, direct = false) {
   }
   const before = await identity();
   const [starts, samples] = await Promise.all([
-    journal(unit, '-n16', '--grep=^First Officer installation verified '),
+    journal(unit, '--reverse', '-n16', '--grep=^First Officer installation verified '),
     journal(monitor, '-n1'),
   ]);
   const matched = matchRecords(before[0], starts, before[1], samples[0], catalog);

@@ -1043,19 +1043,20 @@ test('host receipt binds a verified transition to the current service and latest
         telegram_fresh: true, polling_started: true } }) };
   const entry = { bundle: start.MESSAGE.split(' ').at(-1), previous: prior.MESSAGE.split(' ').at(-1),
     commit: '407b5211ecb035f6ddc7ce3150b4f45104e99770' };
-  const input = [service, [prior, start], monitor, sample, entry];
+  const input = [service, [start, prior], monitor, sample, entry];
   const restart = { ...start, _SYSTEMD_INVOCATION_ID: '6'.repeat(32), __REALTIME_TIMESTAMP: '1798009701053122' };
   const running = { ...service, InvocationID: restart._SYSTEMD_INVOCATION_ID };
-  const chain = [prior, start, restart];
+  const chain = [restart, start, prior];
   assert.equal(matchRecords(running, chain, monitor, sample, entry).deployment.at, 1798009691053);
-  assert.equal(matchRecords(running, [start, restart], monitor, sample, entry), undefined);
+  assert.equal(matchRecords(running, [...chain].reverse(), monitor, sample, entry), undefined);
+  assert.equal(matchRecords(running, [restart, start], monitor, sample, entry), undefined);
   assert.equal(matchRecords(running, chain, { ...monitor, ExecMainStartTimestampMonotonic: '10' }, sample, entry), undefined);
-  assert.equal(matchRecords(service, [prior, start], monitor, sample, { ...entry, bundle: 'e'.repeat(64) }), undefined);
+  assert.equal(matchRecords(service, [start, prior], monitor, sample, { ...entry, bundle: 'e'.repeat(64) }), undefined);
   assert.equal(matchRecords(...input).deployment.commit, '407b5211ecb035f6ddc7ce3150b4f45104e99770');
   for (const change of [
     x => x[0].ActiveState = 'failed', x => x[0].NeedDaemonReload = 'yes',
     x => x[0].InvocationID = '4'.repeat(32), x => x[1].pop(),
-    x => x[1][0].MESSAGE = start.MESSAGE, x => x[1][1].MESSAGE = prior.MESSAGE,
+    x => x[1][1].MESSAGE = start.MESSAGE, x => x[1][0].MESSAGE = prior.MESSAGE,
     x => x[1][0]._EXE = '/tmp/not-the-verifier', x => x[2].Result = 'failed',
     x => x[3]._BOOT_ID = '0'.repeat(32), x => x[3].__REALTIME_TIMESTAMP = prior.__REALTIME_TIMESTAMP,
     x => x[3]._SYSTEMD_INVOCATION_ID = service.InvocationID, x => x[3].MESSAGE = '{"ok":true}',

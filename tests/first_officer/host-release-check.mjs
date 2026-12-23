@@ -6,11 +6,12 @@ import { createEvidenceTool } from '../../first-officer/andrea-evidence/evidence
 
 async function main() {
   const signal = AbortSignal.timeout(25000);
-  const snap = await readHostRelease(signal, true);
+  const snap = await readHostRelease(signal);
   assert.ok(snap);
   const { bundle, commit } = snap.deployment;
   assert.match(bundle, /^[a-f0-9]{64}$/);
   const runtime = '/opt/openclaw-fo/first-officer-' + bundle + '/round6/runtime/';
+  assert.ok((await import(runtime + 'segment1/host-release.mjs')).installedDirectRoute());
   const { registerSegmentOne } = await import(runtime + 'segment1/register.mjs');
   const { incomingOwner, telegramOwner } = await import(runtime + 'owner.mjs');
   const data = await readIntegrationProgress(signal);
@@ -74,8 +75,8 @@ async function main() {
       assert.match(answer, /healthy at/);
     } else assert.match(answer, /unverified|can’t verify|can't verify/);
   }
-  assert.ok(await snap.confirm() || (await readHostRelease(signal, true))?.deployment.activation === snap.deployment.activation);
-  assert.equal(reads, 4);
+  assert.ok(await snap.confirm() || (await readHostRelease(signal))?.deployment.activation === snap.deployment.activation);
+  assert.equal(reads, 3);
   console.log('PASS isolated installed replay', expectLive ? 'matched #' + matched[0].number : 'stale withheld',
     'owner, other session, five denials, blockers and last 48 hours. Health age ms', age);
 }

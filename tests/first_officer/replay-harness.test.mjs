@@ -253,7 +253,7 @@ function progressSource(at, nodes, more = false) {
   } } };
 }
 
-function progressHook(t, read, zone = 'America/Chicago') {
+function progressHook(t, read, zone = 'America/Chicago', typing = () => {}) {
   let dispatch, sequence = 0;
   const owner = '7';
   const calls = { reads: 0, model: 0 };
@@ -261,7 +261,7 @@ function progressHook(t, read, zone = 'America/Chicago') {
     config: { agents: { defaults: { userTimezone: zone } }, channels: { telegram: {} } },
     on: (hook, fn) => { if (hook === 'before_dispatch') dispatch = fn; },
     logger: { warn() {} },
-    runtime: { channel: { telegram: { sendTypingTelegram() {} } },
+    runtime: { channel: { telegram: { sendTypingTelegram: typing } },
       llm: { complete() { calls.model++; throw new Error('Unexpected model'); } } },
   };
   registerSegmentOne(api, new Map(), {
@@ -562,4 +562,235 @@ test('trusted project rows show local landing times, preserve scope and distingu
   assert.match(b, /At least 2 PRs merged.*#11 .*Nov 1, 1:15 AM CST.*#10 .*Nov 1, 1:15 AM CDT/);
   assert.match(b, /More records may exist/);
   assert.equal(calls.model, 0);
+});
+
+test('overlap: only a newer verified check of the same window supersedes a delayed report', async (t) => {
+  t.mock.method(Date, 'now', () => progressNow);
+  for (const variant of ['same-window', 'different-window', 'other-chat', 'other-session', 'failed', 'stale', 'older-snapshot', 'partial', 'outside', 'denied']) {
+    const started = Promise.withResolvers(), delay = Promise.withResolvers();
+    let first = true;
+    const { ask, calls } = progressHook(t, async () => {
+      if (first) { first = false; started.resolve(); return delay.promise; }
+      if (variant === 'failed') throw Error('synthetic');
+      if (variant === 'stale') return progressSource(progressNow - 60001, []);
+      if (variant === 'older-snapshot') return progressSource(progressNow - 30000, []);
+      if (variant === 'partial') return progressSource(progressNow, [], true);
+      return progressSource(progressNow, [mergeRow(920, '2026-12-21T07:00:00Z')]);
+    });
+    const pending = ask(progressAsk);
+    await started.promise;
+    const second = await ask(variant === 'outside' ? 'And BandDuder?' :
+      variant === 'different-window' ? 'Project progress since midnight?' : progressAsk,
+      variant === 'other-chat' ? {conversationId:'separate'} :
+      variant === 'other-session' ? {sessionId:'other'} : variant === 'denied' ? {senderId:'8'} : {});
+    delay.resolve(progressSource(progressNow, [mergeRow(910, '2026-12-21T06:30:00Z')]));
+    const late = await pending;
+    assert.equal(calls.model,0);
+    assert.equal(calls.reads, ['outside','denied'].includes(variant) ? 1 : 2);
+    assert.ok(!second?.includes('#910') && !late?.includes('#920'));
+    if (variant === 'denied') assert.equal(second, undefined);
+    if (variant === 'outside') assert.match(second,/scope/);
+    if (variant === 'same-window' || variant === 'different-window') assert.match(second,/#920/);
+    if (variant === 'same-window') {
+      assert.match(late, /newer Integration check/);
+      assert.doesNotMatch(late, /#910/);
+    } else assert.match(late, /#910/);
+  }
+});
+
+for (const mode of ['typing', 'failed-first', 'reverse', 'minute']) {
+  test('overlap: ' + mode, async t => {
+    let now = progressNow;
+    t.mock.method(Date, 'now', () => now);
+    const wait = Promise.withResolvers(), releaseFirst = Promise.withResolvers();
+    let reads = 0, typing = 0;
+    const { ask } = progressHook(t, async () => {
+      const n = ++reads;
+      if (mode === 'reverse' && n === 1) await releaseFirst.promise;
+      if (mode === 'reverse' ? n === 2 : n === 1 && mode !== 'typing') await wait.promise;
+      if (n === 1 && mode === 'failed-first') throw Error('synthetic');
+      return progressSource(now, [mergeRow(n, '2026-12-21T07:00:00Z')]);
+    }, 'America/Chicago', () => ++typing === 1 && mode === 'typing' ? wait.promise : undefined);
+    const question = mode === 'minute' ? 'Project progress since midnight?' : progressAsk;
+    const first = ask(question);
+    await new Promise(resolve => setImmediate(resolve));
+    if (mode === 'minute') now += 60000;
+    const second = ask(question);
+    if (mode === 'reverse') {
+      await new Promise(resolve => setImmediate(resolve));
+      assert.equal(reads, 2);
+      releaseFirst.resolve();
+      assert.match(await first, /#1\b/);
+      wait.resolve();
+      assert.match(await second, /#2\b/);
+    } else {
+      assert.match(await second, /#2\b/);
+      wait.resolve();
+      assert.match(await first, mode === 'minute' ? /#1\b/ : /newer Integration check/);
+    }
+    assert.equal(reads, 2);
+  });
+}
+
+test('overlap: a superseded lookup timeout cannot contradict a verified answer', async t => {
+  t.mock.method(Date, 'now', () => progressNow);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const started = Promise.withResolvers();
+  let firstSignal;
+  const { ask } = progressHook(t, async signal => {
+    if (!firstSignal) {
+      firstSignal = signal;
+      started.resolve();
+      return new Promise(() => {});
+    }
+    return progressSource(progressNow, [mergeRow(5, '2026-12-21T07:00:00Z')]);
+  });
+  const first = ask(progressAsk);
+  await started.promise;
+  assert.match(await ask(progressAsk), /#5/);
+  t.mock.timers.tick(18001);
+  const late = await first;
+  assert.equal(firstSignal.aborted, true);
+  assert.match(late, /newer Integration check/);
+});
+
+test('overlap: delayed typing retains the freshest of two newer snapshots', async t => {
+  t.mock.method(Date, 'now', () => progressNow);
+  const typing = Promise.withResolvers();
+  const ages = [15000, 0, 30000, 45000];
+  let reads = 0, acks = 0;
+  const { ask } = progressHook(t, () => {
+    const age = ages[reads++];
+    return progressSource(progressNow - age, [mergeRow(reads, '2026-12-21T07:00:00Z')]);
+  }, 'America/Chicago', () => ++acks === 1 ? typing.promise : undefined);
+  const first = ask(progressAsk);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(reads, 1);
+  assert.match(await ask(progressAsk), /#2\b/);
+  assert.match(await ask(progressAsk), /#3\b/);
+  typing.resolve();
+  assert.match(await first, /newer Integration check/);
+  assert.match(await ask(progressAsk), /#4\b/);
+});
+
+test('overlap: aborted and finished turns cannot be mutated by later checks', async t => {
+  const { createProgressReport } = await import('../../first-officer/segment1/project-brief.mjs');
+  const { getEventListeners } = await import('node:events');
+  t.mock.method(Date, 'now', () => progressNow);
+  const wait = Promise.withResolvers();
+  let reads = 0;
+  const source = () => progressSource(progressNow, [mergeRow(7, '2026-12-21T07:00:00Z')]);
+  const report = createProgressReport({
+    timezone: () => 'America/Chicago', read: () => ++reads === 1 ? wait.promise : source(),
+  });
+  const run = (progress, signal) => report.run({ period: 'overnight' },
+    { owner: '7', ctx: { conversationId: 'dm' }, progress, signal });
+  const aborted = new AbortController(), completed = new AbortController();
+  const early = {}, done = {};
+  const pending = run(early, aborted.signal);
+  aborted.abort();
+  Object.freeze(early);
+  assert.equal(getEventListeners(aborted.signal, 'abort').length, 0);
+  assert.match(await run(done, completed.signal), /#7\b/);
+  Object.freeze(done);
+  assert.equal(getEventListeners(completed.signal, 'abort').length, 0);
+  assert.match(await run({}), /#7\b/);
+  wait.resolve(source());
+  await assert.rejects(pending, { name: "AbortError" });
+  await assert.rejects(run({}, aborted.signal), { name: "AbortError" });
+  assert.equal(reads, 3);
+  assert.deepEqual([early, done], [{}, {}]);
+});
+
+test('progress follow-ups bind the original session and refresh partial evidence', async t => {
+  t.mock.method(Date, 'now', () => progressNow);
+  const original = { sessionId: 'first', sessionKey: 'key' };
+  let count = 0;
+  const { ask, calls } = progressHook(t, () => {
+    if (++count > 2) return null;
+    return progressSource(progressNow, [mergeRow(70 + count, '2026-12-21T04:00:00Z')], count === 2);
+  });
+  assert.match(await ask(progressAsk, original), /#71/);
+  for (const other of [
+    { ...original, sessionId: 'second' }, { ...original, sessionKey: 'other' },
+    { sessionKey: 'key' }, { sessionId: 'first' }, {},
+  ]) {
+    assert.match(await ask('And Andrea?', other), /window|period/);
+    assert.match(await ask('What went live?', other), /window|period/);
+    assert.equal(calls.reads, 1);
+  }
+  const partial = await ask('And Andrea?', original);
+  assert.match(partial, /At least 1 PR merged.*#72.*\n.*More records/);
+  assert.doesNotMatch(partial, /#71/);
+  const missing = await ask('And Andrea?', original);
+  assert.match(missing, /unavailable/);
+  assert.doesNotMatch(missing, /#71|#72|no Integration merges/);
+  assert.deepEqual(calls, { reads: 3, model: 0 });
+});
+
+test('legacy progress windows stay local when session identity appears', async t => {
+  t.mock.method(Date, 'now', () => progressNow);
+  const { ask, calls } = progressHook(t, () => progressSource(progressNow, []));
+  await ask(progressAsk);
+  assert.match(await ask('And Andrea?', { sessionKey: 'new' }), /window|period/);
+  assert.match(await ask('And Andrea?', { sessionId: 'new' }), /window|period/);
+  assert.match(await ask('And Andrea?'), /NanoBot/);
+  assert.equal(calls.reads, 2);
+});
+
+test('OpenClaw key-only progress stays bound to the original chat and key', async t => {
+  t.mock.method(Date, 'now', () => progressNow);
+  const { ask, calls } = progressHook(t, () => progressSource(progressNow, []));
+  const sessionKey = 'agent:main:telegram:direct:7';
+  await ask(progressAsk, { sessionKey });
+  for (const other of [{}, { sessionKey: 'agent:main:other' }, { sessionKey, conversationId: 'other' }]) {
+    assert.match(await ask('And Andrea?', other), /window|period/);
+  }
+  assert.match(await ask('And Andrea?', { sessionKey }), /NanoBot/);
+  assert.equal(calls.reads, 2);
+});
+
+test('malformed session identifiers cannot establish a reusable progress window', async t => {
+  t.mock.method(Date, 'now', () => progressNow);
+  for (const value of ['', '  ', null, 7, {}, 'a'.repeat(513)]) {
+    for (const field of ['sessionKey', 'sessionId']) {
+      const { ask, calls } = progressHook(t, () => progressSource(progressNow, []));
+      const ctx = { [field]: value };
+      await ask(progressAsk, ctx);
+      const before = calls.reads;
+      assert.match(await ask('And Andrea?', ctx), /window|period/);
+      assert.equal(calls.reads, before);
+    }
+  }
+});
+
+test('overlap: malformed identity never supersedes an independent progress check', async t => {
+  t.mock.method(Date, 'now', () => progressNow);
+  const key = { sessionKey: 'agent:main:telegram:direct:7' };
+  const invalid = { sessionKey: null };
+  for (const [older, newer, supersedes] of [
+    [{}, invalid, false], [invalid, {}, false], [invalid, invalid, false],
+    [key, { ...key, sessionId: null }, false], [{ ...key, sessionId: null }, key, false],
+    [{ sessionKey: ' ' }, { sessionKey: ' ' }, false],
+    [key, { sessionKey: 'other' }, false], [key, { ...key }, true], [{}, {}, true],
+  ]) {
+    const started = Promise.withResolvers(), release = Promise.withResolvers();
+    let first = true;
+    const { ask, calls } = progressHook(t, async () => {
+      if (!first) return progressSource(progressNow, [mergeRow(920, '2026-12-21T07:00:00Z')]);
+      first = false;
+      started.resolve();
+      await release.promise;
+      return progressSource(progressNow, [mergeRow(910, '2026-12-21T06:30:00Z')]);
+    });
+    const pending = ask(progressAsk, older);
+    await started.promise;
+    const fresh = await ask(progressAsk, newer);
+    release.resolve();
+    const late = await pending;
+    assert.match(fresh, /#920/);
+    assert.match(late, supersedes ? /newer Integration check/ : /#910/);
+    assert.doesNotMatch(late, /#920/);
+    assert.deepEqual(calls, { reads: 2, model: 0 });
+  }
 });

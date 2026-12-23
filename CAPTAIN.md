@@ -108,6 +108,19 @@ nohup "$broker_python" -I -B "$release/round6/runtime/segment1/queue-runtime/sta
 
 For unplanned Nuc loss, include `--previous-holder nucbox --previous-epoch "$old_epoch"`. After the observer reports it is armed, take the source offline during the approved window and send one fresh `captain status` from the paired BobTestesBot chat. Allow the arming second to pass before sending. The observer continues if the initiating SSH session disconnects. It requires a renewed destination lease, recent Telegram polling and one confirmed final reply from the exact destination epoch. It refuses ambiguous or uncertain receipts. The result gives elapsed time from arming and separate broker-phase timings. Verify the reply content and source machine outage independently.
 
+### When the inbox is still pending
+
+The broker can record a final Telegram effect before it finishes the inbox entry. If the deadline expires in that interval, the observer exits unsuccessfully even when the effect was confirmed. Read the latest observation before acting.
+
+| Observation | Operator response |
+| --- | --- |
+| Confirmed final effect, pending inbox | Reconcile the existing inbox entry against the receipt. Do not resend. |
+| Unconfirmed final effect | Treat delivery as unknown. Preserve state and do not retry the send. |
+| Missing or mismatched holder or epoch | Stop the rehearsal and check the lease and receipt together. Do not credit this action to the expected host. |
+| No final receipt | Check broker health and the original receipt history. A timeout alone cannot establish non-delivery. |
+
+To verify this distinction without Telegram, run `python -m pytest -q tests/first_officer/test_standby_evidence.py`. The tests use synthetic state and cover a pending entry that resolves before the deadline.
+
 ### Plan a holder change on a stopped broker
 
 A planned holder change is bound to the last stored source host and epoch. This command is an offline journal operation. Use it only after parking the source gateway, stopping the sole broker, and disabling automatic restart during the procedure. The journal lock refuses a broker on the same state directory. It provides no protection against starting two brokers on separate state copies.

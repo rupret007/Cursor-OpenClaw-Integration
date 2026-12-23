@@ -213,15 +213,25 @@ function progressRows(result, window, now) {
 export function createProgressReport({ read, timezone }) {
   // One short-lived scope per registration. Never retain project data or message text.
   let prior;
+  // Track only concurrent reads. Never retain the report or forward it to a different turn.
+  const pending = new Set();
+  let sequence = 0;
   return {
     clear() { prior = undefined; },
-    async run(request, { owner, ctx, signal }) {
+    async run(request, { owner, ctx, signal, progress = {} }) {
+      signal?.throwIfAborted();
       const now = Date.now();
       const zone = timezone();
       const conversation = ctx.conversationId;
+      const { sessionId, sessionKey } = ctx;
+      // OpenClaw may omit session identifiers. A malformed value is not an absent one.
+      const canScope = typeof conversation === 'string' && conversation.trim() && conversation.length <= 160 &&
+        [sessionId, sessionKey].every(value => value === undefined ||
+          (typeof value === 'string' && value.trim() && value.length <= 512));
       const previous = prior;
       if (request.focus === 'outside') return 'BandDuder isn’t in my verified project scope. I can check Andrea’s Integration repository.';
-      const same = previous && previous.owner === owner && previous.conversation === conversation &&
+      const same = canScope && previous && previous.owner === owner && previous.conversation === conversation &&
+        previous.sessionId === sessionId && previous.sessionKey === sessionKey &&
         previous.zone === zone && now >= previous.at && now - previous.at < 300_000;
       const period = request.period ?? (same && previous.period);
       if (!period) return 'Which project and time window should I check? Try “What changed overnight?”';
@@ -229,19 +239,45 @@ export function createProgressReport({ read, timezone }) {
       const window = reportingWindow(period, zone, anchor);
       if (!window) return 'I need a verified time zone before I can check a project window.';
       const label = window.label + ' (' + zone + ')';
-      if (typeof conversation === 'string' && conversation.trim() && conversation.length <= 160) {
-        prior = { owner, conversation, zone, period, at: anchor };
+      if (canScope) {
+        prior = { owner, conversation, sessionId, sessionKey, zone, period, at: anchor };
       }
       if (request.focus === 'live') return 'I can’t verify what went live for Integration during ' + label + '. I need deployment and health receipts.';
       if (request.focus === 'blocked') return 'I can’t confirm blockers for Integration during ' + label + '. I need current issue and CI evidence.';
-      let result;
+      const scope = canScope
+        ? JSON.stringify([owner, conversation, sessionId, sessionKey, zone, period, window.label, request.focus])
+        : null;
+      const turn = { scope, order: ++sequence, progress };
+      const forget = () => pending.delete(turn);
+      if (scope && !signal?.aborted) pending.add(turn);
+      signal?.addEventListener('abort', forget, { once: true });
+      let result, failed = false;
       try {
-        result = await read(signal);
-      } catch {
-        return 'Integration history is unavailable for ' + label + '. I can’t verify which changes merged.';
+        try {
+          result = await read(signal);
+        } catch {
+          failed = true;
+        }
+        // Keep the turn pending until the dispatcher's bounded typing wait ends.
+        await progress.ack;
+      } finally {
+        signal?.removeEventListener('abort', forget);
+        forget();
       }
-      const rows = progressRows(result, window, Date.now());
+      signal?.throwIfAborted();
+      const rows = failed ? undefined : progressRows(result, window, Date.now());
+      // Request order alone cannot establish which source snapshot is newer.
+      if (progress.superseded && (!rows || result.observed <= turn.latestObserved)) return progress.superseded;
+      if (failed) return 'Integration history is unavailable for ' + label + '. I can’t verify which changes merged.';
       if (!rows) return 'I couldn’t verify Integration merges for ' + label + '. The project evidence is unavailable.';
+      if (scope && !signal?.aborted && !result.data.repository.pullRequests.pageInfo.hasNextPage) {
+        for (const other of pending) {
+          if (other.order < turn.order && other.scope === scope) {
+            other.latestObserved = Math.max(other.latestObserved ?? -Infinity, result.observed);
+            other.progress.superseded = 'A newer Integration check finished first. Please use that report.';
+          }
+        }
+      }
       // The UTC merge timestamp has passed progressRows validation. Include
       // the day and zone so two occurrences of a repeated hour stay distinct.
       const landed = new Intl.DateTimeFormat('en-US', {

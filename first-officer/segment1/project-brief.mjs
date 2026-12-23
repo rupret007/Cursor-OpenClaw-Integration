@@ -210,7 +210,32 @@ function progressRows(result, window, now) {
   return [...seen.values()].filter(row => window.includes(row.at)).sort((a, b) => b.at - a.at);
 }
 
-export function createProgressReport({ read, timezone }) {
+// Only the trusted host can supply this snapshot. No deployment data comes
+// from the prompt, tool arguments, CI conclusion or untrusted PR text.
+function verifiedRelease(snapshot, rows, window, landed, now) {
+  const deployment = snapshot?.deployment;
+  const health = snapshot?.health;
+  const hex = (value, length) => typeof value === 'string' &&
+    value.length === length && /^[0-9a-f]+$/.test(value);
+  if (deployment?.state !== 'active' || health?.healthy !== true ||
+      deployment.repo !== 'rupret007/Cursor-OpenClaw-Integration' ||
+      deployment.environment !== 'bobserver/andrea' ||
+      !hex(deployment.bundle, 64) || !hex(deployment.activation, 32) ||
+      !['repo', 'environment', 'commit', 'bundle', 'activation'].every(k => deployment[k] === health[k]) ||
+      !Number.isSafeInteger(deployment.at) || !Number.isSafeInteger(health.at) ||
+      deployment.at > health.at || health.at > now || now - health.at > 60_000 ||
+      !window.includes(deployment.at)) return;
+  // progressRows has already checked full commit IDs, merge times and main.
+  const matches = rows.filter(row => row.oid === deployment.commit);
+  if (matches.length !== 1 || matches[0].at > deployment.at ||
+      typeof snapshot.isCurrent !== 'function' || snapshot.isCurrent() !== true) return;
+  return '#' + matches[0].number + ' (' + deployment.commit.slice(0, 8) +
+    ') went live on bobserver at ' + landed.format(deployment.at) +
+    '. That build was healthy at ' + landed.format(health.at) +
+    '. Other deployments are unverified.';
+}
+
+export function createProgressReport({ read, timezone, readRelease }) {
   // One short-lived scope per registration. Never retain project data or message text.
   let prior;
   // Track only concurrent reads. Never retain the report or forward it to a different turn.
@@ -290,10 +315,23 @@ export function createProgressReport({ read, timezone }) {
             ') · ' + landed.format(row.at)).join('  /  ') +
           (rows.length > 5 ? ' and ' + (rows.length - 5) + ' more.' : '.')
         : 'I found no Integration merges in the records checked.';
+      let status;
+      if (readRelease && rows.length) {
+        try {
+          const snapshot = await readRelease(signal);
+          const checkedAt = Date.now();
+          if (checkedAt >= now && checkedAt - result.observed <= 60_000) {
+            status = verifiedRelease(snapshot, rows, window, landed, checkedAt);
+          }
+        } catch {
+          // An unavailable receipt cannot invalidate independently verified merges.
+        }
+        signal?.throwIfAborted();
+      }
       const limit = result.data.repository.pullRequests.pageInfo.hasNextPage ? ' More records may exist.' : '';
       return report + '\n' + label + '. Partial coverage.' + limit +
         ' I couldn’t check NanoBot' + (request.focus === 'andrea' ? '.' : ' or other projects.') +
-        ' Live status is unverified. Check deployment receipts next.';
+        ' ' + (status ?? 'Live status is unverified. Check deployment receipts next.');
     },
   };
 }

@@ -236,3 +236,41 @@ The optional private evidence profile permits one project tool. Adding another t
 A failed quota check, audience exception or owner change consumes an outstanding grant. A later recovery cannot restore it. Start a fresh authorized turn and check that only one read succeeds. Keep any earlier send with an uncertain outcome on hold. No retry, weather permission or calendar permission is added by these changes.
 
 Use the offline tests in `tests/first_officer/project-brief.test.mjs` and `tests/first_officer/test_andrea_health.py`. Source changes create new release bytes. Rebuild and verify a separate inventory before any activation decision. Previous release pins must continue to reject changes.
+
+## Testing a deployment follow-up
+
+The optional project tool still takes only `period`. The packaged plugin has no
+release reader and continues to report unverified status. The existing direct
+Telegram path is unchanged. A model cannot supply a receipt. The synthetic
+test adapter is installed only in a new temporary test package.
+
+Run the earlier staging procedure, then use the same private directories.
+
+```sh
+env -i PATH=/usr/bin:/bin HOME="$scratch/home" TMPDIR="$scratch/tmp" \
+  timeout 85 "$(command -v node)" tests/first_officer/openclaw-native-turn.mjs \
+  "$SDK" "$scratch/stage/first-officer-$release" registered receipt
+```
+
+The registered test chooses the tool explicitly. The synthetic host reader
+sees only an abort signal. It provides an active deployment, a separate
+healthy runtime observation and a synchronous `isCurrent()` check. The two
+observations must agree on the Integration repo, environment
+`bobserver/andrea`, full merge SHA, bundle digest and unique activation
+(32 lowercase hex characters). Both times are Unix milliseconds. The merge
+and activation must fall inside the requested period, in that order. Health
+must follow activation, may be outside that period and expires after 60 seconds.
+Only a unique matching merge among the checked records is named. Coverage
+remains partial. A deployment of an older merge, a rebuild with a different
+SHA or other changes carried in the release may be omitted.
+
+A future host adapter must independently authenticate both sources, bound
+its reads, honor cancellation, provide an immutable snapshot, and invalidate
+the current check on rollback, restart, replacement or loss of authority.
+A stale snapshot at lookup leaves live status unknown. A last-moment change
+after formatting withholds the entire tool result. This cannot establish
+that a release is still active after the tool returns. Recheck freshness
+before any eventual channel delivery. Do not enable an adapter until real
+host provenance and revocation, the model's choice of tool, and final answer
+accuracy have been tested separately. Remove the isolated candidate from
+consideration on any failure. No running service depends on it.

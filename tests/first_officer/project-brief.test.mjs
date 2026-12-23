@@ -1027,8 +1027,8 @@ test('release proof never generalizes one healthy activation to adjacent merges'
 test('host receipt binds a verified transition to the current service and latest monitor', async () => {
   const { matchRecords } = await import('../../first-officer/segment1/host-release.mjs');
   const service = { InvocationID: '1'.repeat(32), ActiveState: 'active', SubState: 'running',
-    NeedDaemonReload: 'no', MainPID: '123' };
-  const monitor = { InvocationID: '3'.repeat(32), ActiveState: 'inactive', Result: 'success' };
+    NeedDaemonReload: 'no', MainPID: '123', ExecMainStartTimestampMonotonic: '11' };
+  const monitor = { InvocationID: '3'.repeat(32), ActiveState: 'inactive', Result: 'success', ExecMainStartTimestampMonotonic: '21' };
   const start = { _SYSTEMD_USER_UNIT: 'openclaw-gateway.service', _TRANSPORT: 'stdout',
     _EXE: '/usr/bin/python3.14', _BOOT_ID: 'a'.repeat(32), _SYSTEMD_INVOCATION_ID: service.InvocationID,
     __REALTIME_TIMESTAMP: '1798009691053122',
@@ -1041,7 +1041,17 @@ test('host receipt binds a verified transition to the current service and latest
       checks: { active: true, consistent: true, ready: true, verified_bundle: true,
         private: true, profile: true, model: true, runtime_model: true, telegram_connected: true,
         telegram_fresh: true, polling_started: true } }) };
-  const input = [service, [start, prior], monitor, sample];
+  const entry = { bundle: start.MESSAGE.split(' ').at(-1), previous: prior.MESSAGE.split(' ').at(-1),
+    commit: '407b5211ecb035f6ddc7ce3150b4f45104e99770' };
+  const input = [service, [start, prior], monitor, sample, entry];
+  const restart = { ...start, _SYSTEMD_INVOCATION_ID: '6'.repeat(32), __REALTIME_TIMESTAMP: '1798009701053122' };
+  const running = { ...service, InvocationID: restart._SYSTEMD_INVOCATION_ID };
+  const chain = [restart, start, prior];
+  assert.equal(matchRecords(running, chain, monitor, sample, entry).deployment.at, 1798009691053);
+  assert.equal(matchRecords(running, [...chain].reverse(), monitor, sample, entry), undefined);
+  assert.equal(matchRecords(running, [restart, start], monitor, sample, entry), undefined);
+  assert.equal(matchRecords(running, chain, { ...monitor, ExecMainStartTimestampMonotonic: '10' }, sample, entry), undefined);
+  assert.equal(matchRecords(service, [start, prior], monitor, sample, { ...entry, bundle: 'e'.repeat(64) }), undefined);
   assert.equal(matchRecords(...input).deployment.commit, '407b5211ecb035f6ddc7ce3150b4f45104e99770');
   for (const change of [
     x => x[0].ActiveState = 'failed', x => x[0].NeedDaemonReload = 'yes',
@@ -1059,4 +1069,20 @@ test('host receipt binds a verified transition to the current service and latest
 test('release proof loses authority during final systemd identity check', async t => {
   const probe = releaseCase(t, undefined, { confirm: async () => false });
   assert.match(await probe.answer(), /Live status is unverified/);
+});
+
+test('external release catalog is ordered, exact and rejects rollback cycles', async () => {
+  const { parseCatalog } = await import('../../first-officer/segment1/host-release.mjs');
+  const a = 'a'.repeat(64), b = 'b'.repeat(64), c = 'c'.repeat(64);
+  const x = '1'.repeat(40), y = '2'.repeat(40);
+  const header = 'andrea-release-v1 direct\n';
+  const one = header + a + ' ' + b + ' ' + x + '\n';
+  const two = one + b + ' ' + c + ' ' + y + '\n';
+  assert.deepEqual(parseCatalog(two), { previous: b, bundle: c, commit: y, direct: true });
+  assert.equal(parseCatalog(two.replace('direct', 'native')).direct, false);
+  for (const bad of ['', header, two.slice(0, -1), two.replace(y, 'tag'), two.replace(y, x),
+    two.replace(c, a), two.replace(c, b), two.replace('direct', 'all'), two.replace(x, 'x'.repeat(40)),
+    one + a + ' ' + c + ' ' + y + '\n', two + '\n', two.replace(c, '../outside')]) {
+    assert.throws(() => parseCatalog(bad));
+  }
 });

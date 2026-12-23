@@ -243,7 +243,7 @@ export function createProgressReport({ read, timezone, readRelease }) {
   let sequence = 0;
   return {
     clear() { prior = undefined; },
-    async run(request, { owner, ctx, signal, progress = {} }) {
+    async run(request, { owner, ctx, signal, progress = {} }, releaseReader = readRelease) {
       signal?.throwIfAborted();
       const now = Date.now();
       const zone = timezone();
@@ -267,7 +267,7 @@ export function createProgressReport({ read, timezone, readRelease }) {
       if (canScope) {
         prior = { owner, conversation, sessionId, sessionKey, zone, period, at: anchor };
       }
-      if (request.focus === 'live') return 'I can’t verify what went live for Integration during ' + label + '. I need deployment and health receipts.';
+      if (request.focus === 'live' && !releaseReader) return 'I can’t verify what went live for Integration during ' + label + '. I need deployment and health receipts.';
       if (request.focus === 'blocked') return 'I can’t confirm blockers for Integration during ' + label + '. I need current issue and CI evidence.';
       const scope = canScope
         ? JSON.stringify([owner, conversation, sessionId, sessionKey, zone, period, window.label, request.focus])
@@ -316,9 +316,10 @@ export function createProgressReport({ read, timezone, readRelease }) {
           (rows.length > 5 ? ' and ' + (rows.length - 5) + ' more.' : '.')
         : 'I found no Integration merges in the records checked.';
       let status;
-      if (readRelease && rows.length) {
+      if (releaseReader && rows.length) {
         try {
-          const snapshot = await readRelease(signal);
+          const snapshot = await releaseReader(signal);
+          if (snapshot?.confirm && await snapshot.confirm() !== true) throw Error('Release changed');
           const checkedAt = Date.now();
           if (checkedAt >= now && checkedAt - result.observed <= 60_000) {
             status = verifiedRelease(snapshot, rows, window, landed, checkedAt);
@@ -328,6 +329,8 @@ export function createProgressReport({ read, timezone, readRelease }) {
         }
         signal?.throwIfAborted();
       }
+      if (request.focus === 'live') return status ??
+        'I can’t verify what went live for Integration during ' + label + '. I need deployment and health receipts.';
       const limit = result.data.repository.pullRequests.pageInfo.hasNextPage ? ' More records may exist.' : '';
       return report + '\n' + label + '. Partial coverage.' + limit +
         ' I couldn’t check NanoBot' + (request.focus === 'andrea' ? '.' : ' or other projects.') +

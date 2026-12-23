@@ -933,7 +933,7 @@ function releaseCase(t, mutate = () => {}, options = {}) {
     if (options.revoke) config.channels.telegram.allowFrom = [];
     if (options.advance) clock += options.advance;
     if (options.fail) throw Error('PRIVATE');
-    return { deployment, health, note: 'PRIVATE',
+    return { deployment, health, confirm: options.confirm, note: 'PRIVATE',
       isCurrent: options.missing ? undefined : options.current ?? (() => !options.superseded) };
   });
   const tool = create(ctx);
@@ -1022,4 +1022,41 @@ test('release proof never generalizes one healthy activation to adjacent merges'
   assert.match(text, /#77 \(aaaaaaaa\) went live/);
   assert.doesNotMatch(text, /#78 \(dddddddd\) went live/);
   assert.match(text, /Other deployments are unverified/);
+});
+
+test('host receipt binds a verified transition to the current service and latest monitor', async () => {
+  const { matchRecords } = await import('../../first-officer/segment1/host-release.mjs');
+  const service = { InvocationID: '1'.repeat(32), ActiveState: 'active', SubState: 'running',
+    NeedDaemonReload: 'no', MainPID: '123' };
+  const monitor = { InvocationID: '3'.repeat(32), ActiveState: 'inactive', Result: 'success' };
+  const start = { _SYSTEMD_USER_UNIT: 'openclaw-gateway.service', _TRANSPORT: 'stdout',
+    _EXE: '/usr/bin/python3.14', _BOOT_ID: 'a'.repeat(32), _SYSTEMD_INVOCATION_ID: service.InvocationID,
+    __REALTIME_TIMESTAMP: '1798009691053122',
+    MESSAGE: 'First Officer installation verified 48dade52d9bb75e9fab40103fded509363b63c2843ff19eb27aa443cc242579d' };
+  const prior = { ...start, _SYSTEMD_INVOCATION_ID: '2'.repeat(32), __REALTIME_TIMESTAMP: '1797912441610759',
+    MESSAGE: 'First Officer installation verified 8ca247adb8d92e104557082a6e6d9b926291945bc9cdf9a236b69a33c87bd020' };
+  const sample = { ...start, _SYSTEMD_USER_UNIT: 'andrea-pro-health.service',
+    _SYSTEMD_INVOCATION_ID: monitor.InvocationID, __REALTIME_TIMESTAMP: '1798009791053122',
+    MESSAGE: JSON.stringify({ ok: true, failed_replies: 0, unconfirmed_replies: 0,
+      checks: { active: true, consistent: true, ready: true, verified_bundle: true,
+        private: true, profile: true, model: true, runtime_model: true, telegram_connected: true,
+        telegram_fresh: true, polling_started: true } }) };
+  const input = [service, [start, prior], monitor, sample];
+  assert.equal(matchRecords(...input).deployment.commit, '407b5211ecb035f6ddc7ce3150b4f45104e99770');
+  for (const change of [
+    x => x[0].ActiveState = 'failed', x => x[0].NeedDaemonReload = 'yes',
+    x => x[0].InvocationID = '4'.repeat(32), x => x[1].pop(),
+    x => x[1][1].MESSAGE = start.MESSAGE, x => x[1][0].MESSAGE = prior.MESSAGE,
+    x => x[1][0]._EXE = '/tmp/not-the-verifier', x => x[2].Result = 'failed',
+    x => x[3]._BOOT_ID = '0'.repeat(32), x => x[3].__REALTIME_TIMESTAMP = prior.__REALTIME_TIMESTAMP,
+    x => x[3]._SYSTEMD_INVOCATION_ID = service.InvocationID, x => x[3].MESSAGE = '{"ok":true}',
+  ]) {
+    const copy = structuredClone(input);
+    change(copy);
+    assert.equal(matchRecords(...copy), undefined);
+  }
+});
+test('release proof loses authority during final systemd identity check', async t => {
+  const probe = releaseCase(t, undefined, { confirm: async () => false });
+  assert.match(await probe.answer(), /Live status is unverified/);
 });

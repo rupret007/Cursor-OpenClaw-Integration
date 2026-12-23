@@ -14,6 +14,7 @@ import { readMacAndrea } from './andrea-mac.mjs';
 import { sshAndreaSummary } from './andrea-ssh.mjs';
 import { createCaptain, localState, projectCI, resolveCaptainStateScript } from './captain.mjs';
 import { createProjectBrief, createProgressReport } from './project-brief.mjs';
+import { readHostRelease } from './host-release.mjs';
 import { nativeEvidenceOwner, trackDeferred } from './evidence-policy.mjs';
 import { classifyRequest, createDispatch, dallasForecast, deferToAgent } from './dispatch.mjs';
 import { usCityForecast } from './weather.mjs';
@@ -469,14 +470,25 @@ export function registerSegmentOne(api, commands, services) {
     api.logger.warn('Continuity ledger could not be restored. Pending replies were left in place and were not resent.');
   }
   const registry = toolRegistry(api, commands, liveConfig, services, state, chat);
+  const receiptOwner = () => services.nativeEvidence === true && !brokered &&
+    currentConfig().plugins?.entries?.['andrea-evidence']?.config?.verifiedReleases === true
+    ? nativeEvidenceOwner(api, telegramOwner) : undefined;
   const progress = createProgressReport({
     timezone: () => currentConfig().agents?.defaults?.userTimezone,
     read: services.readProjectProgress ?? readIntegrationProgress,
   });
   registry['project-progress'] = {
-    run: async (request, turn) => plain(request.unavailable
-      ? 'Project evidence is unavailable in this session.'
-      : await progress.run(request, turn)),
+    async run(request, turn) {
+      if (request.unavailable) return plain('Project evidence is unavailable in this session.');
+      const allowed = turn.owner && receiptOwner() === turn.owner;
+      if (!allowed) return plain(await progress.run(request, turn));
+      const answer = await progress.run(request, turn, async signal => {
+        if (receiptOwner() !== turn.owner) return;
+        return readHostRelease(signal);
+      });
+      if (receiptOwner() !== turn.owner) throw new Error('Project permission changed');
+      return plain(answer);
+    },
     failure: 'Project evidence is unavailable. I couldn’t verify the requested changes.',
   };
   if (stagedStandby) {

@@ -1,3 +1,4 @@
+import { readHostRelease } from '../segment1/host-release.mjs';
 import { hostname } from 'node:os';
 import { bounded } from '../segment1/dispatch.mjs';
 import { createProgressReport } from '../segment1/project-brief.mjs';
@@ -55,6 +56,16 @@ export function createEvidenceTool(api, ctx, { host = hostname, read = readInteg
       ctx.memoryAudience?.kind === 'owner-private' && ctx.memoryAudience.agentId === ctx.agentId &&
       ctx.activeModel?.provider === 'openai' && ctx.activeModel.modelId === 'gpt-6-astra' &&
       typeof ctx.assertInvocationCurrent === 'function' && typeof ctx.assertMemoryAudienceCurrent === 'function';
+  }
+  const releaseEnabled = () => api.pluginConfig?.verifiedReleases === true &&
+    current()?.plugins?.entries?.['andrea-evidence']?.config?.verifiedReleases === true;
+  if (!readRelease && releaseEnabled()) {
+    readRelease = async signal => {
+      if (!releaseEnabled()) return;
+      const snapshot = await readHostRelease(signal);
+      if (!snapshot) return;
+      return { ...snapshot, isCurrent: () => releaseEnabled() && snapshot.isCurrent() };
+    };
   }
   const id = owner();
   if (!allowed(ctx, id)) return null;

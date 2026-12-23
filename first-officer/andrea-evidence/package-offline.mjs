@@ -7,7 +7,7 @@ if (!destination || process.argv.length !== 3) throw new Error('Provide one new 
 await mkdir(destination, { mode: 0o700 });
 await mkdir(join(destination, 'segment1'), { mode: 0o700 });
 const write = (file, body) => writeFile(join(destination, file), body, { flag: 'wx', mode: 0o600 });
-for (const name of ['dispatch', 'continuity', 'weather', 'project-brief', 'tools']) {
+for (const name of ['dispatch', 'continuity', 'host-release', 'weather', 'project-brief', 'tools']) {
   await write('segment1/' + name + '.mjs', await readFile(new URL('../segment1/' + name + '.mjs', import.meta.url)));
 }
 await write('openclaw.plugin.json', await readFile(new URL('./openclaw.plugin.json', import.meta.url)));

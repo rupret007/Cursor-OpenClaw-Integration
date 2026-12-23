@@ -275,54 +275,72 @@ consideration on any failure. No running service depends on it.
 
 ## bobserver release records
 
-The optional native profile can read the December 23 rollout. The new
-`verifiedReleases` boolean defaults to false in the andrea-evidence plugin.
-It must be true in both the configured plugin and its active runtime. The
-staged direct path also requires the existing native profile, Telegram owner
-and model restrictions. It retains the five-minute, same-session project
-window for “What went live?”. No new chat phrases or model arguments are
-needed. Standby and the ordinary unmodified installation remain unchanged.
+The regular gateway can now answer a private Telegram project follow-up
+with the same evidence checks as the optional native plugin. It does not
+need model tool access. Telegram owner authorization, group and thread
+exclusions, topic boundaries and the five-minute window still apply.
+Only an installed module matching the active direct catalog can use this
+route. The native profile still requires its own verifiedReleases opt-in.
+Do not enable the calendar, broader inference hooks or standby access.
 
-The reader joins these records on bobserver.
+### Operator catalog
 
-1. The root-owned service pin and SHA256SUMS digest identify the approved
-   regular bundle. An isolated rebuild of source 407b5211 against base
-   452489ce produced exactly 48dade52. The full digests and SHA are in
-   `first-officer/segment1/host-release.mjs`.
-2. The latest two verifier events must show the reviewed transition from
-   8ca247ad to 48dade52 in distinct invocations. A restart with the same
-   digest, another transition or missing history yields unknown. The
-   activation time is the verifier timestamp, not polling readiness.
-3. The current user service must be running under the matching invocation.
-   The latest successful health unit and its own stdout record must agree
-   on the same boot after activation. Require verified bundle, healthy
-   private transport, expected profile and zero unconfirmed or failed
-   replies. The monitor samples about every five minutes. Only a sample
-   no older than 60 seconds can support a positive answer. Expect unknown
-   between samples. Do not trigger a refresh on every message.
-4. Recheck unit identities and pins after reads and again before formatting.
-   A result expires after five seconds of host lookup. No model arguments
-   select commands, repositories, log filters, environment or principals.
-   This trusts the host and its existing service account, not a remote
-   attestation. A compromise of that account is outside this evidence model.
+The root-owned file `/opt/openclaw-fo/andrea-releases.v1` is outside the
+immutable build. A header of `andrea-release-v1 direct` permits the regular
+reader. The `native` header restricts use to the optional native profile.
+Each subsequent line gives the previous inventory digest, next inventory
+digest and full reviewed Integration main commit separated by single spaces.
+Only the last transition can attest current status. Repeated digests or
+commits, a broken chain, malformed or truncated rows and catalogs over
+64 KiB fail closed. Never put credentials or message data in this file.
 
-Run `node tests/first_officer/host-release-check.mjs` as the service user on
-bobserver for the December 23 fixture window. This operator check reads real
-GitHub metadata and the user journal. It creates synthetic identities and
-intercepts typing and replies locally. Keep those identities out of a live
-session. Run once outside and once just inside a fresh monitor interval.
-The replay depends on the current date and visible PR history. After the
-window expires it cannot attest this particular example. Run the portable
-tests in project-brief.test.mjs for repeatable synthetic results.
+After exact-head CI, independently reproduce the target from a clean main
+checkout. Compare the complete inventory with the reviewed build. Verify
+the previous digest against the running service. Use an empty private
+directory with umask 077 and an unused output name.
 
-An opt-in setting in source does not install or enable a plugin. Before a
-future rollout rebuild the candidate in isolation, independently validate
-the actual source-to-inventory mapping and expected previous release, and
-review any changes to the service or monitor contract. This reader cannot
-identify a newly built regular bundle without a new reviewed mapping.
-Do not embed a bundle's own digest in its input files. Prefer a separate
-reviewed release catalog outside the bundle for future transitions.
-Keep the switch off if any binding is unknown. To back out, remove the
-optional setting via the normal approved configuration rollback, verify
-the old unverified response and retain prior records. No scheduler,
-database mutation, send or restart is part of this check.
+```sh
+node first-officer/catalog.mjs "$prior_catalog" "$previous" "$target" "$source_commit" > "$scratch/catalog.next"
+```
+
+Use a dash for the prior file only on the first verified transition. Back
+up the current catalog or record its absence before publishing. Validate
+the full candidate digest against the service pin, run the normal release
+gates, and publish through a unique root-owned temporary file in the same
+directory with mode 0444 and an atomic rename. Compare the published hash.
+The activation and catalog switch are separate. A mismatch withholds the
+claim, including during the transition. Verify using the installed module
+and a private output sink with synthetic owner and denied contexts.
+
+### Evidence and limits
+
+The current gateway invocation must match the verifier journal entry and
+the root-owned service pin and inventory. Walk up to 16 verifier entries
+backward over same-build restarts until the previous distinct inventory is
+found. Retain the original activation timestamp. Missing history, unexpected
+rollback, clock anomalies or changed identity leave the result unverified.
+The health service must have started after the current gateway on the same
+boot. Its successful private transport sample must be at most 60 seconds
+old. It runs roughly every five minutes. Between fresh samples expect
+unknown. Do not trigger a monitor run per chat message.
+
+A release report credits only the exact deployed source commit found among
+the verified merges in the requested window. It cannot infer deployed
+ancestors from merge order. The verifier timestamp is distinct from the
+later polling start. The host and service account are trusted. Availability
+of private logs and a known verifier executable are prerequisites.
+
+To disable the regular reader without a service restart, atomically move
+the catalog to a protected backup outside the read path. Preserve all
+history. For a full rollback use the paired backup for this exact switch
+and restore the saved catalog state. Keep the audit chain, queues and
+message receipts intact. Never replay an uncertain send. Verify the restored
+pin and transport. Recheck the previous release before creating a new chain.
+
+Run `node tests/first_officer/host-release-check.mjs` as the service user
+after activating the regular bundle. This isolated operator check uses the
+installed owner resolver, a synthetic owner and private output sink. It reads
+real GitHub metadata and host records without sending a Telegram message.
+It expects the active merge and deployment to be in the last 48 hours.
+Run during a fresh sample and again with stale evidence. It cannot prove
+what a user received in Telegram.

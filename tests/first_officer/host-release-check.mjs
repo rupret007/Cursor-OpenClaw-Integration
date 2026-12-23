@@ -2,12 +2,20 @@
 import assert from 'node:assert/strict';
 import { readHostRelease } from '../../first-officer/segment1/host-release.mjs';
 import { readIntegrationProgress } from '../../first-officer/segment1/tools.mjs';
-import { registerSegmentOne } from '../../first-officer/segment1/register.mjs';
 import { createEvidenceTool } from '../../first-officer/andrea-evidence/evidence.mjs';
 
 async function main() {
   const signal = AbortSignal.timeout(25000);
+  const snap = await readHostRelease(signal, true);
+  assert.ok(snap);
+  const { bundle, commit } = snap.deployment;
+  assert.match(bundle, /^[a-f0-9]{64}$/);
+  const runtime = '/opt/openclaw-fo/first-officer-' + bundle + '/round6/runtime/';
+  const { registerSegmentOne } = await import(runtime + 'segment1/register.mjs');
+  const { incomingOwner, telegramOwner } = await import(runtime + 'owner.mjs');
   const data = await readIntegrationProgress(signal);
+  const matched = data.data.repository.pullRequests.nodes.filter(row => row.mergeCommit?.oid === commit);
+  assert.equal(matched.length, 1);
   const model = 'openai/gpt-6-astra', owner = '7';
   const config = { enabled: true, verifiedReleases: true };
   const cfg = {
@@ -30,14 +38,13 @@ async function main() {
   };
   const read = async () => { reads++; return data; };
   registerSegmentOne(api, new Map(), {
-    nativeEvidence: true, statusTopic: () => undefined, parseRequest: () => undefined,
+    statusTopic: () => undefined, parseRequest: () => undefined,
     controlIntent: () => false, routeFor: () => ({ model, reason: 'short-chat', fallbacks: [] }),
-    redacted: () => '', incomingOwner: (_, event, ctx) => !event.isGroup && ctx.senderId === owner,
-    telegramOwner: () => owner, continuityFile: null, readProjectProgress: read,
+    redacted: () => '', incomingOwner, telegramOwner, continuityFile: null, readProjectProgress: read,
   });
-  const ask = async (content, senderId = owner, conversationId = 'fixture') =>
-    (await dispatch({ content, isGroup: false }, { channelId: 'telegram', conversationId,
-      senderId, messageId: String(++n) }))?.text;
+  const ask = async (content, extra = {}, isGroup = false) =>
+    (await dispatch({ content, isGroup }, { channelId: 'telegram', conversationId: owner,
+      sessionKey: 'agent:main:telegram:direct:7', senderId: owner, messageId: String(++n), ...extra }))?.text;
   const ctx = {
     agentId: 'main', messageChannel: 'telegram', agentAccountId: 'default',
     senderIsOwner: true, requesterSenderId: owner, nativeChannelId: owner,
@@ -46,27 +53,31 @@ async function main() {
     inputProvenance: { kind: 'external_user' }, activeModel: { provider: 'openai', modelId: 'gpt-6-astra' },
     assertInvocationCurrent() {}, assertMemoryAudienceCurrent() {},
   };
-  const snap = await readHostRelease(signal);
-  assert.ok(snap);
   const age = Date.now() - snap.health.at;
-  const expectLive = age >= 0 && age < 50000;
+  const expectLive = age >= 0 && age < 45000;
   assert.ok(expectLive || age > 60000);
   const tool = createEvidenceTool(api, ctx, { read });
-  const native = (await tool.execute('offline', { period: 'today' }, signal)).content[0].text;
-  assert.equal(await ask('Project progress since midnight?', '8'), undefined);
-  const today = await ask('Project progress since midnight?');
-  const live = await ask('What went live?');
-  assert.match(await ask('What went live?', owner, 'other'), /window/);
-  assert.match(await ask("What's still stuck?"), /blockers/);
-  const overnight = await ask('Good just wanted to see if you can see real progress in all our project work overnight.');
-  const follow = await ask('What went live?');
-  for (const answer of [native, today, live, overnight, follow]) {
-    if (expectLive) assert.match(answer, /#136 \(407b5211\) went live on bobserver.*healthy at/);
-    else assert.match(answer, /unverified|can’t verify|can't verify/);
+  const native = (await tool.execute('offline', { period: '48h' }, signal)).content[0].text;
+  const query = 'What changed in the last 48 hours?';
+  for (const other of [{ senderId: '8' }, { conversationId: '8' }, { threadId: '1' }, { accountId: 'other' }]) {
+    assert.equal(await ask(query, other), undefined);
   }
-  assert.equal(reads, 5);
-  console.log('PASS Dec 23 operator replay', expectLive ? 'matched #136' : 'stale withheld',
-    'owner, other chat, denial, blockers, today and overnight. Health age ms', age);
+  assert.equal(await ask(query, {}, true), undefined);
+  assert.equal(reads, 1);
+  const first = await ask(query);
+  const live = await ask('What went live?');
+  assert.match(await ask('What went live?', { sessionKey: 'agent:main:telegram:direct:other' }), /window/);
+  assert.match(await ask("What's still stuck?"), /blockers/);
+  for (const answer of [native, first, live]) {
+    if (expectLive) {
+      assert.ok(answer.includes('#' + matched[0].number + ' (' + commit.slice(0, 8) + ') went live on bobserver'));
+      assert.match(answer, /healthy at/);
+    } else assert.match(answer, /unverified|can’t verify|can't verify/);
+  }
+  assert.ok(await snap.confirm() || (await readHostRelease(signal, true))?.deployment.activation === snap.deployment.activation);
+  assert.equal(reads, 4);
+  console.log('PASS isolated installed replay', expectLive ? 'matched #' + matched[0].number : 'stale withheld',
+    'owner, other session, five denials, blockers and last 48 hours. Health age ms', age);
 }
 main().catch(error => {
   console.error('Host replay inconclusive', error.name, error.code, error.stack?.match(/host-release-check.mjs:(\d+)/)?.[1]);

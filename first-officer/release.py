@@ -12,7 +12,7 @@ import subprocess
 import sys
 import tempfile
 
-from stage import ANDREA_SUMMARY, SUPPORTED_BASES
+from stage import ANDREA_SUMMARY, PROJECT_PRIOR, PROJECT_TARGET, SWITCH_BASES as SUPPORTED_BASES
 
 STORE = Path("/opt/openclaw-fo")
 SERVICE = "openclaw-gateway.service"
@@ -149,6 +149,14 @@ def activate_plan(repo, release, archive, extract, backup, baseline=ANDREA_SUMMA
         [sys.executable, "-B", repo / "first-officer/acceptance/cycle.py",
          "--root", acceptance, "verify"],
     ))
+    project = baseline == PROJECT_PRIOR
+    if project != (release == PROJECT_TARGET):
+        raise ValueError("Expected the exact reviewed project candidate")
+    project_check = [sys.executable, "-B", repo / "first-officer/project_upgrade.py"]
+    bridge_check = [] if project else [
+        step("Confirm the existing Andrea read-only bridge answers",
+             ["node", "--input-type=module", "-", STORE / f"first-officer-{baseline}"],
+             stdin=ANDREA_PREFLIGHT, cwd=repo)]
     return [
         step("Confirm the installed release verifier is a readable root-owned file",
              [sys.executable, "-I", "-B", "-c", VERIFIER_PREFLIGHT, STORE / "verify-install.py"]),
@@ -156,9 +164,7 @@ def activate_plan(repo, release, archive, extract, backup, baseline=ANDREA_SUMMA
              ["systemctl", "--user", "is-active", "--quiet", SERVICE]),
         step("Confirm the GitHub CLI authenticates as the configured owner",
              ["gh", "api", "user", "--hostname", "github.com", "--jq", ".login"], expect=OWNER),
-        step("Confirm the existing Andrea read-only bridge answers",
-             ["node", "--input-type=module", "-", STORE / f"first-officer-{baseline}"],
-             stdin=ANDREA_PREFLIGHT, cwd=repo),
+        *bridge_check,
         step("Unpack the reviewed archive",
              ["tar", "-xf", archive, "-C", extract, "--no-same-owner"]),
         step("Compare the manifest digest with the approved release",
@@ -169,6 +175,8 @@ def activate_plan(repo, release, archive, extract, backup, baseline=ANDREA_SUMMA
               candidate / "SHA256SUMS", release]),
         step("Check the candidate inventory against the reviewed digest",
              ["sha256sum", "--quiet", "--strict", "--check", "SHA256SUMS"], cwd=candidate),
+        *([step("Verify the pinned project upgrade and read-only source",
+                [*project_check, "bundle", candidate])] if project else []),
         step("Prepare the switch and record the private rollback",
              [sys.executable, "-B", repo / "first-officer/install.py", "prepare", backup,
               "--release", release, "--from-release", baseline, "--candidate", candidate], cwd=repo),
@@ -189,10 +197,12 @@ def activate_plan(repo, release, archive, extract, backup, baseline=ANDREA_SUMMA
         step("Verify the candidate with the installed verifier before the gateway switch",
              [sys.executable, "-B", repo / "first-officer/install.py", "verify-candidate", backup],
              cwd=repo),
+        *([step("Check private transport before switching", [*project_check, "before"])] if project else []),
         step("Switch the gateway to the reviewed release",
              [sys.executable, "-B", repo / "first-officer/install.py", "activate", backup], cwd=repo),
-        step("Confirm the gateway is active after the switch",
-             ["systemctl", "--user", "is-active", "--quiet", SERVICE]),
+        (step("Check private transport after switching", [*project_check, "after"])
+         if project else step("Confirm the gateway is active after the switch",
+                              ["systemctl", "--user", "is-active", "--quiet", SERVICE])),
     ]
 
 
@@ -318,7 +328,7 @@ def activate(repo, release, archive, backup_parent, runner, dry_run, baseline=AN
         run(switch_steps, {}, run_and_record_backup)
         try:
             run(postcheck, {}, runner)
-        except (OSError, ValueError, subprocess.SubprocessError):
+        except (OSError, ValueError, subprocess.SubprocessError, KeyboardInterrupt):
             print("Post-activation gateway check failed.", file=sys.stderr)
             if not rollback_backup_ready(backup):
                 print("The saved rollback is unavailable.", file=sys.stderr)

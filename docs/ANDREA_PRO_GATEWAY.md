@@ -54,6 +54,15 @@ journalctl --user -u openclaw-gateway --since '5 minutes ago' -o cat |
 
 The read-only diagnostic exits nonzero if evidence is missing, the current service invocation lacks the verified bundle, expected model or polling startup, policy drifts, or a Telegram queue has a failure or work older than three minutes. It also counts stale main-session inputs and restart references without a matching queued input in the current session. It emits no chat text, sender IDs or credentials. A resume warning records a skipped restore earlier in the current boot. It remains visible after recovery. Use the live counts to distinguish a leftover marker from the historical warning. Never replay a cancelled input or clear unrelated session data. Check recent deliveries before considering a restart. A healthy result alone cannot prove a reply reached Telegram.
 
+### Background subscription evidence
+
+An OpenClaw status read can take more than 25 seconds including local
+startup. The configured OpenClaw probe gets 45 seconds inside a 50-second
+writer timeout. Explicit chat refreshes keep their previous deadlines.
+A timeout never renews evidence. The two-minute reading check and
+ten-minute evidence expiry still apply. Check the timer result and
+reading age separately. A healthy gateway can have stale quota data.
+
 ### Five-minute monitor
 
 On bobserver the per-user andrea-pro-health.timer runs the read-only check from ~/.local/share/andrea-pro-health. Inspect its last report with `journalctl --user -u andrea-pro-health.service -n 5 -o cat`. It never restarts the gateway. A failed check warrants investigation.

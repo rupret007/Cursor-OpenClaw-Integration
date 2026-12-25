@@ -18,7 +18,8 @@ import time
 
 REPO = Path(__file__).resolve().parents[1]
 MAX_BYTES = 256 * 1024
-TIMEOUT_SEC = 25
+# The CLI also initializes the host before its own request timeout.
+TIMEOUT_SEC = 45 if os.environ.get("ANDREA_BACKGROUND_QUOTA") == "1" else 25
 # Split so this source file is not itself refused as a quota writer input.
 FORBIDDEN_HOME = ".codex-" + "jeff"
 FORBIDDEN_TOKEN = "codex-" + "jeff"

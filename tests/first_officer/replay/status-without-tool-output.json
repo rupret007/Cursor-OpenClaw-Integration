@@ -1,18 +1,64 @@
 {
   "name": "status-without-tool-output",
-  "description": "Same Dec 25 2:33 PM CT shape with no usable local tool output. The reply is one plain sentence that Andrea is paused, with no fallback or quota notice, zero model calls and zero quota reads.",
+  "description": "Same Dec 25 2:33 PM CT shape with no usable local tool output: failing, empty, fallback-notice and quota-notice tools only. The reply is one plain sentence that Andrea is paused, with no fallback or quota notice, zero model calls and zero quota reads.",
   "channel": "telegram",
   "mode": "register",
   "quota": "missing",
   "now": "2026-12-25T20:33:00Z",
   "recordedReply": "Model Fallback: the model is in fallback, so status is not accessible right now.",
-  "statusTools": ["fail", "empty", "notice"],
+  "statusTools": [
+    "fail",
+    "empty",
+    "notice",
+    "quota-paused",
+    "quota-exhausted"
+  ],
   "turns": [
     {
       "text": "status?",
       "expectKind": "status",
-      "replyMatches": ["^Andrea is paused\\.$"],
-      "replyNotMatches": ["\\n", "fallback", "quota", "not accessible", "CT"],
+      "replyMatches": [
+        "^Andrea is paused\\.$"
+      ],
+      "replyNotMatches": [
+        "\\n",
+        "fallback",
+        "quota",
+        "not accessible",
+        "CT"
+      ],
+      "expectModelCalls": 0,
+      "expectQuotaReads": 0
+    },
+    {
+      "text": "Andrea, status?",
+      "expectKind": "status",
+      "replyMatches": [
+        "^Andrea is paused\\.$"
+      ],
+      "replyNotMatches": [
+        "\\n",
+        "fallback",
+        "quota",
+        "not accessible",
+        "CT"
+      ],
+      "expectModelCalls": 0,
+      "expectQuotaReads": 0
+    },
+    {
+      "text": "Status, please?",
+      "expectKind": "status",
+      "replyMatches": [
+        "^Andrea is paused\\.$"
+      ],
+      "replyNotMatches": [
+        "\\n",
+        "fallback",
+        "quota",
+        "not accessible",
+        "CT"
+      ],
       "expectModelCalls": 0,
       "expectQuotaReads": 0
     }

@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { classifyRequest, createDispatch } from '../../first-officer/segment1/dispatch.mjs';
 import { standaloneSimple } from '../../first-officer/segment1/model-router.mjs';
+import { quotaExhaustedReply, quotaPausedReply } from '../../first-officer/segment1/continuity.mjs';
 import { readIntegrationProgress } from '../../first-officer/segment1/tools.mjs';
 import { registerSegmentOne } from '../../first-officer/segment1/register.mjs';
 
@@ -166,12 +167,15 @@ async function replayRegisterFixture(t, fixture) {
       },
     } : {}),
     // Status fixtures name their local tool outcomes: a line of tool text, an
-    // empty result, a failing tool, or a tool line that is itself a notice.
+    // empty result, a failing tool, a tool line that is itself a notice, or one
+    // of the existing quota pause and exhaustion messages.
     ...(Array.isArray(fixture.statusTools) ? {
       statusReaders: fixture.statusTools.map((outcome) => async () => {
         if (outcome === 'text') return fixture.statusToolText;
         if (outcome === 'empty') return '';
         if (outcome === 'notice') return 'Model Fallback: status is not accessible.';
+        if (outcome === 'quota-paused') return quotaPausedReply;
+        if (outcome === 'quota-exhausted') return quotaExhaustedReply;
         throw new Error('Replay status tool failed');
       }),
     } : {}),
@@ -811,12 +815,14 @@ test('overlap: malformed identity never supersedes an independent progress check
 // or quota notice the way the recorded December 25 turn did.
 test('status questions use local tools only and degrade to one plain sentence', async () => {
   const { pausedStatusReply, statusReply } = await import('../../first-officer/segment1/dispatch.mjs');
+  assert.equal(typeof quotaPausedReply, 'string');
+  assert.equal(typeof quotaExhaustedReply, 'string');
   assert.equal(typeof statusReply, 'function', 'dispatch must export statusReply');
   assert.equal(typeof pausedStatusReply, 'string');
   const at = Date.parse('2026-12-25T20:33:00Z');
   for (const text of ['status', 'Status?', 'status update', 'what is the status', "what's your status",
     'current status', 'sitrep', 'Andrea status', 'andrea nano status', 'status on Andrea', 'please status',
-    '@andrea status']) {
+    '@andrea status', 'Andrea, status?', 'Status, please?', 'Andrea nano, status, please?']) {
     assert.equal(classifyRequest(text, intentHooks)?.kind, 'status', text);
   }
   for (const text of ['fleet status', 'gate status', 'quota status', 'captain status', 'local ci status',
@@ -828,12 +834,15 @@ test('status questions use local tools only and degrade to one plain sentence', 
   const notice = async () => 'Model Fallback: status is not accessible.';
   const quota = async () => 'Model quota evidence is missing.';
   const empty = async () => '   ';
+  const paused = async () => quotaPausedReply;
+  const exhausted = async () => quotaExhaustedReply;
   const fail = async () => { throw new Error('private tool detail'); };
   const withTools = await statusReply([fail, notice, quota, ok], { now: () => at });
   assert.match(withTools, /^Status as of 2:33 PM CT\.\n\n/);
   assert.match(withTools, /Bobserver/);
   assert.doesNotMatch(withTools, /fallback|quota|not accessible|private tool detail/i);
-  for (const readers of [[], [fail], [empty], [fail, empty, notice, quota]]) {
+  for (const readers of [[], [fail], [empty], [fail, empty, notice, quota], [paused], [exhausted],
+    [fail, empty, paused, exhausted]]) {
     assert.equal(await statusReply(readers, { now: () => at }), pausedStatusReply);
   }
   assert.match(pausedStatusReply, /^[A-Z][^.\n]*\.$/, 'the paused answer is one plain sentence');

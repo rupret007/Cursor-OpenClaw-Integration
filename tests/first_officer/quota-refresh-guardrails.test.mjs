@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import { classifyRequest } from '../../first-officer/segment1/dispatch.mjs';
 import { fastProvider, standaloneSimple } from '../../first-officer/segment1/model-router.mjs';
 import { registerSegmentOne } from '../../first-officer/segment1/register.mjs';
+import { standaloneGateStatus, standaloneQuotaStatus } from '../../first-officer/segment1/tools.mjs';
 
 const repo = fileURLToPath(new URL('../..', import.meta.url));
 const probe = join(repo, 'scripts/andrea_quota_probe_openclaw.py');
@@ -186,6 +187,28 @@ test('internal gate text is not shown for local tools', async (t) => {
   }
   assert.equal(turn.calls.quota, 0);
   assert.equal(turn.calls.model, 0);
+});
+
+test('requested gate and quota readings survive adjacent routing notices', async t => {
+  const observed = Date.parse('2027-01-01T01:15:00Z') / 1000;
+  const now = () => observed * 1000;
+  const gate = await standaloneGateStatus({
+    now, local: 'bobserver', read: async () => ({ node: 'bobserver', hold: true, running: false, observed }),
+  });
+  const usage = await standaloneQuotaStatus({
+    now, read: async () => ({ observed, session: { used: 25, reset: observed + 3600 } }),
+  });
+  const { calls, turn } = await registerOwnerTurn(t, {
+    gateStatus: async () => 'Quota gate closed: Model quota evidence is missing.\n' + gate,
+    quotaStatus: async () => usage + '\nModel quota evidence is missing. No paid route was contacted.',
+  });
+  assert.equal((await turn('gate status')).text, 'HOLD is active · observed Dec 31, 2026, 7:15 PM CT.');
+  assert.equal((await turn('quota status')).text, [
+    '5-hour · 25% used · resets Dec 31, 2026, 8:15 PM CT', 'weekly · unavailable',
+    'Local Codex only · checked Dec 31, 2026, 7:15 PM CT.',
+  ].join('\n'));
+  assert.equal(calls.evidenceLookups, 0);
+  assert.equal(calls.model, 0);
 });
 
 test('refresh never invents remaining and never uses a paid fallback', async (t) => {

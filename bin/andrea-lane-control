@@ -353,8 +353,14 @@ def main(argv=None, table=None, killer=None):
     if action == "start" and any(os.path.exists(path) for path in stop_files(project)):
         return refuse(f"{project} is stopped. Resume it first.")
 
+    # A confirmation only counts for the exact action it names, risky or not.
+    phrase = confirm_phrase(action, project, args.priority) if action in RISKY else f"{action} {project}"
+    if not args.dry_run and args.confirm is not None and args.confirm != phrase:
+        print(f"Refused: the confirmation does not match. Nothing changed. To do this, send exactly: {phrase}",
+              file=sys.stderr)
+        return EXIT_REFUSED
+
     plan, notes = build_plan(action, project, args.priority, read_process_table() if table is None else table)
-    phrase = confirm_phrase(action, project, args.priority) if action in RISKY else None
 
     if args.dry_run:
         print("Dry run: nothing changed.")
@@ -362,17 +368,13 @@ def main(argv=None, table=None, killer=None):
             print(f"- {describe(step, past=False)}")
         for note in notes:
             print(f"- {note}")
-        if phrase:
+        if action in RISKY:
             print(f"- needs confirmation: {phrase}")
         return EXIT_OK
 
-    if phrase and args.confirm is None:
+    if action in RISKY and args.confirm is None:
         print(f"Nothing changed. To do this, send exactly: {phrase}")
         return EXIT_CONFIRM
-    if phrase and args.confirm != phrase:
-        print(f"Refused: the confirmation does not match. Nothing changed. To do this, send exactly: {phrase}",
-              file=sys.stderr)
-        return EXIT_REFUSED
 
     apply(plan, terminate if killer is None else killer)
     for step in plan:

@@ -144,6 +144,16 @@ class RiskyControls(Base):
                 self.assertNotIn("recorded", out)
         self.assertEqual(self.files(), before)
 
+    def test_a_confirmation_for_another_action_never_runs_a_plain_action(self):
+        for phrase in ("stop all lanes", "resume all lanes", "prioritize bandduder 1", "stop bands"):
+            code, _, err = run("stop", "bandduder", "--confirm", phrase)
+            self.assertEqual(code, 2, phrase)
+            self.assertIn("send exactly: stop bandduder", err)
+        self.assertEqual(self.files(), [])
+        code, out, _ = run("stop", "bandduder", "--confirm", "stop bandduder")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.files(), ["work/bandduder-1224/STOP", "work/bandduder-1224/m4/STOP"])
+
     def test_prioritize_with_its_own_confirmation_records_one_request(self):
         code, out, _ = run("prioritize", "bandduder", "1", "--confirm", "prioritize bandduder 1")
         self.assertEqual(code, 0, out)

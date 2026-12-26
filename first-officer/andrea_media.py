@@ -23,7 +23,8 @@ BLOCKED = ("consoleiq", "adoptiq", "tactrack", "cisco")
 # Keep the outer word boundaries even when a name is spelled with separators.
 BLOCKED_NAME = re.compile(r"\b(?:" + "|".join(" ?".join(name) for name in BLOCKED) + r")\b")
 PROTECTED = "I can't use MiniMax for ConsoleIQ, Cisco, AdoptIQ or TACTrack work."
-UNAVAILABLE = "I couldn't verify a saved preview. Please check the request before trying again."
+UNAVAILABLE = "I couldn't verify a saved preview. Please have setup check before resubmitting."
+QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
 
 
 def protected(value):
@@ -167,14 +168,20 @@ def preview(request, *, video_get=None, video_submits_only=False):
             reply["file"] = save_download(kind, url)
         elif reply.get("status") != "ok":
             return {"error": UNAVAILABLE}
+    except subprocess.TimeoutExpired:
+        return {"error": f"The MiniMax tool timed out. {QUOTA_WARNING}"}
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, HTTPException):
+        return {"error": UNAVAILABLE}
+
+    try:
         if kind == "image" and "file" not in reply:
             urls = reply["data"]["image_urls"]
             if not isinstance(urls, list) or len(urls) != 1 or not isinstance(urls[0], str):
-                return {"error": UNAVAILABLE}
+                raise ValueError("Invalid image receipt")
             reply["file"] = save_download(kind, urls[0])
         path = saved_path(kind, reply["file"])
-    except (OSError, ValueError, TypeError, KeyError, AttributeError, HTTPException, subprocess.TimeoutExpired):
-        return {"error": UNAVAILABLE}
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, HTTPException):
+        return {"error": f"MiniMax reported success, but I couldn't save or verify the {kind} locally. {QUOTA_WARNING}"}
     summary = " ".join(text.split())
     # OpenClaw can treat text as an attachment directive, even inside a quote.
     if re.search(r"media\s*:|\[\[|://", summary, re.I):

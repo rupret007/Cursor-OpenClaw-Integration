@@ -172,8 +172,40 @@ def test_bad_download_never_leaves_a_preview(media, tool, monkeypatch, status, b
     monkeypatch.setattr(media.pinhttp, "opener", opener)
     tool.reply = {"status": "ok", "model": "MiniMax-H3-Image",
                   "data": {"image_urls": ["https://cdn.minimax.io/x"]}}
-    assert "error" in media.preview({"kind": "image", "text": "A bluejay"})
+    error = media.preview({"kind": "image", "text": "A bluejay"})["error"]
+    assert "save" in error and "quota" in error and "Don't resubmit" in error
     assert not list(media.media_directory().glob("*"))
+
+
+def test_image_download_timeout_is_distinct_from_tool_failure(media, tool, monkeypatch):
+    from unittest.mock import Mock
+
+    request = {"kind": "image", "text": "A bluejay"}
+    tool.code = 1
+    failure = media.preview(request)["error"]
+    tool.code = 0
+    url = "https://cdn.minimax.io/bird?signature=private"
+    tool.reply = {"status": "ok", "model": "MiniMax-H3-Image", "data": {"image_urls": [url]}}
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *_a, **_k: [(None,) * 4 + (("8.8.8.8", 443),)])
+    opener = Mock()
+    opener.return_value.open.side_effect = TimeoutError(url)
+    monkeypatch.setattr(media.pinhttp, "opener", opener)
+    error = media.preview(request)["error"]
+    assert error != failure and "image" in error and "save" in error
+    assert "quota" in error and "Don't resubmit" in error and "private" not in error
+    opener.return_value.open.assert_called_once()
+    assert len(tool.calls) == 2 and not list(media.media_directory().glob("*"))
+
+
+def test_tool_timeout_warns_generation_may_have_run(media, monkeypatch):
+    from unittest.mock import Mock
+
+    run = Mock(side_effect=subprocess.TimeoutExpired("private", 90))
+    monkeypatch.setattr(subprocess, "run", run)
+    error = media.preview({"kind": "speech", "text": "Hello"})["error"]
+    assert "timed out" in error and "may have used quota" in error
+    assert "Don't resubmit" in error and "private" not in error
+    run.assert_called_once()
 
 
 def test_submitted_video_is_not_a_file_or_a_second_request(media, tool):

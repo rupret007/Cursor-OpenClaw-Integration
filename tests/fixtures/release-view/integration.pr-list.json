@@ -1,0 +1,42 @@
+[
+ {
+  "headRefName": "m4/an-safe-lane-controls-1226-1318",
+  "isDraft": true,
+  "number": 142,
+  "reviewDecision": "",
+  "title": "M4 draft: an-safe-lane-controls",
+  "url": "https://github.com/rupret007/Cursor-OpenClaw-Integration/pull/142"
+ },
+ {
+  "headRefName": "m4/an-grokbot-handoff-loop-1226-1312",
+  "isDraft": true,
+  "number": 141,
+  "reviewDecision": "",
+  "title": "M4 draft: an-grokbot-handoff-loop",
+  "url": "https://github.com/rupret007/Cursor-OpenClaw-Integration/pull/141"
+ },
+ {
+  "headRefName": "m4/an-status-bridge-1226-1303",
+  "isDraft": true,
+  "number": 140,
+  "reviewDecision": "",
+  "title": "M4 draft: an-status-bridge",
+  "url": "https://github.com/rupret007/Cursor-OpenClaw-Integration/pull/140"
+ },
+ {
+  "headRefName": "codex/andrea-quota-refresh-7b82",
+  "isDraft": true,
+  "number": 132,
+  "reviewDecision": "",
+  "title": "Give background OpenClaw usage reads time to finish without changing chat or expiry",
+  "url": "https://github.com/rupret007/Cursor-OpenClaw-Integration/pull/132"
+ },
+ {
+  "headRefName": "codex/andrea-live-7b82",
+  "isDraft": true,
+  "number": 131,
+  "reviewDecision": "",
+  "title": "Verify and roll back the pinned private project-reader upgrade",
+  "url": "https://github.com/rupret007/Cursor-OpenClaw-Integration/pull/131"
+ }
+]

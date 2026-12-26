@@ -1,0 +1,802 @@
+[
+ {
+  "headRefName": "m4/review-raddad-177-1226-1250",
+  "isDraft": true,
+  "number": 748,
+  "reviewDecision": "",
+  "title": "M4 draft: review-raddad-177",
+  "url": "https://github.com/rupret007/StalemateSite/pull/748"
+ },
+ {
+  "headRefName": "codex/public-bundle",
+  "isDraft": true,
+  "number": 651,
+  "reviewDecision": "",
+  "title": "Prepare public-only Apache release branch for coordinated cutover",
+  "url": "https://github.com/rupret007/StalemateSite/pull/651"
+ },
+ {
+  "headRefName": "fix/andrea-karaoke-s3",
+  "isDraft": false,
+  "number": 618,
+  "reviewDecision": "",
+  "title": "Andrea karaoke follow-up: S3 review fixes",
+  "url": "https://github.com/rupret007/StalemateSite/pull/618"
+ },
+ {
+  "headRefName": "grok/jam-site-1214",
+  "isDraft": true,
+  "number": 616,
+  "reviewDecision": "",
+  "title": "[DRAFT] Jam: join-page diagnostics, headphones advised not required, Jamulus-app section (hidden), copy fixes",
+  "url": "https://github.com/rupret007/StalemateSite/pull/616"
+ },
+ {
+  "headRefName": "codex/band-demo-responsive-paint-along",
+  "isDraft": true,
+  "number": 602,
+  "reviewDecision": "",
+  "title": "Polish the Hang Out first-use demo",
+  "url": "https://github.com/rupret007/StalemateSite/pull/602"
+ },
+ {
+  "headRefName": "grok/demo-tap-targets-20261115",
+  "isDraft": true,
+  "number": 601,
+  "reviewDecision": "",
+  "title": "Keep private Game Night phone controls easy to tap",
+  "url": "https://github.com/rupret007/StalemateSite/pull/601"
+ },
+ {
+  "headRefName": "codex/hangout-closed-empty-draft-20261115",
+  "isDraft": false,
+  "number": 600,
+  "reviewDecision": "",
+  "title": "Hide draft-copy guidance when the closed session has no draft",
+  "url": "https://github.com/rupret007/StalemateSite/pull/600"
+ },
+ {
+  "headRefName": "codex/hangout-private-entry-action-20261115",
+  "isDraft": false,
+  "number": 598,
+  "reviewDecision": "",
+  "title": "Put private entry recovery beside the expired-access message",
+  "url": "https://github.com/rupret007/StalemateSite/pull/598"
+ },
+ {
+  "headRefName": "codex/hangout-room-action-row-20261115",
+  "isDraft": false,
+  "number": 597,
+  "reviewDecision": "",
+  "title": "Show the first chat actions when switching rooms",
+  "url": "https://github.com/rupret007/StalemateSite/pull/597"
+ },
+ {
+  "headRefName": "codex/hangout-deep-zoom-invite-roster-20261115",
+  "isDraft": false,
+  "number": 596,
+  "reviewDecision": "",
+  "title": "Keep invite nicknames together at deep zoom",
+  "url": "https://github.com/rupret007/StalemateSite/pull/596"
+ },
+ {
+  "headRefName": "codex/game-night-family-g1-private-20261115",
+  "isDraft": true,
+  "number": 595,
+  "reviewDecision": "",
+  "title": "Carry reviewed Game Night phone fixes into private family staging",
+  "url": "https://github.com/rupret007/StalemateSite/pull/595"
+ },
+ {
+  "headRefName": "codex/hangout-single-camera-leave-20261115",
+  "isDraft": true,
+  "number": 593,
+  "reviewDecision": "",
+  "title": "Show one Leave control during camera playback recovery",
+  "url": "https://github.com/rupret007/StalemateSite/pull/593"
+ },
+ {
+  "headRefName": "codex/hangout-camera-playback-focus-20261115",
+  "isDraft": true,
+  "number": 591,
+  "reviewDecision": "",
+  "title": "Restore keyboard focus after blocked WebJam camera playback",
+  "url": "https://github.com/rupret007/StalemateSite/pull/591"
+ },
+ {
+  "headRefName": "codex/hangout-native-chromium-zoom-20261115",
+  "isDraft": true,
+  "number": 590,
+  "reviewDecision": "",
+  "title": "Keep Jam chat readable at 400% Chromium zoom",
+  "url": "https://github.com/rupret007/StalemateSite/pull/590"
+ },
+ {
+  "headRefName": "codex/hangout-game-night-invite-readiness-20261115",
+  "isDraft": true,
+  "number": 589,
+  "reviewDecision": "",
+  "title": "Wait for Game Night invite controls in the protected browser test",
+  "url": "https://github.com/rupret007/StalemateSite/pull/589"
+ },
+ {
+  "headRefName": "codex/hangout-jam-generated-room-name-20261114",
+  "isDraft": true,
+  "number": 588,
+  "reviewDecision": "",
+  "title": "Recover when moderation rejects a generated Jam room name",
+  "url": "https://github.com/rupret007/StalemateSite/pull/588"
+ },
+ {
+  "headRefName": "codex/hangout-jam-camera-label-20261114",
+  "isDraft": true,
+  "number": 587,
+  "reviewDecision": "",
+  "title": "Distinguish the Jam room camera from WebJam video",
+  "url": "https://github.com/rupret007/StalemateSite/pull/587"
+ },
+ {
+  "headRefName": "codex/hangout-webjam-video-permission-copy-20261114",
+  "isDraft": true,
+  "number": 586,
+  "reviewDecision": "",
+  "title": "Show camera permission guidance in the private WebJam preview",
+  "url": "https://github.com/rupret007/StalemateSite/pull/586"
+ },
+ {
+  "headRefName": "codex/hangout-webjam-video-late-stats-20261114",
+  "isDraft": true,
+  "number": 584,
+  "reviewDecision": "",
+  "title": "Keep the final private camera message after leaving",
+  "url": "https://github.com/rupret007/StalemateSite/pull/584"
+ },
+ {
+  "headRefName": "codex/hangout-webjam-video-keyboard-focus-20261114",
+  "isDraft": true,
+  "number": 583,
+  "reviewDecision": "",
+  "title": "Carry camera keyboard recovery into the private site candidate",
+  "url": "https://github.com/rupret007/StalemateSite/pull/583"
+ },
+ {
+  "headRefName": "codex/hangout-webjam-video-expiry-owner-20261114",
+  "isDraft": true,
+  "number": 582,
+  "reviewDecision": "",
+  "title": "Pin the corrected camera renewal in the private WebJam candidate",
+  "url": "https://github.com/rupret007/StalemateSite/pull/582"
+ },
+ {
+  "headRefName": "codex/hangout-webjam-video-browser-walkthrough-20261114",
+  "isDraft": true,
+  "number": 581,
+  "reviewDecision": "",
+  "title": "Walk through the private WebJam camera fallback in both viewports",
+  "url": "https://github.com/rupret007/StalemateSite/pull/581"
+ },
+ {
+  "headRefName": "codex/hangout-webjam-video-binding-proof-20261114",
+  "isDraft": true,
+  "number": 580,
+  "reviewDecision": "",
+  "title": "Exercise the private WebJam named binding in Workerd",
+  "url": "https://github.com/rupret007/StalemateSite/pull/580"
+ },
+ {
+  "headRefName": "codex/hangout-webjam-video-private-client-20261114",
+  "isDraft": true,
+  "number": 579,
+  "reviewDecision": "",
+  "title": "Compose the private Web Join client with optional camera",
+  "url": "https://github.com/rupret007/StalemateSite/pull/579"
+ },
+ {
+  "headRefName": "codex/hangout-webjam-video-browser-assets-20261114",
+  "isDraft": true,
+  "number": 578,
+  "reviewDecision": "",
+  "title": "Stage pinned WebJam Phase 1 browser camera modules",
+  "url": "https://github.com/rupret007/StalemateSite/pull/578"
+ },
+ {
+  "headRefName": "codex/hangout-webjam-video-verifier-20261114",
+  "isDraft": true,
+  "number": 577,
+  "reviewDecision": "",
+  "title": "Add the private Hang Out video admission verifier",
+  "url": "https://github.com/rupret007/StalemateSite/pull/577"
+ },
+ {
+  "headRefName": "codex/hangout-webjam-video-admission-20261114",
+  "isDraft": true,
+  "number": 576,
+  "reviewDecision": "",
+  "title": "Track accepted private WebJam camera admissions",
+  "url": "https://github.com/rupret007/StalemateSite/pull/576"
+ },
+ {
+  "headRefName": "codex/turd-rush-keyboard-confirmation-20261114",
+  "isDraft": true,
+  "number": 575,
+  "reviewDecision": "",
+  "title": "Target Turd Rush keyboard input after the reconnect fixture",
+  "url": "https://github.com/rupret007/StalemateSite/pull/575"
+ },
+ {
+  "headRefName": "codex/game-night-watcher-sync-private-20261114",
+  "isDraft": true,
+  "number": 574,
+  "reviewDecision": "",
+  "title": "Resume Spades watcher sync while preserving table visibility",
+  "url": "https://github.com/rupret007/StalemateSite/pull/574"
+ },
+ {
+  "headRefName": "codex/hangout-watch-keyboard-recovery-20261114",
+  "isDraft": true,
+  "number": 573,
+  "reviewDecision": "",
+  "title": "Keep keyboard focus when Watch Together playback recovers",
+  "url": "https://github.com/rupret007/StalemateSite/pull/573"
+ },
+ {
+  "headRefName": "codex/hangout-music-return-late-confirmation-20261114",
+  "isDraft": true,
+  "number": 572,
+  "reviewDecision": "",
+  "title": "Keep listening for a delayed Music invite confirmation",
+  "url": "https://github.com/rupret007/StalemateSite/pull/572"
+ },
+ {
+  "headRefName": "codex/hangout-integrated-invite-review-20261114",
+  "isDraft": true,
+  "number": 571,
+  "reviewDecision": "",
+  "title": "Integrate the Hang Out invite recovery and co-host wording",
+  "url": "https://github.com/rupret007/StalemateSite/pull/571"
+ },
+ {
+  "headRefName": "codex/hangout-invite-action-layout-20261114",
+  "isDraft": true,
+  "number": 570,
+  "reviewDecision": "",
+  "title": "Keep Hang Out invite actions together at narrow widths",
+  "url": "https://github.com/rupret007/StalemateSite/pull/570"
+ },
+ {
+  "headRefName": "codex/hangout-creative-join-timeout-20261114",
+  "isDraft": true,
+  "number": 569,
+  "reviewDecision": "",
+  "title": "Recover an unanswered creative room invitation in Hang Out",
+  "url": "https://github.com/rupret007/StalemateSite/pull/569"
+ },
+ {
+  "headRefName": "codex/hangout-stale-room-feedback-20261114",
+  "isDraft": false,
+  "number": 568,
+  "reviewDecision": "",
+  "title": "Clarify Hang Out feedback when an invited room closes",
+  "url": "https://github.com/rupret007/StalemateSite/pull/568"
+ },
+ {
+  "headRefName": "codex/game-night-refresh-open-invite-20261114",
+  "isDraft": true,
+  "number": 567,
+  "reviewDecision": "",
+  "title": "Update the open invite picker when a Game Night table becomes ready",
+  "url": "https://github.com/rupret007/StalemateSite/pull/567"
+ },
+ {
+  "headRefName": "codex/hangout-keep-creative-invites-20261114",
+  "isDraft": true,
+  "number": 566,
+  "reviewDecision": "",
+  "title": "Keep creative room invites available while guests chat",
+  "url": "https://github.com/rupret007/StalemateSite/pull/566"
+ },
+ {
+  "headRefName": "codex/hangout-creative-room-invite-20261114",
+  "isDraft": true,
+  "number": 565,
+  "reviewDecision": "",
+  "title": "Let creative room hosts invite from the room controls",
+  "url": "https://github.com/rupret007/StalemateSite/pull/565"
+ },
+ {
+  "headRefName": "codex/hangout-stable-feedback-announcements-20261114",
+  "isDraft": true,
+  "number": 564,
+  "reviewDecision": "",
+  "title": "Announce Hang Out feedback without moving keyboard focus",
+  "url": "https://github.com/rupret007/StalemateSite/pull/564"
+ },
+ {
+  "headRefName": "codex/music-return-timeout-copy-20261114",
+  "isDraft": true,
+  "number": 563,
+  "reviewDecision": "",
+  "title": "Clarify Music invite delivery when confirmation is missing",
+  "url": "https://github.com/rupret007/StalemateSite/pull/563"
+ },
+ {
+  "headRefName": "codex/fullscreen-fallback-copy-20261114",
+  "isDraft": true,
+  "number": 562,
+  "reviewDecision": "",
+  "title": "Make fullscreen refusal usable on phones",
+  "url": "https://github.com/rupret007/StalemateSite/pull/562"
+ },
+ {
+  "headRefName": "codex/clear-guest-cohost-action-20261114",
+  "isDraft": true,
+  "number": 561,
+  "reviewDecision": "",
+  "title": "Make the People co-host action clear to newcomers",
+  "url": "https://github.com/rupret007/StalemateSite/pull/561"
+ },
+ {
+  "headRefName": "codex/game-night-spades-watch-wait-20261114",
+  "isDraft": true,
+  "number": 560,
+  "reviewDecision": "",
+  "title": "Explain when a Spades watch guest can stay and wait",
+  "url": "https://github.com/rupret007/StalemateSite/pull/560"
+ },
+ {
+  "headRefName": "codex/game-night-spades-watch-polish-20261114",
+  "isDraft": true,
+  "number": 559,
+  "reviewDecision": "",
+  "title": "Explain Spades seat openings and renew active watch passes",
+  "url": "https://github.com/rupret007/StalemateSite/pull/559"
+ },
+ {
+  "headRefName": "codex/private-hangout-verified-composition-20261114",
+  "isDraft": true,
+  "number": 558,
+  "reviewDecision": "",
+  "title": "Validate combined private Hang Out keyboard and recovery changes",
+  "url": "https://github.com/rupret007/StalemateSite/pull/558"
+ },
+ {
+  "headRefName": "codex/game-night-watch-refresh-20261114",
+  "isDraft": false,
+  "number": 557,
+  "reviewDecision": "",
+  "title": "Restore Spades watchers after a refresh during reconnect",
+  "url": "https://github.com/rupret007/StalemateSite/pull/557"
+ },
+ {
+  "headRefName": "codex/private-room-name-accessibility-20261114",
+  "isDraft": false,
+  "number": 555,
+  "reviewDecision": "",
+  "title": "Make room name errors accessible while a guest corrects the name",
+  "url": "https://github.com/rupret007/StalemateSite/pull/555"
+ },
+ {
+  "headRefName": "codex/private-command-retry-20261114",
+  "isDraft": false,
+  "number": 554,
+  "reviewDecision": "",
+  "title": "Keep the IRC command menu open when a command could not send",
+  "url": "https://github.com/rupret007/StalemateSite/pull/554"
+ },
+ {
+  "headRefName": "codex/private-webjoin-keyboard-headphones-20261114",
+  "isDraft": false,
+  "number": 552,
+  "reviewDecision": "",
+  "title": "Keep private Web Join keyboard guests on the path to Join",
+  "url": "https://github.com/rupret007/StalemateSite/pull/552"
+ },
+ {
+  "headRefName": "codex/game-night-chess-grid-order",
+  "isDraft": false,
+  "number": 549,
+  "reviewDecision": "",
+  "title": "Keep the desktop lineup in order during a Chess match",
+  "url": "https://github.com/rupret007/StalemateSite/pull/549"
+ },
+ {
+  "headRefName": "codex/game-night-isolate-late-capture",
+  "isDraft": false,
+  "number": 544,
+  "reviewDecision": "",
+  "title": "Isolate synthetic late microphone capture from the relay",
+  "url": "https://github.com/rupret007/StalemateSite/pull/544"
+ },
+ {
+  "headRefName": "codex/game-night-reconnect-pill",
+  "isDraft": false,
+  "number": 543,
+  "reviewDecision": "",
+  "title": "Show when a Game Night match reconnects",
+  "url": "https://github.com/rupret007/StalemateSite/pull/543"
+ },
+ {
+  "headRefName": "codex/game-night-validate-pass-table",
+  "isDraft": false,
+  "number": 542,
+  "reviewDecision": "",
+  "title": "Confirm Night Pass recovery against the original table",
+  "url": "https://github.com/rupret007/StalemateSite/pull/542"
+ },
+ {
+  "headRefName": "codex/game-night-ignore-local-live-reports",
+  "isDraft": false,
+  "number": 541,
+  "reviewDecision": "",
+  "title": "Exclude generated live reports from the public-link scan",
+  "url": "https://github.com/rupret007/StalemateSite/pull/541"
+ },
+ {
+  "headRefName": "codex/game-night-four-spades-native-grants",
+  "isDraft": false,
+  "number": 540,
+  "reviewDecision": "",
+  "title": "Cover private WebJam invitations for four-player Spades",
+  "url": "https://github.com/rupret007/StalemateSite/pull/540"
+ },
+ {
+  "headRefName": "codex/game-night-invite-contract-tests",
+  "isDraft": false,
+  "number": 539,
+  "reviewDecision": "",
+  "title": "Verify invite expiry precedence and original-room pass scope",
+  "url": "https://github.com/rupret007/StalemateSite/pull/539"
+ },
+ {
+  "headRefName": "codex/away-presence-sync-20261114",
+  "isDraft": false,
+  "number": 538,
+  "reviewDecision": "",
+  "title": "Keep the Away shortcut in sync with IRC presence",
+  "url": "https://github.com/rupret007/StalemateSite/pull/538"
+ },
+ {
+  "headRefName": "codex/game-night-invite-and-claim-feedback",
+  "isDraft": false,
+  "number": 537,
+  "reviewDecision": "",
+  "title": "Clarify Chess draws and announce invite expiry after copy",
+  "url": "https://github.com/rupret007/StalemateSite/pull/537"
+ },
+ {
+  "headRefName": "codex/game-night-renew-expired-host-card",
+  "isDraft": false,
+  "number": 536,
+  "reviewDecision": "",
+  "title": "Offer a fresh link when a prepared Game Night invite expires",
+  "url": "https://github.com/rupret007/StalemateSite/pull/536"
+ },
+ {
+  "headRefName": "codex/moderation-reports-first-20261114",
+  "isDraft": false,
+  "number": 535,
+  "reviewDecision": "",
+  "title": "Put visitor reports first in the mobile moderator queue",
+  "url": "https://github.com/rupret007/StalemateSite/pull/535"
+ },
+ {
+  "headRefName": "codex/game-night-collapsed-seat-return",
+  "isDraft": false,
+  "number": 534,
+  "reviewDecision": "",
+  "title": "Return directly to a collapsed Game Night seat",
+  "url": "https://github.com/rupret007/StalemateSite/pull/534"
+ },
+ {
+  "headRefName": "codex/game-night-keep-invite-expiry",
+  "isDraft": false,
+  "number": 533,
+  "reviewDecision": "",
+  "title": "Keep the Game Night invite expiry visible after copy",
+  "url": "https://github.com/rupret007/StalemateSite/pull/533"
+ },
+ {
+  "headRefName": "codex/game-night-eligible-draw-claim",
+  "isDraft": false,
+  "number": 532,
+  "reviewDecision": "",
+  "title": "Show Claim draw only when private Chess allows a claim",
+  "url": "https://github.com/rupret007/StalemateSite/pull/532"
+ },
+ {
+  "headRefName": "codex/away-shortcut-retry-20261114",
+  "isDraft": false,
+  "number": 531,
+  "reviewDecision": "",
+  "title": "Retry the intended Away shortcut after a failed send",
+  "url": "https://github.com/rupret007/StalemateSite/pull/531"
+ },
+ {
+  "headRefName": "codex/game-night-trick-cue-count",
+  "isDraft": false,
+  "number": 530,
+  "reviewDecision": "",
+  "title": "Verify a sound cue for every confirmed Spades trick",
+  "url": "https://github.com/rupret007/StalemateSite/pull/530"
+ },
+ {
+  "headRefName": "codex/game-night-final-review-coverage",
+  "isDraft": false,
+  "number": 529,
+  "reviewDecision": "",
+  "title": "Verify the Game Night table boundary and both Chess capture markers",
+  "url": "https://github.com/rupret007/StalemateSite/pull/529"
+ },
+ {
+  "headRefName": "codex/game-night-four-seat-reopen-proof",
+  "isDraft": false,
+  "number": 528,
+  "reviewDecision": "",
+  "title": "Verify four-player Spades reopens with the original seats",
+  "url": "https://github.com/rupret007/StalemateSite/pull/528"
+ },
+ {
+  "headRefName": "codex/game-night-spades-reopen-mode",
+  "isDraft": false,
+  "number": 527,
+  "reviewDecision": "",
+  "title": "Keep Spades reopen on the mode that preserves seats",
+  "url": "https://github.com/rupret007/StalemateSite/pull/527"
+ },
+ {
+  "headRefName": "codex/game-night-seat-retry-proof",
+  "isDraft": false,
+  "number": 526,
+  "reviewDecision": "",
+  "title": "Verify Game Night recovers after repeated seat connection failures",
+  "url": "https://github.com/rupret007/StalemateSite/pull/526"
+ },
+ {
+  "headRefName": "codex/game-night-wake-retry",
+  "isDraft": false,
+  "number": 525,
+  "reviewDecision": "",
+  "title": "Recover Game Night wake lock after a quick foreground return",
+  "url": "https://github.com/rupret007/StalemateSite/pull/525"
+ },
+ {
+  "headRefName": "codex/game-night-sound-feedback",
+  "isDraft": false,
+  "number": 524,
+  "reviewDecision": "",
+  "title": "Clarify Game Night sound and restore the Spades trick cue",
+  "url": "https://github.com/rupret007/StalemateSite/pull/524"
+ },
+ {
+  "headRefName": "codex/game-night-short-chess-controls",
+  "isDraft": false,
+  "number": 523,
+  "reviewDecision": "",
+  "title": "Keep Chess controls in view on short phones",
+  "url": "https://github.com/rupret007/StalemateSite/pull/523"
+ },
+ {
+  "headRefName": "codex/game-night-match-restart",
+  "isDraft": false,
+  "number": 522,
+  "reviewDecision": "",
+  "title": "Verify a live Chess game survives a Worker restart",
+  "url": "https://github.com/rupret007/StalemateSite/pull/522"
+ },
+ {
+  "headRefName": "codex/game-night-two-table-guest",
+  "isDraft": false,
+  "number": 521,
+  "reviewDecision": "",
+  "title": "Verify independent guest seats in two Game Night tables",
+  "url": "https://github.com/rupret007/StalemateSite/pull/521"
+ },
+ {
+  "headRefName": "codex/game-night-webjam-retry-coverage",
+  "isDraft": false,
+  "number": 520,
+  "reviewDecision": "",
+  "title": "Verify one-tap recovery for WebJam Game Night",
+  "url": "https://github.com/rupret007/StalemateSite/pull/520"
+ },
+ {
+  "headRefName": "codex/game-night-pass-review-notes",
+  "isDraft": false,
+  "number": 519,
+  "reviewDecision": "",
+  "title": "Renew Game Night access after a saved move",
+  "url": "https://github.com/rupret007/StalemateSite/pull/519"
+ },
+ {
+  "headRefName": "codex/game-night-connecting-copy",
+  "isDraft": false,
+  "number": 518,
+  "reviewDecision": "",
+  "title": "Keep Game Night on Connecting until the seat is confirmed",
+  "url": "https://github.com/rupret007/StalemateSite/pull/518"
+ },
+ {
+  "headRefName": "codex/game-night-pass-board-cues",
+  "isDraft": false,
+  "number": 517,
+  "reviewDecision": "",
+  "title": "Polish Chess captures and Spades choices on Game Night",
+  "url": "https://github.com/rupret007/StalemateSite/pull/517"
+ },
+ {
+  "headRefName": "codex/game-night-pass-accept-retry",
+  "isDraft": false,
+  "number": 516,
+  "reviewDecision": "",
+  "title": "Recover a Game Night Join after the response drops",
+  "url": "https://github.com/rupret007/StalemateSite/pull/516"
+ },
+ {
+  "headRefName": "codex/game-night-join-sound",
+  "isDraft": false,
+  "number": 515,
+  "reviewDecision": "",
+  "title": "Unlock private Game Night effects on Join",
+  "url": "https://github.com/rupret007/StalemateSite/pull/515"
+ },
+ {
+  "headRefName": "codex/game-night-pass-foreground",
+  "isDraft": false,
+  "number": 514,
+  "reviewDecision": "",
+  "title": "Recover the confirmed Game Night seat after phone wake",
+  "url": "https://github.com/rupret007/StalemateSite/pull/514"
+ },
+ {
+  "headRefName": "codex/game-night-idle-deadline",
+  "isDraft": false,
+  "number": 513,
+  "reviewDecision": "",
+  "title": "Enforce Game Night guest idle and absolute table deadlines",
+  "url": "https://github.com/rupret007/StalemateSite/pull/513"
+ },
+ {
+  "headRefName": "codex/game-night-table-pass",
+  "isDraft": false,
+  "number": 512,
+  "reviewDecision": "",
+  "title": "Restore private Game Night seats with a table pass",
+  "url": "https://github.com/rupret007/StalemateSite/pull/512"
+ },
+ {
+  "headRefName": "codex/quick-chat-feedback-20261114",
+  "isDraft": false,
+  "number": 511,
+  "reviewDecision": "",
+  "title": "Show retry feedback when a chat shortcut fails",
+  "url": "https://github.com/rupret007/StalemateSite/pull/511"
+ },
+ {
+  "headRefName": "codex/game-night-stable-roster",
+  "isDraft": false,
+  "number": 510,
+  "reviewDecision": "",
+  "title": "Keep Game Night seats across reopen and rematch",
+  "url": "https://github.com/rupret007/StalemateSite/pull/510"
+ },
+ {
+  "headRefName": "codex/game-night-hold-alarm",
+  "isDraft": false,
+  "number": 508,
+  "reviewDecision": "",
+  "title": "Release Game Night seat holds on their scheduled deadlines",
+  "url": "https://github.com/rupret007/StalemateSite/pull/508"
+ },
+ {
+  "headRefName": "codex/game-night-spades-card-cues",
+  "isDraft": false,
+  "number": 507,
+  "reviewDecision": "",
+  "title": "Show Spades bids, trick counts and available cards",
+  "url": "https://github.com/rupret007/StalemateSite/pull/507"
+ },
+ {
+  "headRefName": "codex/game-night-screen-wake",
+  "isDraft": false,
+  "number": 506,
+  "reviewDecision": "",
+  "title": "Keep the screen awake during a seated Game Night match",
+  "url": "https://github.com/rupret007/StalemateSite/pull/506"
+ },
+ {
+  "headRefName": "codex/lobby-chat-send-feedback-20261114",
+  "isDraft": false,
+  "number": 505,
+  "reviewDecision": "",
+  "title": "Explain when a chat draft could not be sent",
+  "url": "https://github.com/rupret007/StalemateSite/pull/505"
+ },
+ {
+  "headRefName": "codex/music-invite-refused-fallback-20261114",
+  "isDraft": false,
+  "number": 503,
+  "reviewDecision": "",
+  "title": "Offer manual sharing after a confirmed Music invite refusal",
+  "url": "https://github.com/rupret007/StalemateSite/pull/503"
+ },
+ {
+  "headRefName": "codex/music-invite-manual-recovery-20261114",
+  "isDraft": false,
+  "number": 502,
+  "reviewDecision": "",
+  "title": "Make manual sharing reachable from a stalled Music invite",
+  "url": "https://github.com/rupret007/StalemateSite/pull/502"
+ },
+ {
+  "headRefName": "codex/game-night-closed-table-retry",
+  "isDraft": false,
+  "number": 501,
+  "reviewDecision": "",
+  "title": "Keep an invited guest connected while their table is closed",
+  "url": "https://github.com/rupret007/StalemateSite/pull/501"
+ },
+ {
+  "headRefName": "codex/game-night-chess-capture-contrast",
+  "isDraft": false,
+  "number": 500,
+  "reviewDecision": "",
+  "title": "Improve Chess capture contrast on light and dark squares",
+  "url": "https://github.com/rupret007/StalemateSite/pull/500"
+ },
+ {
+  "headRefName": "codex/game-night-auto-join-reopened",
+  "isDraft": false,
+  "number": 499,
+  "reviewDecision": "",
+  "title": "Seat invited guests automatically when their Game Night table reopens",
+  "url": "https://github.com/rupret007/StalemateSite/pull/499"
+ },
+ {
+  "headRefName": "codex/game-night-retry-invite-response",
+  "isDraft": false,
+  "number": 498,
+  "reviewDecision": "",
+  "title": "Finish joining after an interrupted Game Night acceptance response",
+  "url": "https://github.com/rupret007/StalemateSite/pull/498"
+ },
+ {
+  "headRefName": "codex/forced-colors-mobile-section-20261114",
+  "isDraft": false,
+  "number": 497,
+  "reviewDecision": "",
+  "title": "Show the active mobile section in forced colors",
+  "url": "https://github.com/rupret007/StalemateSite/pull/497"
+ },
+ {
+  "headRefName": "codex/game-night-retry-first-seat",
+  "isDraft": false,
+  "number": 495,
+  "reviewDecision": "",
+  "title": "Retry the first seat when the private match connection drops",
+  "url": "https://github.com/rupret007/StalemateSite/pull/495"
+ },
+ {
+  "headRefName": "codex/persist-music-invite-refusal-20261114",
+  "isDraft": false,
+  "number": 488,
+  "reviewDecision": "",
+  "title": "Keep a refused Music invite visible until retry",
+  "url": "https://github.com/rupret007/StalemateSite/pull/488"
+ },
+ {
+  "headRefName": "codex/music-invite-open-recovery-20261114",
+  "isDraft": false,
+  "number": 487,
+  "reviewDecision": "",
+  "title": "Explain how to recover when WebJam does not open",
+  "url": "https://github.com/rupret007/StalemateSite/pull/487"
+ },
+ {
+  "headRefName": "codex/announce-live-room-results-20261114",
+  "isDraft": false,
+  "number": 486,
+  "reviewDecision": "",
+  "title": "Announce live changes to room search results",
+  "url": "https://github.com/rupret007/StalemateSite/pull/486"
+ }
+]

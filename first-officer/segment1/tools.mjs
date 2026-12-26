@@ -14,13 +14,15 @@ const maxStatusBytes = 128 * 1024;
 const maxAgeMs = 300_000;
 const recentMs = 48 * 60 * 60 * 1000;
 const clock = new Intl.DateTimeFormat('en-US', {
-  timeZone: 'America/Chicago', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
+  timeZone: 'America/Chicago', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit',
 });
 const stamp = (at) => clock.format(at) + ' CT';
 
 // Older status readers also return UTC timestamps in preformatted text.
 // Only convert standalone instants, never a date inside a link or identifier.
-export function centralStatusTimes(text) {
+export function centralStatusTimes(text, request = '') {
+  if (/\b(?:UTC|ISO(?:[ -]?8601)?|RFC[ -]?3339)\b/i.test(request) &&
+      !/\b(?:in|to|as) (?:CT|CST|CDT|Central)\b/i.test(request)) return text;
   return text.replace(/(?<!\S)\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?(?:Z|\+00:00)(?=$|[\s.,)])/g, value => {
     const at = Date.parse(value);
     return Number.isFinite(at) && new Date(at).toISOString().slice(0, 19) === value.slice(0, 19)

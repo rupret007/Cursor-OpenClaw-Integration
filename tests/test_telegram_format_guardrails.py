@@ -77,10 +77,10 @@ class TestOwnerTelegramReplyHasNoAndreaPrefix(unittest.TestCase):
             format_progress_message("tsk_demo", progress_text=raw),
             format_final_message("tsk_demo", status="completed", summary=raw),
         ):
-            self.assertTrue(reply.startswith("Two checks passed at Dec 19, 6:00 PM CT."), reply)
+            self.assertTrue(reply.startswith("Two checks passed at Dec 19, 2026, 6:00 PM CT."), reply)
         self.assertEqual(
             format_direct_message("Done at 2026-07-04T04:20:00.000+00:00."),
-            "Done at Jul 3, 11:20 PM CT.",
+            "Done at Jul 3, 2026, 11:20 PM CT.",
         )
         literal = "Keep `at 2026-12-20T00:00:00Z` and https://example.org/2026-12-20T00:00:00Z."
         self.assertEqual(format_direct_message(literal), literal)
@@ -93,7 +93,7 @@ class TestOwnerTelegramReplyHasNoAndreaPrefix(unittest.TestCase):
         )
         for worker in ("Cursor", "OpenClaw"):
             queued = format_ack_message("tsk_demo", worker_label=worker, auto_start=False, prelude_reply_text=raw)
-            self.assertTrue(queued.startswith("One check failed at Dec 19, 5:00 PM CT.\n"), queued)
+            self.assertTrue(queued.startswith("One check failed at Dec 19, 2026, 5:00 PM CT.\n"), queued)
             self.assertIn("queued and waiting to start", queued)
             self.assertNotIn("I started", queued)
             running = format_running_message("tsk_demo", worker_label=worker)
@@ -114,7 +114,7 @@ class TestOwnerTelegramReplyHasNoAndreaPrefix(unittest.TestCase):
                 "tsk_demo", status="completed", summary=raw, visibility_mode=mode,
                 provider="fixture", model="other",
             )
-            self.assertTrue(reply.startswith("Two checks passed. One failed at Dec 19, 6:00 PM CT."), reply)
+            self.assertTrue(reply.startswith("Two checks passed. One failed at Dec 19, 2026, 6:00 PM CT."), reply)
             self.assertIn("#147 still needs review.", reply)
             self.assertEqual(reply.count("Two checks passed."), 1)
             self.assertNotIn("Model fallback", reply)
@@ -168,3 +168,22 @@ class TestOwnerTelegramReplyHasNoAndreaPrefix(unittest.TestCase):
         reply = format_final_message("tsk_demo", status="failed", summary=raw, last_error=raw, visibility_mode="summary")
         self.assertIn("One check failed.", reply)
         self.assertEqual(reply.count("Release blocked."), 1)
+
+    def test_central_year_follows_the_local_date(self) -> None:
+        for instant, expected in (
+            ("2027-12-27T00:00:00Z", "Dec 26, 2027, 6:00 PM CT"),
+            ("2025-01-01T01:15:00+00:00", "Dec 31, 2024, 7:15 PM CT"),
+        ):
+            raw = f"The certificate expires {instant}."
+            for reply in (
+                format_direct_message(raw),
+                format_ack_message("tsk_demo", prelude_reply_text=raw),
+                format_progress_message("tsk_demo", progress_text=raw),
+                format_final_message("tsk_demo", status="completed", summary=raw, visibility_mode="summary"),
+            ):
+                self.assertEqual(reply.splitlines()[0], f"The certificate expires {expected}.")
+
+    def test_iso_answer_stays_copyable(self) -> None:
+        instant = "2027-12-27T00:00:23.123456Z"
+        for answer in (instant, f"UTC: {instant}", f"ISO 8601: {instant}"):
+            self.assertEqual(format_direct_message("Model fallback: fixture/other\n" + answer), answer)

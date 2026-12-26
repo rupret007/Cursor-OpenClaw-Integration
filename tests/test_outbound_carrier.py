@@ -696,3 +696,31 @@ def test_long_delegated_progress_keeps_the_blocker_through_sync(tmp_path, monkey
     with mock.patch.object(server, "_send_telegram_message_once") as send:
         server._handle_task_followups(tid)
     assert send.call_args.args[2].splitlines()[0] == update
+
+
+@pytest.mark.parametrize("route", ["direct", "delegated"])
+def test_telegram_preserves_requested_utc_iso_answer(tmp_path, monkeypatch, route):
+    from services.andrea_sync.schema import EventType
+
+    server = _server(tmp_path / "sync.db", monkeypatch)
+    tid = _submit(server, "timestamp", "When does it expire? Give the time in UTC ISO format.", 14)
+    answer = "The certificate expires 2027-12-27T00:00:23.123456Z."
+    raw = "Model fallback: fixture/other\n" + answer
+    if route == "direct":
+        server._append_task_event(tid, EventType.ASSISTANT_REPLIED, {"text": raw, "route": "direct"})
+    else:
+        server._append_task_event(tid, EventType.JOB_COMPLETED, {"backend": "cursor", "summary": raw})
+    with mock.patch.object(server, "_send_telegram_message_once") as send:
+        server._handle_task_followups(tid)
+    assert send.call_args.args[2] == answer
+
+
+def test_telegram_converts_a_bare_utc_answer_when_central_was_requested(tmp_path, monkeypatch):
+    from services.andrea_sync.schema import EventType
+
+    server = _server(tmp_path / "sync.db", monkeypatch)
+    tid = _submit(server, "local-time", "Convert the UTC timestamp to Central time.", 15)
+    server._append_task_event(tid, EventType.ASSISTANT_REPLIED, {"text": "2027-01-01T01:15:00Z", "route": "direct"})
+    with mock.patch.object(server, "_send_telegram_message_once") as send:
+        server._handle_task_followups(tid)
+    assert send.call_args.args[2] == "Dec 31, 2026, 7:15 PM CT"

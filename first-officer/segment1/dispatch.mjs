@@ -240,12 +240,12 @@ function ownerTextSummary(text) {
   return [answer, scope, ...details.slice(-3)].join('\n');
 }
 
-function ownerText(kind, text) {
+function ownerText(kind, text, request) {
   if (kind === 'simple') {
     text = stripRoutingNotices(text) || chatUnavailableReply;
   }
   if (statusKinds.has(kind)) {
-    text = centralStatusTimes(stripRoutingNotices(text))
+    text = centralStatusTimes(stripRoutingNotices(text), request)
       .replace(/^GitHub · (\d+ open PRs?) at /, '$1 on GitHub at ');
     if (!text) return 'I couldn’t check that status right now.';
   }
@@ -315,7 +315,7 @@ export function createDispatch({ authorize, classify, acknowledge, registry, war
         return;
       }
       // Private approval cards are rendered separately by the relay.
-      if (typeof final?.text === 'string') final = { ...final, text: ownerText(request.kind, final.text) };
+      if (typeof final?.text === 'string') final = { ...final, text: ownerText(request.kind, final.text, event.content) };
       if (delivery) {
         try {
           await projectDelivery.deliver(delivery, owner, final.text, ctx);

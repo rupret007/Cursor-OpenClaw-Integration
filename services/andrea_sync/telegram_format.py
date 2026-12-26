@@ -20,9 +20,11 @@ _UTC_STAMP = re.compile(
     r"```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]*`|"
     r"(?<!\S)(?P<instant>\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?(?:Z|\+00:00))(?=$|[\s.,)])"
 )
+_UTC_FORMAT = re.compile(r"\b(?:UTC|ISO(?:[ -]?8601)?|RFC[ -]?3339)\b", re.I)
+_CENTRAL_REQUEST = re.compile(r"\b(?:in|to|as) (?:CT|CST|CDT|Central)\b", re.I)
 
 
-def _owner_text(text: str) -> str:
+def _owner_text(text: str, *, request_text: str = "") -> str:
     """Convert standalone UTC timestamps, leaving links and code alone."""
     def central(match: re.Match[str]) -> str:
         if not match["instant"]:
@@ -32,9 +34,16 @@ def _owner_text(text: str) -> str:
         except (ValueError, OverflowError):
             return match[0]
         clock = local.strftime("%I:%M %p").lstrip("0")
-        return f"{local:%b} {local.day}, {clock} CT"
+        return f"{local:%b} {local.day}, {local.year}, {clock} CT"
 
     answer = re.sub(r"^Andrea:\s*", "", strip_routing_notices(text), flags=re.I)
+    # A timestamp can itself be the answer. Keep its precision and offset
+    # when it is a literal, labelled as UTC/ISO, or requested in that format.
+    if not _CENTRAL_REQUEST.search(request_text):
+        if _UTC_FORMAT.search(request_text) or _UTC_STAMP.fullmatch(answer.rstrip(".")):
+            return answer
+        if _UTC_FORMAT.fullmatch(answer.partition(":")[0].strip()):
+            return answer
     return _UTC_STAMP.sub(central, answer)
 
 
@@ -214,10 +223,11 @@ def format_ack_message(
     collaboration_mode: str = "",
     preferred_model_label: str = "",
     prelude_reply_text: str = "",
+    request_text: str = "",
 ) -> str:
     routing_note = _routing_note(routing_hint, collaboration_mode)
     preferred_model_note = _preferred_model_note(preferred_model_label)
-    prelude = _normalize_whitespace(_owner_text(prelude_reply_text))
+    prelude = _normalize_whitespace(_owner_text(prelude_reply_text, request_text=request_text))
     lines = [prelude] if prelude else []
     if worker_label == "OpenClaw":
         lines.append("OpenClaw is starting now." if auto_start else "OpenClaw is queued and waiting to start.")
@@ -281,6 +291,7 @@ def format_progress_message(
     task_id: str,
     *,
     progress_text: str,
+    request_text: str = "",
     worker_label: str = "OpenClaw",
     routing_hint: str = "",
     collaboration_mode: str = "",
@@ -289,7 +300,7 @@ def format_progress_message(
     preferred_model_label: str = "",
 ) -> str:
     routing_note = _routing_note(routing_hint, collaboration_mode)
-    progress_text = _owner_text(progress_text)
+    progress_text = _owner_text(progress_text, request_text=request_text)
     if not progress_text:
         return "I don’t have an update yet."
     headline = "Progress update."
@@ -315,9 +326,9 @@ def format_progress_message(
     return "\n".join(lines)
 
 
-def format_direct_message(reply_text: str) -> str:
+def format_direct_message(reply_text: str, *, request_text: str = "") -> str:
     # The boilerplate helper collapses newlines, so remove gateway lines first.
-    answer = _owner_text(reply_text)
+    answer = _owner_text(reply_text, request_text=request_text)
     if not answer and str(reply_text or "").strip():
         return "I couldn’t answer that right now. Please try again later."
     scrubbed = strip_conversational_soft_failure_boilerplate(answer)
@@ -370,6 +381,7 @@ def format_final_message(
     task_id: str,
     *,
     status: str,
+    request_text: str = "",
     summary: str = "",
     pr_url: str = "",
     agent_url: str = "",
@@ -388,8 +400,8 @@ def format_final_message(
 ) -> str:
     if backend == "openclaw" and worker_label == "Cursor":
         worker_label = "OpenClaw"
-    summary = _owner_text(summary)
-    last_error = _owner_text(last_error)
+    summary = _owner_text(summary, request_text=request_text)
+    last_error = _owner_text(last_error, request_text=request_text)
     # Sync requests summary visibility for ordinary Telegram updates. Keep the
     # worker and model context for detailed reports, including full dialogue.
     compact = str(visibility_mode or "").strip().lower() == "summary"

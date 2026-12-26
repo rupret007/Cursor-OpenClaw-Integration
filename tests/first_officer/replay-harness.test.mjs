@@ -295,9 +295,21 @@ test('owner phone replay: legacy status shows Central time without gateway lines
     await replayDispatchFixture({
       name: 'legacy repo status',
       registry: { repo: '↪️ Model fallback: fixture/other\n2 checks passed at ' + timestamp + '.\nNo paid route was contacted.' },
-      turns: [{ text: 'repo status', expectKind: 'repo', replyMatches: ['^2 checks passed at Jul 1, 11:05 PM CT\\.$'] }],
+      turns: [{ text: 'repo status', expectKind: 'repo', replyMatches: ['^2 checks passed at Jul 1, 2026, 11:05 PM CT\\.$'] }],
     });
   }
+});
+
+test('owner phone replay: Central year follows the local date unless UTC was requested', async () => {
+  const result = 'Last checked at 2027-01-01T01:15:00Z.';
+  await replayDispatchFixture({
+    name: 'new year gate status',
+    registry: { gate: 'Model fallback: fixture/other\n' + result },
+    turns: [
+      { text: 'gate status', expectKind: 'gate', replyMatches: ['^Last checked at Dec 31, 2026, 7:15 PM CT\\.$'] },
+      { text: 'gate status in UTC ISO format', expectKind: 'gate', replyMatches: ['^Last checked at 2027-01-01T01:15:00Z\\.$'] },
+    ],
+  });
 });
 
 const recordedTexts = fixtures.find(({ fixture }) => fixture.name === 'texts-summary').fixture;
@@ -362,7 +374,7 @@ test('owner phone replay: busy GitHub status leads with the count and keeps fail
     totalCount: 12, nodes, pageInfo: { hasNextPage: true },
   } } } });
   const text = await openPullRequests(AbortSignal.timeout(1000), { query, expectedLogin: 'fixture' });
-  assert.match(text, /^12 open PRs on GitHub.*Jul 1, 11:05 PM CT/);
+  assert.match(text, /^12 open PRs on GitHub.*Jul 1, 2026, 11:05 PM CT/);
   assert.match(text, /Showing 3 of the latest 10/);
   assert.match(text, /#10 · aaaaaaaa · failing/);
   assert.equal(text.split('\n').length, 4);
@@ -374,7 +386,7 @@ test('owner phone replay: fleet status starts with readings and keeps unknowns',
   const read = async () => ({ ts: now / 1000, host: { heavy_jobs: 2 }, lane_counts: { running: 1 } });
   const request = classifyRequest("what's running / load on each machine", intentHooks);
   const text = await fleetStatus(request, { read, load: () => [1, 2, 3], now: () => now, local: 'bobserver' });
-  assert.match(text, /^Bobserver · 1\.00 \/ 2\.00 \/ 3\.00 at Dec 19, 6:00 PM CT/);
+  assert.match(text, /^Bobserver · 1\.00 \/ 2\.00 \/ 3\.00 at Dec 19, 2026, 6:00 PM CT/);
   assert.match(text, /2 heavy jobs/);
   assert.match(text, /Mac Mini .*unavailable/);
   assert.match(text, /1 running/);

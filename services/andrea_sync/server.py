@@ -1407,6 +1407,7 @@ class SyncServer:
                     format_progress_message(
                         task_id,
                         progress_text=progress_text,
+                        request_text=str(telegram_meta.get("accumulated_prompt") or ""),
                         worker_label=self._telegram_worker_label(projection, running=True),
                         routing_hint="",
                         collaboration_mode="",
@@ -1552,6 +1553,8 @@ class SyncServer:
         if status == "created":
             self._route_telegram_task(task_id)
             return
+        telegram_meta = self._projection_meta(projection, "telegram")
+        request_text = str(telegram_meta.get("accumulated_prompt") or "")
         assistant_meta = (
             projection.get("meta", {}).get("assistant", {})
             if isinstance(projection.get("meta"), dict)
@@ -1567,13 +1570,14 @@ class SyncServer:
                             and reply == self._outbound_draft_reply(draft)):
                         self._send_telegram_message_once(task_id, "direct", reply, review_digest=draft["digest"])
                 else:
-                    self._send_telegram_message_once(task_id, "direct", format_direct_message(reply))
+                    self._send_telegram_message_once(
+                        task_id, "direct", format_direct_message(reply, request_text=request_text)
+                    )
             except Exception as exc:  # noqa: BLE001
                 print(f"andrea_sync telegram direct reply error: {exc}", flush=True)
             return
         if status == "queued":
             worker_label = self._telegram_worker_label(projection)
-            telegram_meta = self._projection_meta(projection, "telegram")
             if self._telegram_send_lifecycle_messages(projection):
                 try:
                     self._send_telegram_message_once(
@@ -1598,6 +1602,7 @@ class SyncServer:
                                 or telegram_meta.get("preferred_model_label")
                                 or ""
                             ),
+                            request_text=request_text,
                             prelude_reply_text=str(
                                 self._projection_meta(projection, "execution").get("prelude_reply_text")
                                 or ""
@@ -1614,7 +1619,6 @@ class SyncServer:
             else {}
         )
         execution_meta = self._projection_meta(projection, "execution")
-        telegram_meta = self._projection_meta(projection, "telegram")
         if status == "running":
             agent_url = cursor_meta.get("agent_url")
             openclaw_meta = self._projection_meta(projection, "openclaw")
@@ -1669,6 +1673,7 @@ class SyncServer:
                     format_final_message(
                         task_id,
                         status=status,
+                        request_text=request_text,
                         summary=summary,
                         pr_url=str(cursor_meta.get("pr_url") or ""),
                         agent_url=str(cursor_meta.get("agent_url") or ""),

@@ -143,6 +143,7 @@ class TestOwnerTelegramReplyHasNoAndreaPrefix(unittest.TestCase):
                 self.assertTrue(reply.startswith("Two checks passed." if status == "completed"
                                                  else "I could not complete your request."), reply)
                 self.assertLessEqual(len(reply.splitlines()), 3)
+                self.assertLessEqual(len(reply), 240)
 
     def test_long_prelude_and_progress_keep_the_blocker(self) -> None:
         update = "The tests passed. " + "Routine detail here. " * 18 + "Deployment is blocked."
@@ -187,3 +188,13 @@ class TestOwnerTelegramReplyHasNoAndreaPrefix(unittest.TestCase):
         instant = "2027-12-27T00:00:23.123456Z"
         for answer in (instant, f"UTC: {instant}", f"ISO 8601: {instant}"):
             self.assertEqual(format_direct_message("Model fallback: fixture/other\n" + answer), answer)
+
+    def test_long_delegated_result_keeps_mid_report_failure_and_final_pr(self) -> None:
+        details = "".join(f"Check {n} passed. " for n in range(1, 33))
+        extra = "".join(f"File {n} was reviewed. " for n in range(1, 20))
+        raw = details + "Migration failed and was rolled back. " + extra + "See #147."
+        reply = format_final_message("tsk_demo", status="completed", summary=raw, visibility_mode="summary")
+        self.assertIn("Migration failed and was rolled back.", reply)
+        self.assertTrue(reply.startswith("Check 1 passed."), reply)
+        self.assertTrue(reply.endswith("See #147."), reply)
+        self.assertLessEqual(len(reply), 240)

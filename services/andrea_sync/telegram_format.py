@@ -83,7 +83,31 @@ def _clip_update(text: str, limit: int = 700) -> str:
     return f"{head} ... {tail}"
 
 
-def _cursor_excerpt(summary: str, limit: int = 700, *, keep_ending: bool = False) -> str:
+_RESULT_DETAIL = re.compile(
+    r"\b(?:fail(?:ed|ing|ures?)?|errors?|block(?:ed|ers?)?|rollback|rolled back|"
+    r"unable|not|couldn['’]t|skipped|pending|incomplete|timed out)\b|#\d+",
+    re.I,
+)
+
+
+def _compact_result(text: str, limit: int) -> str:
+    """Keep the answer, adverse outcomes and PRs together with the conclusion."""
+    if len(text) <= 240:
+        return text
+    sentences = re.split(r"(?<=[.!?])\s+", text)
+    kept: list[str] = []
+    for index, sentence in enumerate(sentences):
+        if index == 0 or index == len(sentences) - 1 or _RESULT_DETAIL.search(sentence):
+            kept.append(sentence)
+        elif len(text) <= limit and sentence != sentences[index - 1]:
+            # Within the worker excerpt budget omit only repeated detail.
+            kept.append(sentence)
+        elif kept[-1] != "...":
+            kept.append("...")
+    return _clip_update(" ".join(kept), limit)
+
+
+def _cursor_excerpt(summary: str, limit: int = 700, *, compact: bool = False) -> str:
     lines: list[str] = []
     for raw_line in str(summary or "").splitlines():
         line = raw_line.strip()
@@ -97,7 +121,7 @@ def _cursor_excerpt(summary: str, limit: int = 700, *, keep_ending: bool = False
             line = line[2:].strip()
         lines.append(line)
     joined = _normalize_whitespace(" ".join(lines))
-    return _clip_update(joined, limit) if keep_ending else _clip(joined, limit)
+    return _compact_result(joined, limit) if compact else _clip(joined, limit)
 
 
 def _first_sentence(text: str, limit: int = 180) -> str:
@@ -405,7 +429,7 @@ def format_final_message(
     # Sync requests summary visibility for ordinary Telegram updates. Keep the
     # worker and model context for detailed reports, including full dialogue.
     compact = str(visibility_mode or "").strip().lower() == "summary"
-    summary_excerpt = _cursor_excerpt(summary, keep_ending=compact)
+    summary_excerpt = _cursor_excerpt(summary, compact=compact)
     summary_sentence = _first_sentence(summary_excerpt)
     show_summary_block = not compact and len(summary_excerpt) > 240
     outcome = summary_sentence if show_summary_block else summary_excerpt
@@ -414,7 +438,7 @@ def format_final_message(
     if not completed:
         lines = ["I could not complete your request."]
         reason = _normalize_whitespace(last_error)
-        if reason and reason != lines[0] and reason not in summary_excerpt:
+        if reason and reason not in (lines[0], _normalize_whitespace(summary)) and reason not in summary_excerpt:
             lines.append(f"Failure: {_clip_update(reason, 220)}")
         if outcome and outcome != lines[0] and not show_summary_block:
             lines.append(outcome)

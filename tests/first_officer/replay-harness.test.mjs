@@ -195,9 +195,9 @@ async function replayRegisterFixture(t, fixture, complete) {
         assert.match(reply.text, /61\u00b0F/);
       } else {
         const exhausted = fixture.quota === 'exhausted';
-        assert.match(reply.text, /Everyday chat is paused/);
-        assert.match(reply.text, exhausted ? /allowance is used up/ : /reading is current/);
-        assert.doesNotMatch(reply.text, exhausted ? /reading is current/ : /allowance is used up/);
+        assert.match(reply.text, /^Everyday chat is paused/);
+        assert.match(reply.text, exhausted ? /allowance is used up/ : /can’t check your usage/);
+        assert.doesNotMatch(reply.text, exhausted ? /can’t check your usage/ : /allowance is used up/);
         assert.doesNotMatch(reply.text, /Model quota evidence|No paid route|Paid or fallback routes/);
       }
     }
@@ -256,7 +256,9 @@ for (const { fixture } of fixtures) {
 const recordedChat = fixtures.find(({ fixture }) => fixture.name === 'missing-quota-model-turn').fixture;
 for (const [label, result, expected] of [
   ['mixed notices', '⚠️ Model fallback: fixture/other\nQuota gate closed: Model quota evidence is missing. No paid route was contacted.\nAn algorithm is a list of steps.\nModel fallback: fixture/other', 'An algorithm is a list of steps.'],
+  ['quota notice only', 'Model quota evidence is missing. No paid route was contacted.', 'I couldn’t answer that right now. Please try again later.'],
   ['notice only', 'Model fallback: fixture/other', 'I couldn’t answer that right now. Please try again later.'],
+  ['service failure', Error('private detail'), 'I couldn’t answer that right now. Please try again later.'],
   ['rejected retry', Object.assign(Error('private detail'), { fallbackModel: 'openai/paid' }), 'I couldn’t answer that right now. Please try again later.'],
   ['ordinary prose', 'A fallback plan gives you another option.', 'A fallback plan gives you another option.'],
 ]) {

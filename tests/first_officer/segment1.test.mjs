@@ -233,7 +233,7 @@ test('all Segment 1 handlers are registered on the private inbound hook', async 
   assert.match((await dispatchOwner('Could you summerize my recent texts?')).text, /Andrea.*synced/);
   assert.match((await dispatchOwner('@andrea summarize my texts')).text, /Andrea.*synced/);
   assert.match((await dispatchOwner('@andrea send a text')).text, /@andrea summarize my texts/);
-  assert.match((await dispatchOwner('define an algorithm')).text, /fast model.*failed/i);
+  assert.equal((await dispatchOwner('define an algorithm')).text, 'I couldn’t answer that right now. Please try again later.');
   // Ten owner requests each get typing and one returned final answer, and no interim chat message.
   assert.equal(events.filter((event) => event.startsWith('interim:')).length, 0);
   assert.equal(events.filter((event) => event === 'typing').length, 10);

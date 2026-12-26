@@ -45,3 +45,21 @@ class TestOwnerTelegramReplyHasNoAndreaPrefix(unittest.TestCase):
         self.assertEqual(format_direct_message(notices), "I couldn’t answer that right now. Please try again later.")
         ordinary = "A fallback plan gives you another option."
         self.assertEqual(format_direct_message(ordinary), ordinary)
+
+    def test_notices_removed_before_sync_collapses_the_answer(self) -> None:
+        from services.andrea_sync.andrea_router import _finalize_direct_surface_reply
+
+        answer = "An algorithm is a list of steps."
+        raw = f"Model fallback: fixture/other\n{answer}\nNo paid route was contacted."
+        clean = _finalize_direct_surface_reply(raw, user_seed="define an algorithm")
+        self.assertEqual(format_direct_message(clean), answer)
+
+    def test_task_updates_do_not_repeat_gateway_notices(self) -> None:
+        raw = "Model fallback: fixture/other\nTwo checks passed."
+        progress = format_progress_message("tsk_demo", progress_text=raw)
+        final = format_final_message("tsk_demo", status="completed", summary=raw)
+        failed = format_final_message("tsk_demo", status="failed", last_error="Model quota evidence is missing.")
+        for reply in (progress, final):
+            self.assertIn("Two checks passed.", reply)
+            self.assertNotIn("Model fallback", reply)
+        self.assertNotIn("quota evidence", failed)

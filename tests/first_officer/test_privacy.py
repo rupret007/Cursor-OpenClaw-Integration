@@ -73,6 +73,39 @@ def test_scan_catches_private_and_public_ipv6_addresses_without_printing_them(tm
     assert scan.findings_in_text(str(IPv6Address((0xFD00 << 112) | 1))) == [{"rule": "address", "line": 1}]
 
 
+def test_history_recognizes_only_the_quoted_media_url_fixture(tmp_path):
+    def git(*args):
+        subprocess.run(["git", "-C", str(tmp_path), *args], check=True, capture_output=True)
+
+    git("init", "-q", "-b", "demo")
+    git("config", "user.name", "First Officer lane")
+    git("config", "user.email", "lane@example.invalid")
+    media = tmp_path / "tests/first_officer/test_andrea_media.py"
+    media.parent.mkdir(parents=True)
+    fixture = '"https://user:pass' + '@cdn.minimax.io/x"'
+    media.write_text(f"    {fixture},\n", encoding="utf-8")
+    git("add", ".")
+    git("commit", "-qm", "reject URLs with user info")
+    media.write_text("", encoding="utf-8")
+    git("commit", "-aqm", "replace fixture")
+    assert scan.scan_history(tmp_path) == ([], 2)
+
+    # The historical exception must not hide other data, even on the same line.
+    for line in (fixture.replace("pass", "other"), f"{fixture}, {EMAIL}"):
+        with media.open("a", encoding="utf-8") as output:
+            output.write(line + "\n")
+        git("commit", "-aqm", "plant address")
+    (tmp_path / "note.txt").write_text(fixture, encoding="utf-8")
+    git("add", ".")
+    git("commit", "-qm", "copy literal elsewhere")
+    findings, count = scan.scan_history(tmp_path)
+    assert count == 5
+    assert [(item["rule"], item["path"]) for item in findings] == [
+        ("email", "note.txt"), ("email", "tests/first_officer/test_andrea_media.py"),
+        ("email", "tests/first_officer/test_andrea_media.py"),
+    ]
+
+
 def test_history_and_logs_keep_a_removed_secret_and_a_log_line(tmp_path, capsys):
     root = tmp_path / "checkout"
     root.mkdir()

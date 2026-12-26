@@ -29,7 +29,8 @@ WEEK_STALE_MIN = 60        # shared Grok/Cursor week reading
 PACE_STALE_MIN = 60        # MiniMax percent left
 PRS_STALE_MIN = 30         # GitHub open pull requests
 PR_NUMBER_LIST_MAX = 5     # list numbers only for small repos, to stay short
-PR_LIMIT = 200
+PR_LIMIT = 1000             # GitHub search returns at most 1000
+PR_REPOS_MAX = 6            # repos listed by name; the rest are summarized in one line
 
 HOME = os.path.expanduser("~")
 DEFAULTS = {
@@ -83,14 +84,16 @@ def run_readonly(argv, timeout):
 def read_status(args):
     """Return (text, live). Recorded text when given, otherwise a live jarvis-ctl status run."""
     if args.status_file:
-        return open(args.status_file, errors="replace").read(), False
+        with open(args.status_file, errors="replace") as fh:
+            return fh.read(), False
     code, out = run_readonly([args.jarvis_ctl, "status"], 20)
     return (out, True) if code == 0 and out else ("", True)
 
 
 def read_text(path):
     try:
-        return open(path, errors="replace").read()
+        with open(path, errors="replace") as fh:
+            return fh.read()
     except OSError:
         return ""
 
@@ -99,7 +102,8 @@ def read_prs(args):
     """Return (list of pull requests, reading time, truncated, ok)."""
     if args.prs_file:
         try:
-            data = json.load(open(args.prs_file))
+            with open(args.prs_file) as fh:
+                data = json.load(fh)
             when = dt.datetime.fromtimestamp(os.path.getmtime(args.prs_file), CT)
             return data, when, len(data) >= PR_LIMIT, True
         except (OSError, ValueError):
@@ -189,22 +193,31 @@ def parse_pace(text):
     return None, None
 
 
-def parse_cooldown(text, now):
-    """Jeff's Claude cooldown -> back-at time, or None when it is available."""
+def cooldown_state(text, now):
+    """Jeff's Claude cooldown -> ("cooling", back-at time), ("available", None) or ("unknown", None).
+
+    "unknown" means the record is missing or unreadable; it never becomes "available".
+    """
+    if not (text or "").strip():
+        return "unknown", None
     try:
-        data = json.loads(text or "{}")
+        data = json.loads(text)
     except ValueError:
-        return None
+        return "unknown", None
+    if not isinstance(data, dict):
+        return "unknown", None
     for name, entry in data.items():
         if not str(name).startswith("jeff-claude"):
             continue
         try:
             until = dt.datetime.fromisoformat(entry["until"])
         except (KeyError, TypeError, ValueError):
-            continue
+            return "unknown", None
+        if until.tzinfo is None:
+            return "unknown", None
         if until > now:
-            return until
-    return None
+            return "cooling", until
+    return "available", None
 
 
 # ---------------------------------------------------------------- blocks
@@ -250,7 +263,8 @@ def block_prs(now, prs, when, truncated, ok):
     if not repos:
         lines.append("- None open.")
         return lines
-    for repo, items in sorted(repos.items(), key=lambda kv: (-len(kv[1]), kv[0])):
+    ordered = sorted(repos.items(), key=lambda kv: (-len(kv[1]), kv[0]))
+    for repo, items in ordered[:PR_REPOS_MAX]:
         short = repo.split("/")[-1]
         if is_private(repo):
             lines.append(f"- {short}: {len(items)} open (details private)")
@@ -261,6 +275,9 @@ def block_prs(now, prs, when, truncated, ok):
             if numbers:
                 text += f" ({numbers})"
         lines.append(text)
+    rest = ordered[PR_REPOS_MAX:]
+    if rest:
+        lines.append(f"- and {len(rest)} more repos with {sum(len(i) for _, i in rest)} open.")
     if truncated:
         lines.append(f"- More may exist; only the first {PR_LIMIT} are counted.")
     return lines
@@ -307,11 +324,13 @@ def block_usage(now, status, pace_text, cooldown_text):
         lines.append("- MiniMax: no reading.")
     else:
         lines.append(f"- MiniMax: {left:g}% left, read {stamp(read)}" + stale_tag(now, read, PACE_STALE_MIN) + ".")
-    until = parse_cooldown(cooldown_text, now)
-    if until:
+    state, until = cooldown_state(cooldown_text, now)
+    if state == "cooling":
         lines.append(f"- Claude: cooling down, back at {stamp(until)}.")
-    else:
+    elif state == "available":
         lines.append("- Claude: available.")
+    else:
+        lines.append("- Claude: no reading (cooldown record unreadable).")
     return lines
 
 

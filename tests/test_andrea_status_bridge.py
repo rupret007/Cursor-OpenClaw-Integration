@@ -3,9 +3,12 @@
 Recorded samples only (tests/fixtures/andrea_status). No network, no Telegram, no live tools.
 Run: python3 tests/test_andrea_status_bridge.py   (also collects under pytest)
 """
+import contextlib
 import hashlib
 import importlib.machinery
 import importlib.util
+import io
+import json
 import os
 import re
 import subprocess
@@ -105,6 +108,46 @@ class AndreaStatusBridge(unittest.TestCase):
         self.assertIn("- consoleIQ: 1 open (details private)", prs)
         self.assertIn("- AdoptIQ: 1 open (details private)", prs)
         self.assertIn("- Cursor-OpenClaw-Integration: 2 open (#131, #132)", prs)
+
+    def test_unreadable_cooldown_record_never_claims_claude_is_available(self):
+        tool = load_tool()
+        for bad in ("", "{not json", "[]", '{"jeff-claude": {"reason": "usage_limit"}}'):
+            with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as fh:
+                fh.write(bad)
+                path = fh.name
+            try:
+                args = argv()
+                args[args.index("--cooldowns") + 1] = path
+                with contextlib.redirect_stdout(io.StringIO()) as out:
+                    self.assertEqual(tool.main(args), 0)
+            finally:
+                os.unlink(path)
+            usage = block(out.getvalue(), "Usage (")
+            self.assertIn("- Claude: no reading (cooldown record unreadable).", usage, bad)
+            self.assertNotIn("available", usage, bad)
+
+    def test_long_pull_request_list_stays_short_and_keeps_private_titles_out(self):
+        tool = load_tool()
+        prs = [{"repository": {"nameWithOwner": f"rupret007/repo-{n:02d}"}, "number": n} for n in range(1, 13)]
+        prs.append({"repository": {"nameWithOwner": "rupret007/consoleIQ"}, "number": 9,
+                    "title": "Real Cisco customer list"})
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as fh:
+            json.dump(prs, fh)
+            path = fh.name
+        try:
+            args = argv()
+            args[args.index("--prs-file") + 1] = path
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(tool.main(args), 0)
+        finally:
+            os.unlink(path)
+        text = out.getvalue()
+        prs_block = block(text, "Open pull requests (")
+        self.assertEqual(len(prs_block.strip().splitlines()), 8, prs_block)  # heading + 6 repos + 1 summary
+        self.assertIn("- consoleIQ: 1 open (details private)", prs_block)
+        self.assertIn("- and 7 more repos with 7 open.", prs_block)
+        self.assertNotIn("Real Cisco customer list", text)
+        self.assertNotIn("repo-11", text)
 
     def test_recorded_run_is_offline_and_changes_nothing(self):
         tool = load_tool()

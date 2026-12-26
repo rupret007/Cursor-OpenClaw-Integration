@@ -1,0 +1,82 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { registerSegmentOne } from '../../first-officer/segment1/register.mjs';
+
+const owner = '70007';
+const body = 'I’ll be there at 6 — really!  Bring A - B.\nPlease send it now. 👋';
+const request = 'Draft a text to Sam Lee: ' + body;
+const refused = /No matching draft\. Nothing was sent\./;
+
+function privateRoute(t) {
+  let dispatch;
+  let sequence = 100;
+  const calls = [];
+  const blocked = name => () => {
+    calls.push(name);
+    throw new Error('Unexpected ' + name);
+  };
+  t.mock.method(globalThis, 'fetch', blocked('network'));
+  t.after(() => assert.deepEqual(calls, []));
+  registerSegmentOne({
+    config: { channels: { telegram: {} } },
+    on(hook, fn) { if (hook === 'before_dispatch') dispatch = fn; },
+    logger: { warn: blocked('warning') },
+    runtime: {
+      channel: { telegram: { sendTypingTelegram() {} }, outbound: { loadAdapter: blocked('outbound') } },
+      llm: { complete: blocked('model') },
+    },
+  }, new Map(), {
+    continuityFile: null, incomingOwner: (_, event, ctx) => event.isGroup === false && ctx.senderId === owner,
+    telegramOwner: () => owner, readPrivateConfig: blocked('private reader'), readMacAndrea: blocked('Mac'),
+    subscriptionQuota: blocked('quota'), parseRequest: () => undefined, controlIntent: () => false,
+    statusTopic: () => undefined, routeFor: () => ({ reason: 'short-chat' }), redacted: String,
+  });
+  return async (content, ctx = {}, event = {}) => {
+    const reply = await dispatch({ content, isGroup: false, ...event }, {
+      channelId: 'telegram', accountId: 'default', conversationId: owner, senderId: owner,
+      sessionKey: 'agent:main:telegram:direct:' + owner, messageId: String(++sequence), ...ctx,
+    });
+    return reply?.text;
+  };
+}
+
+function approval(card) {
+  assert.match(card, /^Draft only\. Nothing was sent\./);
+  const command = card.match(/“(Approve draft [0-9a-f]{16})”/);
+  assert.ok(command);
+  return command[1];
+}
+
+test('private Telegram card preserves the exact recipient and prose and approves once without delivery', async t => {
+  const ask = privateRoute(t);
+  const card = await ask(request);
+  const command = approval(card);
+  assert.equal(card, 'Draft only. Nothing was sent.\nTo: Sam Lee\n\n' + body +
+    '\n\nTo approve within 15 minutes, reply “' + command + '”.');
+  assert.equal(await ask(command), 'Draft only. You approved ' + command.slice(8) + '. Nothing was sent.');
+  assert.match(await ask(command), refused);
+});
+
+test('editing only the body or only the recipient replaces the card and invalidates the old approval', async t => {
+  const ask = privateRoute(t);
+  for (const replacement of [request.replace('6', '7'), request.replace('Sam Lee', 'Alex Lee')]) {
+    const old = approval(await ask(request));
+    const current = approval(await ask('@andrea ' + replacement));
+    assert.notEqual(current, old);
+    assert.match(await ask(old), refused);
+    assert.match(await ask(current), /You approved draft .* Nothing was sent\./);
+  }
+});
+
+test('approval refuses appended changes and expires at 15 minutes', async t => {
+  let now = Date.parse('2026-12-26T22:03:00Z');
+  t.mock.method(Date, 'now', () => now);
+  const ask = privateRoute(t);
+  const command = approval(await ask(request));
+  for (const suffix of [' to Alex Lee', ': Changed', ' and send', '\nYes']) {
+    assert.match(await ask(command + suffix), refused);
+  }
+  now += 15 * 60_000;
+  assert.match(await ask(command), /draft expired.*Nothing was sent\./i);
+  assert.match(await ask(command), refused);
+});

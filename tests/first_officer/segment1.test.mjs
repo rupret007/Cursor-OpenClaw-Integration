@@ -18,6 +18,7 @@ import './quota-refresh-guardrails.test.mjs';
 import './us-city-weather.test.mjs';
 import './replay-harness.test.mjs';
 import './calendar-tool.test.mjs';
+import './text-drafts.test.mjs';
 
 const fixtures = [
   ["what's running / load on each machine", 'fleet'],

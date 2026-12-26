@@ -13,7 +13,7 @@ const exec = promisify(execFile);
 const save = process.argv[2];
 
 function fixtureName(args) {
-  const repository = args[1] === 'list' ? args[3] : args[1].split('/')[1];
+  const repository = args[1] === 'list' ? args[3] : 'rupret007/' + args[1].split('/')[2];
   const key = PROJECTS.find((project) => project.repo === repository)?.key;
   const kind = args[0] === 'pr' ? 'pr-list' : args[0] === 'run' ? 'run-list'
     : args[1].endsWith('/commits/main') ? 'commit-main'
@@ -22,7 +22,8 @@ function fixtureName(args) {
 }
 
 function redact(project, args, value) {
-  if (!project?.restricted || args[0] !== 'pr') return value;
+  if (!project?.restricted) return value;
+  if (args[0] === 'api') return { sha: value?.sha }; // a private commit message is never saved
   return value.map((pr) => ({ number: pr.number, title: 'redacted', isDraft: pr.isDraft,
     reviewDecision: pr.reviewDecision, headRefName: 'redacted', url: '' }));
 }
@@ -57,7 +58,7 @@ async function main() {
     await mkdir(save, { recursive: true });
     for (const [args, value] of seen) {
       const project = args[0] === 'live' ? PROJECTS.find((entry) => entry.key === args[1])
-        : PROJECTS.find((entry) => entry.repo === (args[1] === 'list' ? args[3] : args[1].split('/')[1]));
+        : PROJECTS.find((entry) => entry.repo === (args[1] === 'list' ? args[3] : 'rupret007/' + args[1].split('/')[2]));
       const name = args[0] === 'live' ? args[1] + '.live.json' : fixtureName(args);
       if (name) await writeFile(join(save, name), JSON.stringify(redact(project, args, value), null, 1) + '\n');
     }

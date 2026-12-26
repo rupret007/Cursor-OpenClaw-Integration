@@ -1,0 +1,49 @@
+# Prepared config diff for ~/.openclaw/openclaw.json (NOT applied)
+#
+# Goal: let the gateway run exactly one read-only status command without an
+# approval prompt, and change nothing else.
+#
+# What was checked against the installed OpenClaw 2026.11.5 on bobserver
+# (read-only, Dec 26 2026):
+#   - tools.exec exists and its live values are host=gateway, mode=ask,
+#     timeoutSeconds=30 (other keys are present too).
+#   - The installed schema for tools.exec accepts: host, mode, security, ask,
+#     node, pathPrepend, safeBins, strictInlineEval, commandHighlighting,
+#     grantExpiryDays, safeBinTrustedDirs, safeBinProfiles, reviewer,
+#     timeoutSeconds, approvalRunningNoticeMs, notifyOnExit.
+#   - mode accepts allowlist | ask | auto | deny | full.
+#     security accepts allowlist | deny | full. ask accepts always | off | on-miss.
+#   - There is NO tools.exec.allow key. An earlier draft that added one was
+#     wrong for this version and is removed.
+#   - `openclaw approvals allowlist` ("Edit the per-agent allowlist") exists.
+#
+# NOT checked: the exact syntax of `openclaw approvals allowlist add`, and
+# whether an allowlisted command skips the prompt while mode stays "ask".
+# The owner should run `openclaw approvals allowlist --help` and
+# `openclaw approvals get` (both read-only) before applying anything.
+#
+# This changes the exec approval mode for every command, so it is the owner's
+# decision. tools.deny is NOT touched. With ask=on-miss, a command that is not
+# on the allowlist still goes to an approval prompt.
+#
+# Step 1, the allowlist entry (one command, no arguments, no shell):
+#   @@ANDREA_STATUS@@
+#
+# Step 2, the config change:
+
+--- a/openclaw.json
++++ b/openclaw.json
+@@ tools.exec @@
+   "exec": {
+     "host": "gateway",
+-    "mode": "ask",
++    "mode": "allowlist",
++    "security": "allowlist",
++    "ask": "on-miss",
+     "timeoutSeconds": 30,
+
+# Alternative that touches no exec approval at all: a timer runs
+# `@@ANDREA_STATUS@@` every 2 minutes and writes the reply to a file under
+# ~/.openclaw/workspace/, and the skill section above tells Andrea to read
+# that file and reply with it as is. The reply is then up to 2 minutes old;
+# the owner would add "as of <time>" from the file's own heading.

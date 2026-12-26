@@ -1,0 +1,8 @@
+Jarvis status (2026-12-26 12:50 CT):
+- Kill switch: off
+- Shared Grok/Cursor week: ALLOW: 44.4% is within today's line 55.0% (read 2026-12-26T07:33:55-06:00)
+- Server capacity (heavy-slot): yes load=3.01 mem=97G held=1
+- bandduder: running | todo=24 doing=1 released=3 done=10 blocked=5
+- bands: stopped | todo=3 doing=1 released=5 done=3 blocked=0
+- consoleiq: running | todo=22 doing=1 released=0 done=6 blocked=4
+- Plans: 0 total | Grok Bot outbox queued: 0

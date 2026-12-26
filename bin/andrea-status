@@ -1,0 +1,379 @@
+#!/usr/bin/env python3
+"""andrea-status: one short, plain, read-only status reply for Andrea Nano on Telegram.
+
+Topics: lanes (running or idle, current item), open pull requests per repo, health and release,
+usage (shared Grok/Cursor week, MiniMax left, Claude cooldown).
+
+Read-only by construction: it only reads jarvis-ctl status output, the status snapshot, gh's
+open-PR list, the MiniMax pace log, the model cooldown file and the release record. It writes
+nothing, sends nothing and never asks for approval. The jarvis-ctl path is fixed: no option
+can point the status read at another program. ConsoleIQ (and AdoptIQ/TACTrack/Cisco) is
+counts and running/stopped only: no item text and no pull request titles ever reach the reply.
+
+Every reading carries its own time in CT and is labeled stale when it is too old to trust.
+"""
+import argparse
+import datetime as dt
+import json
+import os
+import re
+import subprocess
+import sys
+from zoneinfo import ZoneInfo
+
+CT = ZoneInfo("America/Chicago")
+PRIVATE = re.compile(r"(console\s*iq|adopt\s*iq|tac\s*track|cisco)", re.I)
+
+STATUS_STALE_MIN = 15      # jarvis-ctl status text
+SNAPSHOT_STALE_MIN = 10    # "current item" comes from the snapshot
+WEEK_STALE_MIN = 60        # shared Grok/Cursor week reading
+PACE_STALE_MIN = 60        # MiniMax percent left
+PRS_STALE_MIN = 30         # GitHub open pull requests
+PR_NUMBER_LIST_MAX = 5     # list numbers only for small repos, to stay short
+PR_LIMIT = 1000             # GitHub search returns at most 1000
+PR_REPOS_MAX = 6            # repos listed by name; the rest are summarized in one line
+
+HOME = os.path.expanduser("~")
+# The one status command, fixed. There is no option to point this at another program.
+JARVIS_CTL = os.path.join(HOME, "work/setup/tools/jarvis-ctl")
+DEFAULTS = {
+    "snapshot": os.path.join(HOME, ".openclaw/workspace/MEMORY.md"),
+    "pace_log": os.path.join(HOME, "work/state/minimax-pace.log"),
+    "cooldowns": os.path.join(HOME, "work/state/model-cooldowns.json"),
+    "catalog": "/opt/openclaw-fo/andrea-releases.v1",
+}
+GATEWAY_UNIT = "openclaw-gateway.service"
+TOPICS = ["lanes", "prs", "health", "usage"]
+DISPLAY = {"bandduder": "BandDuder", "bands": "Bands", "consoleiq": "ConsoleIQ"}
+COUNT_WORDS = (("todo", "to do"), ("doing", "in progress"), ("released", "shipped"),
+               ("done", "done"), ("blocked", "blocked"))
+
+
+def is_private(name):
+    return bool(PRIVATE.search(str(name or "")))
+
+
+def to_ct(t):
+    return t.astimezone(CT)
+
+
+def stamp(t):
+    return to_ct(t).strftime("%-I:%M %p CT")
+
+
+def age_text(now, t):
+    minutes = max(int((now - t).total_seconds() // 60), 0)
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours}h {minutes}m" if hours else f"{minutes}m"
+
+
+def stale_tag(now, t, limit_min):
+    if t is None or now - t <= dt.timedelta(minutes=limit_min):
+        return ""
+    return f" — stale ({age_text(now, t)} old)"
+
+
+def run_readonly(argv, timeout):
+    """Run one fixed, read-only command. No shell, no arguments from the caller."""
+    try:
+        r = subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
+        return r.returncode, (r.stdout or "").strip()
+    except (OSError, subprocess.SubprocessError):
+        return 1, ""
+
+
+# ---------------------------------------------------------------- sources
+
+def read_status(args):
+    """Return (text, live). Recorded text when given, otherwise a live jarvis-ctl status run."""
+    if args.status_file:
+        with open(args.status_file, errors="replace") as fh:
+            return fh.read(), False
+    code, out = run_readonly([JARVIS_CTL, "status"], 20)
+    return (out, True) if code == 0 and out else ("", True)
+
+
+def read_text(path):
+    try:
+        with open(path, errors="replace") as fh:
+            return fh.read()
+    except OSError:
+        return ""
+
+
+def read_prs(args):
+    """Return (list of pull requests, reading time, truncated, ok)."""
+    if args.prs_file:
+        try:
+            with open(args.prs_file) as fh:
+                data = json.load(fh)
+            when = dt.datetime.fromtimestamp(os.path.getmtime(args.prs_file), CT)
+            return data, when, len(data) >= PR_LIMIT, True
+        except (OSError, ValueError):
+            return [], None, False, False
+    code, out = run_readonly(
+        ["gh", "search", "prs", "--owner", args.owner, "--state", "open",
+         "--limit", str(PR_LIMIT), "--json", "repository,number,title,isDraft,updatedAt"], 30)
+    if code != 0 or not out:
+        return [], None, False, False
+    try:
+        data = json.loads(out)
+    except ValueError:
+        return [], None, False, False
+    return data, None, len(data) >= PR_LIMIT, True
+
+
+def gateway_state(args):
+    if args.gateway_state:
+        return args.gateway_state.strip()
+    code, out = run_readonly(["systemctl", "--user", "is-active", GATEWAY_UNIT], 10)
+    return out if code == 0 and out == "active" else (out or "unknown")
+
+
+def release_commit(path):
+    """Last transition in the release record: <prev digest> <next digest> <commit>."""
+    lines = [l.strip() for l in read_text(path).splitlines() if l.strip()]
+    rows = [l.split() for l in lines if not l.startswith("andrea-release-v1")]
+    if not rows or len(rows[-1]) != 3 or not re.fullmatch(r"[0-9a-f]{40}", rows[-1][2]):
+        return None
+    return rows[-1][2]
+
+
+# ---------------------------------------------------------------- parsing
+
+def parse_status(text):
+    out = {"time": None, "kill": None, "week": "", "capacity": "", "projects": []}
+    m = re.search(r"Jarvis status \((\d{4}-\d\d-\d\d \d\d:\d\d) CT\)", text)
+    if m:
+        out["time"] = dt.datetime.strptime(m.group(1), "%Y-%m-%d %H:%M").replace(tzinfo=CT)
+    for raw in text.splitlines():
+        line = raw.strip()
+        if line.startswith("- Kill switch:"):
+            out["kill"] = "on" if "ACTIVE" in line else "off"
+        elif line.startswith("- Shared Grok/Cursor week:"):
+            out["week"] = line.split(":", 1)[1].strip()
+        elif line.startswith("- Server capacity (heavy-slot):"):
+            out["capacity"] = line.split(":", 1)[1].strip()
+        else:
+            m = re.match(r"- ([A-Za-z0-9_-]+): (running|stopped)(?: \| (.+))?$", line)
+            if m:
+                counts = {k: int(v) for k, v in re.findall(r"(\w+)=(\d+)", m.group(3) or "")}
+                out["projects"].append({"name": m.group(1), "state": m.group(2), "counts": counts})
+    return out
+
+
+def parse_snapshot(text):
+    """Return (updated time, {project: [current item ids]}). Private projects are skipped."""
+    updated = None
+    m = re.search(r"Updated: (\d{4}-\d\d-\d\d \d\d:\d\d) CT", text)
+    if m:
+        updated = dt.datetime.strptime(m.group(1), "%Y-%m-%d %H:%M").replace(tzinfo=CT)
+    current = {}
+    for raw in text.splitlines():
+        m = re.match(r"- ([A-Za-z0-9_-]+) in progress: (.+)$", raw.strip())
+        if not m or is_private(m.group(1)):
+            continue
+        ids = [re.split(r"\s+\(", part.strip(), maxsplit=1)[0] for part in m.group(2).split(";")]
+        current.setdefault(m.group(1), []).extend(i for i in ids if re.fullmatch(r"[A-Za-z0-9_.-]+", i))
+    return updated, current
+
+
+def parse_week(text):
+    """Shared week line -> (percent used, today's line, read time)."""
+    pct = re.search(r"([\d.]+)%", text)
+    line = re.search(r"today's line ([\d.]+)%", text)
+    read = re.search(r"read (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d)\)", text)
+    when = dt.datetime.fromisoformat(read.group(1)) if read else None
+    return (float(pct.group(1)) if pct else None, float(line.group(1)) if line else None, when)
+
+
+def parse_pace(text):
+    """Last MiniMax pace log line -> (percent left, read time)."""
+    for raw in reversed(text.splitlines()):
+        m = re.match(r"(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) \S+ \S+ (?:before|after) left=([\d.]+)", raw.strip())
+        if m:
+            return float(m.group(2)), dt.datetime.strptime(m.group(1), "%Y-%m-%d %H:%M:%S").replace(tzinfo=CT)
+    return None, None
+
+
+def cooldown_state(text, now):
+    """Jeff's Claude cooldown -> ("cooling", back-at time), ("available", None) or ("unknown", None).
+
+    "unknown" means the record is missing or unreadable; it never becomes "available".
+    """
+    if not (text or "").strip():
+        return "unknown", None
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return "unknown", None
+    if not isinstance(data, dict):
+        return "unknown", None
+    for name, entry in data.items():
+        if not str(name).startswith("jeff-claude"):
+            continue
+        try:
+            until = dt.datetime.fromisoformat(entry["until"])
+        except (KeyError, TypeError, ValueError):
+            return "unknown", None
+        if until.tzinfo is None:
+            return "unknown", None
+        if until > now:
+            return "cooling", until
+    return "available", None
+
+
+# ---------------------------------------------------------------- blocks
+
+def block_lanes(now, status, snapshot_text):
+    when = status["time"]
+    snap_time, current = parse_snapshot(snapshot_text)
+    head = f"Lanes (as of {stamp(when)})" if when else "Lanes"
+    lines = [head + stale_tag(now, when, STATUS_STALE_MIN)]
+    if not status["projects"]:
+        lines.append("- No lane readings available right now.")
+        return lines
+    for p in status["projects"]:
+        name = DISPLAY.get(p["name"], p["name"].title())
+        state = "running" if p["state"] == "running" else "idle"
+        parts = [f"- {name}: {state},"]
+        if is_private(p["name"]):
+            parts = [f"- {name}: {state} (details private)"]
+        else:
+            ids = current.get(p["name"]) or []
+            if ids:
+                verb = "working on" if state == "running" else "last item"
+                parts.append(verb + " " + ", ".join(ids[:2]))
+                if snap_time and snap_time != when:
+                    parts.append(f"(item as of {stamp(snap_time)}{stale_tag(now, snap_time, SNAPSHOT_STALE_MIN)})")
+        if p["counts"]:
+            parts.append("— " + ", ".join(f"{word} {p['counts'][k]}" for k, word in COUNT_WORDS if k in p["counts"]))
+        lines.append(" ".join(parts))
+    if status["kill"] == "on":
+        lines.append("- All project workers are paused by the stop switch.")
+    return lines
+
+
+def block_prs(now, prs, when, truncated, ok):
+    if not ok:
+        return ["Open pull requests", "- Not available right now (GitHub check failed)."]
+    when = when or now
+    lines = [f"Open pull requests (as of {stamp(when)})" + stale_tag(now, when, PRS_STALE_MIN)]
+    repos = {}
+    for pr in prs:
+        repo = ((pr.get("repository") or {}).get("nameWithOwner") or "unknown")
+        repos.setdefault(repo, []).append(pr)
+    if not repos:
+        lines.append("- None open.")
+        return lines
+    ordered = sorted(repos.items(), key=lambda kv: (-len(kv[1]), kv[0]))
+    for repo, items in ordered[:PR_REPOS_MAX]:
+        short = repo.split("/")[-1]
+        if is_private(repo):
+            lines.append(f"- {short}: {len(items)} open (details private)")
+            continue
+        text = f"- {short}: {len(items)} open"
+        if len(items) <= PR_NUMBER_LIST_MAX:
+            numbers = ", ".join(f"#{int(i['number'])}" for i in items if str(i.get("number", "")).isdigit())
+            if numbers:
+                text += f" ({numbers})"
+        lines.append(text)
+    rest = ordered[PR_REPOS_MAX:]
+    if rest:
+        lines.append(f"- and {len(rest)} more repos with {sum(len(i) for _, i in rest)} open.")
+    if truncated:
+        lines.append(f"- More may exist; only the first {PR_LIMIT} are counted.")
+    return lines
+
+
+def block_health(now, status, gateway, commit):
+    lines = [f"Health (checked {stamp(now)})"]
+    if gateway == "active":
+        lines.append("- Gateway: running.")
+    elif gateway in ("inactive", "failed", "activating", "deactivating"):
+        lines.append(f"- Gateway: {gateway}.")
+    else:
+        lines.append("- Gateway: state unknown (check failed).")
+    if commit:
+        lines.append(f"- Release: {commit[:8]} (from the release record).")
+    else:
+        lines.append("- Release: unknown (release record unreadable).")
+    cap = status["capacity"]
+    if cap:
+        load = re.search(r"load=([\d.]+)", cap)
+        mem = re.search(r"mem=(\S+)", cap)
+        room = "room for another big job" if cap.startswith("yes") else "no room for another big job"
+        detail = ", ".join(x for x in (f"load {load.group(1)}" if load else "", f"{mem.group(1)} memory free" if mem else "") if x)
+        lines.append(f"- Server: {room}" + (f" ({detail})." if detail else "."))
+    return lines
+
+
+def block_usage(now, status, pace_text, cooldown_text):
+    lines = [f"Usage (read {stamp(now)})"]
+    pct, line, read = parse_week(status["week"])
+    if pct is None:
+        lines.append("- Shared Grok/Cursor week: no current reading.")
+    else:
+        text = f"- Shared Grok/Cursor week: {pct:g}% used"
+        if line is not None:
+            text += f", today's limit {line:g}%"
+        if read:
+            text += f", read {stamp(read)}" + stale_tag(now, read, WEEK_STALE_MIN)
+        else:
+            text += " — stale (no time on the reading)"
+        lines.append(text + ".")
+    left, read = parse_pace(pace_text)
+    if left is None:
+        lines.append("- MiniMax: no reading.")
+    else:
+        lines.append(f"- MiniMax: {left:g}% left, read {stamp(read)}" + stale_tag(now, read, PACE_STALE_MIN) + ".")
+    state, until = cooldown_state(cooldown_text, now)
+    if state == "cooling":
+        lines.append(f"- Claude: cooling down, back at {stamp(until)}.")
+    elif state == "available":
+        lines.append("- Claude: available.")
+    else:
+        lines.append("- Claude: no reading (cooldown record unreadable).")
+    return lines
+
+
+# ---------------------------------------------------------------- main
+
+def build_reply(args):
+    now = dt.datetime.fromisoformat(args.now).astimezone(CT) if args.now else dt.datetime.now(CT)
+    # "status" is the whole reply; a named topic is that one block. Either way the same four blocks.
+    topics = TOPICS if (not args.topics or "status" in args.topics) else args.topics
+    status_text, _live = read_status(args)
+    status = parse_status(status_text)
+    blocks = []
+    if "lanes" in topics:
+        blocks.append(block_lanes(now, status, read_text(args.snapshot)))
+    if "prs" in topics:
+        blocks.append(block_prs(now, *read_prs(args)))
+    if "health" in topics:
+        blocks.append(block_health(now, status, gateway_state(args), release_commit(args.catalog)))
+    if "usage" in topics:
+        blocks.append(block_usage(now, status, read_text(args.pace_log), read_text(args.cooldowns)))
+    return "\n\n".join(["\n".join(b) for b in blocks])
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="Read-only status reply for Andrea Nano.")
+    ap.add_argument("topics", nargs="*", choices=["status", *TOPICS],
+                    help="status (the default) is every block; or name lanes, prs, health, usage")
+    ap.add_argument("--now", help="ISO time to answer as of (tests)")
+    ap.add_argument("--status-file", help="recorded `jarvis-ctl status` text instead of a live run")
+    ap.add_argument("--prs-file", help="recorded `gh search prs --json ...` output instead of a live run")
+    ap.add_argument("--gateway-state", help="recorded gateway state instead of a live check")
+    ap.add_argument("--snapshot", default=DEFAULTS["snapshot"])
+    ap.add_argument("--pace-log", default=DEFAULTS["pace_log"])
+    ap.add_argument("--cooldowns", default=DEFAULTS["cooldowns"])
+    ap.add_argument("--catalog", default=DEFAULTS["catalog"])
+    ap.add_argument("--owner", default="rupret007")
+    args = ap.parse_args(argv)
+    print(build_reply(args))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

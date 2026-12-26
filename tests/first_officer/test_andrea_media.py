@@ -132,11 +132,12 @@ def test_image_url_becomes_a_private_local_file(media, tool, monkeypatch, tmp_pa
 
 
 @pytest.mark.parametrize("url", [
-    "http://cdn.minimax.io/x", "file:///secret", "https://user:pass@cdn.minimax.io/x",
+    "http://cdn.minimax.io/x", "file:///secret", "https://user:pass@example.invalid/x",
     "https://cdn.minimax.io:8443/x", "https://localhost/x", "https://127.0.0.1/x",
 ])
 def test_never_download_from_an_unsafe_url(media, tool, monkeypatch, url):
-    monkeypatch.setattr(socket, "getaddrinfo", lambda *_a, **_k: [(None,) * 4 + (("127.0.0.1", 443),)])
+    if url in ("https://localhost/x", "https://127.0.0.1/x"):
+        monkeypatch.setattr(socket, "getaddrinfo", lambda *_a, **_k: [(None,) * 4 + (("127.0.0.1", 443),)])
     tool.reply = {"status": "ok", "model": "MiniMax-H3-Image", "data": {"image_urls": [url]}}
     result = media.preview({"kind": "image", "text": "A bluejay"})
     assert set(result) == {"error"} and url not in result["error"]

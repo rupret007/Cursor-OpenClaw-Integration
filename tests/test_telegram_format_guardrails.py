@@ -102,3 +102,29 @@ class TestOwnerTelegramReplyHasNoAndreaPrefix(unittest.TestCase):
                 self.assertNotRegex(reply.lower(), r"model fallback|quota (gate|evidence)")
                 self.assertLessEqual(len(reply.splitlines()), 4, reply)
                 self.assertTrue(all(len(line) <= 100 for line in reply.splitlines()), reply)
+
+    def test_final_status_keeps_a_short_failure_after_the_first_sentence(self) -> None:
+        raw = (
+            "Model fallback: fixture/other\n"
+            "Two checks passed. One failed at 2026-12-20T00:00:00Z.\n"
+            "#147 still needs review."
+        )
+        for mode in ("", "summary"):
+            reply = format_final_message(
+                "tsk_demo", status="completed", summary=raw, visibility_mode=mode,
+                provider="fixture", model="other",
+            )
+            self.assertTrue(reply.startswith("Two checks passed. One failed at Dec 19, 6:00 PM CT."), reply)
+            self.assertIn("#147 still needs review.", reply)
+            self.assertEqual(reply.count("Two checks passed."), 1)
+            self.assertNotIn("Model fallback", reply)
+            if mode == "summary":
+                self.assertNotIn("fixture", reply)
+                self.assertLessEqual(len(reply.splitlines()), 3, reply)
+
+    def test_failed_status_does_not_promise_a_missing_failure_summary(self) -> None:
+        reply = format_final_message(
+            "tsk_demo", status="failed", last_error="Quota gate closed: Model quota evidence is missing.",
+            visibility_mode="summary",
+        )
+        self.assertEqual(reply, "I could not complete your request.")

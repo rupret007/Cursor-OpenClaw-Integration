@@ -13,7 +13,6 @@ from .user_surface import (
     sanitize_user_surface_text,
     strip_conversational_soft_failure_boilerplate,
     strip_routing_notices,
-    surface_similarity_key,
 )
 
 _CENTRAL = ZoneInfo("America/Chicago")
@@ -72,7 +71,7 @@ def _cursor_excerpt(summary: str, limit: int = 700) -> str:
         line = raw_line.strip()
         if not line:
             continue
-        if line.startswith("#"):
+        if re.match(r"^#{1,6}(?:\s|$)", line):
             continue
         if line.startswith("- "):
             line = line[2:].strip()
@@ -384,98 +383,62 @@ def format_final_message(
     last_error = _owner_text(last_error)
     summary_excerpt = _cursor_excerpt(summary)
     summary_sentence = _first_sentence(summary_excerpt)
-    summary_key = surface_similarity_key(summary_excerpt)
-    sentence_key = surface_similarity_key(summary_sentence)
-    show_summary_block = bool(summary_excerpt)
-    if summary_key and sentence_key and (
-        summary_key == sentence_key
-        or summary_key.startswith(sentence_key)
-        or sentence_key.startswith(summary_key)
-    ):
-        show_summary_block = len(summary_excerpt) > max(len(summary_sentence) + 80, 240)
-    completed = status == "completed"
-    result_label = speaker_label = _speaker_section_label(
-        worker_label=worker_label,
-        delegated_to_cursor=delegated_to_cursor,
-        provider=provider,
-        model=model,
-        preferred_model_label=preferred_model_label,
-    )
-    if worker_label == "OpenClaw and Cursor" or delegated_to_cursor:
-        result_label = speaker_label
-    if completed:
-        soft_failure_summary = bool(SOFT_FAILURE_SUMMARY_RE.search(summary_sentence or summary_excerpt))
-        if soft_failure_summary:
-            andrea_line = (
-                "I could not complete your request successfully, "
-                "but I captured the safe failure summary below."
-            )
-        elif pr_url:
-            if worker_label == "OpenClaw and Cursor" or delegated_to_cursor:
-                andrea_line = "I finished your request and there is a PR ready to review."
+    # Sync requests summary visibility for ordinary Telegram updates. Keep the
+    # worker and model context for detailed reports, including full dialogue.
+    compact = str(visibility_mode or "").strip().lower() == "summary"
+    show_summary_block = not compact and len(summary_excerpt) > 240
+    outcome = summary_sentence if show_summary_block else _clip(summary_excerpt, 240)
+    completed = status == "completed" and not SOFT_FAILURE_SUMMARY_RE.search(summary_sentence)
+    joint = worker_label == "OpenClaw and Cursor" or delegated_to_cursor
+    if not completed:
+        lines = ["I could not complete your request."]
+        reason = last_error or outcome
+        if reason and reason != lines[0]:
+            lines.append(f"Failure: {_clip(_normalize_whitespace(reason), 220)}")
+        if joint and not compact:
+            lines.append("OpenClaw and Cursor did not complete this task successfully.")
+    elif pr_url:
+        lines = [outcome] if outcome else []
+        if not compact:
+            lines.append("What happened:")
+            if worker_label == "Cursor" and not joint:
+                lines.append("Cursor prepared a PR for review.")
+        lines.append("A PR is available for review.")
+    else:
+        lines = [outcome or "The task finished, but I don’t have a summary."]
+        if not compact:
+            if joint:
+                lines.append("OpenClaw and Cursor finished the task.")
             elif worker_label == "OpenClaw":
-                andrea_line = "I finished your request and OpenClaw completed it successfully."
+                lines.append("OpenClaw finished processing this task.")
             else:
-                andrea_line = "I finished your request and Cursor prepared a PR for review."
-        elif summary_sentence:
-            andrea_line = summary_sentence
-        else:
-            andrea_line = "The task finished, but I don’t have a summary."
-    else:
-        andrea_line = "I could not complete your request successfully, but I captured the safe failure summary below."
+                lines.append("Cursor finished processing this task.")
 
-    if completed:
-        if worker_label == "OpenClaw and Cursor" or delegated_to_cursor:
-            happened_line = "- OpenClaw coordinated this task and Cursor finished the heavy execution."
-        elif worker_label == "OpenClaw":
-            happened_line = "- OpenClaw finished processing this task."
-        else:
-            happened_line = "- Cursor finished processing this task."
-    else:
-        if worker_label == "OpenClaw and Cursor" or delegated_to_cursor:
-            happened_line = "- OpenClaw and Cursor did not complete this task successfully."
-        elif worker_label == "OpenClaw":
-            happened_line = "- OpenClaw ended in a failed state for this task."
-        else:
-            happened_line = "- Cursor ended in a failed state for this task."
-
-    lines = [andrea_line]
-    if pr_url:
-        lines.extend(["", "What happened:"])
-    lines.append(happened_line)
-    if completed and pr_url:
-        lines.append("- A PR is available for review.")
-    elif completed and summary_sentence and not andrea_line.endswith(summary_sentence) and show_summary_block:
-        lines.append(f"- Outcome: {summary_sentence}")
-    elif not completed and last_error:
-        lines.append(f"- Failure: {_clip(last_error, 220)}")
-    routing_note = _routing_note(routing_hint, collaboration_mode)
-    if routing_note:
-        lines.append(routing_note)
-    lines.extend(
-        _collaboration_trace_lines(
-            collaboration_trace,
-            visibility_mode=visibility_mode,
-            suppress_against=[summary_excerpt, summary_sentence],
-        )
-    )
-
-    if show_summary_block:
+    if not compact:
+        routing_note = _routing_note(routing_hint, collaboration_mode)
+        if routing_note:
+            lines.append(routing_note)
         lines.extend(
-            [
-                "",
-                f"{result_label} said:",
-                summary_excerpt,
-            ]
+            _collaboration_trace_lines(
+                collaboration_trace,
+                visibility_mode=visibility_mode,
+                suppress_against=[summary_excerpt, summary_sentence],
+            )
         )
-    model_label = _model_label(provider, model)
-    if model_label:
-        lines.extend(["", f"OpenClaw model used: {model_label}"])
-    else:
-        preferred_model_note = _preferred_model_note(preferred_model_label)
-        if preferred_model_note:
-            note_body = preferred_model_note[2:] if preferred_model_note.startswith("- ") else preferred_model_note
-            lines.extend(["", note_body])
+        if show_summary_block:
+            result_label = _speaker_section_label(
+                worker_label=worker_label,
+                delegated_to_cursor=delegated_to_cursor,
+                provider=provider,
+                model=model,
+                preferred_model_label=preferred_model_label,
+            )
+            lines.extend(["", f"{result_label} said:", summary_excerpt])
+        model_label = _model_label(provider, model)
+        if model_label:
+            lines.append(f"OpenClaw model used: {model_label}")
+        elif preferred_model_label:
+            lines.append(_preferred_model_note(preferred_model_label).removeprefix("- "))
 
     footer = _footer_lines(
         task_id,

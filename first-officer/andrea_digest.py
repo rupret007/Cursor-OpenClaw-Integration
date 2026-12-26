@@ -1,8 +1,14 @@
 """Prepare local morning plans and evening proof from recorded Captain project status."""
 
+import argparse
 from datetime import datetime
+import json
+import os
 from pathlib import Path
 import runpy
+import stat
+import sys
+import tempfile
 from zoneinfo import ZoneInfo
 
 
@@ -47,3 +53,60 @@ def render(kind, receipt):
     return head, (f"{TITLES[kind]} · {stamp}\n"
                   f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
                   f"{detail}\n")
+
+
+def save_once(target, text):
+    """Publish a complete owner-only file without replacing a concurrent writer."""
+    target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=target.parent) as staged:
+        staged.write(text)
+        staged.flush()
+        os.fsync(staged.fileno())
+        try:
+            os.link(staged.name, target)
+        except FileExistsError:
+            return False
+    return True
+
+
+def main(argv=None, *, now=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("kind", choices=TITLES)
+    parser.add_argument("status", type=Path, help="Recorded Captain project receipt (JSON)")
+    parser.add_argument("--out-dir", required=True, type=Path, help="Local digest directory")
+    parser.add_argument("--dry-run", action="store_true", help="Preview without writing anything")
+    args = parser.parse_args(argv)
+    try:
+        receipt = json.loads(args.status.read_text(encoding="utf-8"))
+        head, text = render(args.kind, receipt)
+    except (OSError, ValueError, TypeError, OverflowError, RecursionError):
+        print("Need a valid recorded Integration status with commit and CI evidence.", file=sys.stderr)
+        return 1
+
+    target = args.out_dir / f"{args.kind}-{head}.txt"
+    try:
+        if target.is_symlink() or target.parent.is_symlink():
+            raise OSError("Unexpected link in digest path")
+        if target.exists() or (not args.dry_run and not save_once(target, text)):
+            info = target.lstat()
+            if (not stat.S_ISREG(info.st_mode) or not info.st_size
+                    or info.st_uid != os.getuid() or info.st_mode & 0o077):
+                raise OSError("Unexpected digest file")
+            print("Already saved for this commit. Nothing sent.")
+            return 0
+    except OSError:
+        print("Could not save the local digest.", file=sys.stderr)
+        return 1
+
+    if args.dry_run:
+        print(text, end="")
+    else:
+        print(f"Saved {target} locally. Nothing sent.")
+    local = datetime.now(CENTRAL) if now is None else now.astimezone(CENTRAL)
+    if 7 <= local.hour < 22:
+        print("Would push only with Jeff’s approval. Preview only.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

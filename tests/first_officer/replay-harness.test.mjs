@@ -141,7 +141,7 @@ async function replayRegisterFixture(t, fixture) {
   });
   // Keep the injected reading and the local forecast on one side of Central midnight.
   // At Central noon, UTC today differs from Central tomorrow, guarding against a UTC-today fallback.
-  const now = Date.parse(fixture.quota === 'paid' ? '2026-12-20T18:00:00Z' : '2026-12-21T05:59:59.999Z');
+  const now = Date.parse(fixture.now ?? (fixture.quota === 'paid' ? '2026-12-20T18:00:00Z' : '2026-12-21T05:59:59.999Z'));
   t.mock.method(Date, 'now', () => now);
   const forecastUrl = 'https://api.weather.gov/gridpoints/FWD/89,104/forecast';
   const requests = [];
@@ -164,6 +164,16 @@ async function replayRegisterFixture(t, fixture) {
         calls.quota += 1;
         return reading;
       },
+    } : {}),
+    // Status fixtures name their local tool outcomes: a line of tool text, an
+    // empty result, a failing tool, or a tool line that is itself a notice.
+    ...(Array.isArray(fixture.statusTools) ? {
+      statusReaders: fixture.statusTools.map((outcome) => async () => {
+        if (outcome === 'text') return fixture.statusToolText;
+        if (outcome === 'empty') return '';
+        if (outcome === 'notice') return 'Model Fallback: status is not accessible.';
+        throw new Error('Replay status tool failed');
+      }),
     } : {}),
   };
   const expectedRequests = [];
@@ -227,7 +237,8 @@ test('every replay fixture file is well-formed', () => {
   }
   for (const name of [
     'dallas-weather-incident', 'missing-quota-model-turn', 'greeting',
-    'github-open-prs', 'texts-summary', 'send-approval-deny', ...recoveryQuotas.keys(),
+    'github-open-prs', 'texts-summary', 'send-approval-deny', 'status-with-tool-output',
+    'status-without-tool-output', ...recoveryQuotas.keys(),
   ]) {
     assert.ok(names.has(name), 'missing required replay fixture: ' + name);
   }
@@ -793,4 +804,37 @@ test('overlap: malformed identity never supersedes an independent progress check
     assert.doesNotMatch(late, /#920/);
     assert.deepEqual(calls, { reads: 2, model: 0 });
   }
+});
+
+// A status question is answered from local tool output alone. It never reads
+// quota evidence and never reaches a model, so it cannot open with a fallback
+// or quota notice the way the recorded December 25 turn did.
+test('status questions use local tools only and degrade to one plain sentence', async () => {
+  const { pausedStatusReply, statusReply } = await import('../../first-officer/segment1/dispatch.mjs');
+  assert.equal(typeof statusReply, 'function', 'dispatch must export statusReply');
+  assert.equal(typeof pausedStatusReply, 'string');
+  const at = Date.parse('2026-12-25T20:33:00Z');
+  for (const text of ['status', 'Status?', 'status update', 'what is the status', "what's your status",
+    'current status', 'sitrep', 'Andrea status', 'andrea nano status', 'status on Andrea', 'please status',
+    '@andrea status']) {
+    assert.equal(classifyRequest(text, intentHooks)?.kind, 'status', text);
+  }
+  for (const text of ['fleet status', 'gate status', 'quota status', 'captain status', 'local ci status',
+    'repo status', 'status of the deploy', 'project status', 'what is the status of PR 5',
+    'status? deploy it', 'send status']) {
+    assert.notEqual(classifyRequest(text, intentHooks)?.kind, 'status', text);
+  }
+  const ok = async () => 'Bobserver · 0.42 / 0.31 / 0.20 at Dec 25, 2:33 PM CT';
+  const notice = async () => 'Model Fallback: status is not accessible.';
+  const quota = async () => 'Model quota evidence is missing.';
+  const empty = async () => '   ';
+  const fail = async () => { throw new Error('private tool detail'); };
+  const withTools = await statusReply([fail, notice, quota, ok], { now: () => at });
+  assert.match(withTools, /^Status as of 2:33 PM CT\.\n\n/);
+  assert.match(withTools, /Bobserver/);
+  assert.doesNotMatch(withTools, /fallback|quota|not accessible|private tool detail/i);
+  for (const readers of [[], [fail], [empty], [fail, empty, notice, quota]]) {
+    assert.equal(await statusReply(readers, { now: () => at }), pausedStatusReply);
+  }
+  assert.match(pausedStatusReply, /^[A-Z][^.\n]*\.$/, 'the paused answer is one plain sentence');
 });

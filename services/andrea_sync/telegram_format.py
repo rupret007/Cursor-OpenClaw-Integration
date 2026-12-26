@@ -10,6 +10,7 @@ from .user_surface import (
     normalize_whitespace as shared_normalize_whitespace,
     sanitize_user_surface_text,
     strip_conversational_soft_failure_boilerplate,
+    strip_routing_notices,
     surface_similarity_key,
 )
 
@@ -278,6 +279,9 @@ def format_progress_message(
     preferred_model_label: str = "",
 ) -> str:
     routing_note = _routing_note(routing_hint, collaboration_mode)
+    progress_text = strip_routing_notices(progress_text)
+    if not progress_text:
+        return "I don’t have an update yet."
     headline = "Progress update."
     if worker_label == "OpenClaw and Cursor":
         headline = "OpenClaw and Cursor coordination update."
@@ -287,12 +291,7 @@ def format_progress_message(
         headline = "Cursor execution update."
     model_label = _model_label(provider, model)
     preferred_model_note = _preferred_model_note(preferred_model_label)
-    lines = [
-        headline,
-        "",
-        "What happened:",
-        f"- {_clip(_normalize_whitespace(progress_text), 700)}",
-    ]
+    lines = [_clip(_normalize_whitespace(progress_text), 240), headline]
     if model_label:
         if worker_label == "Cursor":
             lines.append(f"- Active model: {model_label}")
@@ -302,12 +301,16 @@ def format_progress_message(
         lines.append(preferred_model_note)
     if routing_note:
         lines.append(routing_note)
-    lines.extend(["", *_footer_lines(task_id, "running")])
+    lines.extend(_footer_lines(task_id, "running"))
     return "\n".join(lines)
 
 
 def format_direct_message(reply_text: str) -> str:
-    scrubbed = strip_conversational_soft_failure_boilerplate(reply_text)
+    # The boilerplate helper collapses newlines, so remove gateway lines first.
+    answer = strip_routing_notices(reply_text)
+    if not answer and str(reply_text or "").strip():
+        return "I couldn’t answer that right now. Please try again later."
+    scrubbed = strip_conversational_soft_failure_boilerplate(answer)
     safe = sanitize_user_surface_text(scrubbed, fallback=scrubbed, limit=4000)
     if not str(safe or "").strip():
         safe = _normalize_whitespace(scrubbed)
@@ -392,6 +395,8 @@ def format_final_message(
 ) -> str:
     if backend == "openclaw" and worker_label == "Cursor":
         worker_label = "OpenClaw"
+    summary = strip_routing_notices(summary)
+    last_error = strip_routing_notices(last_error)
     summary_excerpt = _cursor_excerpt(summary)
     summary_sentence = _first_sentence(summary_excerpt)
     summary_key = surface_similarity_key(summary_excerpt)
@@ -428,9 +433,9 @@ def format_final_message(
             else:
                 andrea_line = "I finished your request and Cursor prepared a PR for review."
         elif summary_sentence:
-            andrea_line = f"I finished your request. {summary_sentence}"
+            andrea_line = summary_sentence
         else:
-            andrea_line = "I finished your request and captured the result below."
+            andrea_line = "The task finished, but I don’t have a summary."
     else:
         andrea_line = "I could not complete your request successfully, but I captured the safe failure summary below."
 
@@ -449,12 +454,10 @@ def format_final_message(
         else:
             happened_line = "- Cursor ended in a failed state for this task."
 
-    lines = [
-        andrea_line,
-        "",
-        "What happened:",
-        happened_line,
-    ]
+    lines = [andrea_line]
+    if pr_url:
+        lines.extend(["", "What happened:"])
+    lines.append(happened_line)
     if completed and pr_url:
         lines.append("- A PR is available for review.")
     elif completed and summary_sentence and not andrea_line.endswith(summary_sentence) and show_summary_block:

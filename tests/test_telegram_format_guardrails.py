@@ -60,6 +60,11 @@ class TestOwnerTelegramReplyHasNoAndreaPrefix(unittest.TestCase):
         final = format_final_message("tsk_demo", status="completed", summary=raw)
         failed = format_final_message("tsk_demo", status="failed", last_error="Model quota evidence is missing.")
         for reply in (progress, final):
-            self.assertIn("Two checks passed.", reply)
+            self.assertTrue(reply.startswith("Two checks passed."), reply)
+            self.assertLessEqual(len(reply.splitlines()), 3)
             self.assertNotIn("Model fallback", reply)
         self.assertNotIn("quota evidence", failed)
+        self.assertEqual(
+            format_progress_message("tsk_demo", progress_text="Model fallback: fixture/other"),
+            "I don’t have an update yet.",
+        )

@@ -1,0 +1,186 @@
+[
+ {
+  "headRefName": "m4/ux-jargon-copy-1226-1302",
+  "isDraft": true,
+  "number": 504,
+  "reviewDecision": "",
+  "title": "M4 draft: ux-jargon-copy",
+  "url": "https://github.com/rupret007/StoryBoard/pull/504"
+ },
+ {
+  "headRefName": "codex-lane/jeff/ux-booking-clarity-1226-1250",
+  "isDraft": true,
+  "number": 503,
+  "reviewDecision": "",
+  "title": "Codex draft: ux-booking-clarity",
+  "url": "https://github.com/rupret007/StoryBoard/pull/503"
+ },
+ {
+  "headRefName": "codex-lane/travis/pitch-followups-1226-1118",
+  "isDraft": true,
+  "number": 502,
+  "reviewDecision": "",
+  "title": "Codex draft: pitch-followups",
+  "url": "https://github.com/rupret007/StoryBoard/pull/502"
+ },
+ {
+  "headRefName": "codex-lane/jeff/leave-data-1226-1148",
+  "isDraft": true,
+  "number": 501,
+  "reviewDecision": "",
+  "title": "Codex draft: leave-data",
+  "url": "https://github.com/rupret007/StoryBoard/pull/501"
+ },
+ {
+  "headRefName": "codex-lane/candace/yes-to-show-1226-1118",
+  "isDraft": true,
+  "number": 500,
+  "reviewDecision": "",
+  "title": "Codex draft: yes-to-show",
+  "url": "https://github.com/rupret007/StoryBoard/pull/500"
+ },
+ {
+  "headRefName": "codex/event-band-zone-editors",
+  "isDraft": false,
+  "number": 498,
+  "reviewDecision": "",
+  "title": "Keep the band's timezone on a show whose date comes later",
+  "url": "https://github.com/rupret007/StoryBoard/pull/498"
+ },
+ {
+  "headRefName": "codex-lane/travis/copy-links-2-1225-2222",
+  "isDraft": true,
+  "number": 494,
+  "reviewDecision": "",
+  "title": "Codex draft: copy-links-2",
+  "url": "https://github.com/rupret007/StoryBoard/pull/494"
+ },
+ {
+  "headRefName": "codex/paste-setup",
+  "isDraft": false,
+  "number": 493,
+  "reviewDecision": "",
+  "title": "Set up a band from a pasted bio and show list",
+  "url": "https://github.com/rupret007/StoryBoard/pull/493"
+ },
+ {
+  "headRefName": "m4/report-problem-1225-2137",
+  "isDraft": false,
+  "number": 490,
+  "reviewDecision": "",
+  "title": "M4 draft: report-problem",
+  "url": "https://github.com/rupret007/StoryBoard/pull/490"
+ },
+ {
+  "headRefName": "m4/copy-links-1-1225-1552",
+  "isDraft": true,
+  "number": 488,
+  "reviewDecision": "",
+  "title": "M4 draft: copy-links-1",
+  "url": "https://github.com/rupret007/StoryBoard/pull/488"
+ },
+ {
+  "headRefName": "codex/walk-3-people",
+  "isDraft": true,
+  "number": 483,
+  "reviewDecision": "",
+  "title": "Keep a new show on its local evening and name the first pitch campaign",
+  "url": "https://github.com/rupret007/StoryBoard/pull/483"
+ },
+ {
+  "headRefName": "codex/owner-reply-edit-skip",
+  "isDraft": true,
+  "number": 477,
+  "reviewDecision": "",
+  "title": "Let owners edit or skip one comment and keep it out of Auto",
+  "url": "https://github.com/rupret007/StoryBoard/pull/477"
+ },
+ {
+  "headRefName": "codex/owner-comment-alert",
+  "isDraft": true,
+  "number": 476,
+  "reviewDecision": "",
+  "title": "Let an owner review one recorded comment from a private Home alert",
+  "url": "https://github.com/rupret007/StoryBoard/pull/476"
+ },
+ {
+  "headRefName": "codex/reply-history-protection",
+  "isDraft": true,
+  "number": 475,
+  "reviewDecision": "",
+  "title": "Keep prior reply decisions visible and hold uncertain deliveries",
+  "url": "https://github.com/rupret007/StoryBoard/pull/475"
+ },
+ {
+  "headRefName": "codex/reply-review-revision",
+  "isDraft": true,
+  "number": 474,
+  "reviewDecision": "",
+  "title": "Require fresh review when social reply wording changes",
+  "url": "https://github.com/rupret007/StoryBoard/pull/474"
+ },
+ {
+  "headRefName": "codex/video-launch-channel-search",
+  "isDraft": true,
+  "number": 473,
+  "reviewDecision": "",
+  "title": "Keep YouTube search directions from tagging local accounts in Reel captions",
+  "url": "https://github.com/rupret007/StoryBoard/pull/473"
+ },
+ {
+  "headRefName": "codex/launch-copy-precision",
+  "isDraft": true,
+  "number": 472,
+  "reviewDecision": "",
+  "title": "Clarify launch wording checks and keep sensitive labels out of shared briefs",
+  "url": "https://github.com/rupret007/StoryBoard/pull/472"
+ },
+ {
+  "headRefName": "codex/youtube-visibility-review",
+  "isDraft": true,
+  "number": 471,
+  "reviewDecision": "",
+  "title": "Review YouTube visibility, schedule releases and verify public results",
+  "url": "https://github.com/rupret007/StoryBoard/pull/471"
+ },
+ {
+  "headRefName": "codex/video-launch-planner",
+  "isDraft": true,
+  "number": 470,
+  "reviewDecision": "",
+  "title": "Plan a full video and companion Reels from one editable idea",
+  "url": "https://github.com/rupret007/StoryBoard/pull/470"
+ },
+ {
+  "headRefName": "codex/social-draft-review",
+  "isDraft": true,
+  "number": 469,
+  "reviewDecision": "",
+  "title": "Save edited social captions and destinations without publishing",
+  "url": "https://github.com/rupret007/StoryBoard/pull/469"
+ },
+ {
+  "headRefName": "codex/tap-to-talk",
+  "isDraft": true,
+  "number": 443,
+  "reviewDecision": "",
+  "title": "Review on-device memos and select the right show before drafting",
+  "url": "https://github.com/rupret007/StoryBoard/pull/443"
+ },
+ {
+  "headRefName": "codex/networking-approval-integrity",
+  "isDraft": true,
+  "number": 376,
+  "reviewDecision": "",
+  "title": "Keep networking approvals and manual send confirmations tied to one touch",
+  "url": "https://github.com/rupret007/StoryBoard/pull/376"
+ },
+ {
+  "headRefName": "overnight/A-zod-4-6",
+  "isDraft": true,
+  "number": 255,
+  "reviewDecision": "",
+  "title": "Update Zod to 4.6.7 across StoryBoard",
+  "url": "https://github.com/rupret007/StoryBoard/pull/255"
+ }
+]

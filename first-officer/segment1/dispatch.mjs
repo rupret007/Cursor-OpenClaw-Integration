@@ -90,10 +90,12 @@ function driveRequest(raw) {
   if (raw.length > 320 || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(raw)) return;
   const ask = raw.replace(/^@?andrea(?:[,:] *| +)/i, '')
     .replace(/^(?:(?:can|could|would) you )?(?:please )?/i, '').replace(/[?.!]$/, '');
-  const match = /^find (.+) (?:in|on) (?:my )?(?:google )?drive$/i.exec(ask) ??
+  const match = /^find (?:a |the )?file (?:in|on) (?:my )?(?:google )?drive (?:named|called) (.+)$/i.exec(ask) ??
+    /^find (.+) (?:in|on) (?:my )?(?:google )?drive$/i.exec(ask) ??
     /^search (?:my )?(?:google )?drive for (.+)$/i.exec(ask);
   if (!match) return;
-  const query = match[1].trim().replace(/^(?:(?:the|a) )?file (?:named|called) /i, '')
+  if (/^(?:a |the )?file$/i.test(match[1].trim())) return { kind: 'drive-search' };
+  const query = match[1].trim().replace(/^(?:(?:the|a) file (?:(?:named|called) )?|file (?:named|called) )/i, '')
     .replace(/^["“](.+)["”]$/, '$1');
   if (!query || query.length > 200 || /(?:\b(?:and|then)\b|[,;]) +(?:send|share|edit|delete|move|rename|forward)\b/i.test(query)) return;
   return { kind: 'drive-search', query };

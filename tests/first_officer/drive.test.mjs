@@ -134,18 +134,25 @@ test('private owner questions use the read-only path with no agent or follow-up 
   const { ask, calls, other } = privateRoute();
   for (const prompt of [
     'Andrea, find Budget in Drive.', 'Search my Google Drive for Budget',
+    'Find the file Budget in Drive', 'Find a file in Drive called Budget',
     'Can you find the file named “Budget” in my Drive?', '@Andrea please find Budget on Google Drive',
   ]) {
     assert.deepEqual(await ask(prompt), {
       handled: true, text: '`Budget 2027.xlsx`\nhttps://drive.google.com/open?id=fixture_1',
     }, prompt);
   }
-  assert.equal(calls.length, 4);
+  assert.equal(calls.length, 6);
   for (const [query, method] of calls) {
     assert.match(query, /name contains 'Budget'$/);
     assert.equal(method, 'GET');
   }
   assert.deepEqual(other, []);
+});
+
+test('asking for an unnamed file does not search for the words “a file”', async () => {
+  const { ask, calls } = privateRoute();
+  assert.equal((await ask('Find a file in Drive')).text, 'Which file name should I search for in Drive?');
+  assert.deepEqual(calls, []);
 });
 
 test('only the private Telegram owner can use the configured Drive reader', async () => {
@@ -155,7 +162,8 @@ test('only the private Telegram owner can use the configured Drive reader', asyn
     [{ senderId: '8' }], [{ conversationId: '8' }], [{ conversationId: undefined }],
     [{ channelId: 'elsewhere' }], [{ threadId: 'topic' }], [{ accountId: 'another' }],
     [{}, { isGroup: true }], [{}, { isGroup: undefined }], [{}, { media: ['attachment'] }],
-    [{}, { mediaStagingPending: true }],
+    [{}, { mediaStagingPending: true }], [{}, { replyToBody: 'untrusted text' }],
+    [{ agentId: 'another' }],
   ]) assert.doesNotMatch((await ask(prompt, ctx, event))?.text ?? '', /Budget|https/);
   services.drive.owner = '8';
   assert.equal((await ask(prompt)).text, 'Google Drive is unavailable right now.');

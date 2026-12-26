@@ -481,7 +481,8 @@ export function registerSegmentOne(api, commands, services) {
   registry['drive-search'] = {
     async run(request, { owner, ctx, signal }) {
       const allowed = () => !brokered && localFleetNode() === 'bobserver' &&
-        ctx.channelId === 'telegram' && ctx.senderId === owner && ctx.conversationId === owner &&
+        (ctx.agentId ?? 'main') === 'main' && ctx.channelId === 'telegram' &&
+        ctx.senderId === owner && ctx.conversationId === owner &&
         (ctx.accountId ?? account) === account && ctx.threadId == null &&
         liveConfig(owner).skills?.entries?.andrea_drive?.enabled === true;
       if (request.unavailable || !allowed()) return plain(driveUnavailable);
@@ -490,7 +491,8 @@ export function registerSegmentOne(api, commands, services) {
       const drive = services.drive ?? (installedDirectRoute() && {
         owner: process.env.FO_DRIVE_OWNER, token: process.env.FO_DRIVE_METADATA_TOKEN,
       });
-      if (drive.owner !== owner) return plain(driveUnavailable);
+      if (!drive || drive.owner !== owner || !drive.token) return plain(driveUnavailable);
+      if (!request.query) return plain('Which file name should I search for in Drive?');
       const text = await searchDrive(request.query, signal, drive.token, drive.read);
       return plain(allowed() && drive.owner === owner ? text : driveUnavailable);
     },
@@ -609,7 +611,7 @@ export function registerSegmentOne(api, commands, services) {
         return { ...request, unavailable: true };
       }
       if (request?.kind === 'drive-search' &&
-          (event.isGroup !== false || event.media?.length || event.mediaStagingPending)) {
+          (event.isGroup !== false || event.replyToBody || event.media?.length || event.mediaStagingPending)) {
         request.unavailable = true;
       }
       if (stagedStandby && (!request ||

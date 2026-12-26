@@ -219,3 +219,63 @@ def test_no_preview_when_video_fails_stalls_or_receipt_mismatches(media, tool, m
     result = media.preview({"kind": "video", "text": "A canoe"}, video_get=reads)
     assert set(result) == {"error"} and "12345" not in str(result)
     assert 1 <= reads.call_count <= 12 and len(tool.calls) == 1
+
+
+def test_cli_with_installed_skill_and_fake_executable(tmp_path):
+    """Run the skill entry point with a disposable tool and no host configuration."""
+    import os
+    import shutil
+    import sys
+
+    repo = Path(__file__).resolve().parents[2]
+    skill = tmp_path / "andrea_media"
+    shutil.copytree(repo / "skills/andrea_media", skill)
+    for filename in ("andrea_media.py", "pinhttp.py"):
+        shutil.copyfile(repo / "first-officer" / filename, skill / filename)
+    assert 'python3 -E -s -B "{baseDir}/preview.py"' in (skill / "SKILL.md").read_text()
+    assert json.loads((skill / "openclaw.merge.json").read_text()) == {
+        "skills": {"entries": {"andrea_media": {"enabled": True}}}
+    }
+    executable = tmp_path / "work/setup/tools/minimax-media"
+    executable.parent.mkdir(parents=True)
+    executable.write_text(f"#!{sys.executable}\n" + r'''
+import json, sys
+from pathlib import Path
+
+with (Path.home() / "calls").open("a") as f:
+    f.write(json.dumps(sys.argv[1:]) + "\n")
+if sys.argv[-1] == "quota":
+    print("weekly remaining 9% < 10% reserve", file=sys.stderr)
+    sys.exit(3)
+if sys.argv[1] == "video":
+    print(json.dumps({"status":"submitted", "task_id":"42", "model":"MiniMax-H3"}))
+    sys.exit(0)
+path = Path.home() / "work/setup/jarvis/media/speech-test.mp3"
+path.parent.mkdir(parents=True)
+path.write_bytes(b"fixture")
+print(json.dumps({"status":"ok", "model":"speech-2.8-hd", "file":str(path)}))
+''')
+    executable.chmod(0o700)
+
+    def ask(kind, text):
+        result = subprocess.run(
+            [sys.executable, "-E", "-s", "-B", str(skill / "preview.py")],
+            env={"HOME": str(tmp_path), "PATH": os.defpath}, cwd=tmp_path,
+            input=json.dumps({"kind": kind, "text": text}), text=True,
+            capture_output=True, check=True, timeout=10,
+        )
+        assert not result.stderr
+        return json.loads(result.stdout)
+
+    assert "can't" in ask("image", "ConsoleIQ")["error"]
+    assert "reserve" in ask("image", "quota")["error"]
+    assert "unavailable" in ask("video", "a bird")["error"]
+    words = "It's a fine day. $(touch unwanted)"
+    result = ask("speech", words)
+    assert Path(result["path"]).read_bytes() == b"fixture"
+    assert words in result["description"]
+    assert not (tmp_path / "unwanted").exists()
+    assert [json.loads(line) for line in (tmp_path / "calls").read_text().splitlines()] == [
+        ["image", "--project=general", "--model=MiniMax-H3-Image", "--", "quota"],
+        ["speech", "--project=general", "--model=speech-2.8-hd", "--", words],
+    ]

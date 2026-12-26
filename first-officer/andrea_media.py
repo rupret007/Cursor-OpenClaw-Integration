@@ -8,7 +8,6 @@ from pathlib import Path
 import re
 import socket
 import subprocess
-import sys
 from tempfile import NamedTemporaryFile
 import time
 import unicodedata
@@ -172,15 +171,3 @@ def preview(request, *, video_get=None):
     if len(summary) > 110:
         summary = summary[:109].rstrip() + "…"
     return {"path": str(path), "description": f"{kind.capitalize()} requested for “{summary}”"}
-
-
-def main(*, video_get=None):
-    try:
-        request = json.load(sys.stdin)
-    except ValueError:
-        request = None
-    print(json.dumps(preview(request, video_get=video_get), ensure_ascii=False))
-
-
-if __name__ == "__main__":
-    main()

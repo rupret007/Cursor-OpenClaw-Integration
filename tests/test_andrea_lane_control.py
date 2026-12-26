@@ -167,20 +167,25 @@ class RiskyControls(Base):
         self.assertEqual(len(self.files()), 1)
 
 
+def proc(argv, ppid, exe):
+    """One fake /proc entry: the same fields read_proc_entry returns."""
+    return {"argv": list(argv), "cmdline": " ".join(argv), "ppid": ppid, "starttime": 1000 + ppid, "exe": exe}
+
+
 FAKE_TABLE = {
-    1: {"cmdline": "/sbin/init", "ppid": 0},
-    100: {"cmdline": "sshd: jeff@pts/0", "ppid": 1},
-    101: {"cmdline": "python3 /home/jeff/work/setup/tools/andrea_health.py", "ppid": 1},
-    102: {"cmdline": "/usr/bin/openclaw gateway --port 18789", "ppid": 1},
-    103: {"cmdline": "/lib/systemd/systemd --user", "ppid": 1},
-    104: {"cmdline": "/bin/bash /home/jeff/work/setup/tools/m4-lane.sh bandduder", "ppid": 1},
-    105: {"cmdline": "python3 /home/jeff/work/setup/tools/minimax-code --prompt x", "ppid": 104},
-    106: {"cmdline": "/bin/bash /home/jeff/work/setup/tools/go3.sh /job /work claude 4", "ppid": 1},
-    107: {"cmdline": "/bin/bash /home/jeff/work/setup/tools/codex-lane.sh candace", "ppid": 1},
-    108: {"cmdline": "sshd: jeff@pts/1", "ppid": 100},
-    109: {"cmdline": "/bin/bash /home/jeff/work/setup/tools/m4-lane.sh andrea-nano", "ppid": 102},
-    500: {"cmdline": "python3 /home/jeff/bin/andrea-lane-control stop-all", "ppid": 109},
-    501: {"cmdline": "python3 /home/jeff/work/setup/tools/minimax-code --prompt y", "ppid": 104},
+    1: proc(["/sbin/init"], 0, "/sbin/init"),
+    100: proc(["sshd: jeff@pts/0"], 1, "/usr/sbin/sshd"),
+    101: proc(["python3", "/home/jeff/work/setup/tools/andrea_health.py"], 1, "/usr/bin/python3"),
+    102: proc(["/usr/bin/openclaw", "gateway", "--port", "18789"], 1, "/usr/bin/openclaw"),
+    103: proc(["/lib/systemd/systemd", "--user"], 1, "/lib/systemd/systemd"),
+    104: proc(["/bin/bash", "/home/jeff/work/setup/tools/m4-lane.sh", "bandduder"], 1, "/usr/bin/bash"),
+    105: proc(["python3", "/home/jeff/work/setup/tools/minimax-code", "--prompt", "x"], 104, "/usr/bin/python3.11"),
+    106: proc(["/bin/bash", "/home/jeff/work/setup/tools/go3.sh", "/job", "/work", "claude", "4"], 1, "/usr/bin/bash"),
+    107: proc(["/bin/bash", "/home/jeff/work/setup/tools/codex-lane.sh", "candace"], 1, "/usr/bin/bash"),
+    108: proc(["sshd: jeff@pts/1"], 100, "/usr/sbin/sshd"),
+    109: proc(["/bin/bash", "/home/jeff/work/setup/tools/m4-lane.sh", "andrea-nano"], 102, "/usr/bin/bash"),
+    500: proc(["python3", "/home/jeff/bin/andrea-lane-control", "stop-all"], 109, "/usr/bin/python3"),
+    501: proc(["python3", "/home/jeff/work/setup/tools/minimax-code", "--prompt", "y"], 104, "/usr/bin/python3.11"),
 }
 
 
@@ -195,7 +200,7 @@ class StopAll(Base):
     def test_stop_all_writes_the_switch_and_signals_only_unprotected_workers(self):
         signaled = []
         with mock.patch.object(mod.os, "getpid", return_value=500):
-            code, out, _ = run("stop-all", "--confirm", "stop all lanes", table=FAKE_TABLE, killer=signaled.append)
+            code, out, _ = run("stop-all", "--confirm", "stop all lanes", table=FAKE_TABLE, killer=lambda step: signaled.append(step["pid"]))
         self.assertEqual(code, 0, out)
         self.assertEqual(signaled, [104, 105, 106, 107, 501])
         self.assertEqual(self.files(), ["work/state/JARVIS_STOP"])
@@ -208,37 +213,106 @@ class StopAll(Base):
         self.assertNotIn(os.getpid(), mod.find_worker_pids(table))
 
 
+class WorkerIdentity(Base):
+    """A lane worker is the lane script as the executable or as an interpreter's script, and nothing else."""
+
+    def test_a_name_elsewhere_in_the_command_line_is_not_a_worker(self):
+        table = {
+            200: proc(["vim", "/home/jeff/work/setup/tools/go3.sh"], 1, "/usr/bin/vim"),
+            201: proc(["grep", "-r", "minimax-code", "/home/jeff/work"], 1, "/usr/bin/grep"),
+            202: proc(["less", "/home/jeff/work/setup/tools/m4-lane.sh"], 1, "/usr/bin/less"),
+            203: proc(["cat", "/home/jeff/work/setup/tools/codex-lane.sh"], 1, "/usr/bin/cat"),
+            204: proc(["python3", "-c", "open('/home/jeff/work/setup/tools/go3.sh').read()"], 1, "/usr/bin/python3"),
+            205: proc(["/bin/bash", "-c", "vim /home/jeff/work/setup/tools/go3.sh"], 1, "/usr/bin/bash"),
+            206: proc(["/bin/bash", "-c", "tail -f /home/jeff/work/setup/tools/m4-lane.sh"], 1, "/usr/bin/bash"),
+            207: proc(["tail", "-f", "/home/jeff/work/setup/tools/minimax-code"], 1, "/usr/bin/tail"),
+            208: proc(["/bin/bash", "/home/jeff/work/other/run-lane.sh"], 1, "/usr/bin/bash"),  # not codex-lanes
+            209: proc(["sshd: jeff@pts/2"], 1, "/usr/sbin/sshd"),
+            # only the name is a lane script: the real executable is something else
+            210: proc(["/home/jeff/work/setup/tools/go3.sh", "/job"], 1, "/usr/bin/vim"),
+            # the real lane workers
+            220: proc(["/bin/bash", "/home/jeff/work/setup/tools/go3.sh", "/job", "/work"], 1, "/usr/bin/bash"),
+            221: proc(["/home/jeff/work/setup/tools/m4-lane.sh", "bands"], 1, "/usr/bin/bash"),
+            222: proc(["python3", "/home/jeff/work/setup/tools/minimax-code", "--prompt", "x"], 1, "/usr/bin/python3"),
+            223: proc(["/bin/bash", "/home/jeff/work/codex-lanes/run-lane.sh", "travis"], 1, "/usr/bin/bash"),
+            224: proc(["env", "FOO=bar", "/bin/bash", "/home/jeff/work/setup/tools/codex-lane.sh", "jeff"], 1, "/usr/bin/bash"),
+            225: proc(["/home/jeff/bin/minimax-code", "--prompt", "x"], 1, "/home/jeff/bin/minimax-code"),
+        }
+        with mock.patch.object(mod.os, "getpid", return_value=500):
+            self.assertEqual(mod.find_worker_pids(table, self_pid=500), [220, 221, 222, 223, 224, 225])
+        self.assertIsNone(mod.worker_script(["vim", "/path/go3.sh"]))
+        self.assertEqual(mod.worker_script(["/bin/bash", "/path/go3.sh", "/job"]), "/path/go3.sh")
+
+    def test_a_process_whose_executable_cannot_be_read_is_not_a_target(self):
+        good = proc(["/bin/bash", "/home/jeff/work/setup/tools/go3.sh"], 1, "/usr/bin/bash")
+        for missing in ("exe", "argv"):
+            entry = dict(good)
+            entry.pop(missing)
+            self.assertFalse(mod.is_lane_worker(entry), missing)
+        self.assertTrue(mod.is_lane_worker(good))
+        self.assertTrue(mod.is_lane_worker(dict(good, exe="/usr/bin/bash (deleted)")))
+
+
 class SignalRecheck(Base):
-    """The real killer reads the command line again right before it signals."""
+    """The real killer reads the process again right before it signals and compares it with the plan."""
 
     def _proc(self, rows):
+        """rows: {pid: (argv, starttime, exe)}. Returns the fake /proc root."""
         root = Path(self.home) / "proc"
-        for pid, cmdline in rows.items():
+        for pid, (argv, starttime, exe) in rows.items():
             (root / str(pid)).mkdir(parents=True)
-            (root / str(pid) / "cmdline").write_bytes(cmdline.encode() + b"\0")
+            (root / str(pid) / "cmdline").write_bytes(b"\0".join(a.encode() for a in argv) + b"\0")
+            (root / str(pid) / "stat").write_text(f"{pid} (name) S 1 1 1 0 -1 4194560 1 1 1 1 1 1 1 1 20 0 1 0 {starttime} 1 1\n")
+            os.symlink(exe, root / str(pid) / "exe")
         return root
 
-    def test_terminate_rechecks_the_process_before_signaling(self):
+    def _plan(self, pid, argv, starttime):
+        return {"op": "signal", "pid": pid, "argv": list(argv), "starttime": starttime}
+
+    def test_terminate_signals_only_the_exact_process_the_plan_named(self):
+        go3 = ["/bin/bash", "/home/jeff/work/setup/tools/go3.sh", "/job"]
+        mini = ["python3", "/home/jeff/work/setup/tools/minimax-code", "--prompt", "x"]
         root = self._proc({
-            500: "/bin/bash /home/jeff/work/setup/tools/go3.sh",
-            501: "python3 -m openclaw gateway",
-            502: "/bin/bash /home/jeff/work/setup/tools/m4-lane.sh --openclaw",
-            503: "python3 -c pass",
-            504: "",
+            500: (go3, 4242, "/usr/bin/bash"),
+            501: (["python3", "-m", "openclaw", "gateway"], 4242, "/usr/bin/python3"),
+            502: (["/bin/bash", "/home/jeff/work/setup/tools/m4-lane.sh", "--openclaw"], 4242, "/usr/bin/bash"),
+            503: (["python3", "-c", "pass"], 4242, "/usr/bin/python3"),
+            504: ([], 4242, "/usr/bin/bash"),
+            505: (mini, 4242, "/usr/bin/python3"),
+            506: (["vim", "/home/jeff/work/setup/tools/go3.sh"], 4242, "/usr/bin/vim"),
+            507: (go3, 4242, "/usr/bin/vim"),  # renamed itself; the kernel says vim
         })
         with mock.patch.object(mod.os, "kill") as kill:
-            self.assertTrue(mod.terminate(500, root))
-            self.assertFalse(mod.terminate(501, root))
-            self.assertFalse(mod.terminate(502, root))
-            self.assertFalse(mod.terminate(503, root))
-            self.assertFalse(mod.terminate(504, root))
-            self.assertFalse(mod.terminate(505, root))  # gone
-            self.assertFalse(mod.terminate(1, root))
+            self.assertTrue(mod.terminate(self._plan(500, go3, 4242), root))
+            for pid, argv in ((501, ["python3", "-m", "openclaw", "gateway"]),
+                              (502, ["/bin/bash", "/home/jeff/work/setup/tools/m4-lane.sh", "--openclaw"]),
+                              (503, ["python3", "-c", "pass"]),
+                              (504, []),
+                              (505, go3),  # the PID is another lane worker now: a different process
+                              (506, go3),
+                              (507, go3)):
+                self.assertFalse(mod.terminate(self._plan(pid, argv, 4242), root), pid)
+            # the same command line with a different start time is a different process
+            self.assertFalse(mod.terminate(self._plan(500, go3, 4243), root))
+            # a plan that could not record a start time or an argv cannot be verified
+            self.assertFalse(mod.terminate({"op": "signal", "pid": 500}, root))
+            self.assertFalse(mod.terminate(self._plan(500, go3, None), root))
+            self.assertFalse(mod.terminate(self._plan(508, go3, 4242), root))  # gone
+            self.assertFalse(mod.terminate(self._plan(1, go3, 4242), root))
         kill.assert_called_once_with(500, mod.signal.SIGTERM)
 
+    def test_stop_all_plan_carries_each_workers_identity(self):
+        with mock.patch.object(mod.os, "getpid", return_value=500):
+            plan, _ = mod.build_plan("stop-all", None, None, FAKE_TABLE)
+        signals = [step for step in plan if step["op"] == "signal"]
+        self.assertEqual([step["pid"] for step in signals], [104, 105, 106, 107, 501])
+        for step in signals:
+            self.assertEqual(step["argv"], FAKE_TABLE[step["pid"]]["argv"])
+            self.assertEqual(step["starttime"], FAKE_TABLE[step["pid"]]["starttime"])
+
     def test_a_worker_that_changed_is_reported_as_not_signaled(self):
-        table = {500: {"cmdline": "/bin/bash /home/jeff/work/setup/tools/go3.sh", "ppid": 1}}
-        code, out, _ = run("stop-all", "--confirm", "stop all lanes", table=table, killer=lambda pid: False)
+        table = {500: proc(["/bin/bash", "/home/jeff/work/setup/tools/go3.sh"], 1, "/usr/bin/bash")}
+        code, out, _ = run("stop-all", "--confirm", "stop all lanes", table=table, killer=lambda step: False)
         self.assertEqual(code, mod.EXIT_OK)
         self.assertIn("created", out)
         self.assertNotIn("signaled SIGTERM", out)
@@ -268,13 +342,13 @@ class RoundTripAndDryRun(Base):
         for argv in (("stop", "bands"), ("pause", "bands"), ("prioritize", "bands", "2"),
                      ("stop-all",), ("resume-all",), ("resume", "bands")):
             before = self.files()
-            code, out, _ = self.run_as_lane(*argv, "--dry-run", killer=signaled.append)
+            code, out, _ = self.run_as_lane(*argv, "--dry-run", killer=lambda step: signaled.append(step["pid"]))
             self.assertEqual(code, 0, argv)
             self.assertEqual(self.files(), before, argv)
             self.assertEqual(signaled, [])
             self.assertTrue(out.startswith("Dry run: nothing changed.\n"))
 
-        code, dry, _ = self.run_as_lane("stop-all", "--dry-run", killer=signaled.append)
+        code, dry, _ = self.run_as_lane("stop-all", "--dry-run", killer=lambda step: signaled.append(step["pid"]))
         self.assertEqual(dry.splitlines(), [
             "Dry run: nothing changed.",
             "- would create " + str(self.home / "work/state/JARVIS_STOP"),
@@ -285,7 +359,7 @@ class RoundTripAndDryRun(Base):
             "- would signal SIGTERM pid 501",
             "- needs confirmation: stop all lanes",
         ])
-        code, done, _ = self.run_as_lane("stop-all", "--confirm", "stop all lanes", killer=signaled.append)
+        code, done, _ = self.run_as_lane("stop-all", "--confirm", "stop all lanes", killer=lambda step: signaled.append(step["pid"]))
         changed = [line.replace("- created ", "- would create ").replace("- signaled ", "- would signal ")
                    for line in done.splitlines() if line.startswith(("- created", "- signaled"))]
         self.assertEqual(changed, dry.splitlines()[1:7])

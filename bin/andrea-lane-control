@@ -47,13 +47,19 @@ PROJECTS = {
     "andrea-nano": ("work", "andrea-nano-1226"),
 }
 
-WORKER_PATTERNS = (
-    r"(^|/)go3\.sh(\s|$)",
-    r"(^|/)m4-lane\.sh(\s|$)",
-    r"minimax-code",
-    r"(^|/)codex-lane\.sh(\s|$)",
-    r"codex-lanes/run-lane\.sh",
-)
+# A lane worker is the lane script itself as the executable, or an interpreter running
+# that script. The name has to be in that position: a name anywhere else in the command
+# line (an editor opening go3.sh, a grep for minimax-code) is not a lane worker.
+WORKER_SCRIPTS = {
+    "go3.sh": None,
+    "m4-lane.sh": None,
+    "minimax-code": None,
+    "codex-lane.sh": None,
+    "run-lane.sh": "codex-lanes",  # only codex-lanes/run-lane.sh
+}
+INTERPRETERS = ("sh", "bash", "dash", "ksh", "zsh", "python", "python3", "node", "nodejs", "perl", "ruby")
+# Interpreter options that make the next argument a command string or a module name, not a script file.
+INLINE_CODE_OPTIONS = ("-c", "-m", "-e", "-p", "-s", "--command", "--eval", "--print")
 PROTECTED_TOKENS = ("openclaw", "andrea_health", "andrea-health", "systemd", "sshd")
 PRIVATE = re.compile(r"(console\s*iq|adopt\s*iq|tac\s*track|cisco)", re.I)
 RISKY = ("stop-all", "resume-all", "resume", "prioritize")
@@ -91,22 +97,95 @@ def stop_files(project):
 
 # ---- process safety ----------------------------------------------------------------
 
+def read_proc_entry(pid, proc_root="/proc"):
+    """Return {"argv": [...], "cmdline": str, "ppid": int, "starttime": int, "exe": str} for one process.
+
+    None when anything cannot be read: an unreadable process is never a target.
+    """
+    base = os.path.join(proc_root, str(pid))
+    try:
+        with open(os.path.join(base, "cmdline"), "rb") as handle:
+            raw = handle.read()
+        with open(os.path.join(base, "stat"), "r", encoding="utf-8", errors="replace") as handle:
+            fields = handle.read().rsplit(")", 1)[1].split()
+        ppid, starttime = int(fields[1]), int(fields[19])
+        exe = os.readlink(os.path.join(base, "exe"))
+    except (OSError, IndexError, ValueError):
+        return None
+    argv = [arg.decode("utf-8", "replace") for arg in raw.split(b"\0") if arg]
+    return {"argv": argv, "cmdline": " ".join(argv), "ppid": ppid, "starttime": starttime, "exe": exe}
+
+
 def read_process_table(proc_root="/proc"):
-    """Return {pid: {"cmdline": str, "ppid": int}} for every readable process."""
+    """Return {pid: entry} for every readable process."""
     table = {}
     for name in os.listdir(proc_root):
         if not name.isdigit():
             continue
-        pid = int(name)
-        try:
-            with open(os.path.join(proc_root, name, "cmdline"), "rb") as handle:
-                raw = handle.read()
-            with open(os.path.join(proc_root, name, "stat"), "r", encoding="utf-8", errors="replace") as handle:
-                ppid = int(handle.read().rsplit(")", 1)[1].split()[1])
-        except (OSError, IndexError, ValueError):
-            continue  # unreadable: never a target
-        table[pid] = {"cmdline": raw.replace(b"\0", b" ").decode("utf-8", "replace").strip(), "ppid": ppid}
+        entry = read_proc_entry(int(name), proc_root)
+        if entry is not None:
+            table[int(name)] = entry
     return table
+
+
+def entry_argv(entry):
+    """The argument vector exactly as the kernel reports it. An entry without one is not a target."""
+    argv = entry.get("argv")
+    return list(argv) if isinstance(argv, list) else []
+
+
+def is_interpreter(name):
+    return name in INTERPRETERS or re.fullmatch(r"python3(\.\d+)*", name) is not None
+
+
+def worker_script(argv):
+    """Return the lane script this process is really running, or None.
+
+    Two shapes count and nothing else: the lane script as the executable (argv[0]), or an
+    interpreter whose first script argument is the lane script. The executable has to be
+    an interpreter for the second shape, so `vim /path/go3.sh` and `grep minimax-code`
+    are not lane workers.
+    """
+    index = 0
+    if index < len(argv) and os.path.basename(argv[0]) == "env":
+        index = 1
+        while index < len(argv) and (argv[index].startswith("-") or "=" in argv[index]):
+            index += 1
+    if index >= len(argv):
+        return None
+    command = os.path.basename(argv[index])
+    if command in WORKER_SCRIPTS:
+        return argv[index]
+    if not is_interpreter(command):
+        return None
+    for arg in argv[index + 1:]:
+        if arg.startswith("-"):
+            if arg in INLINE_CODE_OPTIONS or arg.startswith(("--eval=", "--command=")):
+                return None  # the next argument is code, not a script file
+            continue
+        if os.path.basename(arg) in WORKER_SCRIPTS:
+            return arg
+        return None
+    return None
+
+
+def is_lane_worker(entry):
+    """True only when both the command line and the real executable name a lane worker.
+
+    /proc/<pid>/exe is what the kernel says is running, so a process that only renames
+    itself is not a lane worker. A process whose exe cannot be read is not a target.
+    """
+    script = worker_script(entry_argv(entry))
+    if script is None:
+        return False
+    required_dir = WORKER_SCRIPTS[os.path.basename(script)]
+    if required_dir and os.path.basename(os.path.dirname(script)) != required_dir:
+        return False
+    exe = entry.get("exe") or ""
+    if exe.endswith(" (deleted)"):
+        exe = exe[: -len(" (deleted)")]
+    name = os.path.basename(exe)
+    return bool(name) and (name in WORKER_SCRIPTS or is_interpreter(name))
 
 
 def protected_pids(table, self_pid=None):
@@ -137,8 +216,7 @@ def find_worker_pids(table, self_pid=None):
     targets = []
     for pid in sorted(table):
         entry = table[pid]
-        cmdline = entry.get("cmdline") or ""
-        if not any(re.search(pattern, cmdline) for pattern in WORKER_PATTERNS):
+        if not is_lane_worker(entry):
             continue
         if is_protected(pid, entry, chain):
             continue
@@ -146,23 +224,23 @@ def find_worker_pids(table, self_pid=None):
     return targets
 
 
-def terminate(pid, proc_root="/proc"):
-    """SIGTERM a lane worker, but only if that PID is still the same lane worker we planned for.
+def terminate(step, proc_root="/proc"):
+    """SIGTERM the exact lane worker the plan named, and nothing else.
 
-    The plan is built from one read of the process table. A PID can be reused between that
-    read and the signal, so the command line is read again immediately before the signal.
-    Returns False when nothing was signaled.
+    `step` carries the PID together with that worker's argv and start time from the plan.
+    Both are read again immediately before the signal and must be identical. A PID that
+    was reused after the plan, for any other process or for a different lane worker, is
+    not signaled. Returns False when nothing was signaled.
     """
-    try:
-        with open(os.path.join(proc_root, str(pid), "cmdline"), "rb") as handle:
-            cmdline = handle.read().replace(b"\0", b" ").decode("utf-8", "replace").strip()
-    except OSError:
-        return False  # gone or unreadable: never a target
-    if pid <= 1 or not cmdline:
+    pid = step["pid"]
+    entry = read_proc_entry(pid, proc_root)
+    if entry is None or pid <= 1 or not entry["cmdline"]:
         return False
-    if any(token in cmdline.lower() for token in PROTECTED_TOKENS):
+    if entry["starttime"] != step.get("starttime") or entry["argv"] != list(step.get("argv") or []):
+        return False  # not the process the plan verified
+    if not is_lane_worker(entry):
         return False
-    if not any(re.search(pattern, cmdline) for pattern in WORKER_PATTERNS):
+    if any(token in entry["cmdline"].lower() for token in PROTECTED_TOKENS):
         return False
     try:
         os.kill(pid, signal.SIGTERM)
@@ -199,7 +277,8 @@ def build_plan(action, project, priority, table):
         else:
             notes.append("Kill switch was already active.")
         for pid in find_worker_pids(table):
-            plan.append({"op": "signal", "pid": pid})
+            plan.append({"op": "signal", "pid": pid, "argv": entry_argv(table[pid]),
+                         "starttime": table[pid].get("starttime")})
         return plan, notes
     if action == "resume-all":
         if os.path.exists(kill_switch()):
@@ -277,7 +356,7 @@ def apply(plan, killer):
         elif step["op"] == "remove":
             os.remove(step["path"])
         elif step["op"] == "signal":
-            if killer(step["pid"]) is False:
+            if killer(step) is False:
                 step["skipped"] = True
         elif step["op"] == "request":
             step["path"] = write_request(step)

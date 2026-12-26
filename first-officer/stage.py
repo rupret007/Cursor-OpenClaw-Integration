@@ -30,7 +30,7 @@ ROLLBACK_SLOT = "4759047e8a16d1691499d55c4b6656882e67bc2275a3297d2283aa9b0153875
 RUNTIME = Path("round6/runtime")
 MODULES = ("andrea-mac.mjs", "andrea-ssh.mjs", "benchmark.mjs", "captain.mjs", "captain-state.py", "continuity.mjs", "direct-receipts.mjs",
            "dispatch.mjs", "evidence-policy.mjs", "host-release.mjs", "model-router.mjs", "pro-socket.mjs", "project-brief.mjs", "register.mjs", "review-worker.mjs", "runner-quota.py",
-           "tools.mjs", "weather.mjs")
+           "text-drafts.mjs", "tools.mjs", "weather.mjs")
 OVERLAY = Path(__file__).resolve().parent / "segment1"
 QUEUE_MODULES = {
     "queue-runtime/lanes/queue.py": "lanes/queue.py",

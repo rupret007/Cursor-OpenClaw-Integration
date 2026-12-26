@@ -1,4 +1,5 @@
 import { classifyStandby, continuityKey, normalizePunctuation, userFacingQuotaReason } from './continuity.mjs';
+import { textDraftRequest } from './text-drafts.mjs';
 import { formatNwsForecast, resolveUsCity } from './weather.mjs';
 
 const textLimit = 1800;
@@ -119,6 +120,8 @@ function memoryRequest(raw, ask) {
 
 export function classifyRequest(input, { legacyStatus, legacyRequest, isControl, isSimple }) {
   if (typeof input !== 'string' || !input.trim()) return;
+  const draft = textDraftRequest(input);
+  if (draft) return draft;
   const raw = input.trim();
   const text = raw.slice(0, textLimit).toLowerCase().replace(/[’‘]/g, "'").replace(/\s+/g, ' ');
   const ask = text.replace(/[?.!]+$/, '').replace(/^please +/, '');
@@ -269,8 +272,10 @@ export function createDispatch({ authorize, classify, acknowledge, registry, war
         if (trackedId) onDeferred?.(ctx, trackedId, owner);
         return;
       }
-      // Private approval cards are rendered separately by the relay.
-      if (typeof final?.text === 'string') final = { ...final, text: normalizePunctuation(final.text) };
+      // A local card must display precisely the text bound to its approval code.
+      if (request.kind !== 'text-draft' && typeof final?.text === 'string') {
+        final = { ...final, text: normalizePunctuation(final.text) };
+      }
       if (delivery) {
         try {
           await projectDelivery.deliver(delivery, owner, final.text, ctx);

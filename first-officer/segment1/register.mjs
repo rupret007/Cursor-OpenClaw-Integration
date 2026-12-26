@@ -17,6 +17,7 @@ import { createProjectBrief, createProgressReport } from './project-brief.mjs';
 import { installedDirectRoute, readHostRelease } from './host-release.mjs';
 import { nativeEvidenceOwner, trackDeferred } from './evidence-policy.mjs';
 import { classifyRequest, createDispatch, dallasForecast, deferToAgent } from './dispatch.mjs';
+import { createTextDrafts } from './text-drafts.mjs';
 import { usCityForecast } from './weather.mjs';
 import { renderPrivateText, createQuickChat, isLocalQuickChat, quickFollowUp, standaloneSimple } from './model-router.mjs';
 import { fleetStatus, localFleetNode, openPullRequests, readIntegrationGithub, readIntegrationProgress, readProjectGithub, standaloneGateStatus, standaloneQuotaStatus, summarizeAndrea } from './tools.mjs';
@@ -275,6 +276,7 @@ function toolRegistry(api, commands, liveConfig, services, state, chat) {
       run: async (request) => plain(reviewDiff(request.prompt)),
       failure: 'I couldn’t review that diff.',
     },
+    'text-draft': createTextDrafts(),
     draft: {
       run: async (request) => plain(draftReply(request.prompt)),
       failure: 'I couldn’t prepare a draft.',
@@ -583,6 +585,9 @@ export function registerSegmentOne(api, commands, services) {
           return followUp || standaloneSimple(raw, routeFor, event);
         },
       });
+      if (request?.kind === 'text-draft' && (event.isGroup !== false || event.media?.length || event.mediaStagingPending)) {
+        request.unavailable = true;
+      }
       if (request?.kind !== 'project-progress') progress.clear();
       else if (brokered || localFleetNode() !== 'bobserver' || ctx.channelId !== 'telegram' ||
           event.isGroup !== false || event.media?.length || event.mediaStagingPending) {

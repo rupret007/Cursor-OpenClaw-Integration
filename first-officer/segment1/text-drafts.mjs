@@ -1,0 +1,69 @@
+import { createHash, randomBytes } from 'node:crypto';
+import { normalizeContinuityId } from './continuity.mjs';
+
+const ttl = 15 * 60_000;
+const refused = 'No matching draft. Nothing was sent.';
+const help = 'Use “Draft a text to Sam: I’ll be there at 6.” with a recipient and the exact text. Nothing was sent.';
+const controls = /[\u0000-\u0009\u000b-\u001f\u007f\u2028-\u202e\u2066-\u2069]/;
+
+// Recognize the command before ordinary chat, @andrea help or legacy draft handling.
+// Only the command is case-insensitive. Never normalize the recipient or body.
+export function textDraftRequest(input) {
+  const prompt = input.trimStart().replace(/^@?andrea[ ,:]+/i, '');
+  if (/^approve draft\b/i.test(prompt)) {
+    return { kind: 'text-draft', approval: /^approve draft ([0-9a-f]{16})$/i.exec(prompt)?.[1] ?? '' };
+  }
+  const draft = /^(?:(?:can|could) you )?(?:please )?draft (?:a )?text(?: message)?\b/i.exec(prompt);
+  if (draft) return { kind: 'text-draft', fields: prompt.slice(draft[0].length) };
+}
+
+function privateScope(owner, ctx) {
+  const matches = value => [owner, 'telegram:' + owner, 'tg:' + owner].includes(value);
+  if (ctx.channelId !== 'telegram' || !matches(ctx.senderId) || !matches(ctx.conversationId) ||
+      ![ctx.sessionKey, ctx.sessionId].every(value => value === undefined ||
+        (typeof value === 'string' && value.trim() && value.length <= 512))) return;
+  return JSON.stringify([owner, ctx.conversationId, ctx.sessionKey, ctx.sessionId]);
+}
+
+// One in-memory review per owner registration. No message contents, contact
+// lookup, delivery grant or transport survive in the pending state.
+export function createTextDrafts() {
+  let pending;
+  return {
+    failure: 'I couldn’t verify the draft. Nothing was sent.',
+    run(request, { owner, ctx }) {
+      const scope = privateScope(owner, ctx);
+      const message = Number(normalizeContinuityId(ctx.messageId));
+      if (request.unavailable || !scope || !Number.isSafeInteger(message) || message <= 0) {
+        return { text: 'Use a plain message in your private Telegram chat. Nothing was sent.' };
+      }
+      const now = Date.now();
+      if (request.approval !== undefined) {
+        if (!pending || pending.scope !== scope || message <= pending.message || pending.code !== request.approval) {
+          return { text: refused };
+        }
+        const card = pending;
+        pending = undefined;
+        if (now < card.created || now - card.created >= ttl) {
+          return { text: 'That draft expired. Request a new draft. Nothing was sent.' };
+        }
+        return { text: `Draft only. You approved draft ${card.code}. Nothing was sent.` };
+      }
+
+      // Even an incomplete replacement retires the previous card.
+      pending = undefined;
+      const match = /^ (?:to|for) ([^:\n]+): ?([\s\S]+)$/i.exec(request.fields);
+      if (!match || controls.test(request.fields)) return { text: help };
+      const [, recipient, text] = match;
+      if (!recipient.trim() || recipient !== recipient.trim() || !text.trim() ||
+          Buffer.byteLength(recipient) > 256 || Buffer.byteLength(text) > 2800) return { text: help };
+
+      // Bind the code to the exact displayed pair and distinguish even identical re-drafts.
+      const code = createHash('sha256').update(randomBytes(16))
+        .update(JSON.stringify([recipient, text])).digest('hex').slice(0, 16);
+      pending = { scope, message, created: now, code };
+      return { text: `Draft only. Nothing was sent.\nTo: ${recipient}\n\n${text}\n\n` +
+        `To approve within 15 minutes, reply “Approve draft ${code}”.` };
+    },
+  };
+}

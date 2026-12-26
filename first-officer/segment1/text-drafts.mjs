@@ -43,19 +43,28 @@ function privateScope(owner, ctx) {
 export function createTextDrafts() {
   let pending;
   let latestChange = 0;
+  let latestDraftHash;
   return {
     failure: 'I couldn’t verify the draft. Nothing was sent.',
     route(request, event, ctx) {
       const draft = request?.kind === 'text-draft';
-      if (!draft && pending && genericAssent.test(event.content.trim())) {
-        return { kind: 'text-draft', reminder: true };
-      }
       // Record changes in inbound order, before asynchronous dispatch. An
       // older draft must not be revived by delayed work or a reordered update.
       const message = Number(normalizeContinuityId(ctx.messageId));
       const valid = Number.isSafeInteger(message) && message > 0;
+      // Telegram edits reuse the original id. Retire the card before the
+      // continuity ledger drops that id, but leave exact retries alone.
+      if (message === latestChange && latestDraftHash && fingerprint(event.content) !== latestDraftHash) {
+        latestDraftHash = undefined;
+        pending = undefined;
+        return { kind: 'text-draft', unavailable: true };
+      }
+      if (!draft && pending && genericAssent.test(event.content.trim())) {
+        return { kind: 'text-draft', reminder: true };
+      }
       if (request?.approval === undefined && (!valid || message > latestChange)) {
         if (valid) latestChange = message;
+        latestDraftHash = valid && draft ? fingerprint(event.content) : undefined;
         pending = undefined;
       }
       if (!draft) return request;
@@ -91,7 +100,7 @@ export function createTextDrafts() {
         return { text: `Draft only. You approved draft ${card.code}. Nothing was sent.` };
       }
 
-      if (message !== latestChange) return { text: refused };
+      if (message !== latestChange || !latestDraftHash) return { text: refused };
       const match = /^ (?:to|for) ([^:\n]+): ?([\s\S]+)$/i.exec(request.fields);
       if (!match || controls.test(request.fields)) return { text: help };
       const [, recipient, text] = match;

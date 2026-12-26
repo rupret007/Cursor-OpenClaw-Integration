@@ -148,3 +148,30 @@ test('a Telegram reply must match the exact displayed card even with the right a
   }
   assert.match(await reply(card), /You approved draft/);
 });
+
+test('editing the original Telegram message retires its card even when the message id stays the same', async t => {
+  const ask = privateRoute(t);
+  let id = 100;
+  for (const [content, event] of [
+    [request.replace('Sam Lee', 'Alex Lee'), { isEdited: true }],
+    [request.replace('6', '7'), { edit_date: 1 }],
+    [request.replace('6', '7'), {}],
+  ]) {
+    const original = { messageId: String(++id) };
+    const command = approval(await ask(request, original));
+    assert.equal(await ask(content, original, event), undefined);
+    assert.match(await ask(command, { messageId: String(++id) }), refused);
+  }
+});
+
+test('a same-id correction before dispatch blocks the original card but a duplicate leaves it usable', async t => {
+  const ask = privateRoute(t);
+  const original = { messageId: '101' };
+  const [stale] = await Promise.all([ask(request, original), ask(request.replace('6', '7'), original)]);
+  assert.match(stale, refused);
+
+  const next = { messageId: '103' };
+  const command = approval(await ask(request, next));
+  assert.equal(await ask(request, next), undefined);
+  assert.match(await ask(command), /You approved draft/);
+});

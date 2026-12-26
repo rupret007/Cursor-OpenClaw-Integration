@@ -52,3 +52,20 @@ def test_unverified_metadata_is_unavailable(tmp_path, case):
         path.chmod(0o644)
     with pytest.raises((OSError, ValueError)):
         search_metadata(tmp_path, 7, "2026")
+
+
+def test_verified_reply_retains_only_a_card_digest_until_completion(tmp_path):
+    from hashlib import sha256
+    from standby_telegram import TelegramInbox
+
+    inbox = TelegramInbox(tmp_path, 7, 8)
+    card = {"message_id": 2, "text": "Draft only\nprivate body", "chat": {"type": "private", "id": 7},
+            "from": {"id": 8, "is_bot": True}}
+    msg = {"message_id": 3, "text": "approve email", "date": 1800000000, "chat": card["chat"],
+           "from": {"id": 7, "is_bot": False}, "reply_to_message": card}
+    inbox.ingest([dict(update_id=3, message=msg)])
+    assert inbox.owner_instruction(3)["reply_to_message"] == {
+        "message_id": 2, "text_digest": sha256(card["text"].encode()).hexdigest()}
+    inbox.complete(3, "confirmed")
+    with inbox.database() as db:
+        assert db.execute("SELECT reply_digest FROM inbox").fetchone() == (None,)

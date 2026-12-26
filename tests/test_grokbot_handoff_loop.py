@@ -241,7 +241,8 @@ class HandoffLoopTest(unittest.TestCase):
                               "--result", "line one\nline two\x07\x1b[31m " + "z" * 900)
         self.assertEqual(reply.returncode, 0, reply.stdout + reply.stderr)
         result = self.inbox_record("plan-x")["replies"][0]["result"]
-        self.assertEqual(result, "line one line two[31m " + "z" * (self.module.MAX_TEXT - 20))
+        prefix = "line one line two[31m "
+        self.assertEqual(result, prefix + "z" * (self.module.MAX_TEXT - len(prefix)))
         self.assertNotIn("\x1b", result)
         self.assertLessEqual(len(result), self.module.MAX_TEXT)
 

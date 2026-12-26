@@ -244,8 +244,10 @@ export function createDispatch({ authorize, classify, acknowledge, registry, war
         if (prior.tracked) trackedId = key.id;
       }
     }
-    // Ack and work start together. Only the ack deadline can delay a fast result.
-    const ack = bounded(timing.acknowledgment, (signal) => acknowledge(owner, ctx, signal))
+    // Draft review only returns a final to the host. Even the usual typing
+    // acknowledgment would open a Telegram transport for these local turns.
+    const draftReview = request?.kind === 'text-draft';
+    const ack = draftReview ? undefined : bounded(timing.acknowledgment, (signal) => acknowledge(owner, ctx, signal))
       .catch(() => warn('First Officer Telegram acknowledgment failed or timed out.'));
     if (!request) {
       void ack;
@@ -273,7 +275,7 @@ export function createDispatch({ authorize, classify, acknowledge, registry, war
         return;
       }
       // A local card must display precisely the text bound to its approval code.
-      if (request.kind !== 'text-draft' && typeof final?.text === 'string') {
+      if (!draftReview && typeof final?.text === 'string') {
         final = { ...final, text: normalizePunctuation(final.text) };
       }
       if (delivery) {

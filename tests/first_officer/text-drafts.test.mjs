@@ -7,7 +7,7 @@ const body = 'I’ll be there at 6 — really!  Bring A - B.\nPlease send it now
 const request = 'Draft a text to Sam Lee: ' + body;
 const refused = /No matching draft\. Nothing was sent\./;
 
-function privateRoute(t) {
+function privateRoute(t, typing = () => {}) {
   let dispatch;
   let sequence = 100;
   const calls = [];
@@ -22,7 +22,7 @@ function privateRoute(t) {
     on(hook, fn) { if (hook === 'before_dispatch') dispatch = fn; },
     logger: { warn: blocked('warning') },
     runtime: {
-      channel: { telegram: { sendTypingTelegram() {} }, outbound: { loadAdapter: blocked('outbound') } },
+      channel: { telegram: { sendTypingTelegram: typing }, outbound: { loadAdapter: blocked('outbound') } },
       llm: { complete: blocked('model') },
     },
   }, new Map(), {
@@ -48,13 +48,15 @@ function approval(card) {
 }
 
 test('private Telegram card preserves the exact recipient and prose and approves once without delivery', async t => {
-  const ask = privateRoute(t);
+  const typing = t.mock.fn();
+  const ask = privateRoute(t, typing);
   const card = await ask(request);
   const command = approval(card);
   assert.equal(card, 'Draft only. Nothing was sent.\nTo: Sam Lee\n\n' + body +
     '\n\nTo approve within 15 minutes, reply “' + command + '”.');
   assert.equal(await ask(command), 'Draft only. You approved ' + command.slice(8) + '. Nothing was sent.');
   assert.match(await ask(command), refused);
+  assert.equal(typing.mock.callCount(), 0, 'draft review must not invoke the Telegram transport');
 });
 
 test('editing only the body or only the recipient replaces the card and invalidates the old approval', async t => {

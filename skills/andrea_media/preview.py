@@ -15,11 +15,14 @@ def main():
     reader = None
     if isinstance(request, dict) and request.get("kind") == "video":
         # The installed CLI only submits jobs. Don't spend quota on an orphan.
-        if not Path(__file__).with_name("minimax_video_reader.py").is_file():
-            return {"error": "Video previews are unavailable until setup connects the result reader."}
-        from minimax_video_reader import get_json
-        reader = get_json
-    return preview(request, video_get=reader)
+        if Path(__file__).with_name("minimax_video_reader.py").is_file():
+            try:
+                from minimax_video_reader import get_json
+                reader = get_json
+            except Exception:
+                # Keep host details out of the owner reply, even on a broken install.
+                pass
+    return preview(request, video_get=reader, video_submits_only=True)
 
 
 if __name__ == "__main__":

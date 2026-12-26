@@ -122,7 +122,7 @@ def video_url(task_id, get):
     return None
 
 
-def preview(request, *, video_get=None):
+def preview(request, *, video_get=None, video_submits_only=False):
     if not isinstance(request, dict) or request.keys() - {"kind", "text", "project", "quality"}:
         return {"error": "I can only make a local preview. I can't send or upload it."}
     kind, text = request.get("kind"), request.get("text")
@@ -135,6 +135,8 @@ def preview(request, *, video_get=None):
     if (kind not in MODELS or quality not in ("hd", "turbo")
             or ("quality" in request and kind != "speech")):
         return {"error": "Choose image, video or speech. Only speech takes hd or turbo."}
+    if kind == "video" and video_submits_only and not callable(video_get):
+        return {"error": "Video previews are unavailable until setup connects the result reader."}
     model = "speech-2.8-turbo" if quality == "turbo" else MODELS[kind]
     tool = Path.home() / "work/setup/tools/minimax-media"
     try:
@@ -153,7 +155,11 @@ def preview(request, *, video_get=None):
                 or reply.get("base_resp", {}).get("status_code", 0) != 0):
             return {"error": UNAVAILABLE}
         if kind == "video" and reply.get("status") == "submitted" and reply.get("task_id"):
-            url = video_url(reply["task_id"], video_get) if video_get else None
+            try:
+                url = video_url(reply["task_id"], video_get) if video_get else None
+            except Exception:
+                # Setup exceptions can contain private HTTP diagnostics.
+                return {"error": UNAVAILABLE}
             if not url:
                 return {"error": "MiniMax accepted the video, but there's no saved preview yet. Don't resubmit it."}
             reply["file"] = save_download(kind, url)
@@ -168,6 +174,9 @@ def preview(request, *, video_get=None):
     except (OSError, ValueError, TypeError, KeyError, AttributeError, HTTPException, subprocess.TimeoutExpired):
         return {"error": UNAVAILABLE}
     summary = " ".join(text.split())
+    # OpenClaw can treat text as an attachment directive, even inside a quote.
+    if re.search(r"media\s*:|\[\[|://", summary, re.I):
+        return {"path": str(path), "description": f"Local {kind} preview from {model}"}
     if len(summary) > 110:
         summary = summary[:109].rstrip() + "…"
     return {"path": str(path), "description": f"{kind.capitalize()} requested for “{summary}”"}

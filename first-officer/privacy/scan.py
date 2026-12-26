@@ -63,6 +63,10 @@ IPV6_DOC_NET = IPv6Network("2001:db8::/32")
 # The existing fetch-policy tests use a public resolver and a synthetic ULA.
 IPV6_FIXTURE_PATH = "tests/first_officer/test_guard.py"
 IPV6_FIXTURES = frozenset({0x20014860486000000000000000008888, (0xFD00 << 112) | 1})
+# Commit 11fcdc6 used dummy URL userinfo in a rejection test. Git shows
+# this line on both addition and removal. Keep the exception history-only.
+MEDIA_FIXTURE_PATH = "tests/first_officer/test_andrea_media.py"
+MEDIA_FIXTURE_LINE = '    "http://cdn.minimax.io/x", "file:///secret", "https://user:pass' '@cdn.minimax.io/x",'
 EXAMPLE_ADDRESSES = {(8, 8, 8, 8), (1, 1, 1, 1), (1, 2, 3, 4)}
 EMAIL_HOSTS = {"example.com", "example.org", "example.net", "example.invalid", "github.com", "localhost"}
 SHA = re.compile(r"[0-9a-f]{40}")
@@ -456,7 +460,10 @@ def scan_history(root):
             continue
         if not commit or not path or not raw.startswith(("+", "-")) or raw.startswith(("+++", "---")):
             continue
-        for finding in findings_in_text(raw[1:], path=path):
+        line = raw[1:]
+        if path == MEDIA_FIXTURE_PATH and line == MEDIA_FIXTURE_LINE:
+            line = line.replace("@", " ")
+        for finding in findings_in_text(line, path=path):
             key = (finding["rule"], commit, path)
             if key not in seen:
                 seen.add(key)

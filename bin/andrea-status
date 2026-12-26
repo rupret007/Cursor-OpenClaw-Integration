@@ -6,7 +6,8 @@ usage (shared Grok/Cursor week, MiniMax left, Claude cooldown).
 
 Read-only by construction: it only reads jarvis-ctl status output, the status snapshot, gh's
 open-PR list, the MiniMax pace log, the model cooldown file and the release record. It writes
-nothing, sends nothing and never asks for approval. ConsoleIQ (and AdoptIQ/TACTrack/Cisco) is
+nothing, sends nothing and never asks for approval. The jarvis-ctl path is fixed: no option
+can point the status read at another program. ConsoleIQ (and AdoptIQ/TACTrack/Cisco) is
 counts and running/stopped only: no item text and no pull request titles ever reach the reply.
 
 Every reading carries its own time in CT and is labeled stale when it is too old to trust.
@@ -33,14 +34,16 @@ PR_LIMIT = 1000             # GitHub search returns at most 1000
 PR_REPOS_MAX = 6            # repos listed by name; the rest are summarized in one line
 
 HOME = os.path.expanduser("~")
+# The one status command, fixed. There is no option to point this at another program.
+JARVIS_CTL = os.path.join(HOME, "work/setup/tools/jarvis-ctl")
 DEFAULTS = {
-    "jarvis_ctl": os.path.join(HOME, "work/setup/tools/jarvis-ctl"),
     "snapshot": os.path.join(HOME, ".openclaw/workspace/MEMORY.md"),
     "pace_log": os.path.join(HOME, "work/state/minimax-pace.log"),
     "cooldowns": os.path.join(HOME, "work/state/model-cooldowns.json"),
     "catalog": "/opt/openclaw-fo/andrea-releases.v1",
 }
 GATEWAY_UNIT = "openclaw-gateway.service"
+TOPICS = ["lanes", "prs", "health", "usage"]
 DISPLAY = {"bandduder": "BandDuder", "bands": "Bands", "consoleiq": "ConsoleIQ"}
 COUNT_WORDS = (("todo", "to do"), ("doing", "in progress"), ("released", "shipped"),
                ("done", "done"), ("blocked", "blocked"))
@@ -86,7 +89,7 @@ def read_status(args):
     if args.status_file:
         with open(args.status_file, errors="replace") as fh:
             return fh.read(), False
-    code, out = run_readonly([args.jarvis_ctl, "status"], 20)
+    code, out = run_readonly([JARVIS_CTL, "status"], 20)
     return (out, True) if code == 0 and out else ("", True)
 
 
@@ -338,7 +341,8 @@ def block_usage(now, status, pace_text, cooldown_text):
 
 def build_reply(args):
     now = dt.datetime.fromisoformat(args.now).astimezone(CT) if args.now else dt.datetime.now(CT)
-    topics = args.topics or ["lanes", "prs", "health", "usage"]
+    # "status" is the whole reply; a named topic is that one block. Either way the same four blocks.
+    topics = TOPICS if (not args.topics or "status" in args.topics) else args.topics
     status_text, _live = read_status(args)
     status = parse_status(status_text)
     blocks = []
@@ -355,7 +359,8 @@ def build_reply(args):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Read-only status reply for Andrea Nano.")
-    ap.add_argument("topics", nargs="*", choices=["lanes", "prs", "health", "usage"])
+    ap.add_argument("topics", nargs="*", choices=["status", *TOPICS],
+                    help="status (the default) is every block; or name lanes, prs, health, usage")
     ap.add_argument("--now", help="ISO time to answer as of (tests)")
     ap.add_argument("--status-file", help="recorded `jarvis-ctl status` text instead of a live run")
     ap.add_argument("--prs-file", help="recorded `gh search prs --json ...` output instead of a live run")
@@ -364,7 +369,6 @@ def main(argv=None):
     ap.add_argument("--pace-log", default=DEFAULTS["pace_log"])
     ap.add_argument("--cooldowns", default=DEFAULTS["cooldowns"])
     ap.add_argument("--catalog", default=DEFAULTS["catalog"])
-    ap.add_argument("--jarvis-ctl", default=DEFAULTS["jarvis_ctl"])
     ap.add_argument("--owner", default="rupret007")
     args = ap.parse_args(argv)
     print(build_reply(args))

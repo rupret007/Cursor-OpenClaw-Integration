@@ -172,6 +172,55 @@ class AndreaStatusBridge(unittest.TestCase):
         self.assertNotIn("grokbot-send", source)
         self.assertIn("subprocess.run(argv", source)
 
+    def test_the_status_command_is_fixed_and_cannot_be_replaced(self):
+        tool = load_tool()
+        # No option may point the status read at another program.
+        for extra in (["--jarvis-ctl", "/bin/echo"], ["--jarvis-ctl=/bin/echo", "lanes"]):
+            with self.assertRaises(SystemExit) as raised, contextlib.redirect_stderr(io.StringIO()):
+                tool.main([*argv(), *extra])
+            self.assertEqual(raised.exception.code, 2, extra)
+        source = open(TOOL).read()  # noqa: SIM115
+        self.assertNotIn('"--jarvis-ctl"', source)
+
+        # A live run starts only the fixed command, with exactly one argument, and nothing else.
+        calls = []
+
+        def record(command, **kwargs):
+            calls.append((list(command), kwargs))
+            return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
+
+        with mock.patch.object(tool.subprocess, "run", side_effect=record), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(tool.main(["--now", NOW, "health"]), 0)
+        self.assertTrue(calls)
+        self.assertEqual(calls[0][0], [tool.JARVIS_CTL, "status"])
+        self.assertEqual(calls[0][0], [os.path.join(os.path.expanduser("~"), "work/setup/tools/jarvis-ctl"),
+                                      "status"])
+        for command, kwargs in calls:
+            self.assertIn(command[0], {tool.JARVIS_CTL, "systemctl"}, command)
+            self.assertNotIn("shell", command)
+            self.assertNotIn(True, [kwargs.get("shell")], kwargs)
+
+    def test_status_topic_is_the_documented_whole_reply_and_named_topics_still_work(self):
+        tool = load_tool()
+
+        def run(*topics):
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(tool.main([*argv(), *topics]), 0)
+            return out.getvalue()
+
+        self.assertEqual(run("status"), self.text)
+        self.assertEqual(run("status", "lanes"), self.text)
+        for topic, heading in (("lanes", "Lanes ("), ("prs", "Open pull requests ("),
+                               ("health", "Health ("), ("usage", "Usage (")):
+            text = run(topic)
+            self.assertEqual(len(text.strip().split("\n\n")), 1, text)
+            self.assertEqual(text.count(heading), 1)
+        for bad in ("everything", "lane"):
+            with self.assertRaises(SystemExit) as raised, contextlib.redirect_stderr(io.StringIO()):
+                tool.main([*argv(), bad])
+            self.assertEqual(raised.exception.code, 2, bad)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

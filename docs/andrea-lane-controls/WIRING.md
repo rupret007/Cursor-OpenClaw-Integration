@@ -40,9 +40,12 @@ refused by this route; say so and do not try another way.
 Stop all, resume all, resume a project and prioritize are risky. Run the command once
 without --confirm. It changes nothing and prints "Nothing changed. To do this, send
 exactly: <phrase>". Reply with that phrase and nothing else. If Jeff's next message
-contains that exact phrase, run the same command again with --confirm "<phrase>". If
-it does not, do nothing and do not ask again. Never invent the phrase, never accept
-"yes", "ok" or "go", and never reuse a phrase from an earlier action.
+is exactly that phrase, with no other words, run the same command again with --confirm
+"<phrase>". If it is anything else, do nothing and do not ask again. A message that
+only contains the phrase ("Do not stop all lanes", "yes, stop all lanes please") is not
+a confirmation. Never invent the phrase, never accept "yes", "ok" or "go", and never
+reuse a phrase from an earlier action. The tool refuses any --confirm that is not
+exactly the phrase it printed.
 
 Otherwise reply with the command's output as it is:
 - If it says "Recorded only", say that the request is recorded and that nothing has

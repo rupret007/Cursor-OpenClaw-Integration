@@ -38,16 +38,21 @@ are refused by name.
 
 ## Process safety
 
-Only processes whose command line matches a lane worker (`go3.sh`, `m4-lane.sh`,
-`minimax-code`, `codex-lane.sh`, `codex-lanes/run-lane.sh`) are signaled, with SIGTERM.
-A process is never signaled when its command line contains `openclaw`,
-`andrea_health`, `andrea-health`, `systemd` or `sshd`, when it is PID 1, when its
-command line cannot be read, or when it is this process or one of its parents. So a
+A process is a lane worker only when the lane script is the executable itself or the
+script an interpreter is running (`go3.sh`, `m4-lane.sh`, `minimax-code`,
+`codex-lane.sh`, `codex-lanes/run-lane.sh`), and `/proc/<pid>/exe` is that script or an
+interpreter. A lane script name anywhere else in the command line (`vim go3.sh`, `grep
+minimax-code`) is not a lane worker and is never signaled. Only SIGTERM is used.
+
+A process is never signaled when its command line contains `openclaw`, `andrea_health`,
+`andrea-health`, `systemd` or `sshd`, when it is PID 1, when its command line, start
+time or executable cannot be read, or when it is this process or one of its parents. So a
 control asked for from inside a lane never stops that lane's own launcher.
 
-The command line is read again immediately before each signal, so a PID that was
-reused for another process after the plan was made is not signaled. Such a worker is
-reported as not signaled.
+Each `stop-all` step records the worker's PID, argument vector and start time. All three
+are read again immediately before the signal and must be identical, so a PID that was
+reused after the plan was made is not signaled, not even when the new process is another
+lane worker. Such a worker is reported as not signaled.
 
 ## Requests for the planner
 

@@ -4,6 +4,8 @@
 
 ## Andrea as a backup for Grok Bot
 
+[Andrea Nano media previews](docs/ANDREA_MEDIA.md) covers the staged local-only skill, setup requirements for video and read-only MiniMax status.
+
 [Verified deployment follow-ups](docs/ANDREA_OPENCLAW_EVIDENCE.md#bobserver-release-records) describe the root-owned release catalog and optional read-only source for “What went live?” and how to distinguish a tested answer from a change to the running bot.
 
 See the [December 23 Telegram rollout and recovery notes](docs/ANDREA_PRO_GATEWAY.md#december-23-telegram-rollout) for the installed release, verification limits and paired rollback.

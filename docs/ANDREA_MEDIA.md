@@ -1,0 +1,78 @@
+# Andrea Nano local media previews
+
+**Staged only.** Jeff can ask for one image, short video or spoken clip. The
+[skill](../skills/andrea_media/SKILL.md) returns a local path and a short
+description of the request. The path is on bobserver. There is no attachment,
+upload, recipient, message, callback URL or automatic retry.
+
+## Host contract
+
+The [adapter](../first-officer/andrea_media.py) invokes only
+`~/work/setup/tools/minimax-media` for generation. It checks the project
+and prompt locally before calling the tool. It passes an explicit model and
+one literal prompt after `--`. The setup tool owns quota and credentials.
+Exit 3 means media is on hold for the chat reserve. Do not retry or fall back.
+
+| Request | Model | Receipt |
+| --- | --- | --- |
+| Image | `MiniMax-H3-Image` | Save the single [image result](https://platform.minimax.io/docs/api-reference/image-generation-t2i) from `data.image_urls` locally. |
+| Short video | `MiniMax-H3` | A submitted task needs the setup reader below before it can yield an MP4. |
+| Spoken clip | `speech-2.8-hd` by default, `speech-2.8-turbo` on request | Verify the MP3 under the tool's media directory. |
+
+An `ok` receipt with a matching model and a nonempty regular `file` under
+`~/work/setup/jarvis/media` can be used directly. Downloaded results use
+one public HTTPS GET to the result URL with pinned addresses, no redirect,
+no credentials and no request body. Downloads are limited to 16 MiB per
+image or 128 MiB per video. A signed URL, failed response, task ID or
+missing file is never shown as a saved preview.
+
+## Unapplied wiring
+
+1. Stage [SKILL.md](../skills/andrea_media/SKILL.md),
+   [preview.py](../skills/andrea_media/preview.py),
+   [andrea_media.py](../first-officer/andrea_media.py) and
+   [pinhttp.py](../first-officer/pinhttp.py) together in a trusted
+   `andrea_media/` skill directory for the private owner only. Keep the
+   directory outside model-writable storage. The host must verify the
+   owner and require the existing execution approval for the specific request.
+2. For video, setup must supply a sibling `minimax_video_reader.py` with
+   `get_json(path)` in that directory. It must use setup's authenticated,
+   bounded GET client on `https://api.minimax.io`, refuse redirects, and
+   return a parsed JSON object. Allow only the two paths below with decimal IDs.
+   Do not give the skill a key, a general HTTP client or access to private files.
+   The installed CLI has no result subcommand. Until this reader is present,
+   the skill declines video **before submission**. Image and speech are independent.
+
+   - [Task status](https://platform.minimax.io/docs/api-reference/video-generation-query)
+     uses `/v1/query/video_generation?task_id=<id>`. Check at most 12 times,
+     five seconds apart. Stop on failure or an inconsistent receipt.
+   - [File metadata](https://platform.minimax.io/docs/api-reference/video-generation-download)
+     uses `/v1/files/retrieve?file_id=<id>` once after success. The adapter
+     matches both IDs before saving the returned video. A timeout or missing
+     receipt does not authorize another generation.
+
+3. For a separately authorized installation, merge only
+   [the config fragment](../skills/andrea_media/openclaw.merge.json) into
+   [skills.entries](https://docs.openclaw.ai/tools/skills-config). Preserve all
+   other entries, `tools.deny`, exec approvals, model policy and sender restrictions.
+   If the host cannot admit the skill under those controls, leave it off.
+   Removing this entry and the staged skill restores the previous inventory.
+
+## Setup owner note and read-only evidence
+
+On December 26, 2026, Jeff's 11:08 AM Central reserve was 5% in
+`minimax-pace`. The handoff reported a **10%** floor in `minimax-media`.
+The bobserver copy inspected at 1:39 PM Central already compared against
+**5%**. Check any other deployed copies for the reported mismatch. The
+adapter honors either refusal. No setup file was changed.
+
+`~/work/setup/tools/minimax-media status` on bobserver exited 0 and printed
+
+```json
+{"ok": true, "floor": "OUT_OF_USAGE clear (live % endpoint unavailable; verify before large video batches)", "key_present": true, "models": ["MiniMax-H3", "MiniMax-H3-Image", "speech-2.8-hd", "speech-2.8-turbo"]}
+```
+
+The live percentage was unavailable. This confirms the advertised models only.
+Run `python3 -m pytest -q tests/first_officer/test_andrea_media.py` for the
+offline checks. They use a temporary home, mocked media and synthetic reads.
+No paid generation or live OpenClaw turn is part of this check.

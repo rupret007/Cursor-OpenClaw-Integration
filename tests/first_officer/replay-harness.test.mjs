@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
+import { runRepoStatus } from '../../first-officer/segment1/continuity.mjs';
 import { classifyRequest, createDispatch } from '../../first-officer/segment1/dispatch.mjs';
 import { standaloneSimple } from '../../first-officer/segment1/model-router.mjs';
 import { fleetStatus, openPullRequests, readIntegrationProgress } from '../../first-officer/segment1/tools.mjs';
@@ -15,6 +16,7 @@ import { registerSegmentOne } from '../../first-officer/segment1/register.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const fixturesDir = join(here, 'replay');
+const progressRepo = 'rupret007/Cursor-OpenClaw-Integration';
 
 const short = (prompt) => ({ model: 'gpt-6-astra', reason: 'short-chat', bytes: prompt.length, fallbacks: [] });
 const intentHooks = {
@@ -255,7 +257,13 @@ for (const { fixture } of fixtures) {
 // fixture still exercises a missing reading with zero model calls.
 const recordedChat = fixtures.find(({ fixture }) => fixture.name === 'missing-quota-model-turn').fixture;
 for (const [label, result, expected] of [
-  ['mixed notices', '⚠️ Model fallback: fixture/other\nQuota gate closed: Model quota evidence is missing. No paid route was contacted.\nAn algorithm is a list of steps.\nModel fallback: fixture/other', 'An algorithm is a list of steps.'],
+  ['mixed notices', [
+    '⚠️ Model fallback: fixture/other',
+    'Quota gate closed: Model quota evidence is missing. No paid route was contacted.',
+    'An algorithm is a list of steps.',
+    'Model fallback: fixture/other',
+  ].join('\n'), 'An algorithm is a list of steps.'],
+  ['prefixed notice', 'Andrea: ⚠️ Model fallback: fixture/other\nAn algorithm is a list of steps.', 'An algorithm is a list of steps.'],
   ['quota notice only', 'Model quota evidence is missing. No paid route was contacted.', 'I couldn’t answer that right now. Please try again later.'],
   ['notice only', 'Model fallback: fixture/other', 'I couldn’t answer that right now. Please try again later.'],
   ['service failure', Error('private detail'), 'I couldn’t answer that right now. Please try again later.'],
@@ -272,12 +280,36 @@ for (const [label, result, expected] of [
   });
 }
 
-test('owner phone replay: legacy status shows Central time without gateway lines', async () => {
+test('owner phone replay: a preformatted chat reply also drops model notices', async () => {
   await replayDispatchFixture({
-    name: 'legacy repo status',
-    registry: { repo: '↪️ Model fallback: fixture/other\n2 checks passed at 2026-07-02T04:05:00Z.\nNo paid route was contacted.' },
-    turns: [{ text: 'repo status', expectKind: 'repo', replyMatches: ['^2 checks passed at Jul 1, 11:05 PM CT\\.$'] }],
+    name: 'preformatted chat',
+    registry: { simple: '↪️ Model fallback: fixture/other\nAndrea: An algorithm is a list of steps.' },
+    turns: [{ text: recordedChat.turns[0].text, expectKind: 'simple', replyMatches: ['^An algorithm is a list of steps\\.$'] }],
   });
+});
+
+test('owner phone replay: legacy status shows Central time without gateway lines', async () => {
+  for (const timestamp of ['2026-07-02T04:05:00Z', '2026-07-02T04:05:00.000+00:00']) {
+    await replayDispatchFixture({
+      name: 'legacy repo status',
+      registry: { repo: '↪️ Model fallback: fixture/other\n2 checks passed at ' + timestamp + '.\nNo paid route was contacted.' },
+      turns: [{ text: 'repo status', expectKind: 'repo', replyMatches: ['^2 checks passed at Jul 1, 11:05 PM CT\\.$'] }],
+    });
+  }
+});
+
+test('owner phone replay: a long failure list keeps counts and a verified job link', async () => {
+  const checks = Array.from({ length: 8 }, (_, i) => ({
+    name: 'test ' + (i + 1), status: 'completed', conclusion: 'failure',
+    url: 'https://github.com/rupret007/Cursor-OpenClaw-Integration/actions/runs/' + (i + 1),
+  }));
+  const read = async () => ({ authorized: true, repo: progressRepo, head: 'a'.repeat(40), observed: Date.now(), checks });
+  const reply = await runRepoStatus({ read });
+  assert.match(reply, /^CI .*failed 8/);
+  assert.match(reply, /aaaaaaaaaaaa/);
+  assert.match(reply, /test 1.*7 more/);
+  assert.ok(reply.includes(checks[0].url));
+  assert.ok(reply.split('\n').length <= 4 && reply.split('\n').every(line => line.length < 100));
 });
 
 test('owner phone replay: busy GitHub status leads with the count and keeps failures visible', async t => {
@@ -311,7 +343,6 @@ test('owner phone replay: fleet status starts with readings and keeps unknowns',
 });
 
 const progressAsk = 'Good just wanted to see if you can see real progress in all our project work overnight.';
-const progressRepo = 'rupret007/Cursor-OpenClaw-Integration';
 const progressNow = Date.parse('2026-12-21T14:00:00Z');
 
 function progressSource(at, nodes, more = false) {

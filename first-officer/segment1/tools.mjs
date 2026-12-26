@@ -21,7 +21,7 @@ const stamp = (at) => clock.format(at) + ' CT';
 // Older status readers also return UTC timestamps in preformatted text.
 // Only convert standalone instants, never a date inside a link or identifier.
 export function centralStatusTimes(text) {
-  return text.replace(/(?<!\S)\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,3})?Z(?=$|[\s.,)])/g, value => {
+  return text.replace(/(?<!\S)\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?(?:Z|\+00:00)(?=$|[\s.,)])/g, value => {
     const at = Date.parse(value);
     return Number.isFinite(at) && new Date(at).toISOString().slice(0, 19) === value.slice(0, 19)
       ? stamp(at) : value;

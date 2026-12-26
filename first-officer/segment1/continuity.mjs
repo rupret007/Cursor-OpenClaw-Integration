@@ -178,27 +178,27 @@ export function formatCheckEvidence(evidence) {
     return 'That repository is not authorized for this check.';
   }
   const checks = Array.isArray(evidence.checks) ? evidence.checks : [];
-  const lines = [authorizedRepo + ' · head ' + evidence.head.slice(0, 12) + '.'];
-  if (!checks.length) {
-    lines.push('No check runs were included. I did not invent a result.');
-    return lines.join('\n');
-  }
+  const revision = authorizedRepo + ' · head ' + evidence.head.slice(0, 12) + '.';
+  if (!checks.length) return 'No check results were reported.\n' + revision;
   const counts = { scheduled: 0, started: 0, failed: 0, completed: 0, unknown: 0 };
-  const failed = [];
+  let firstFailure;
   for (const row of checks) {
     const phase = checkPhase(row);
     counts[phase] += 1;
-    const name = typeof row.name === 'string' && /^[A-Za-z0-9 ._:/-]{1,80}$/.test(row.name) ? row.name : 'unnamed check';
-    if (phase === 'failed') {
-      const link = typeof row.url === 'string' && jobLink.test(row.url) ? row.url : null;
-      failed.push(link ? name + ' · ' + link : name + ' · link unavailable');
+    if (phase === 'failed' && !firstFailure) {
+      const name = typeof row.name === 'string' && /^[A-Za-z0-9 ._:/-]{1,80}$/.test(row.name) ? row.name : 'unnamed check';
+      const link = typeof row.url === 'string' && jobLink.test(row.url) ? row.url : 'Job link unavailable.';
+      firstFailure = { name, link };
     }
   }
-  lines.push('Scheduled ' + counts.scheduled + ', started ' + counts.started +
-    ', failed ' + counts.failed + ', completed ' + counts.completed +
-    (counts.unknown ? ', unknown ' + counts.unknown : '') + '.');
-  if (failed.length) lines.push('Failing jobs: ' + failed.join('; ') + '.');
-  else lines.push('No failing job was in this evidence.');
+  const headline = counts.failed ? 'CI failed ' + counts.failed + (counts.failed === 1 ? ' check.' : ' checks.') :
+    'No CI failures reported.';
+  const summary = headline + ' ' + counts.started + ' running, ' + counts.scheduled + ' queued, ' + counts.completed + ' completed' +
+    (counts.unknown ? ', ' + counts.unknown + ' unknown' : '') + '.';
+  const lines = [summary, revision];
+  if (firstFailure) {
+    lines.push(firstFailure.name + (counts.failed > 1 ? ' and ' + (counts.failed - 1) + ' more.' : ''), firstFailure.link);
+  }
   return lines.join('\n');
 }
 
@@ -867,11 +867,11 @@ export const chatUnavailableReply = 'I couldn’t answer that right now. Please 
 // fallback plan is part of the answer.
 export function stripRoutingNotices(text) {
   return text.split(/\r?\n/).filter(line => {
-    const body = line.replace(/^[\p{Extended_Pictographic}\uFE0F\s*•-]+/u, '');
+    const body = line.replace(/^\s*(?:Andrea:)?[\p{Extended_Pictographic}\uFE0F\s*•-]*/iu, '');
     return !/^(?:model fallback(?: activated)?|quota gate(?: closed)?)\s*:/i.test(body) &&
       !/^(?:(?:model )?quota evidence (?:is|does)|the approved subscription quota is exhausted)\b/i.test(body) &&
       !/^(?:no paid route was contacted|paid or fallback routes were rejected|unapproved (?:model )?route rejected)\b/i.test(body);
-  }).join('\n').trim();
+  }).join('\n').trim().replace(/^Andrea:\s*/i, '');
 }
 
 export function userFacingQuotaReason(reason) {

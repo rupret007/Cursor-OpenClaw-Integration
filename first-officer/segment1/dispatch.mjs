@@ -1,4 +1,4 @@
-import { classifyStandby, continuityKey, normalizePunctuation, stripRoutingNotices, userFacingQuotaReason } from './continuity.mjs';
+import { chatUnavailableReply, classifyStandby, continuityKey, normalizePunctuation, stripRoutingNotices, userFacingQuotaReason } from './continuity.mjs';
 import { centralStatusTimes } from './tools.mjs';
 import { formatNwsForecast, resolveUsCity } from './weather.mjs';
 
@@ -212,6 +212,9 @@ export async function bounded(ms, work) {
 const statusKinds = new Set(['repo', 'github-open', 'github-pr', 'gate', 'fleet', 'overview', 'quota']);
 
 function ownerText(kind, text) {
+  if (kind === 'simple') {
+    text = stripRoutingNotices(text) || chatUnavailableReply;
+  }
   if (statusKinds.has(kind)) {
     text = centralStatusTimes(stripRoutingNotices(text))
       .replace(/^GitHub · (\d+ open PRs?) at /, '$1 on GitHub at ');

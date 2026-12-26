@@ -53,7 +53,7 @@ export function quickFollowUp(text, routeFor, event) {
 export function createQuickChat(runtime, redact, { now = () => performance.now(), requireLocal = false } = {}) {
   let recent;
   // Clean before redaction can flatten lines or a follow-up can cache them.
-  const cleanAnswer = text => redact(stripRoutingNotices(text).replace(/^Andrea:\s*/i, ''), 1250);
+  const cleanAnswer = text => redact(stripRoutingNotices(text), 1250);
   return {
     clear() { recent = undefined; },
     async answer({ prompt, followUp }, { owner, signal }, config, quota) {

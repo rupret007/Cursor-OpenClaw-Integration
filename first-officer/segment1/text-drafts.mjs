@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { normalizeContinuityId } from './continuity.mjs';
 
 const ttl = 15 * 60_000;
+const fingerprint = text => createHash('sha256').update(text).digest('hex');
 const refused = 'No matching draft. Nothing was sent.';
 const help = 'Use “Draft a text to Sam: I’ll be there at 6.” with a recipient and the exact text. Nothing was sent.';
 const genericAssent = /^(?:yes|looks good|approve(?: it| the draft)?|send(?: it| the draft)?(?: now)?)[.!]?$/i;
@@ -58,7 +59,15 @@ export function createTextDrafts() {
         pending = undefined;
       }
       if (!draft) return request;
-      return valid && plainMessage(event) ? { ...request, message } : { kind: 'text-draft', unavailable: true };
+      if (!valid || !plainMessage(event)) return { kind: 'text-draft', unavailable: true };
+      // A standalone command carries the code. A Telegram reply must also
+      // identify the entire original card, never a partial or edited quote.
+      if (request.approval && (event.replyToId != null || event.replyToBody != null)) {
+        if (typeof event.replyToBody !== 'string' || fingerprint(event.replyToBody) !== pending?.cardHash) {
+          return { kind: 'text-draft', approval: '' };
+        }
+      }
+      return { ...request, message };
     },
     run(request, { owner, ctx }) {
       const scope = privateScope(owner, ctx);
@@ -92,9 +101,10 @@ export function createTextDrafts() {
       // Bind the code to the exact displayed pair and distinguish even identical re-drafts.
       const code = createHash('sha256').update(randomBytes(16))
         .update(JSON.stringify([recipient, text])).digest('hex').slice(0, 16);
-      pending = { scope, message, created: now, code };
-      return { text: `Draft only. Nothing was sent.\nTo: ${recipient}\n\n${text}\n\n` +
-        `To approve within 15 minutes, reply “Approve draft ${code}”.` };
+      const card = `Draft only. Nothing was sent.\nTo: ${recipient}\n\n${text}\n\n` +
+        `To approve within 15 minutes, reply “Approve draft ${code}”.`;
+      pending = { scope, message, created: now, code, cardHash: fingerprint(card) };
+      return { text: card };
     },
   };
 }

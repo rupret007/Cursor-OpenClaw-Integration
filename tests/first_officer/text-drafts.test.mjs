@@ -135,3 +135,16 @@ test('a delayed older draft cannot displace a newer recipient', async t => {
   assert.match(await ask(request.replace('Sam Lee', 'Casey'), { messageId: '99' }), refused);
   assert.match(await ask(current), /You approved draft/);
 });
+
+test('a Telegram reply must match the exact displayed card even with the right approval code', async t => {
+  const ask = privateRoute(t);
+  const card = await ask(request);
+  const command = approval(card);
+  let id = 102;
+  const reply = replyToBody => ask(command, { messageId: String(++id) }, { replyToId: '102', replyToBody });
+  for (const changed of [card.replace('Sam Lee', 'Alex Lee'), card.replace('6', '7'),
+    card.replace('  Bring', ' Bring'), card.replace('—', '-'), undefined]) {
+    assert.match(await reply(changed), refused);
+  }
+  assert.match(await reply(card), /You approved draft/);
+});

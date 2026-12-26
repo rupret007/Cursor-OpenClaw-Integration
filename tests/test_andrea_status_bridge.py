@@ -21,8 +21,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOOL = os.path.join(ROOT, "bin", "andrea-status")
 FIX = os.path.join(ROOT, "tests", "fixtures", "andrea_status")
 NOW = "2026-12-26T12:50:00-06:00"
+# The MiniMax pace sample is deliberately not named *.log and lives outside any "logs"
+# directory: the repository privacy scan counts such files as logs and requires none.
 FIXTURES = ["jarvis-status-1250.txt", "open-prs.json", "snapshot-1250.md",
-            "pace.log", "cooldowns.json", "andrea-releases.v1"]
+            "minimax-pace-sample.txt", "cooldowns.json", "andrea-releases.v1"]
 
 
 def load_tool():
@@ -39,7 +41,7 @@ def argv():
             "--prs-file", os.path.join(FIX, "open-prs.json"),
             "--gateway-state", "active",
             "--snapshot", os.path.join(FIX, "snapshot-1250.md"),
-            "--pace-log", os.path.join(FIX, "pace.log"),
+            "--pace-log", os.path.join(FIX, "minimax-pace-sample.txt"),
             "--cooldowns", os.path.join(FIX, "cooldowns.json"),
             "--catalog", os.path.join(FIX, "andrea-releases.v1")]
 

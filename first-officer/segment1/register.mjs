@@ -585,7 +585,7 @@ export function registerSegmentOne(api, commands, services) {
           return followUp || standaloneSimple(raw, routeFor, event);
         },
       });
-      const request = registry['text-draft'].route(classified, event);
+      const request = registry['text-draft'].route(classified, event, ctx);
       if (request?.kind !== 'project-progress') progress.clear();
       else if (brokered || localFleetNode() !== 'bobserver' || ctx.channelId !== 'telegram' ||
           event.isGroup !== false || event.media?.length || event.mediaStagingPending) {

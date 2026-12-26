@@ -120,3 +120,16 @@ test('only a later plain message in the same private owner session can approve',
   }
   assert.match(await ask(command), /You approved draft/);
 });
+
+test('a correction arriving before draft work starts cannot leave an old code usable', async t => {
+  const ask = privateRoute(t);
+  const [card] = await Promise.all([ask(request), ask('Actually make that 7.')]);
+  assert.match(card, refused);
+});
+
+test('a delayed older draft cannot displace a newer recipient', async t => {
+  const ask = privateRoute(t);
+  const current = approval(await ask(request, { messageId: '100' }));
+  assert.match(await ask(request.replace('Sam Lee', 'Casey'), { messageId: '99' }), refused);
+  assert.match(await ask(current), /You approved draft/);
+});

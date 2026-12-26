@@ -4,6 +4,7 @@ import { normalizeContinuityId } from './continuity.mjs';
 const ttl = 15 * 60_000;
 const refused = 'No matching draft. Nothing was sent.';
 const help = 'Use “Draft a text to Sam: I’ll be there at 6.” with a recipient and the exact text. Nothing was sent.';
+const genericAssent = /^(?:yes|looks good|approve(?: it| the draft)?|send(?: it| the draft)?(?: now)?)[.!]?$/i;
 const controls = /[\u0000-\u0009\u000b-\u001f\u007f\u2028-\u202e\u2066-\u2069]/;
 
 // Recognize the command before ordinary chat, @andrea help or legacy draft handling.
@@ -40,25 +41,29 @@ function privateScope(owner, ctx) {
 // lookup, delivery grant or transport survive in the pending state.
 export function createTextDrafts() {
   let pending;
+  let latestChange = 0;
   return {
     failure: 'I couldn’t verify the draft. Nothing was sent.',
-    route(request, event) {
-      if (request?.kind === 'text-draft') {
-        return plainMessage(event) ? request : { kind: 'text-draft', unavailable: true };
+    route(request, event, ctx) {
+      const draft = request?.kind === 'text-draft';
+      if (!draft && pending && genericAssent.test(event.content.trim())) {
+        return { kind: 'text-draft', reminder: true };
       }
-      if (pending) {
-        if (/^(?:yes|looks good|approve(?: it| the draft)?|send(?: it| the draft)?(?: now)?)[.!]?$/i.test(event.content.trim())) {
-          return { kind: 'text-draft', reminder: true };
-        }
-        // An edit in free prose must never leave the old wording approvable.
+      // Record changes in inbound order, before asynchronous dispatch. An
+      // older draft must not be revived by delayed work or a reordered update.
+      const message = Number(normalizeContinuityId(ctx.messageId));
+      const valid = Number.isSafeInteger(message) && message > 0;
+      if (request?.approval === undefined && (!valid || message > latestChange)) {
+        if (valid) latestChange = message;
         pending = undefined;
       }
-      return request;
+      if (!draft) return request;
+      return valid && plainMessage(event) ? { ...request, message } : { kind: 'text-draft', unavailable: true };
     },
     run(request, { owner, ctx }) {
       const scope = privateScope(owner, ctx);
-      const message = Number(normalizeContinuityId(ctx.messageId));
-      if (request.unavailable || !scope || !Number.isSafeInteger(message) || message <= 0) {
+      const { message } = request;
+      if (request.unavailable || !scope) {
         return { text: 'Use a plain message in your private Telegram chat. Nothing was sent.' };
       }
       if (request.reminder) {
@@ -77,8 +82,7 @@ export function createTextDrafts() {
         return { text: `Draft only. You approved draft ${card.code}. Nothing was sent.` };
       }
 
-      // Even an incomplete replacement retires the previous card.
-      pending = undefined;
+      if (message !== latestChange) return { text: refused };
       const match = /^ (?:to|for) ([^:\n]+): ?([\s\S]+)$/i.exec(request.fields);
       if (!match || controls.test(request.fields)) return { text: help };
       const [, recipient, text] = match;

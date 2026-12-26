@@ -375,6 +375,8 @@ test('standalone quota rejects an expired window before reporting usage', async 
   const now = () => observed * 1000;
   assert.match(await standaloneQuotaStatus({ read: async () => receipt, now }), /5-hour · 15% used/);
   const weeklyOnly = await standaloneQuotaStatus({ read: async () => ({ observed, weekly: receipt.weekly }), now });
+  assert.match(weeklyOnly, /^5-hour · unavailable\nweekly · 31% used · resets .* CT\n/);
+  assert.doesNotMatch(weeklyOnly, /\\n/);
   assert.match(weeklyOnly, /5-hour · unavailable/);
   assert.match(weeklyOnly, /weekly · 31% used/);
   await assert.rejects(standaloneQuotaStatus({ read: async () => ({ observed }), now }), /windows are unavailable/);

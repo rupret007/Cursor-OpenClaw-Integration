@@ -1,4 +1,5 @@
-import { classifyStandby, continuityKey, normalizePunctuation, userFacingQuotaReason } from './continuity.mjs';
+import { classifyStandby, continuityKey, normalizePunctuation, stripRoutingNotices, userFacingQuotaReason } from './continuity.mjs';
+import { centralStatusTimes } from './tools.mjs';
 import { formatNwsForecast, resolveUsCity } from './weather.mjs';
 
 const textLimit = 1800;
@@ -208,6 +209,27 @@ export async function bounded(ms, work) {
   }
 }
 
+const statusKinds = new Set(['repo', 'github-open', 'github-pr', 'gate', 'fleet', 'overview', 'quota']);
+
+function ownerText(kind, text) {
+  if (statusKinds.has(kind)) {
+    text = centralStatusTimes(stripRoutingNotices(text))
+      .replace(/^GitHub · (\d+ open PRs?) at /, '$1 on GitHub at ');
+    if (!text) return 'I couldn’t check that status right now.';
+  }
+  if (kind === 'texts') {
+    // Reorder only validated summary lines, leaving the reader wire format intact.
+    const lines = text.split('\n');
+    const count = lines.findIndex(line => /^\d+ incoming, \d+ outgoing across \d+ recent conversations?\.$/.test(line));
+    if (count > 0 && lines[0].startsWith('Andrea · ')) {
+      const [totals] = lines.splice(count, 1);
+      lines.unshift(totals.replace('across 1 recent conversations.', 'across 1 recent conversation.'));
+      text = lines.join('\n');
+    }
+  }
+  return normalizePunctuation(text);
+}
+
 // Internal result only. The downstream agent still owes a final reply.
 export const deferToAgent = Symbol('deferToAgent');
 
@@ -270,7 +292,7 @@ export function createDispatch({ authorize, classify, acknowledge, registry, war
         return;
       }
       // Private approval cards are rendered separately by the relay.
-      if (typeof final?.text === 'string') final = { ...final, text: normalizePunctuation(final.text) };
+      if (typeof final?.text === 'string') final = { ...final, text: ownerText(request.kind, final.text) };
       if (delivery) {
         try {
           await projectDelivery.deliver(delivery, owner, final.text, ctx);

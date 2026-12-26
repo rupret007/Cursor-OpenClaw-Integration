@@ -272,6 +272,14 @@ for (const [label, result, expected] of [
   });
 }
 
+test('owner phone replay: legacy status shows Central time without gateway lines', async () => {
+  await replayDispatchFixture({
+    name: 'legacy repo status',
+    registry: { repo: '↪️ Model fallback: fixture/other\n2 checks passed at 2026-07-02T04:05:00Z.\nNo paid route was contacted.' },
+    turns: [{ text: 'repo status', expectKind: 'repo', replyMatches: ['^2 checks passed at Jul 1, 11:05 PM CT\\.$'] }],
+  });
+});
+
 test('owner phone replay: busy GitHub status leads with the count and keeps failures visible', async t => {
   t.mock.method(Date, 'now', () => Date.parse('2026-07-02T04:05:00Z'));
   const head = 'a'.repeat(40);

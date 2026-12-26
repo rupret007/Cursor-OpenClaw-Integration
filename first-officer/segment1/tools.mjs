@@ -17,6 +17,17 @@ const clock = new Intl.DateTimeFormat('en-US', {
   timeZone: 'America/Chicago', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
 });
 const stamp = (at) => clock.format(at) + ' CT';
+
+// Older status readers also return UTC timestamps in preformatted text.
+// Only convert standalone instants, never a date inside a link or identifier.
+export function centralStatusTimes(text) {
+  return text.replace(/(?<!\S)\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,3})?Z(?=$|[\s.,)])/g, value => {
+    const at = Date.parse(value);
+    return Number.isFinite(at) && new Date(at).toISOString().slice(0, 19) === value.slice(0, 19)
+      ? stamp(at) : value;
+  });
+}
+
 const natural = (value) => Number.isSafeInteger(value) && value >= 0;
 const recent = (at, now, age = maxAgeMs) => Number.isFinite(at) && at <= now + 30_000 && now - at <= age;
 const validLoads = (loads) => loads.length === 3 && loads.every((value) => Number.isFinite(value) && value >= 0);
@@ -75,8 +86,7 @@ export async function standaloneQuotaStatus({ read, now = Date.now }) {
     }
     return label + ' · ' + window.used + '% used · resets ' + stamp(window.reset * 1000);
   });
-  return ['Local Codex quota · checked ' + stamp(quota.observed * 1000) + '.', ...windows,
-    'Other provider quota windows are unavailable from this local check.'].join('\\n');
+  return [...windows, 'Local Codex only · checked ' + stamp(quota.observed * 1000) + '.'].join('\n');
 }
 
 export function validLocalCapacity(reading, local, now) {
@@ -95,19 +105,23 @@ export async function fleetStatus({ node, localOnly }, {
   const fresh = recent(snapshot?.ts * 1000, checkedAt);
   const localEvidence = fresh && fleetSnapshotIsLocal(snapshot, local);
   if (localOnly) node = local;
-  const lines = ['Fleet load (1 / 5 / 15 minutes) and tracked work'];
+  const lines = [];
   for (const [id, name] of nodes) {
     if (node && node !== id) continue;
     if (id === local) {
       const loads = load();
-      let jobs = 'job count unavailable';
+      const loadTime = validLoads(loads) ? stamp(checkedAt) : undefined;
+      let jobs = 'job count unavailable', jobsTime;
       if (capacity && validLocalCapacity(live, local, checkedAt)) {
-        jobs = live.used + '/' + live.limit + ' tracked heavy processes as of ' + stamp(live.observed * 1000);
+        jobs = live.used + '/' + live.limit + ' tracked heavy processes';
+        jobsTime = stamp(live.observed * 1000);
       } else if (!capacity && localEvidence && natural(snapshot.host?.heavy_jobs)) {
-        jobs = snapshot.host.heavy_jobs + ' heavy jobs as of ' + stamp(snapshot.ts * 1000);
+        jobs = snapshot.host.heavy_jobs + ' heavy jobs';
+        jobsTime = stamp(snapshot.ts * 1000);
       }
-      lines.push(validLoads(loads)
-        ? name + ' · ' + formatLoad(loads) + ' at ' + stamp(checkedAt) + ' · ' + jobs
+      if (jobsTime && jobsTime !== loadTime) jobs += ' as of ' + jobsTime;
+      lines.push(loadTime
+        ? name + ' · ' + formatLoad(loads) + ' at ' + loadTime + ' · ' + jobs
         : name + ' · live load unavailable · ' + jobs);
       continue;
     }
@@ -132,6 +146,7 @@ export async function fleetStatus({ node, localOnly }, {
     lines.push(counts.length ? 'Lane counts at ' + stamp(snapshot.ts * 1000) + ' · ' + counts.join(', ') :
       'Current lane counts unavailable.');
   }
+  if (lines.length) lines[lines.length - 1] += ' · Load over 1/5/15 min';
   return lines.join('\n');
 }
 
@@ -205,7 +220,7 @@ export async function openPullRequests(signal, { query = queryGithub, expectedLo
       !natural(pulls.totalCount) || pulls.nodes.length > 10 ||
       pulls.nodes.length !== Math.min(pulls.totalCount, 10) ||
       pulls.pageInfo?.hasNextPage !== (pulls.totalCount > 10)) throw new Error('GitHub PR list could not be verified');
-  if (!pulls.totalCount) return 'GitHub shows no open PRs for the configured account as of ' + stamp(Date.now()) + '.';
+  if (!pulls.totalCount) return 'No open PRs on GitHub as of ' + stamp(Date.now()) + '.';
 
   const rows = pulls.nodes.map((pr) => {
     const slug = pr?.repository?.nameWithOwner;
@@ -216,15 +231,23 @@ export async function openPullRequests(signal, { query = queryGithub, expectedLo
     const rollup = commit?.statusCheckRollup;
     const ci = commit?.oid !== pr.headRefOid || rollup === undefined ? 'CI unavailable for this head' :
       rollup === null ? 'no check rollup reported' : (checks.get(rollup.state) ?? 'CI unavailable for this head');
-    return slug + ' #' + pr.number + (pr.isDraft === true ? ' (draft)' : '') + ' · ' +
-      pr.headRefOid.slice(0, 8) + ' · ' + ci;
+    return {
+      failing: ci === 'failing' || ci === 'error',
+      text: slug + ' #' + pr.number + (pr.isDraft === true ? ' (draft)' : '') + ' · ' +
+        pr.headRefOid.slice(0, 8) + ' · ' + ci,
+    };
   });
   const total = pulls.totalCount;
-  return [
-    'GitHub · ' + total + ' open PR' + (total === 1 ? '' : 's') + ' at ' + stamp(Date.now()) + '.',
-    ...(total > rows.length ? ['Showing the 10 most recently updated.'] : []),
-    ...rows,
-  ].join('\n');
+  const count = total + ' open PR' + (total === 1 ? '' : 's') + ' on GitHub';
+  const limit = 3;
+  // Validate all fetched heads first. Bring failing checks into the preview
+  // without claiming anything about PRs outside the queried page.
+  let summary = count + ' at ' + stamp(Date.now()) + '.';
+  if (total > limit) {
+    rows.sort((a, b) => Number(b.failing) - Number(a.failing));
+    summary += ' Showing ' + limit + ' of ' + (total > rows.length ? 'the latest ' : '') + rows.length + '.';
+  }
+  return [summary, ...rows.slice(0, limit).map(row => row.text)].join('\n');
 }
 
 const themes = new Map([

@@ -1,0 +1,182 @@
+#!/usr/bin/env python3
+"""One approved MiniMax request in, one local preview or plain explanation out."""
+
+from http.client import HTTPException
+from ipaddress import ip_address
+import json
+from pathlib import Path
+import re
+import socket
+import subprocess
+from tempfile import NamedTemporaryFile
+import time
+import unicodedata
+from urllib.parse import urlsplit
+from urllib.request import HTTPRedirectHandler, Request
+
+import pinhttp
+
+
+MODELS = {"image": "MiniMax-H3-Image", "video": "MiniMax-H3", "speech": "speech-2.8-hd"}
+SUFFIXES = {"image": {".jpg", ".jpeg", ".png", ".webp"}, "video": {".mp4"}, "speech": {".mp3"}}
+BLOCKED = ("consoleiq", "adoptiq", "tactrack", "cisco")
+PROTECTED = "I can't use MiniMax for ConsoleIQ, Cisco, AdoptIQ or TACTrack work."
+UNAVAILABLE = "I couldn't verify a saved preview. Please check the request before trying again."
+
+
+def protected(value):
+    normalized = unicodedata.normalize("NFKC", value).casefold()
+    compact = re.sub("[^a-z0-9]", "", normalized)
+    return any(topic in compact for topic in BLOCKED)
+
+
+def media_directory():
+    return Path.home() / "work/setup/jarvis/media"
+
+
+def saved_path(kind, value):
+    path = Path(value)
+    if (path.parent != media_directory() or path.resolve(strict=True) != path
+            or not re.fullmatch(r"[\w .-]+", path.name) or path.suffix.lower() not in SUFFIXES[kind]
+            or not path.is_file() or path.stat().st_size == 0):
+        raise ValueError("Invalid preview")
+    return path
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
+def image_suffix(header):
+    if header.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ".png"
+    if header.startswith(b"\xff\xd8\xff"):
+        return ".jpg"
+    if header.startswith(b"RIFF") and header[8:12] == b"WEBP":
+        return ".webp"
+    raise ValueError("Not an image")
+
+
+def save_download(kind, url):
+    # Only the tool's result URL reaches here. No prompt, cookies, auth or proxy.
+    parts = urlsplit(url)
+    if (parts.scheme != "https" or not parts.hostname or parts.port not in (None, 443)
+            or parts.username is not None or parts.fragment or not parts.path.startswith("/")):
+        raise ValueError("Invalid download URL")
+    addresses = [r[4][0] for r in socket.getaddrinfo(parts.hostname, 443, type=socket.SOCK_STREAM)]
+    if not addresses or any(not ip_address(a).is_global or ip_address(a).is_multicast for a in addresses):
+        raise ValueError("Non-public download")
+    opener = pinhttp.opener("https", addresses, NoRedirect)
+    with opener.open(Request(url), timeout=20) as response:
+        limit = (16 if kind == "image" else 128) * 1024 * 1024
+        size = response.headers.get("Content-Length")
+        if response.status != 200 or (size is not None and not 0 < int(size) <= limit):
+            raise ValueError("Invalid media response")
+        header = response.read(12)
+        if kind == "video":
+            if header[4:8] != b"ftyp":
+                raise ValueError("Not an MP4")
+            suffix = ".mp4"
+        else:
+            suffix = image_suffix(header)
+        directory = media_directory()
+        if directory.resolve() != directory:
+            raise ValueError("Invalid media directory")
+        directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+        out = NamedTemporaryFile(dir=directory, prefix=kind + "-", suffix=suffix, delete=False)
+        try:
+            with out:
+                out.write(header)
+                while block := response.read(65536):
+                    if out.tell() + len(block) > limit:
+                        raise ValueError("Media too large")
+                    out.write(block)
+                if size is not None and out.tell() != int(size):
+                    raise ValueError("Incomplete media")
+        except BaseException:
+            Path(out.name).unlink(missing_ok=True)
+            raise
+        return out.name
+
+
+def video_url(task_id, get):
+    """The setup host supplies authenticated JSON reads. Never resubmit a job."""
+    if not re.fullmatch(r"[0-9]{1,40}", str(task_id)):
+        raise ValueError("Invalid task")
+    for attempt in range(12):
+        if attempt:
+            time.sleep(5)
+        job = get(f"/v1/query/video_generation?task_id={task_id}")
+        if job["base_resp"]["status_code"] != 0 or str(job["task_id"]) != str(task_id):
+            raise ValueError("Invalid job receipt")
+        if job["status"] in ("Preparing", "Queueing", "Processing"):
+            continue
+        if job["status"] != "Success" or not re.fullmatch(r"[0-9]{1,40}", str(job["file_id"])):
+            raise ValueError("Video failed")
+        file_id = job["file_id"]
+        receipt = get(f"/v1/files/retrieve?file_id={file_id}")
+        if receipt["base_resp"]["status_code"] != 0 or str(receipt["file"]["file_id"]) != str(file_id):
+            raise ValueError("Invalid file receipt")
+        return receipt["file"]["download_url"]
+    return None
+
+
+def preview(request, *, video_get=None, video_submits_only=False):
+    if not isinstance(request, dict) or request.keys() - {"kind", "text", "project", "quality"}:
+        return {"error": "I can only make a local preview. I can't send or upload it."}
+    kind, text = request.get("kind"), request.get("text")
+    project = request.get("project", "general")
+    if not all(isinstance(s, str) and s.strip() and "\0" not in s for s in (kind, text, project)):
+        return {"error": "Please give me a media type and a description or the words to speak."}
+    if protected(project) or protected(text):
+        return {"error": PROTECTED}
+    quality = request.get("quality", "hd")
+    if (kind not in MODELS or quality not in ("hd", "turbo")
+            or ("quality" in request and kind != "speech")):
+        return {"error": "Choose image, video or speech. Only speech takes hd or turbo."}
+    if kind == "video" and video_submits_only and not callable(video_get):
+        return {"error": "Video previews are unavailable until setup connects the result reader."}
+    model = "speech-2.8-turbo" if quality == "turbo" else MODELS[kind]
+    tool = Path.home() / "work/setup/tools/minimax-media"
+    try:
+        result = subprocess.run(
+            [str(tool), kind, "--project=" + project, "--model=" + model, "--", text],
+            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=90, umask=0o077,
+        )
+        if result.returncode == 3:
+            return {"error": "MiniMax paused media to protect Andrea's chat reserve. Please try later."}
+        if result.returncode:
+            if protected(result.stderr):
+                return {"error": PROTECTED}
+            return {"error": UNAVAILABLE}
+        reply = json.loads(result.stdout)
+        if (not isinstance(reply, dict) or reply.get("model") != model
+                or reply.get("base_resp", {}).get("status_code", 0) != 0):
+            return {"error": UNAVAILABLE}
+        if kind == "video" and reply.get("status") == "submitted" and reply.get("task_id"):
+            try:
+                url = video_url(reply["task_id"], video_get) if video_get else None
+            except Exception:
+                # Setup exceptions can contain private HTTP diagnostics.
+                return {"error": UNAVAILABLE}
+            if not url:
+                return {"error": "MiniMax accepted the video, but there's no saved preview yet. Don't resubmit it."}
+            reply["file"] = save_download(kind, url)
+        elif reply.get("status") != "ok":
+            return {"error": UNAVAILABLE}
+        if kind == "image" and "file" not in reply:
+            urls = reply["data"]["image_urls"]
+            if not isinstance(urls, list) or len(urls) != 1 or not isinstance(urls[0], str):
+                return {"error": UNAVAILABLE}
+            reply["file"] = save_download(kind, urls[0])
+        path = saved_path(kind, reply["file"])
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, HTTPException, subprocess.TimeoutExpired):
+        return {"error": UNAVAILABLE}
+    summary = " ".join(text.split())
+    # OpenClaw can treat text as an attachment directive, even inside a quote.
+    if re.search(r"media\s*:|\[\[|://", summary, re.I):
+        return {"path": str(path), "description": f"Local {kind} preview from {model}"}
+    if len(summary) > 110:
+        summary = summary[:109].rstrip() + "…"
+    return {"path": str(path), "description": f"{kind.capitalize()} requested for “{summary}”"}

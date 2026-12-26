@@ -8,10 +8,11 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
+import { parseAndreaSummary } from '../../first-officer/segment1/andrea-ssh.mjs';
 import { runRepoStatus } from '../../first-officer/segment1/continuity.mjs';
 import { classifyRequest, createDispatch } from '../../first-officer/segment1/dispatch.mjs';
 import { standaloneSimple } from '../../first-officer/segment1/model-router.mjs';
-import { fleetStatus, openPullRequests, readIntegrationProgress } from '../../first-officer/segment1/tools.mjs';
+import { fleetStatus, formatAndreaSummary, openPullRequests, readIntegrationProgress } from '../../first-officer/segment1/tools.mjs';
 import { registerSegmentOne } from '../../first-officer/segment1/register.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -35,6 +36,7 @@ function loadFixtures() {
 function assertReply(reply, turn, label) {
   assert.equal(typeof reply?.text, 'string', label + ': expected a text reply');
   assert.doesNotMatch(reply.text, /^(?:Andrea:|Acting conductor:)|model fallback|quota (?:gate|evidence)|paid route|unapproved route/i, label);
+  assert.ok(reply.text.split('\n').length <= 5 && reply.text.length <= 400, label + ': expected a short phone reply');
   for (const pattern of turn.replyMatches ?? []) {
     assert.match(reply.text, new RegExp(pattern), label + ': reply should match ' + pattern);
   }
@@ -296,6 +298,43 @@ test('owner phone replay: legacy status shows Central time without gateway lines
       turns: [{ text: 'repo status', expectKind: 'repo', replyMatches: ['^2 checks passed at Jul 1, 11:05 PM CT\\.$'] }],
     });
   }
+});
+
+const recordedTexts = fixtures.find(({ fixture }) => fixture.name === 'texts-summary').fixture;
+for (const [label, groups, failures, expected] of [
+  ['empty', [], 0, ['^No recent previews in the chats I checked\\.', 'synced one-to-one', '48 hours']],
+  ['unreadable', [], 1, ['^Private text history could not be read', 'not an empty inbox', 'partial', '1 unreadable']],
+  ['partial', [[{ preview: 'Meet tomorrow', isFromMe: false }]], 1,
+    ['^1 incoming, 0 outgoing across 1 recent conversation\\.', 'scheduling', 'partial', '1 unreadable', 'four most recent']],
+]) {
+  test('owner phone replay: ' + label + ' text history keeps coverage visible', async () => {
+    const texts = formatAndreaSummary({
+      groups, failures, complete: !failures,
+      counts: failures ? { selectedChats: 4, eligibleChats: 5 } : { selectedChats: 0, eligibleChats: 0 },
+    });
+    await replayDispatchFixture({
+      ...recordedTexts, registry: { texts },
+      turns: [{ ...recordedTexts.turns[0], replyMatches: expected, replyNotMatches: ['Meet tomorrow'] }],
+    });
+  });
+}
+
+test('owner phone replay: busy text history keeps the latest question and reply status', async () => {
+  const texts = parseAndreaSummary(JSON.stringify({
+    version: 1, groupSummary: recordedTexts.registry.texts + '\nAndrea returned a partial chat list.',
+    activity: {
+      topics: ['scheduling'], developments: ['question'],
+      latest: { intent: 'ask-time', topic: 'scheduling', reply: 'earlier' },
+    },
+    followUps: [{ intent: 'ask-time', conversations: 1 }],
+  }));
+  await replayDispatchFixture({
+    ...recordedTexts, registry: { texts },
+    turns: [{ ...recordedTexts.turns[0], replyMatches: [
+      ...recordedTexts.turns[0].replyMatches, 'asks about timing', 'after your last outgoing message',
+      'May need your reply', 'partial chat list',
+    ] }],
+  });
 });
 
 test('owner phone replay: a long failure list keeps counts and a verified job link', async () => {

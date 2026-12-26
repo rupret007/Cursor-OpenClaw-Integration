@@ -3,6 +3,7 @@
 import importlib
 import json
 from pathlib import Path
+import re
 import socket
 import subprocess
 
@@ -366,6 +367,7 @@ from pathlib import Path
 from unittest.mock import Mock
 import andrea_media as media
 
+media.time.sleep = lambda _: None
 media.socket.getaddrinfo = lambda *a, **kw: [(None,) * 4 + (("8.8.8.8", 443),)]
 media.socket.socket.connect = Mock(side_effect=AssertionError("unexpected connection"))
 response = BytesIO(b"\x00\x00\x00\x18ftypmp42fixture")
@@ -377,6 +379,8 @@ def get_json(path):
     with (Path.home() / "reads").open("a") as log:
         print(path, file=log)
     if path == "/v1/query/video_generation?task_id=42":
+        if (Path.home() / "slow").exists() and len((Path.home() / "reads").read_text().splitlines()) <= 12:
+            return {"status": "Processing", "task_id": "42", "base_resp": {"status_code": 0}}
         return {"status": "Success", "task_id": "42", "file_id": "77", "base_resp": {"status_code": 0}}
     if path == "/v1/files/retrieve?file_id=77":
         return {"file": {"file_id": "77", "download_url": "https://cdn.minimax.io/video"},
@@ -396,3 +400,58 @@ def test_installed_video_reader_fetches_the_preview(tmp_path, installed_video):
     assert [json.loads(line) for line in (tmp_path / "calls").read_text().splitlines()] == [
         ["video", "--project=general", "--model=MiniMax-H3", "--", "a bird"],
     ]
+
+
+def test_slow_video_resumes_in_a_later_process_without_generation(tmp_path, installed_video):
+    (tmp_path / "slow").touch()
+    pending = installed_video("video", "a bird")
+    assert set(pending) == {"error"} and "42" not in pending["error"]
+    assert "Don't resubmit" in pending["error"]
+    query = "/v1/query/video_generation?task_id=42"
+    assert (tmp_path / "reads").read_text().splitlines() == [query] * 12
+    match = re.search(r"check video ([a-z]{12})\b", pending["error"])
+    assert match, pending
+    code = match.group(1)
+    directory = tmp_path / "work/setup/jarvis/media"
+    receipt, = directory.iterdir()
+    assert receipt.stat().st_mode & 0o077 == 0
+    assert receipt.read_text() == "42"
+
+    result = installed_video("video", resume=code)
+    assert Path(result["path"]).read_bytes() == b"\x00\x00\x00\x18ftypmp42fixture"
+    assert "video" in result["description"].lower()
+    assert not receipt.exists()
+    assert "error" in installed_video("video", resume=code)
+    assert (tmp_path / "reads").read_text().splitlines() == [query] * 13 + ["/v1/files/retrieve?file_id=77"]
+    assert len((tmp_path / "calls").read_text().splitlines()) == 1
+
+
+def test_resume_never_accepts_raw_ids_paths_or_new_requests(media, tool):
+    def unexpected(_path):
+        pytest.fail("invalid resume reached setup")
+
+    for fields in ({"resume": "12345"}, {"resume": "../other"}, {"resume": None},
+                   {"resume": "abcdefghijkl"}, {"resume": "abcdefghijkl", "text": "new"},
+                   {"resume": "abcdefghijkl", "upload": True}):
+        result = media.preview({"kind": "video", **fields}, video_get=unexpected)
+        assert set(result) == {"error"}
+    assert not tool.calls
+
+
+def test_resume_ignores_linked_or_shared_receipts(media, tool, tmp_path):
+    def unexpected(_path):
+        pytest.fail("untrusted receipt reached setup")
+
+    receipt = media.media_directory() / ".video-abcdefghijkl.pending"
+    receipt.parent.mkdir(parents=True)
+    other = tmp_path / "unrelated"
+    other.write_text("12345")
+    other.chmod(0o600)
+    receipt.symlink_to(other)
+    request = {"kind": "video", "resume": "abcdefghijkl"}
+    assert set(media.preview(request, video_get=unexpected)) == {"error"}
+    receipt.unlink()
+    receipt.write_text("12345")
+    receipt.chmod(0o666)
+    assert set(media.preview(request, video_get=unexpected)) == {"error"}
+    assert not tool.calls

@@ -24,7 +24,19 @@ An `ok` receipt with a matching model and a nonempty regular `file` under
 one public HTTPS GET to the result URL with pinned addresses, no redirect,
 no credentials and no request body. Downloads are limited to 16 MiB per
 image or 128 MiB per video. A signed URL, failed response, task ID or
-missing file is never shown as a saved preview.
+missing file is never shown as a saved preview. When the tool times out or a
+successful generation cannot be saved, warn Jeff that quota may already
+have been used. Never return or retain an image download URL for a retry.
+
+For a submitted video the adapter saves just the decimal task ID in an
+owner-only `.video-<reference>.pending` file in the media directory. If the
+bounded checks run out or retrieval fails, the reply gives Jeff a random
+12-letter local reference. On his explicit follow-up, the [skill](../skills/andrea_media/SKILL.md)
+passes only `{"kind":"video","resume":"<reference>"}`. This checks the
+existing job without running the generation tool. A missing or invalid
+reference cannot trigger generation. The adapter removes the receipt on
+a verified save or a confirmed job failure. Resumed previews use a generic
+video description so the receipt never needs to store the prompt.
 
 ## Unapplied wiring
 
@@ -66,6 +78,7 @@ The bobserver copy inspected at 1:39 PM Central already compared against
 **5%**. Check any other deployed copies for the reported mismatch. The
 adapter honors either refusal. No setup file was changed.
 
+At 3:47 PM Central on December 26, 2026, the read-only command
 `~/work/setup/tools/minimax-media status` on bobserver exited 0 and printed
 
 ```json

@@ -4,9 +4,13 @@
 from http.client import HTTPException
 from ipaddress import ip_address
 import json
+import os
 from pathlib import Path
 import re
+import secrets
 import socket
+import stat
+import string
 import subprocess
 from tempfile import NamedTemporaryFile
 import time
@@ -24,6 +28,7 @@ BLOCKED = ("consoleiq", "adoptiq", "tactrack", "cisco")
 BLOCKED_NAME = re.compile(r"\b(?:" + "|".join(" ?".join(name) for name in BLOCKED) + r")\b")
 PROTECTED = "I can't use MiniMax for ConsoleIQ, Cisco, AdoptIQ or TACTrack work."
 UNAVAILABLE = "I couldn't verify a saved preview. Please have setup check before resubmitting."
+NO_READER = "Video previews are unavailable until setup connects the result reader."
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
 
 
@@ -35,6 +40,14 @@ def protected(value):
 
 def media_directory():
     return Path.home() / "work/setup/jarvis/media"
+
+
+def prepare_directory():
+    directory = media_directory()
+    if directory.resolve() != directory:
+        raise ValueError("Invalid media directory")
+    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    return directory
 
 
 def saved_path(kind, value):
@@ -83,10 +96,7 @@ def save_download(kind, url):
             suffix = ".mp4"
         else:
             suffix = image_suffix(header)
-        directory = media_directory()
-        if directory.resolve() != directory:
-            raise ValueError("Invalid media directory")
-        directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+        directory = prepare_directory()
         out = NamedTemporaryFile(dir=directory, prefix=kind + "-", suffix=suffix, delete=False)
         try:
             with out:
@@ -103,6 +113,10 @@ def save_download(kind, url):
         return out.name
 
 
+class VideoFailed(Exception):
+    """The job reached a terminal failure."""
+
+
 def video_url(task_id, get):
     """The setup host supplies authenticated JSON reads. Never resubmit a job."""
     if not re.fullmatch(r"[0-9]{1,40}", str(task_id)):
@@ -115,6 +129,8 @@ def video_url(task_id, get):
             raise ValueError("Invalid job receipt")
         if job["status"] in ("Preparing", "Queueing", "Processing"):
             continue
+        if job["status"] == "Fail":
+            raise VideoFailed
         if job["status"] != "Success" or not re.fullmatch(r"[0-9]{1,40}", str(job["file_id"])):
             raise ValueError("Video failed")
         file_id = job["file_id"]
@@ -125,7 +141,74 @@ def video_url(task_id, get):
     return None
 
 
+def preview_result(kind, model, text, path):
+    summary = " ".join(text.split())
+    # OpenClaw can treat text as an attachment directive, even inside a quote.
+    if not summary or re.search(r"media\s*:|\[\[|://", summary, re.I):
+        return {"path": str(path), "description": f"Local {kind} preview from {model}"}
+    if len(summary) > 110:
+        summary = summary[:109].rstrip() + "…"
+    return {"path": str(path), "description": f"{kind.capitalize()} requested for “{summary}”"}
+
+
+def read_pending_task(receipt):
+    if receipt.parent.resolve(strict=True) != receipt.parent:
+        raise ValueError("Invalid receipt directory")
+    fd = os.open(receipt, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as source:
+        info = os.fstat(source.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+            raise ValueError("Invalid receipt")
+        return source.read(41).decode("ascii")
+
+
+def finish_video(get, *, task_id=None, text="", code=None):
+    """Only a local receipt can authorize a later status check."""
+    if task_id is not None:
+        if not re.fullmatch(r"[0-9]{1,40}", str(task_id)):
+            return {"error": UNAVAILABLE}
+        code = "".join(secrets.choice(string.ascii_lowercase) for _ in range(12))
+        try:
+            receipt = prepare_directory() / f".video-{code}.pending"
+            fd = os.open(receipt, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "w") as out:
+                out.write(str(task_id))
+        except (OSError, ValueError):
+            return {"error": f"MiniMax accepted the video, but I couldn't save its receipt. {QUOTA_WARNING}"}
+    else:
+        if not isinstance(code, str) or not re.fullmatch("[a-z]{12}", code):
+            return {"error": "Please use the local reference from the pending video."}
+        receipt = media_directory() / f".video-{code}.pending"
+        try:
+            task_id = read_pending_task(receipt)
+        except (OSError, ValueError):
+            return {"error": "I couldn't find that pending video. Don't resubmit it."}
+
+    followup = f"Ask me to check video {code} later. Don't resubmit it."
+    try:
+        url = video_url(task_id, get) if get else None
+        if not url:
+            return {"error": f"MiniMax accepted the video, but there's no saved preview yet. {followup}"}
+        path = saved_path("video", save_download("video", url))
+        result = preview_result("video", MODELS["video"], text, path)
+    except VideoFailed:
+        result = {"error": f"MiniMax couldn't finish the video. {QUOTA_WARNING}"}
+    except Exception:
+        # Setup exceptions can contain private HTTP diagnostics.
+        return {"error": f"I couldn't retrieve the accepted video. {followup}"}
+    try:
+        receipt.unlink(missing_ok=True)
+    except OSError:
+        # A cleanup failure must not hide a saved file or invite another generation.
+        pass
+    return result
+
+
 def preview(request, *, video_get=None, video_submits_only=False):
+    if isinstance(request, dict) and request.keys() == {"kind", "resume"} and request["kind"] == "video":
+        if not callable(video_get):
+            return {"error": NO_READER}
+        return finish_video(video_get, code=request["resume"])
     if not isinstance(request, dict) or request.keys() - {"kind", "text", "project", "quality"}:
         return {"error": "I can only make a local preview. I can't send or upload it."}
     kind, text = request.get("kind"), request.get("text")
@@ -139,7 +222,7 @@ def preview(request, *, video_get=None, video_submits_only=False):
             or ("quality" in request and kind != "speech")):
         return {"error": "Choose image, video or speech. Only speech takes hd or turbo."}
     if kind == "video" and video_submits_only and not callable(video_get):
-        return {"error": "Video previews are unavailable until setup connects the result reader."}
+        return {"error": NO_READER}
     model = "speech-2.8-turbo" if quality == "turbo" else MODELS[kind]
     tool = Path.home() / "work/setup/tools/minimax-media"
     try:
@@ -158,14 +241,7 @@ def preview(request, *, video_get=None, video_submits_only=False):
                 or reply.get("base_resp", {}).get("status_code", 0) != 0):
             return {"error": UNAVAILABLE}
         if kind == "video" and reply.get("status") == "submitted" and reply.get("task_id"):
-            try:
-                url = video_url(reply["task_id"], video_get) if video_get else None
-            except Exception:
-                # Setup exceptions can contain private HTTP diagnostics.
-                return {"error": UNAVAILABLE}
-            if not url:
-                return {"error": "MiniMax accepted the video, but there's no saved preview yet. Don't resubmit it."}
-            reply["file"] = save_download(kind, url)
+            return finish_video(video_get, task_id=reply["task_id"], text=text)
         elif reply.get("status") != "ok":
             return {"error": UNAVAILABLE}
     except subprocess.TimeoutExpired:
@@ -182,10 +258,4 @@ def preview(request, *, video_get=None, video_submits_only=False):
         path = saved_path(kind, reply["file"])
     except (OSError, ValueError, TypeError, KeyError, AttributeError, HTTPException):
         return {"error": f"MiniMax reported success, but I couldn't save or verify the {kind} locally. {QUOTA_WARNING}"}
-    summary = " ".join(text.split())
-    # OpenClaw can treat text as an attachment directive, even inside a quote.
-    if re.search(r"media\s*:|\[\[|://", summary, re.I):
-        return {"path": str(path), "description": f"Local {kind} preview from {model}"}
-    if len(summary) > 110:
-        summary = summary[:109].rstrip() + "…"
-    return {"path": str(path), "description": f"{kind.capitalize()} requested for “{summary}”"}
+    return preview_result(kind, model, text, path)

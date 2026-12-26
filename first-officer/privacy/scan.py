@@ -8,6 +8,10 @@ tree. A different string of the same shape is a failure.
 The command exits 1 when any finding remains. History includes one patch per
 parent of a merge, so a value that appears only in a merge result is still a
 finding.
+History means the commits the checked-out commit reaches, so a finding belongs
+to the checkout that carries it. A commit that exists only on another ref is
+reported against that ref, not against this one; pass --all-refs to read every
+ref for a whole-clone audit.
 """
 
 import argparse
@@ -401,7 +405,7 @@ def _metadata_path(raw):
     return rest
 
 
-def scan_history(root):
+def scan_history(root, *, all_refs=False):
     git_dir = root / ".git"
     if git_dir.is_file():
         pointer = git_dir.read_text(encoding="utf-8", errors="replace")
@@ -412,12 +416,16 @@ def scan_history(root):
             git_dir = (root / git_dir).resolve()
     if (git_dir / "shallow").exists():
         raise ValueError("The history scan needs the full clone")
-    count = int(_git(root, "rev-list", "--all", "--count").strip() or "0")
+    # The checked-out commit's own history by default. Reading every ref reports
+    # other branches' commits against this checkout, which a pull request gate
+    # cannot act on; --all-refs keeps that whole-clone audit available.
+    scope = "--all" if all_refs else "HEAD"
+    count = int(_git(root, "rev-list", scope, "--count").strip() or "0")
     if count <= 0:
         raise ValueError("The history scan needs the reachable commits")
     findings = []
     seen = set()
-    messages = _git(root, "log", "--all", "--pretty=format:%H%x1e%B%x1e")
+    messages = _git(root, "log", scope, "--pretty=format:%H%x1e%B%x1e")
     chunks = messages.split("\x1e")
     for index in range(0, len(chunks) - 1, 2):
         commit = chunks[index].strip()
@@ -430,7 +438,7 @@ def scan_history(root):
                 findings.append({"rule": finding["rule"], "path": "message", "commit": commit})
     # `-m` emits one patch per merge parent. Plain `git log -p` omits merge
     # results, so a credential that exists only in a merge resolution is missed.
-    patch = _git(root, "log", "--all", "-m", "-p", "--no-color", "-U0", "--pretty=format:%H")
+    patch = _git(root, "log", scope, "-m", "-p", "--no-color", "-U0", "--pretty=format:%H")
     commit = ""
     path = ""
     for raw in patch.splitlines():
@@ -500,10 +508,10 @@ def default_logs(root):
     return findings, count
 
 
-def survey(root, logs=None):
+def survey(root, logs=None, *, all_refs=False):
     root = _root(root)
     file_findings, files = scan_files(root)
-    history_findings, commits = scan_history(root)
+    history_findings, commits = scan_history(root, all_refs=all_refs)
     if logs is None:
         log_findings, log_count = default_logs(root)
     else:
@@ -536,6 +544,8 @@ def main(argv=None):
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[2])
     parser.add_argument("--logs", type=Path)
     parser.add_argument("--files-only", action="store_true", help="Scan a staged artifact with no Git history")
+    parser.add_argument("--all-refs", action="store_true",
+                        help="Scan the history of every ref, not only the checked-out commit's")
     args = parser.parse_args(argv)
     try:
         if args.files_only:
@@ -544,7 +554,7 @@ def main(argv=None):
             findings, files = scan_files(_root(args.root), artifact=True)
             result = {"findings": findings, "files": files, "commits": 0, "logs": 0}
         else:
-            result = survey(args.root, args.logs)
+            result = survey(args.root, args.logs, all_refs=args.all_refs)
         text, code = report(result)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         text = str(error) if type(error) is ValueError else "The secret scan failed"

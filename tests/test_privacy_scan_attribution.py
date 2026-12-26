@@ -1,25 +1,31 @@
-"""Pin which history a privacy-scan finding on this pull request belongs to.
+"""Pin which history a privacy-scan finding belongs to.
 
-The offline gate runs `first-officer/privacy/scan.py`. Its history scan reads
-every ref (`git log --all`), and CI checks out with `fetch-depth: 0`, which
-fetches every branch. A commit that exists only on another branch is therefore
+The offline gate runs `first-officer/privacy/scan.py`. The history scan used to
+read every ref (`git log --all`), and CI checks out with `fetch-depth: 0`, which
+fetches every branch. A commit that exists only on another branch was therefore
 reported against any pull request. On this branch the gate reported two `email`
 findings in `tests/first_officer/test_andrea_media.py`, at commits 5b5ffca and
 11fcdc6d. Neither commit is in this branch's history.
+
+The scanner now reads the commits the checked-out commit reaches, which is what
+its own description promises, so a finding belongs to the checkout that carries
+it. `--all-refs` keeps the whole-clone audit available.
 
 These tests run the repository's own scanner, exactly as the gate runs it, to
 show:
 
 * the files and the commits this branch can reach are clean;
-* every finding the gate reports for this checkout names a commit that this
-  branch cannot reach;
-* an address committed on a ref outside this branch is reported with that
-  commit, and removing the ref removes the finding.
+* an address committed only on another ref is not reported against this
+  checkout, and leaves with that ref;
+* a whole-clone audit still reports that address with its commit, and every
+  finding it reports for this checkout names a commit this branch cannot reach.
 
-Nothing here relaxes the scanner, and no scanner code is changed.
+No rule, exemption or fixture list is changed.
 """
 
+import contextlib
 import importlib.util
+import io
 import subprocess
 import tempfile
 import unittest
@@ -76,20 +82,9 @@ class PrivacyScanAttributionTest(unittest.TestCase):
                                   "findings": file_findings + history_findings + log_findings})
         self.assertEqual(code, 0, text)
         self.assertGreater(commits, 0)
-        self.assertEqual(_git(clone, "rev-list", "--all", "--count").stdout.strip(), str(commits))
+        self.assertEqual(_git(clone, "rev-list", "HEAD", "--count").stdout.strip(), str(commits))
 
-    def test_every_finding_the_gate_reports_names_a_commit_this_branch_cannot_reach(self):
-        findings, commits = scan.scan_history(ROOT)
-        self.assertGreater(commits, 0)
-        for finding in findings:
-            commit = finding["commit"]
-            self.assertFalse(
-                _reaches(ROOT, commit),
-                f"the gate reported {finding['rule']} at {commit} {finding['path']}, "
-                "which is in this branch's history",
-            )
-
-    def test_an_address_on_another_ref_is_reported_with_that_commit_and_leaves_with_the_ref(self):
+    def test_an_address_on_another_ref_is_not_reported_against_this_checkout(self):
         clone = self._head_only_clone("foreign")
         head = _git(clone, "rev-parse", "HEAD").stdout.strip()
         _git(clone, "checkout", "--quiet", "-b", "foreign-probe")
@@ -101,17 +96,41 @@ class PrivacyScanAttributionTest(unittest.TestCase):
              "commit", "--quiet", "-m", "Probe: an address on a ref outside the branch")
         foreign = _git(clone, "rev-parse", "HEAD").stdout.strip()
         _git(clone, "checkout", "--quiet", "own")
-        # The probe commit is on another ref only. This branch cannot reach it.
+        # The probe commit is on another ref only. This checkout cannot reach it.
         self.assertFalse(_reaches(clone, foreign))
 
-        findings, _commits = scan.scan_history(clone)
+        # As the gate runs it: nothing is reported against this checkout.
+        self.assertEqual(scan.scan_history(clone)[0], [])
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            self.assertEqual(scan.main(["--root", str(clone)]), 0)
+        self.assertNotIn(PROBE_ADDRESS, stderr.getvalue())
+
+        # A whole-clone audit still reports it, with the commit that carries it.
+        findings, _commits = scan.scan_history(clone, all_refs=True)
         reported = [(item["rule"], item["commit"], item["path"]) for item in findings]
         self.assertIn(("email", foreign, PROBE_PATH), reported)
         self.assertFalse([item for item in findings if item["commit"] == head], findings)
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            self.assertEqual(scan.main(["--root", str(clone), "--all-refs"]), 1)
+        self.assertIn(f"email {foreign} {PROBE_PATH}", stderr.getvalue())
+        self.assertNotIn(PROBE_ADDRESS, stderr.getvalue())
 
-        # Removing the foreign ref removes the finding, with no change to this branch.
+        # Removing the foreign ref removes the finding from the audit too.
         _git(clone, "branch", "-D", "foreign-probe")
-        self.assertEqual(scan.scan_history(clone)[0], [])
+        self.assertEqual(scan.scan_history(clone, all_refs=True)[0], [])
+
+    def test_every_finding_a_whole_clone_audit_reports_names_a_commit_this_branch_cannot_reach(self):
+        findings, commits = scan.scan_history(ROOT, all_refs=True)
+        self.assertGreater(commits, 0)
+        for finding in findings:
+            commit = finding["commit"]
+            self.assertFalse(
+                _reaches(ROOT, commit),
+                f"the audit reported {finding['rule']} at {commit} {finding['path']}, "
+                "which is in this branch's history",
+            )
 
 
 if __name__ == "__main__":

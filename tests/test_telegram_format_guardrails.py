@@ -128,3 +128,43 @@ class TestOwnerTelegramReplyHasNoAndreaPrefix(unittest.TestCase):
             visibility_mode="summary",
         )
         self.assertEqual(reply, "I could not complete your request.")
+
+    def test_long_delegated_result_keeps_rollback_and_partial_work(self) -> None:
+        summary = "Two checks passed. " + "Routine detail here. " * 15 + "The production migration failed."
+        for status, error in (("completed", ""), ("failed", ""), ("failed", "The release was rolled back.")):
+            with self.subTest(status=status, error=error):
+                reply = format_final_message(
+                    "tsk_demo", status=status, summary=summary, last_error=error, visibility_mode="summary",
+                )
+                self.assertIn("The production migration failed.", reply)
+                self.assertEqual(reply.count("Two checks passed."), 1)
+                if error:
+                    self.assertEqual(reply.count(error), 1)
+                self.assertTrue(reply.startswith("Two checks passed." if status == "completed"
+                                                 else "I could not complete your request."), reply)
+                self.assertLessEqual(len(reply.splitlines()), 3)
+
+    def test_long_prelude_and_progress_keep_the_blocker(self) -> None:
+        update = "The tests passed. " + "Routine detail here. " * 18 + "Deployment is blocked."
+        raw = "Model fallback: fixture/other\n" + update
+        for reply in (
+            format_ack_message("tsk_demo", prelude_reply_text=raw),
+            format_progress_message("tsk_demo", progress_text=raw),
+        ):
+            self.assertIn("Deployment is blocked.", reply)
+            self.assertEqual(reply.splitlines()[0], update)
+            self.assertLessEqual(len(reply.splitlines()), 3)
+
+    def test_long_delegated_result_marks_omission_and_keeps_the_ending(self) -> None:
+        raw = "Two checks passed. " + "Routine detail here. " * 48 + "Migration failed. See #147."
+        reply = format_final_message("tsk_demo", status="completed", summary=raw, visibility_mode="summary")
+        self.assertTrue(reply.startswith("Two checks passed."))
+        self.assertIn("...", reply)
+        self.assertTrue(reply.endswith("Migration failed. See #147."))
+        self.assertLessEqual(len(reply), 700)
+
+    def test_long_delegated_result_does_not_repeat_the_same_error(self) -> None:
+        raw = "Release blocked. " + "Routine detail here. " * 12 + "One check failed."
+        reply = format_final_message("tsk_demo", status="failed", summary=raw, last_error=raw, visibility_mode="summary")
+        self.assertIn("One check failed.", reply)
+        self.assertEqual(reply.count("Release blocked."), 1)

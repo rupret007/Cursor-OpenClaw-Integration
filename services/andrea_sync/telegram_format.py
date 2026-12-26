@@ -65,7 +65,16 @@ def _normalize_whitespace(text: str) -> str:
     return shared_normalize_whitespace(text)
 
 
-def _cursor_excerpt(summary: str, limit: int = 700) -> str:
+def _clip_update(text: str, limit: int = 700) -> str:
+    """Keep the conclusion visible when a long worker update needs shortening."""
+    if len(text) <= limit:
+        return text
+    head = text[:limit * 2 // 3].rsplit(" ", 1)[0]
+    tail = text[-(limit // 3 - 5):].split(" ", 1)[-1]
+    return f"{head} ... {tail}"
+
+
+def _cursor_excerpt(summary: str, limit: int = 700, *, keep_ending: bool = False) -> str:
     lines: list[str] = []
     for raw_line in str(summary or "").splitlines():
         line = raw_line.strip()
@@ -79,7 +88,7 @@ def _cursor_excerpt(summary: str, limit: int = 700) -> str:
             line = line[2:].strip()
         lines.append(line)
     joined = _normalize_whitespace(" ".join(lines))
-    return _clip(joined, limit)
+    return _clip_update(joined, limit) if keep_ending else _clip(joined, limit)
 
 
 def _first_sentence(text: str, limit: int = 180) -> str:
@@ -208,7 +217,7 @@ def format_ack_message(
 ) -> str:
     routing_note = _routing_note(routing_hint, collaboration_mode)
     preferred_model_note = _preferred_model_note(preferred_model_label)
-    prelude = _clip(_normalize_whitespace(_owner_text(prelude_reply_text)), 240)
+    prelude = _normalize_whitespace(_owner_text(prelude_reply_text))
     lines = [prelude] if prelude else []
     if worker_label == "OpenClaw":
         lines.append("OpenClaw is starting now." if auto_start else "OpenClaw is queued and waiting to start.")
@@ -292,7 +301,7 @@ def format_progress_message(
         headline = "Cursor execution update."
     model_label = _model_label(provider, model)
     preferred_model_note = _preferred_model_note(preferred_model_label)
-    lines = [_clip(_normalize_whitespace(progress_text), 240), headline]
+    lines = [_clip_update(_normalize_whitespace(progress_text)), headline]
     if model_label:
         if worker_label == "Cursor":
             lines.append(f"- Active model: {model_label}")
@@ -381,20 +390,22 @@ def format_final_message(
         worker_label = "OpenClaw"
     summary = _owner_text(summary)
     last_error = _owner_text(last_error)
-    summary_excerpt = _cursor_excerpt(summary)
-    summary_sentence = _first_sentence(summary_excerpt)
     # Sync requests summary visibility for ordinary Telegram updates. Keep the
     # worker and model context for detailed reports, including full dialogue.
     compact = str(visibility_mode or "").strip().lower() == "summary"
+    summary_excerpt = _cursor_excerpt(summary, keep_ending=compact)
+    summary_sentence = _first_sentence(summary_excerpt)
     show_summary_block = not compact and len(summary_excerpt) > 240
-    outcome = summary_sentence if show_summary_block else _clip(summary_excerpt, 240)
+    outcome = summary_sentence if show_summary_block else summary_excerpt
     completed = status == "completed" and not SOFT_FAILURE_SUMMARY_RE.search(summary_sentence)
     joint = worker_label == "OpenClaw and Cursor" or delegated_to_cursor
     if not completed:
         lines = ["I could not complete your request."]
-        reason = last_error or outcome
-        if reason and reason != lines[0]:
-            lines.append(f"Failure: {_clip(_normalize_whitespace(reason), 220)}")
+        reason = _normalize_whitespace(last_error)
+        if reason and reason != lines[0] and reason not in summary_excerpt:
+            lines.append(f"Failure: {_clip_update(reason, 220)}")
+        if outcome and outcome != lines[0] and not show_summary_block:
+            lines.append(outcome)
         if joint and not compact:
             lines.append("OpenClaw and Cursor did not complete this task successfully.")
     elif pr_url:

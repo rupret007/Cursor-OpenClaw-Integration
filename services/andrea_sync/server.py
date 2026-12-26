@@ -1313,6 +1313,31 @@ class SyncServer:
             fallback="I ran into an internal limitation while working on this request.",
         )
 
+    def _telegram_compact_result(self, task_id: str, snapshot: Dict[str, Any]) -> tuple[str, str]:
+        # The projection clips completed results at 500 characters. On failure
+        # its summary may still be the owner's question. Use only the worker's
+        # public result fields, never its raw message or internal error.
+        projection = snapshot["projection"]
+        failed = projection.get("status") == "failed"
+        terminal = EventType.JOB_FAILED if failed else EventType.JOB_COMPLETED
+        error = ""
+        if failed:
+            error = shared_sanitize_user_surface_text(
+                self._projection_meta(projection, "execution").get("user_safe_error")
+                or self._projection_meta(projection, "openclaw").get("blocked_reason")
+            )
+        for _, _, event, payload in reversed(snapshot["events"]):
+            if event != terminal.value or not isinstance(payload, dict):
+                continue
+            for key in ("user_summary", "summary"):
+                result = shared_sanitize_user_surface_text(payload.get(key), limit=2000)
+                if result and not _is_generic_openclaw_summary(result):
+                    return result, error
+            break
+        if failed:
+            return "", error
+        return self._telegram_final_summary_text(projection, task_id=task_id), ""
+
     def _telegram_final_summary_text(self, projection: Dict[str, Any], *, task_id: str = "") -> str:
         tid = str(task_id or projection.get("task_id") or projection.get("id") or "").strip()
         if tid:
@@ -1370,7 +1395,7 @@ class SyncServer:
                 continue
             progress_text = str(payload.get("message") or "").strip()
             force_telegram_note = bool(payload.get("force_telegram_note"))
-            progress_text = _sanitize_user_surface_text(progress_text)
+            progress_text = shared_sanitize_user_surface_text(progress_text, limit=2000)
             if not progress_text:
                 continue
             if visibility_mode != "full" and not force_telegram_note:
@@ -1633,18 +1658,21 @@ class SyncServer:
                 fin_preferred = str(
                     execution_meta.get("preferred_model_label") or telegram_meta.get("preferred_model_label") or ""
                 )
+                if visibility_mode == "summary":
+                    summary, error = self._telegram_compact_result(task_id, snapshot)
+                else:
+                    summary = self._telegram_final_summary_text(projection, task_id=task_id)
+                    error = self._telegram_user_safe_error_text(projection) if status == "failed" else ""
                 self._send_telegram_message_once(
                     task_id,
                     "final",
                     format_final_message(
                         task_id,
                         status=status,
-                        summary=self._telegram_final_summary_text(projection, task_id=task_id),
+                        summary=summary,
                         pr_url=str(cursor_meta.get("pr_url") or ""),
                         agent_url=str(cursor_meta.get("agent_url") or ""),
-                        last_error=self._telegram_user_safe_error_text(projection)
-                        if status == "failed"
-                        else "",
+                        last_error=error,
                         worker_label=self._telegram_worker_label(projection),
                         delegated_to_cursor=bool(execution_meta.get("delegated_to_cursor")),
                         backend=str(execution_meta.get("backend") or ""),

@@ -619,3 +619,80 @@ def test_nested_cursor_report_cannot_claim_owner_sender_change(tmp_path, monkeyp
     _, reason = server._maybe_handle_structured_assistant_action(tid)
     assert reason == "outbound_sender_unverified"
     assert server._load_pending_outbound_draft(tid) == first
+
+
+@pytest.mark.parametrize("status", ["completed", "failed"])
+def test_long_delegated_result_survives_telegram_followups(tmp_path, monkeypatch, status):
+    from services.andrea_sync.schema import EventType
+
+    server = _server(tmp_path / "sync.db", monkeypatch)
+    tid = _submit(server, "result", "Check the migration.", 9)
+    summary = "Two checks passed. " + "Routine detail here. " * 20 + "The migration failed and was rolled back."
+    event = EventType.JOB_COMPLETED if status == "completed" else EventType.JOB_FAILED
+    server._append_task_event(tid, event, {
+        "backend": "openclaw", "visibility_mode": "summary", "summary": summary,
+        "user_safe_error": "Release blocked." if status == "failed" else "",
+    })
+    with mock.patch.object(server, "_send_telegram_message_once") as send:
+        server._handle_task_followups(tid)
+    task, phase, text = send.call_args.args
+    assert (task, phase) == (tid, "final")
+    assert "The migration failed and was rolled back." in text
+    assert text.count("Two checks passed.") == 1
+    if status == "failed":
+        assert text.count("Release blocked.") == 1
+    else:
+        assert text.startswith("Two checks passed.")
+    assert len(text.splitlines()) <= 3
+
+
+def test_long_delegated_cursor_result_keeps_the_end_before_projection_clips(tmp_path, monkeypatch):
+    from services.andrea_sync.schema import EventType
+
+    server = _server(tmp_path / "sync.db", monkeypatch)
+    tid = _submit(server, "cursor", "Check the migration.", 10)
+    summary = "Two checks passed. " + "Routine detail here. " * 26 + "Migration failed. See #147."
+    server._append_task_event(tid, EventType.JOB_COMPLETED, {"backend": "cursor", "summary": summary})
+    with mock.patch.object(server, "_send_telegram_message_once") as send:
+        server._handle_task_followups(tid)
+    text = send.call_args.args[2]
+    assert text.endswith("Migration failed. See #147.")
+    assert text.startswith("Two checks passed.")
+
+
+def test_failed_telegram_job_without_result_does_not_echo_the_request(tmp_path, monkeypatch):
+    from services.andrea_sync.schema import EventType
+
+    server = _server(tmp_path / "sync.db", monkeypatch)
+    tid = _submit(server, "failed", "Check the migration.", 11)
+    server._append_task_event(tid, EventType.JOB_FAILED, {
+        "backend": "cursor", "user_safe_error": "Deployment blocked.", "message": "private detail",
+    })
+    with mock.patch.object(server, "_send_telegram_message_once") as send:
+        server._handle_task_followups(tid)
+    text = send.call_args.args[2]
+    assert text == "I could not complete your request.\nFailure: Deployment blocked."
+
+
+def test_failed_telegram_job_without_safe_error_keeps_internal_text_private(tmp_path, monkeypatch):
+    from services.andrea_sync.schema import EventType
+
+    server = _server(tmp_path / "sync.db", monkeypatch)
+    tid = _submit(server, "unavailable", "Check the migration.", 12)
+    server._append_task_event(tid, EventType.JOB_FAILED, {"backend": "cursor", "message": "private detail"})
+    with mock.patch.object(server, "_send_telegram_message_once") as send:
+        server._handle_task_followups(tid)
+    assert send.call_args.args[2] == "I could not complete your request."
+
+
+def test_long_delegated_progress_keeps_the_blocker_through_sync(tmp_path, monkeypatch):
+    from services.andrea_sync.schema import EventType
+
+    server = _server(tmp_path / "sync.db", monkeypatch)
+    tid = _submit(server, "progress", "Check the migration.", 13)
+    server._append_task_event(tid, EventType.JOB_STARTED, {"backend": "cursor"})
+    update = "Two checks passed. " + "Routine detail here. " * 26 + "Migration blocked."
+    server._append_task_event(tid, EventType.JOB_PROGRESS, {"message": update, "force_telegram_note": True})
+    with mock.patch.object(server, "_send_telegram_message_once") as send:
+        server._handle_task_followups(tid)
+    assert send.call_args.args[2].splitlines()[0] == update

@@ -65,8 +65,37 @@ def inbox_path(inbox_dir, handoff_id):
     return os.path.join(inbox_dir, f"{handoff_id}.json")
 
 
+def _valid_timestamp(value):
+    return isinstance(value, str) and _is_iso_timestamp(value)
+
+
+def _is_iso_timestamp(value):
+    try:
+        dt.datetime.fromisoformat(value)
+    except ValueError:
+        return False
+    return True
+
+
+def _valid_reply_sequence(replies):
+    """At most one working note, then at most one final reply, nothing after a final one."""
+    seen = set()
+    for reply in replies:
+        status = reply["status"]
+        if status in seen or seen & set(FINAL_STATUSES):
+            return False
+        seen.add(status)
+    return True
+
+
 def load_record(inbox_dir, handoff_id):
-    """Return the record, or None when absent. Raise on a corrupt file (fail closed)."""
+    """Return the record, or None when absent.
+
+    Raise on anything but a record this tool writes (fail closed): every field
+    is type-checked and every reply must be a well-formed, in-order entry.
+    Stored text is still untrusted; the reader sanitizes it again before
+    printing it.
+    """
     path = inbox_path(inbox_dir, handoff_id)
     if not os.path.isfile(path):
         return None
@@ -74,8 +103,24 @@ def load_record(inbox_dir, handoff_id):
         record = json.load(f)
     if not isinstance(record, dict) or record.get("id") != handoff_id:
         raise ValueError("inbox record does not match its id")
-    if not isinstance(record.get("replies"), list):
+    if not isinstance(record.get("task"), str):
+        raise ValueError("inbox record task is not text")
+    if not _valid_timestamp(record.get("created_at")):
+        raise ValueError("inbox record created_at is not a timestamp")
+    replies = record.get("replies")
+    if not isinstance(replies, list):
         raise ValueError("inbox record replies is not a list")
+    for reply in replies:
+        if not isinstance(reply, dict):
+            raise ValueError("inbox reply is not an object")
+        if reply.get("status") not in REPLY_STATUSES:
+            raise ValueError("inbox reply status is not a reply status")
+        if not isinstance(reply.get("result"), str):
+            raise ValueError("inbox reply result is not text")
+        if not _valid_timestamp(reply.get("at")):
+            raise ValueError("inbox reply at is not a timestamp")
+    if not _valid_reply_sequence(replies):
+        raise ValueError("inbox reply sequence is not one this tool records")
     return record
 
 
@@ -124,17 +169,18 @@ def central_time(iso_text):
             pass
         return stamp.strftime("%b %d %H:%M CT")
     except Exception:
-        return str(iso_text)
+        return clean_text(iso_text)
 
 
 def format_handoff(record):
+    # Every text field is untrusted: sanitize it again before it reaches the screen.
     lines = [
         f"Handoff {record['id']} · {current_status(record)} · {central_time(record.get('created_at', ''))}",
-        f"Task: {record.get('task', '')}",
+        f"Task: {clean_text(record.get('task', ''))}",
     ]
     for reply in record.get("replies") or []:
         lines.append(
-            f"{reply['status'].capitalize()} (from Grok Bot, unverified): {reply.get('result', '')}"
+            f"{reply['status'].capitalize()} (from Grok Bot, unverified): {clean_text(reply.get('result', ''))}"
         )
     if not record.get("replies"):
         lines.append("No reply from Grok Bot yet.")
@@ -198,6 +244,8 @@ def cmd_handoff(args):
         print(json.dumps({"status": "held", "id": handoff_id, "reason": "grokbot-send not installed; nothing sent"}))
         return 3
 
+    # The lock is held from the duplicate check through sending and recording:
+    # two concurrent handoffs of one id must not both pass the check and send.
     with _Lock(inbox_dir):
         try:
             if load_record(inbox_dir, handoff_id) is not None:
@@ -207,14 +255,13 @@ def cmd_handoff(args):
             print(json.dumps({"status": "held", "id": handoff_id, "reason": f"inbox unreadable ({type(exc).__name__}); failing closed"}))
             return 3
 
-    code, out, payload = run_send(send_bin, args.outbox_json, args.test_mode)
-    if out:
-        print(out)
-    if code != 0 or payload.get("status") != "sent":
-        # grokbot-send refused or could not confirm: pass its exit code through, record nothing.
-        return code if code != 0 else 4
+        code, out, payload = run_send(send_bin, args.outbox_json, args.test_mode)
+        if out:
+            print(out)
+        if code != 0 or payload.get("status") != "sent":
+            # grokbot-send refused or could not confirm: pass its exit code through, record nothing.
+            return code if code != 0 else 4
 
-    with _Lock(inbox_dir):
         try:
             if load_record(inbox_dir, handoff_id) is not None:
                 print(json.dumps({"status": "held", "id": handoff_id, "reason": "handoff id already recorded; reply inbox unchanged"}))

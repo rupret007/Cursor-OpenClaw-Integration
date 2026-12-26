@@ -40,7 +40,11 @@ mode-600 JSON file per handoff id:
 
 Inbox text is untrusted data: it is stored as text, stripped of control
 characters, capped at 600 characters, and never executed. The reader labels
-every result "from Grok Bot, unverified".
+every result "from Grok Bot, unverified". Before a record is accepted or
+shown, every field is validated (id, text types, timestamps, and a reply
+sequence of at most one `working` note followed by at most one final reply);
+anything else fails closed. Stored text is sanitized and capped again on the
+way to the screen.
 
 ## What is refused
 
@@ -53,7 +57,8 @@ every result "from Grok Bot, unverified".
   (`done` or `blocked`). A second `working`, a second final reply, or any
   reply after a final one is refused as a duplicate.
 - A second handoff of an id already in the inbox is refused before anything
-  is sent.
+  is sent. The inbox lock is held from that check through sending and
+  recording, so two concurrent handoffs of one id cannot both get past it.
 - A corrupt inbox file fails closed.
 
 A handoff is never approval to send, post or spend.

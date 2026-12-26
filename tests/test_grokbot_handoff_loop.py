@@ -166,6 +166,35 @@ class HandoffLoopTest(unittest.TestCase):
         self.assertIn("already recorded", again.stdout)
         self.assertEqual(len(self.server.posts), 1)
 
+    def test_concurrent_handoff_of_same_id_sends_once(self):
+        # A slow stub in front of the real grokbot-send widens the window so both
+        # handoffs reach the duplicate check before either one finishes sending.
+        stub = os.path.join(self.tmp, "slow-send")
+        with open(stub, "w") as f:
+            f.write(
+                "#!/usr/bin/env python3\n"
+                "import os, sys, time\n"
+                "time.sleep(1.0)\n"
+                "os.execv(sys.executable, [sys.executable, os.environ['REAL_GROKBOT_SEND'], *sys.argv[1:]])\n"
+            )
+        os.chmod(stub, 0o755)
+        env = dict(self.env, GROKBOT_SEND_BIN=stub, REAL_GROKBOT_SEND=INSTALLED_SEND)
+        plan = self.plan("plan-race")
+        procs = [
+            subprocess.Popen(
+                [sys.executable, LOOP, "--test-mode", "handoff", plan],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env,
+            )
+            for _ in range(2)
+        ]
+        outs = [p.communicate(timeout=60) for p in procs]
+        self.assertEqual(sorted(p.returncode for p in procs), [0, 2], outs)
+        self.assertEqual(len(self.server.posts), 1)
+        self.assertEqual(self.server.posts[0]["plan_id"], "plan-race")
+        loser = next(o for p, o in zip(procs, outs) if p.returncode == 2)[0]
+        self.assertIn("already recorded", loser)
+        self.assertEqual(self.inbox_record("plan-race")["replies"], [])
+
     # --- reply text shows status and result for every status ---
 
     def test_reply_text_shows_each_status_and_result(self):
@@ -245,6 +274,98 @@ class HandoffLoopTest(unittest.TestCase):
         self.assertEqual(result, prefix + "z" * (self.module.MAX_TEXT - len(prefix)))
         self.assertNotIn("\x1b", result)
         self.assertLessEqual(len(result), self.module.MAX_TEXT)
+
+    # --- stored records are validated before they are accepted or displayed ---
+
+    def write_record(self, plan_id, record):
+        os.makedirs(self.inbox, exist_ok=True)
+        path = os.path.join(self.inbox, f"{plan_id}.json")
+        with open(path, "w") as f:
+            json.dump(record, f)
+        return path
+
+    @staticmethod
+    def good_record(plan_id="plan-stored"):
+        return {
+            "id": plan_id,
+            "task": "Fix the sample formatter",
+            "created_at": "2026-12-26T13:20:00",
+            "replies": [],
+        }
+
+    def test_well_formed_stored_record_is_read(self):
+        record = self.good_record()
+        record["replies"] = [
+            {"status": "working", "result": "On it", "at": "2026-12-26T13:21:00"},
+            {"status": "done", "result": "Finished", "at": "2026-12-26T13:25:00"},
+        ]
+        self.write_record("plan-stored", record)
+        shown = self.run_loop("status", "--id", "plan-stored")
+        self.assertEqual(shown.returncode, 0, shown.stdout + shown.stderr)
+        self.assertIn("Handoff plan-stored · done", shown.stdout)
+        self.assertIn("Working (from Grok Bot, unverified): On it", shown.stdout)
+        self.assertIn("Done (from Grok Bot, unverified): Finished", shown.stdout)
+
+    def test_malformed_stored_record_fails_closed(self):
+        reply = {"status": "done", "result": "Finished", "at": "2026-12-26T13:25:00"}
+        working = {"status": "working", "result": "On it", "at": "2026-12-26T13:21:00"}
+        cases = {
+            "record is a list": [],
+            "id mismatch": dict(self.good_record(), id="other"),
+            "task is not text": dict(self.good_record(), task=123),
+            "created_at is not text": dict(self.good_record(), created_at=5),
+            "created_at is not a timestamp": dict(self.good_record(), created_at="\x1b[31mfake"),
+            "replies is not a list": dict(self.good_record(), replies={"status": "done"}),
+            "reply is not an object": dict(self.good_record(), replies=["done"]),
+            "reply status missing": dict(self.good_record(), replies=[{"result": "x", "at": "2026-12-26T13:25:00"}]),
+            "reply status unknown": dict(self.good_record(), replies=[dict(reply, status="queued")]),
+            "reply status is not text": dict(self.good_record(), replies=[dict(reply, status=["done"])]),
+            "reply result missing": dict(self.good_record(), replies=[{"status": "done", "at": "2026-12-26T13:25:00"}]),
+            "reply result is not text": dict(self.good_record(), replies=[dict(reply, result=["Finished"])]),
+            "reply at is not a timestamp": dict(self.good_record(), replies=[dict(reply, at="soon")]),
+            "two final replies": dict(self.good_record(), replies=[reply, dict(reply, status="blocked")]),
+            "reply after a final one": dict(self.good_record(), replies=[reply, working]),
+            "repeated status": dict(self.good_record(), replies=[working, working]),
+        }
+        for label, record in cases.items():
+            with self.subTest(label):
+                # good_record() ids the record "plan-stored"; only the "id mismatch" case differs.
+                path = self.write_record("plan-stored", record)
+                with open(path, "rb") as f:
+                    before = f.read()
+                for args in (
+                    ("status", "--id", "plan-stored"),
+                    ("status",),
+                    ("reply", "--id", "plan-stored", "--status", "working", "--result", "x"),
+                ):
+                    proc = self.run_loop(*args)
+                    self.assertEqual(proc.returncode, 3, proc.stdout + proc.stderr)
+                    self.assertIn("failing closed", proc.stdout)
+                    self.assertNotIn("\x1b", proc.stdout)
+                with open(path, "rb") as f:
+                    self.assertEqual(f.read(), before)
+        self.assertEqual(self.server.posts, [])
+
+    def test_unsanitized_stored_text_is_sanitized_before_display(self):
+        record = self.good_record()
+        record["task"] = "Task\x1b[31m\nsecond line"
+        record["replies"] = [{
+            "status": "done",
+            "result": "line one\nline two\x07\x1b[31m " + "z" * 900,
+            "at": "2026-12-26T13:25:00",
+        }]
+        self.write_record("plan-stored", record)
+        shown = self.run_loop("status", "--id", "plan-stored")
+        self.assertEqual(shown.returncode, 0, shown.stdout + shown.stderr)
+        self.assertNotIn("\x1b", shown.stdout)
+        self.assertNotIn("\x07", shown.stdout)
+        lines = shown.stdout.splitlines()
+        self.assertIn("Task: Task[31m second line", lines)
+        prefix = "line one line two[31m "
+        result_lines = [ln for ln in lines if ln.startswith("Done (from Grok Bot, unverified): ")]
+        self.assertEqual(len(result_lines), 1)
+        shown_result = result_lines[0][len("Done (from Grok Bot, unverified): "):]
+        self.assertEqual(shown_result, prefix + "z" * (self.module.MAX_TEXT - len(prefix)))
 
 
 if __name__ == "__main__":

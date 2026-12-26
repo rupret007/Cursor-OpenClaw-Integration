@@ -4,6 +4,8 @@
 
 ## Andrea as a backup for Grok Bot
 
+Preview the [morning plan and evening proof](docs/ANDREA_OPERATOR_CARD.md#local-morning-plan-and-evening-proof) from recorded project status. Both digests stay local.
+
 [Andrea Nano media previews](docs/ANDREA_MEDIA.md) covers the staged local-only skill, setup requirements for video and read-only MiniMax status.
 
 [Verified deployment follow-ups](docs/ANDREA_OPENCLAW_EVIDENCE.md#bobserver-release-records) describe the root-owned release catalog and optional read-only source for “What went live?” and how to distinguish a tested answer from a change to the running bot.

@@ -146,11 +146,29 @@ def find_worker_pids(table, self_pid=None):
     return targets
 
 
-def terminate(pid):
+def terminate(pid, proc_root="/proc"):
+    """SIGTERM a lane worker, but only if that PID is still the same lane worker we planned for.
+
+    The plan is built from one read of the process table. A PID can be reused between that
+    read and the signal, so the command line is read again immediately before the signal.
+    Returns False when nothing was signaled.
+    """
+    try:
+        with open(os.path.join(proc_root, str(pid), "cmdline"), "rb") as handle:
+            cmdline = handle.read().replace(b"\0", b" ").decode("utf-8", "replace").strip()
+    except OSError:
+        return False  # gone or unreadable: never a target
+    if pid <= 1 or not cmdline:
+        return False
+    if any(token in cmdline.lower() for token in PROTECTED_TOKENS):
+        return False
+    if not any(re.search(pattern, cmdline) for pattern in WORKER_PATTERNS):
+        return False
     try:
         os.kill(pid, signal.SIGTERM)
     except (ProcessLookupError, PermissionError):
-        pass
+        return False
+    return True
 
 
 # ---- plans -------------------------------------------------------------------------
@@ -259,7 +277,8 @@ def apply(plan, killer):
         elif step["op"] == "remove":
             os.remove(step["path"])
         elif step["op"] == "signal":
-            killer(step["pid"])
+            if killer(step["pid"]) is False:
+                step["skipped"] = True
         elif step["op"] == "request":
             step["path"] = write_request(step)
 
@@ -378,7 +397,10 @@ def main(argv=None, table=None, killer=None):
 
     apply(plan, terminate if killer is None else killer)
     for step in plan:
-        print(f"- {describe(step, past=True)}")
+        if not step.get("skipped"):
+            print(f"- {describe(step, past=True)}")
+    if any(step.get("skipped") for step in plan):
+        print("- some workers were gone or no longer lane workers by the time of the signal; not signaled")
     for note in notes:
         print(f"- {note}")
     if not plan:

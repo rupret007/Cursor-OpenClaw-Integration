@@ -208,6 +208,43 @@ class StopAll(Base):
         self.assertNotIn(os.getpid(), mod.find_worker_pids(table))
 
 
+class SignalRecheck(Base):
+    """The real killer reads the command line again right before it signals."""
+
+    def _proc(self, rows):
+        root = Path(self.home) / "proc"
+        for pid, cmdline in rows.items():
+            (root / str(pid)).mkdir(parents=True)
+            (root / str(pid) / "cmdline").write_bytes(cmdline.encode() + b"\0")
+        return root
+
+    def test_terminate_rechecks_the_process_before_signaling(self):
+        root = self._proc({
+            500: "/bin/bash /home/jeff/work/setup/tools/go3.sh",
+            501: "python3 -m openclaw gateway",
+            502: "/bin/bash /home/jeff/work/setup/tools/m4-lane.sh --openclaw",
+            503: "python3 -c pass",
+            504: "",
+        })
+        with mock.patch.object(mod.os, "kill") as kill:
+            self.assertTrue(mod.terminate(500, root))
+            self.assertFalse(mod.terminate(501, root))
+            self.assertFalse(mod.terminate(502, root))
+            self.assertFalse(mod.terminate(503, root))
+            self.assertFalse(mod.terminate(504, root))
+            self.assertFalse(mod.terminate(505, root))  # gone
+            self.assertFalse(mod.terminate(1, root))
+        kill.assert_called_once_with(500, mod.signal.SIGTERM)
+
+    def test_a_worker_that_changed_is_reported_as_not_signaled(self):
+        table = {500: {"cmdline": "/bin/bash /home/jeff/work/setup/tools/go3.sh", "ppid": 1}}
+        code, out, _ = run("stop-all", "--confirm", "stop all lanes", table=table, killer=lambda pid: False)
+        self.assertEqual(code, mod.EXIT_OK)
+        self.assertIn("created", out)
+        self.assertNotIn("signaled SIGTERM", out)
+        self.assertIn("not signaled", out)
+
+
 class RoundTripAndDryRun(Base):
     def test_stop_and_resume_round_trip(self):
         self.assertEqual(run("stop", "bandduder")[0], 0)

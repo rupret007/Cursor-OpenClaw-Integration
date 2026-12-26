@@ -45,6 +45,10 @@ A process is never signaled when its command line contains `openclaw`,
 command line cannot be read, or when it is this process or one of its parents. So a
 control asked for from inside a lane never stops that lane's own launcher.
 
+The command line is read again immediately before each signal, so a PID that was
+reused for another process after the plan was made is not signaled. Such a worker is
+reported as not signaled.
+
 ## Requests for the planner
 
 Pause, start, resume and prioritize write one file each:

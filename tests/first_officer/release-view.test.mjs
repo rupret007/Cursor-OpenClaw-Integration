@@ -119,6 +119,17 @@ test('an unavailable source is reported, never guessed', async () => {
   assert.match(result.notes.join('\n'), /Live is unverified: BandDuder, ConsoleIQ, Stalemate, Andrea NanoBot\./);
 });
 
+test('the saved readings carry no personal data', async () => {
+  const address = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/;
+  for (const name of await readdir(fixtures)) {
+    const text = await readFile(join(fixtures, name), 'utf8');
+    assert.doesNotMatch(text, address, name + ' must hold no email address');
+    if (name.endsWith('.commit-main.json')) {
+      assert.deepEqual(Object.keys(JSON.parse(text)), ['sha'], name + ' holds the main SHA alone');
+    }
+  }
+});
+
 test('the tool contains no write gh subcommand and refuses one at run time', async () => {
   const write = /\b(?:pr|issue|release|repo|run)\s+(?:merge|close|comment|edit|create|delete|reopen|review|ready)\b|--method\b|-X\b/;
   for (const file of [tool, liveCheck]) {

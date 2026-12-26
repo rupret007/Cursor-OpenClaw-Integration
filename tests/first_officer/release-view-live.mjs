@@ -1,7 +1,8 @@
 // Operator-only read check. Runs the release view against /usr/bin/gh and the live sites,
 // then compares each open pull request count with an independent `gh pr list`.
 // Read-only: no writes, no sends, no registration. With a directory argument it also saves
-// the raw gh JSON as fixtures; restricted (ConsoleIQ) rows are redacted before they are saved.
+// the raw gh JSON as fixtures; restricted (ConsoleIQ) rows are redacted before they are saved
+// and a main-commit reading is saved as its SHA alone.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -22,6 +23,9 @@ function fixtureName(args) {
 }
 
 function redact(project, args, value) {
+  // The view reads the SHA alone from a main-commit reading. Its author address, message
+  // and signature are personal or private data and are never saved, for any repository.
+  if (args[0] === 'api' && args[1].endsWith('/commits/main')) return { sha: value?.sha };
   if (!project?.restricted) return value;
   if (args[0] === 'api') return { sha: value?.sha }; // a private commit message is never saved
   return value.map((pr) => ({ number: pr.number, title: 'redacted', isDraft: pr.isDraft,

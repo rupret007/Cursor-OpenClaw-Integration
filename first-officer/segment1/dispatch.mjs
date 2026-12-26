@@ -229,15 +229,19 @@ function ownerTextSummary(text) {
     if (failed) coverage.push(failed[1] + (failed[1] === '1' ? ' unreadable chat' : ' unreadable chats'));
     else if (line === 'Checked the four most recent conversations.') coverage.push('four most recent chats only');
     else if (line === 'Andrea returned a partial chat list.') coverage.push('partial chat list');
-    else if (details.at(-1)?.startsWith('Latest incoming · ') &&
+    else if (line.startsWith('May need your reply · ')) {
+      details.push(line.replace(/ in ([1-4]) conversations?/g, ' ($1)'));
+    } else if (details.at(-1)?.startsWith('Latest incoming · ') &&
         /^(?:It came after your last outgoing message|You posted in that conversation)/.test(line)) {
-      details[details.length - 1] += ' ' + line;
+      details[details.length - 1] += ' ' + line.replace('outgoing message in that conversation.', 'outgoing message.');
     } else details.push(line);
   }
   // The reader puts general topics first, then the latest message and
   // possible follow-ups. Keep those and any coverage warning together.
   if (coverage.length) details.push('Limits · ' + coverage.join(', ') + '.');
-  return [answer, scope, ...details.slice(-3)].join('\n');
+  const source = scope.replace('activity in approved group chats', 'approved group chats')
+    .replace(' from the last 48 hours.', ', last 48 hours.');
+  return [answer, source, ...details.slice(-3)].join('\n');
 }
 
 function ownerText(kind, text, request) {

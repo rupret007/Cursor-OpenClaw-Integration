@@ -349,6 +349,31 @@ test('owner phone replay: busy text history keeps the latest question and reply 
   });
 });
 
+test('owner phone replay: four follow-ups keep the latest message and coverage within the phone limit', async () => {
+  const texts = parseAndreaSummary(JSON.stringify({
+    version: 1, groupSummary: [
+      'Andrea · activity in approved group chats from the last 48 hours.',
+      '8 incoming, 3 outgoing across 4 recent conversations.',
+      'Checked the four most recent conversations.', 'Andrea returned a partial chat list.',
+    ].join('\n'),
+    activity: {
+      topics: ['work', 'scheduling', 'logistics'], developments: ['question', 'plan-changed'],
+      latest: { intent: 'ask-question', topic: 'logistics', reply: 'earlier' },
+    },
+    followUps: ['ask-location', 'ask-confirmation', 'request-action', 'ask-time']
+      .map(intent => ({ intent, conversations: 1 })),
+  }));
+  await replayDispatchFixture({
+    ...recordedTexts, registry: { texts },
+    turns: [{ ...recordedTexts.turns[0], replyMatches: [
+      '^8 incoming, 3 outgoing across 4 recent conversations', 'approved group chats', '48 hours',
+      'Latest incoming .*pickups and logistics', 'after your last outgoing message',
+      'May need your reply .*location.*1.*confirmation.*1.*action.*1.*timing.*1',
+      'four most recent chats only', 'partial chat list',
+    ] }],
+  });
+});
+
 test('owner phone replay: a long failure list keeps counts and a verified job link', async () => {
   const checks = Array.from({ length: 8 }, (_, i) => ({
     name: 'test ' + (i + 1), status: 'completed', conclusion: 'failure',

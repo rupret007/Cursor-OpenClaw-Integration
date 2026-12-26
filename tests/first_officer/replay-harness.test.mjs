@@ -355,6 +355,7 @@ test('owner phone replay: a busy overnight report keeps scope and release uncert
   const text = await ask(progressAsk);
   assert.match(text, /^At least 8 PRs merged.*#8 .*Dec 21, 1:00 AM CST/);
   assert.match(text, /6 more/);
+  assert.match(text, /Dec 20, 6:00 PM to Dec 21, 6:00 AM \(America\/Chicago\)/);
   assert.match(text, /Partial coverage.*More records may exist/);
   assert.match(text, /Live status is unverified/);
   assert.ok(text.split('\n').length <= 4 && text.split('\n').every(line => line.length <= 135), text);

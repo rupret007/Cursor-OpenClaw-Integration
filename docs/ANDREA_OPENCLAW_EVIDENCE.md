@@ -16,7 +16,7 @@ The native tool does not save a conversation or reuse the direct route's
 five-minute window. A rolling follow-up can therefore include newer results.
 
 The existing fixed GitHub reader checks Integration main only, up to three
-pages of 30 records. It returns a bounded report with up to five PR references,
+pages of 30 records. It returns a bounded report with up to two PR references,
 coverage and deployment uncertainty. A later page may still exist. The model
 receives no PR titles, descriptions, message history or authentication data
 from this tool. It cannot change the repository, send, approve or deploy.

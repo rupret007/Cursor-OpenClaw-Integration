@@ -153,7 +153,7 @@ It uses the configured user time zone. Overnight starts at 6 PM on the
 previous local date and ends at 6 AM today or the question time, whichever
 comes first. “Since midnight” and “in the last 48 hours” are also supported.
 
-The answer lists up to five PR numbers and short commit IDs, with counts
+The answer lists up to two PR numbers and short commit IDs, with counts
 and a window. It excludes titles, descriptions and chat content. A full
 page budget can leave older results unchecked. No matches in the checked
 records cannot establish that no work occurred. Other repositories,

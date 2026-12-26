@@ -119,7 +119,7 @@ async def review_email(msg, previous, inbox, render, clock, ttl):
     checked(instruction, 2000)
     # The private model supplies only prose. Neither mailbox data nor the address is needed.
     body = checked(await render("email", f"Subject: {subject}\n{instruction}", [], ""), 2800, multiline=True)
-    if protected(body):
+    if protected(body) or re.search(r"^ *(?:to|from|cc|bcc|reply-to|subject) *:", body, re.I | re.M):
         return "I can’t show that draft. Nothing was sent.", None
     card = ("Draft only\nReply “approve email” to this message to approve the wording and recipient. "
             f"Nothing will be sent.\n\nTo: {to}\nSubject: {subject}\n\n{body}")

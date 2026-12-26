@@ -79,14 +79,19 @@ APPROVED = "Draft approved. Nothing was sent."
 @pytest.fixture
 def relay(tmp_path, monkeypatch):
     from types import SimpleNamespace
+    from text_bridge import ReadBridge, TAILNET
     from text_gateway import Gateway, TelegramInbox, TextApprovals, build_turns
 
     inbox = TelegramInbox(tmp_path, 7, 8)
     now = [1800000000]
     approvals = TextApprovals(tmp_path / "review", 7, tmp_path / "audit", clock=lambda: now[0])
-    # No messaging methods or credentials exist on the fixture bridge.
-    monkeypatch.setattr("text_gateway.ReadBridge", lambda env: SimpleNamespace())
+    def unexpected(*args):
+        raise AssertionError("Email must not call the private text bridge")
+
+    monkeypatch.setattr(ReadBridge, "_exchange", unexpected)
     env = dict(ANDREA_SELF_READ_ONLY="1", ANDREA_TEXT_OWNER="7", ANDREA_BRIDGE_SEND="0",
+               ANDREA_BRIDGE_ENABLED="1", ANDREA_BRIDGE_KEY="01" * 32,
+               ANDREA_BRIDGE_BIND=str(TAILNET[2]), ANDREA_BRIDGE_PEER=str(TAILNET[1]),
                ANDREA_SELF_CONTACT="Fixture", ANDREA_BRIDGE_CHATS="iMessage;-;fixture", ANDREA_EMAIL_DRAFTS="1")
     turns = build_turns(inbox, approvals, env)
     cards = []
@@ -139,3 +144,89 @@ def test_same_card_id_but_changed_address_subject_or_body_is_refused(relay, befo
     assert changed["text"] != card["text"]
     assert relay.ask(3, "approve email", reply_to_message=changed)["text"] != APPROVED
     assert relay.ask(5, "approve email", reply_to_message=card)["text"] != APPROVED
+
+
+@pytest.mark.parametrize("wrong", [
+    {"message_id": 9}, {"text": None}, {"edit_date": 1800000001},
+    {"chat": {"type": "group", "id": 7}}, {"chat": {"type": "private", "id": 9}},
+    {"from": {"id": 9, "is_bot": True}}, {"from": {"id": 8, "is_bot": False}},
+])
+def test_original_card_in_this_private_bot_chat_is_required(relay, wrong):
+    card = relay.ask(1, REQUEST, prose=BODY)
+    assert relay.ask(3, "approve email", reply_to_message={**card, **wrong})["text"] != APPROVED
+
+
+@pytest.mark.parametrize("flags", [{"forward_origin": {}}, {"edit_date": 1800000000}, {"quote": {"text": BODY}}])
+def test_unverified_email_never_falls_through_to_ordinary_chat(relay, flags):
+    card = relay.ask(1, REQUEST, prose=BODY)
+    assert relay.ask(3, "approve email", reply_to_message=card, **flags)["text"] != APPROVED
+    assert relay.ask(5, "approve email", reply_to_message=card)["text"] != APPROVED
+
+
+@pytest.mark.parametrize("flags", [{"chat": {"id": 7, "type": "group"}}, {"from": {"id": 9, "is_bot": False}}])
+def test_other_senders_and_groups_cannot_use_private_search(relay, flags):
+    with pytest.raises(ValueError):
+        relay.ask(1, "search my email for rehearsal", **flags)
+    assert not relay.cards
+
+
+@pytest.mark.parametrize("case", ["expired", "restart", "replaced", "unconfirmed", "no_reply", "intervening"])
+def test_only_latest_confirmed_preview_can_be_approved(relay, case):
+    from text_gateway import Gateway
+    gateway = relay.gateway
+    if case == "unconfirmed":
+        def wrong_echo(*args):
+            return dict(relay.api.send_message(*args), text="altered")
+        gateway.prepare = gateway.inbox.reply_adapter(wrong_echo, on_receipt=gateway.turns.receipt)
+    card = relay.ask(1, REQUEST, prose=BODY)
+    if case == "expired":
+        relay.now[0] += 900
+    if case == "restart":
+        Gateway(gateway.turns, relay.api)
+    if case == "replaced":
+        relay.ask(3, REQUEST, prose=BODY)
+    if case == "intervening":
+        relay.ask(3, "search email for rehearsal")
+    reply = {} if case == "no_reply" else {"reply_to_message": card}
+    assert relay.ask(5, "approve email", **reply)["text"] != APPROVED
+
+
+@pytest.mark.parametrize("bad", ["pat@example.invalid,other@example.invalid", "Pat", "pat@example.invalid\nBcc: x",
+                                 "pat@console-iq.example.com"])
+def test_invalid_or_protected_destination_never_requests_prose(relay, bad):
+    response = relay.ask(1, REQUEST.replace("pat@example.invalid", bad))
+    assert not response["text"].startswith("Draft only")
+
+
+@pytest.mark.parametrize("prose", ["To: other@example.invalid\nHi!", "Hi\nBcc: other@example.invalid",
+                                   "ConsoleIQ update", "Hi\u202ePat", ""])
+def test_misleading_headers_or_unsafe_prose_cannot_be_reviewed(relay, prose):
+    card = relay.ask(1, REQUEST, prose=prose)
+    assert not card["text"].startswith("Draft only")
+    assert relay.ask(3, "approve email", reply_to_message=card)["text"] != APPROVED
+
+
+def test_relay_stays_opt_in_and_read_only(relay):
+    from text_gateway import build_turns, SelfSummaryTurns
+    inbox, approvals = relay.gateway.inbox, relay.gateway.turns.approvals
+    assert type(build_turns(inbox, approvals, {k: v for k, v in relay.env.items()
+                                               if k != "ANDREA_EMAIL_DRAFTS"})) is SelfSummaryTurns
+    for patch in [dict(ANDREA_BRIDGE_SEND="1"), dict(ANDREA_SELF_READ_ONLY="0"),
+                  dict(ANDREA_EMAIL_DRAFTS="yes"), dict(CREDENTIALS_DIRECTORY="unavailable")]:
+        with pytest.raises(ValueError):
+            build_turns(inbox, approvals, {**relay.env, **patch})
+
+
+def test_no_mail_transport_or_submission(relay):
+    import ast
+    import andrea_email
+
+    module = ast.parse(Path(andrea_email.__file__).read_text())
+    imports = {alias.name for node in ast.walk(module) if isinstance(node, ast.Import) for alias in node.names}
+    imports.update(node.module for node in ast.walk(module) if isinstance(node, ast.ImportFrom))
+    assert imports <= {"acceptance", "dataclasses", "hashlib", "json", "re", "standby", "unicodedata"}
+    assert not hasattr(relay.gateway.turns.bridge, "submit")
+    card = relay.ask(1, REQUEST, prose=BODY)
+    for mid, cmd in [(3, "send"), (5, "send email"), (7, "approve email")]:
+        assert "Nothing was sent" in relay.ask(mid, cmd, reply_to_message=card)["text"]
+    assert all(reply["text"] != APPROVED for reply in relay.cards)

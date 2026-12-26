@@ -86,6 +86,19 @@ function progressRequest(ask) {
   return { kind: 'project-progress', period };
 }
 
+function driveRequest(raw) {
+  if (raw.length > 320 || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(raw)) return;
+  const ask = raw.replace(/^@?andrea(?:[,:] *| +)/i, '')
+    .replace(/^(?:(?:can|could|would) you )?(?:please )?/i, '').replace(/[?.!]$/, '');
+  const match = /^find (.+) (?:in|on) (?:my )?(?:google )?drive$/i.exec(ask) ??
+    /^search (?:my )?(?:google )?drive for (.+)$/i.exec(ask);
+  if (!match) return;
+  const query = match[1].trim().replace(/^(?:(?:the|a) )?file (?:named|called) /i, '')
+    .replace(/^["“](.+)["”]$/, '$1');
+  if (!query || query.length > 200 || /(?:\b(?:and|then)\b|[,;]) +(?:send|share|edit|delete|move|rename|forward)\b/i.test(query)) return;
+  return { kind: 'drive-search', query };
+}
+
 export function captainRequest(raw) {
   const normalized = raw.trim().toLowerCase().replace(/[?.!]+$/, '').replace(/ +/g, ' ');
   const daily = { 'brief me': 'brief', 'what needs me': 'decisions', handoff: 'handoff', 'captain status': 'role' };
@@ -124,6 +137,8 @@ export function classifyRequest(input, { legacyStatus, legacyRequest, isControl,
   const ask = text.replace(/[?.!]+$/, '').replace(/^please +/, '');
   const progress = raw.length <= 240 && !/[\r\n]/.test(raw) && progressRequest(ask.replace(/^@?andrea(?:[,:] *| +)/, '').replace(/^please +/, ''));
   if (progress) return progress;
+  const drive = driveRequest(raw);
+  if (drive) return drive;
   const andrea = andreaAddress.exec(text);
   if (andrea) {
     const operation = ask.slice(andrea[0].length).replace(/^please +/, '');

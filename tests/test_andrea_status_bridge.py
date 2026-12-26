@@ -260,6 +260,19 @@ class AndreaStatusBridge(unittest.TestCase):
         with open(os.path.join(FIX, "snapshot-1250.md")) as fh:
             self.assertIn("ConsoleIQ is intentionally counts + running/stopped only.", fh.read())
 
+    def test_recorded_samples_carry_no_personal_data(self):
+        """The repository privacy scan must find nothing in this tool's recorded samples.
+
+        The offline gate fails on any personal email, phone number, address or credential in
+        the checkout, so a re-recorded sample that keeps a commit author's address fails the
+        gate for everyone. This runs the repository's own scanner over the sample directory.
+        """
+        scan = os.path.join(ROOT, "first-officer", "privacy", "scan.py")
+        r = subprocess.run([sys.executable, scan, "--root", FIX, "--files-only"],
+                           capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stderr, "")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

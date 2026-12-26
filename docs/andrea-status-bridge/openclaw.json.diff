@@ -1,0 +1,23 @@
+# Prepared config diff for ~/.openclaw/openclaw.json (NOT applied)
+#
+# Goal: let the gateway run exactly one read-only status command without an
+# approval prompt, and change nothing else.
+#
+# UNVERIFIED: the key name below (`tools.exec.allow`) is a proposal. Confirm the
+# exec allowlist key against the installed OpenClaw version's schema before any
+# owner applies this. If the installed version has no per-command allowlist,
+# leave `tools.exec.mode` at "ask" and use the existing snapshot injection
+# instead; do not widen `mode`.
+#
+# tools.deny is NOT touched. tools.exec.mode stays "ask" for everything else.
+
+--- a/openclaw.json
++++ b/openclaw.json
+@@ tools.exec @@
+   "exec": {
+     "host": "gateway",
+     "mode": "ask",
++    "allow": [
++      "/home/rupret007/work/andrea-nano-1226/Cursor-OpenClaw-Integration/bin/andrea-status"
++    ],
+     "timeoutSeconds": 30,

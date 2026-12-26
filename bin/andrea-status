@@ -222,7 +222,7 @@ def block_lanes(now, status, snapshot_text):
         state = "running" if p["state"] == "running" else "idle"
         parts = [f"- {name}: {state},"]
         if is_private(p["name"]):
-            parts.append("(details private)")
+            parts = [f"- {name}: {state} (details private)"]
         else:
             ids = current.get(p["name"]) or []
             if ids:

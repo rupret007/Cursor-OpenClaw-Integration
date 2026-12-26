@@ -100,7 +100,7 @@ class AndreaStatusBridge(unittest.TestCase):
             self.assertNotIn(secret.lower(), self.text.lower(), secret)
         lanes = block(self.text, "Lanes (")
         ciq = next(l for l in lanes.splitlines() if "ConsoleIQ" in l)
-        self.assertEqual(ciq, "- ConsoleIQ: running, (details private) — to do 22, in progress 1, shipped 0, done 6, blocked 4")
+        self.assertEqual(ciq, "- ConsoleIQ: running (details private) — to do 22, in progress 1, shipped 0, done 6, blocked 4")
         prs = block(self.text, "Open pull requests (")
         self.assertIn("- consoleIQ: 1 open (details private)", prs)
         self.assertIn("- AdoptIQ: 1 open (details private)", prs)

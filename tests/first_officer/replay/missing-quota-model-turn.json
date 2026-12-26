@@ -8,7 +8,7 @@
     {
       "text": "define an algorithm",
       "expectKind": "simple",
-      "replyMatches": ["Everyday chat is paused"],
+      "replyMatches": ["Everyday chat is paused", "^Everyday chat is paused\\.", "can’t check your usage"],
       "replyNotMatches": ["Model quota evidence is missing", "No paid route was contacted"],
       "expectModelCalls": 0
     }

@@ -10,7 +10,7 @@
     {
       "text": "my open PRs and CI",
       "expectKind": "github-open",
-      "replyMatches": ["GitHub", "#118"]
+      "replyMatches": ["GitHub", "#118", "^1 open PR on GitHub", "Dec 19, 6:00 PM CT"]
     }
   ]
 }

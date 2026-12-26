@@ -34,3 +34,14 @@ class TestOwnerTelegramReplyHasNoAndreaPrefix(unittest.TestCase):
         for text in samples:
             self.assertFalse(text.startswith("Andrea:"), text)
             self.assertNotIn("\nAndrea:", text)
+
+    def test_direct_reply_keeps_answer_without_routing_notices(self) -> None:
+        answer = "An algorithm is a list of steps."
+        notices = (
+            "⚠️ Model fallback: fixture/other\n"
+            "Quota gate closed: Model quota evidence is missing. No paid route was contacted."
+        )
+        self.assertEqual(format_direct_message(f"{notices}\n{answer}"), answer)
+        self.assertEqual(format_direct_message(notices), "I couldn’t answer that right now. Please try again later.")
+        ordinary = "A fallback plan gives you another option."
+        self.assertEqual(format_direct_message(ordinary), ordinary)

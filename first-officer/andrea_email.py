@@ -1,5 +1,7 @@
 """Private email review. Read a metadata snapshot, never a mailbox or transport."""
 
+from dataclasses import dataclass, replace
+from hashlib import sha256
 import json
 import re
 import unicodedata
@@ -55,3 +57,70 @@ def search_metadata(directory, owner, query):
     if hidden:
         lines.append(f"{hidden} protected match{'es' if hidden != 1 else ''}.")
     return "\n".join(lines) or "No matching email."
+
+
+SEARCH = re.compile(r"search (?:my )?emails? for (.+)", re.I)
+DRAFT = re.compile(r"draft (?:an )?email to (\S+) about ([^:\n]+): +(.+)", re.I)
+ADDRESS = re.compile(r"[a-zA-Z0-9_+%-]+(?:\.[a-zA-Z0-9_+%-]+)*@"
+                     r"(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63}")
+HELP = ("I can search email or draft for review only. Try “search my email for rehearsal” or "
+        "“draft an email to pat@example.invalid about Rehearsal: Ask if Friday works.” Nothing was sent.")
+
+
+def digest(card):
+    return sha256(card.encode()).hexdigest()
+
+
+@dataclass(frozen=True)
+class Review:
+    """One ephemeral preview. No recipient or body survives in approval state."""
+
+    request: int
+    text_digest: str
+    created: int
+    card_id: int = 0
+
+    def presented(self, request, card_id, text):
+        if request == self.request and card_id > request and digest(text) == self.text_digest:
+            return replace(self, card_id=card_id)
+        return None
+
+    def matches(self, msg, now, ttl):
+        reply = msg.get("reply_to_message", {})
+        return (self.card_id > 0 and msg["message_id"] > self.card_id
+                and self.created <= msg["date"] <= now < self.created + ttl
+                and reply.get("message_id") == self.card_id
+                and reply.get("text_digest") == self.text_digest)
+
+
+async def review_email(msg, previous, inbox, render, clock, ttl):
+    """Called only after the relay verifies and consumes an original owner instruction."""
+    raw = msg["text"].strip()
+    if raw.casefold() == "approve email":
+        if previous and previous.matches(msg, int(clock()), ttl):
+            return "Draft approved. Nothing was sent.", None
+        return "No matching email draft. Nothing was sent.", None
+
+    ask = re.sub(r"^(?:@?andrea[, ]+)?(?:please )?", "", raw, flags=re.I)
+    search = SEARCH.fullmatch(ask)
+    if search:
+        try:
+            return search_metadata(inbox.directory, inbox.owner, search[1]), None
+        except (OSError, ValueError, RecursionError):
+            return "I couldn’t verify your email index.", None
+
+    draft = DRAFT.fullmatch(ask)
+    if not draft or protected(raw):
+        return HELP, None
+    to, subject, instruction = draft.groups()
+    if (not ADDRESS.fullmatch(checked(to, 254)) or len(to.partition("@")[0]) > 64):
+        return HELP, None
+    checked(subject, 200)
+    checked(instruction, 2000)
+    # The private model supplies only prose. Neither mailbox data nor the address is needed.
+    body = checked(await render("email", f"Subject: {subject}\n{instruction}", [], ""), 2800, multiline=True)
+    if protected(body):
+        return "I can’t show that draft. Nothing was sent.", None
+    card = ("Draft only\nReply “approve email” to this message to approve the wording and recipient. "
+            f"Nothing will be sent.\n\nTo: {to}\nSubject: {subject}\n\n{body}")
+    return card, Review(msg["message_id"], digest(card), int(clock()))

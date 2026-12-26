@@ -284,9 +284,8 @@ test('exhausted, stale, unreadable, or paid-fallback evidence still fails closed
   assert.equal(unreadable.calls.refresh, 0);
 });
 
-const pausePrefix = 'I can still check Dallas weather, the time, and local status. Everyday chat is paused ';
-const paused = pausePrefix + 'until the included OpenAI Pro reading is current.';
-const exhausted = pausePrefix + 'because the included OpenAI Pro allowance is used up.';
+const paused = 'Everyday chat is paused. I can’t check your usage right now.';
+const exhausted = 'Everyday chat is paused because your allowance is used up.';
 
 for (const [outcome, replacement, expectedPause] of [
   ['throws', null, paused],

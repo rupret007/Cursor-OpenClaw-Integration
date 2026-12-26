@@ -1,4 +1,5 @@
-import { classifyStandby, continuityKey, normalizePunctuation, userFacingQuotaReason } from './continuity.mjs';
+import { chatUnavailableReply, classifyStandby, continuityKey, normalizePunctuation, stripRoutingNotices, userFacingQuotaReason } from './continuity.mjs';
+import { centralStatusTimes } from './tools.mjs';
 import { formatNwsForecast, resolveUsCity } from './weather.mjs';
 
 const textLimit = 1800;
@@ -208,6 +209,50 @@ export async function bounded(ms, work) {
   }
 }
 
+const statusKinds = new Set(['repo', 'github-open', 'github-pr', 'gate', 'fleet', 'overview', 'quota']);
+
+// The reader validates a fixed set of aggregate lines. Keep its wire format
+// intact and put missing coverage next to the result on the phone.
+function ownerTextSummary(text) {
+  const [scope, ...lines] = text.split('\n');
+  if (!scope.startsWith('Andrea · ')) return text;
+  const index = lines.findIndex(line => /^\d+ incoming, \d+ outgoing across \d+ recent conversations?\.$/.test(line) ||
+    line.startsWith('Private text history could not be read.') ||
+    line === 'Andrea returned no recent previews in the chats checked.');
+  if (index < 0) return text;
+  const [result] = lines.splice(index, 1);
+  const answer = result.replace('across 1 recent conversations.', 'across 1 recent conversation.')
+    .replace('Andrea returned no recent previews in the chats checked.', 'No recent previews in the chats I checked.');
+  const coverage = [], details = [];
+  for (const line of lines) {
+    const failed = /^Andrea could not read ([1-4]) of the selected conversations\.$/.exec(line);
+    if (failed) coverage.push(failed[1] + (failed[1] === '1' ? ' unreadable chat' : ' unreadable chats'));
+    else if (line === 'Checked the four most recent conversations.') coverage.push('four most recent chats only');
+    else if (line === 'Andrea returned a partial chat list.') coverage.push('partial chat list');
+    else if (details.at(-1)?.startsWith('Latest incoming · ') &&
+        /^(?:It came after your last outgoing message|You posted in that conversation)/.test(line)) {
+      details[details.length - 1] += ' ' + line;
+    } else details.push(line);
+  }
+  // The reader puts general topics first, then the latest message and
+  // possible follow-ups. Keep those and any coverage warning together.
+  if (coverage.length) details.push('Limits · ' + coverage.join(', ') + '.');
+  return [answer, scope, ...details.slice(-3)].join('\n');
+}
+
+function ownerText(kind, text) {
+  if (kind === 'simple') {
+    text = stripRoutingNotices(text) || chatUnavailableReply;
+  }
+  if (statusKinds.has(kind)) {
+    text = centralStatusTimes(stripRoutingNotices(text))
+      .replace(/^GitHub · (\d+ open PRs?) at /, '$1 on GitHub at ');
+    if (!text) return 'I couldn’t check that status right now.';
+  }
+  if (kind === 'texts') text = ownerTextSummary(text);
+  return normalizePunctuation(text);
+}
+
 // Internal result only. The downstream agent still owes a final reply.
 export const deferToAgent = Symbol('deferToAgent');
 
@@ -270,7 +315,7 @@ export function createDispatch({ authorize, classify, acknowledge, registry, war
         return;
       }
       // Private approval cards are rendered separately by the relay.
-      if (typeof final?.text === 'string') final = { ...final, text: normalizePunctuation(final.text) };
+      if (typeof final?.text === 'string') final = { ...final, text: ownerText(request.kind, final.text) };
       if (delivery) {
         try {
           await projectDelivery.deliver(delivery, owner, final.text, ctx);

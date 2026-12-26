@@ -34,3 +34,97 @@ class TestOwnerTelegramReplyHasNoAndreaPrefix(unittest.TestCase):
         for text in samples:
             self.assertFalse(text.startswith("Andrea:"), text)
             self.assertNotIn("\nAndrea:", text)
+
+    def test_direct_reply_keeps_answer_without_routing_notices(self) -> None:
+        answer = "An algorithm is a list of steps."
+        notices = (
+            "⚠️ Model fallback: fixture/other\n"
+            "Quota gate closed: Model quota evidence is missing. No paid route was contacted."
+        )
+        self.assertEqual(format_direct_message(f"{notices}\n{answer}"), answer)
+        self.assertEqual(format_direct_message(f"Andrea: {notices}\n{answer}"), answer)
+        self.assertEqual(format_direct_message(notices), "I couldn’t answer that right now. Please try again later.")
+        ordinary = "A fallback plan gives you another option."
+        self.assertEqual(format_direct_message(ordinary), ordinary)
+
+    def test_notices_removed_before_sync_collapses_the_answer(self) -> None:
+        from services.andrea_sync.andrea_router import _finalize_direct_surface_reply
+
+        answer = "An algorithm is a list of steps."
+        raw = f"Model fallback: fixture/other\n{answer}\nNo paid route was contacted."
+        clean = _finalize_direct_surface_reply(raw, user_seed="define an algorithm")
+        self.assertEqual(format_direct_message(clean), answer)
+
+    def test_task_updates_do_not_repeat_gateway_notices(self) -> None:
+        raw = "Model fallback: fixture/other\nTwo checks passed."
+        progress = format_progress_message("tsk_demo", progress_text=raw)
+        final = format_final_message("tsk_demo", status="completed", summary=raw)
+        failed = format_final_message("tsk_demo", status="failed", last_error="Model quota evidence is missing.")
+        for reply in (progress, final):
+            self.assertTrue(reply.startswith("Two checks passed."), reply)
+            self.assertLessEqual(len(reply.splitlines()), 3)
+            self.assertNotIn("Model fallback", reply)
+        self.assertNotIn("quota evidence", failed)
+        self.assertEqual(
+            format_progress_message("tsk_demo", progress_text="Model fallback: fixture/other"),
+            "I don’t have an update yet.",
+        )
+
+    def test_owner_status_converts_utc_before_shortening_the_reply(self) -> None:
+        raw = "Two checks passed at 2026-12-20T00:00:00Z."
+        for reply in (
+            format_direct_message("Andrea: " + raw),
+            format_progress_message("tsk_demo", progress_text=raw),
+            format_final_message("tsk_demo", status="completed", summary=raw),
+        ):
+            self.assertTrue(reply.startswith("Two checks passed at Dec 19, 6:00 PM CT."), reply)
+        self.assertEqual(
+            format_direct_message("Done at 2026-07-04T04:20:00.000+00:00."),
+            "Done at Jul 3, 11:20 PM CT.",
+        )
+        literal = "Keep `at 2026-12-20T00:00:00Z` and https://example.org/2026-12-20T00:00:00Z."
+        self.assertEqual(format_direct_message(literal), literal)
+
+    def test_queued_and_running_updates_are_short_and_keep_the_prelude_answer(self) -> None:
+        raw = (
+            "Andrea: Model fallback: fixture/other\n"
+            "One check failed at 2026-12-19T23:00:00Z.\n"
+            "Quota gate closed: Model quota evidence is missing."
+        )
+        for worker in ("Cursor", "OpenClaw"):
+            queued = format_ack_message("tsk_demo", worker_label=worker, auto_start=False, prelude_reply_text=raw)
+            self.assertTrue(queued.startswith("One check failed at Dec 19, 5:00 PM CT.\n"), queued)
+            self.assertIn("queued and waiting to start", queued)
+            self.assertNotIn("I started", queued)
+            running = format_running_message("tsk_demo", worker_label=worker)
+            self.assertTrue(running.startswith(f"{worker} is actively working"), running)
+            for reply in (queued, running):
+                self.assertNotRegex(reply.lower(), r"model fallback|quota (gate|evidence)")
+                self.assertLessEqual(len(reply.splitlines()), 4, reply)
+                self.assertTrue(all(len(line) <= 100 for line in reply.splitlines()), reply)
+
+    def test_final_status_keeps_a_short_failure_after_the_first_sentence(self) -> None:
+        raw = (
+            "Model fallback: fixture/other\n"
+            "Two checks passed. One failed at 2026-12-20T00:00:00Z.\n"
+            "#147 still needs review."
+        )
+        for mode in ("", "summary"):
+            reply = format_final_message(
+                "tsk_demo", status="completed", summary=raw, visibility_mode=mode,
+                provider="fixture", model="other",
+            )
+            self.assertTrue(reply.startswith("Two checks passed. One failed at Dec 19, 6:00 PM CT."), reply)
+            self.assertIn("#147 still needs review.", reply)
+            self.assertEqual(reply.count("Two checks passed."), 1)
+            self.assertNotIn("Model fallback", reply)
+            if mode == "summary":
+                self.assertNotIn("fixture", reply)
+                self.assertLessEqual(len(reply.splitlines()), 3, reply)
+
+    def test_failed_status_does_not_promise_a_missing_failure_summary(self) -> None:
+        reply = format_final_message(
+            "tsk_demo", status="failed", last_error="Quota gate closed: Model quota evidence is missing.",
+            visibility_mode="summary",
+        )
+        self.assertEqual(reply, "I could not complete your request.")

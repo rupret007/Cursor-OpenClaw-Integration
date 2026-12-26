@@ -8,7 +8,7 @@
     {
       "text": "define an algorithm",
       "expectKind": "simple",
-      "replyMatches": ["Everyday chat is paused because the included OpenAI Pro allowance is used up"],
+      "replyMatches": ["^Everyday chat is paused because your allowance is used up\\.$"],
       "replyNotMatches": ["Model quota evidence", "No paid route was contacted", "Paid or fallback routes"],
       "expectModelCalls": 0,
       "expectQuotaReads": 1

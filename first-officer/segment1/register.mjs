@@ -1,5 +1,5 @@
 import {
-  acceptPickup, ambiguousTextScope, continuityLedgerPath, createContinuityLedger, createTaskStore, draftReply,
+  acceptPickup, ambiguousTextScope, chatUnavailableReply, continuityLedgerPath, createContinuityLedger, createTaskStore, draftReply,
   localReply, openContinuityLedger, resolveQuotaEvidenceForModel, reviewDiff, routeRejection, runRepoStatus,
   telegramSummary, userFacingQuotaReason,
 } from './continuity.mjs';
@@ -335,7 +335,7 @@ function toolRegistry(api, commands, liveConfig, services, state, chat) {
           const decision = await resolveQuotaEvidenceForModel(services);
           if (!decision.ok) {
             api.logger.warn('Quota gate closed: ' + decision.reason);
-            throw routeRejection(userFacingQuotaReason(decision.reason));
+            throw routeRejection(decision.reason);
           }
           quota = decision.evidence;
           if (services.nativeEvidence === true && turn.ctx.channelId === 'telegram' &&
@@ -348,8 +348,7 @@ function toolRegistry(api, commands, liveConfig, services, state, chat) {
         if (!answer) throw new Error('Fast answer unavailable');
         return plain(answer);
       },
-      failure: localFleetNode() === 'bobserver' ? 'The fast model didn’t return an answer in time or the request failed.' :
-        'The local Qwen route couldn’t answer. Check LiteLLM and the local model service.'
+      failure: chatUnavailableReply,
     },
   };
 }

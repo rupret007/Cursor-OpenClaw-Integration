@@ -4,6 +4,21 @@ from __future__ import annotations
 import re
 from typing import Any, Iterable, List
 
+# Match gateway lines, not a discussion of fallback plans or usage limits.
+_ROUTING_NOTICE = re.compile(
+    r"^\s*(?:Andrea:\s*)?[\s*•⚠↪🔀🔄\ufe0f-]*(?:"
+    r"(?:model fallback(?: activated)?|quota gate(?: closed)?)\s*:|"
+    r"(?:model )?quota evidence (?:is|does)\b|the approved subscription quota is exhausted\b|"
+    r"no paid route was contacted\b|paid or fallback routes were rejected\b|"
+    r"unapproved (?:model )?route rejected\b)",
+    re.I,
+)
+
+
+def strip_routing_notices(text: Any) -> str:
+    return "\n".join(line for line in str(text or "").splitlines() if not _ROUTING_NOTICE.match(line)).strip()
+
+
 INTERNAL_RUNTIME_RE = re.compile(
     r"\b("
     r"sessionkey|session key|sessionid|session id|session label|runtime id|"
@@ -105,7 +120,7 @@ def strip_conversational_soft_failure_boilerplate(text: Any) -> str:
 
 def sanitize_user_surface_text(text: Any, *, fallback: Any = "", limit: int = 500) -> str:
     safe_lines: list[str] = []
-    for raw_line in str(text or "").splitlines():
+    for raw_line in strip_routing_notices(text).splitlines():
         stripped = normalize_whitespace(str(raw_line).lstrip("-*• "))
         if not stripped or is_internal_runtime_text(stripped) or is_stale_openclaw_narrative(stripped):
             continue
@@ -113,7 +128,7 @@ def sanitize_user_surface_text(text: Any, *, fallback: Any = "", limit: int = 50
     collapsed = normalize_whitespace(" ".join(safe_lines))
     if collapsed:
         return clip_text(collapsed, limit)
-    backup = normalize_whitespace(fallback)
+    backup = normalize_whitespace(strip_routing_notices(fallback))
     if (
         backup
         and not is_internal_runtime_text(backup)

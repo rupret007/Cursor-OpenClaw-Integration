@@ -200,7 +200,7 @@ try {
   for (const request of summaries) {
     const summary = await dispatch(request);
     assert.equal(summary?.handled, true, 'Andrea summaries must be claimed before a model turn');
-    assert.match(summary.text, /Andrea.*synced[\s\S]*1 incoming[\s\S]*scheduling/);
+    assert.match(summary.text, /^1 incoming, 0 outgoing across 1 recent conversation\.\nAndrea.*synced[\s\S]*scheduling/);
     assert.equal(summary.text.includes(syntheticPreview), false);
     assert.equal(summary.text.includes('fixture contact'), false);
   }

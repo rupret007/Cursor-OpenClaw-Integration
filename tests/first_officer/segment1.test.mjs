@@ -233,7 +233,7 @@ test('all Segment 1 handlers are registered on the private inbound hook', async 
   assert.match((await dispatchOwner('Could you summerize my recent texts?')).text, /Andrea.*synced/);
   assert.match((await dispatchOwner('@andrea summarize my texts')).text, /Andrea.*synced/);
   assert.match((await dispatchOwner('@andrea send a text')).text, /@andrea summarize my texts/);
-  assert.match((await dispatchOwner('define an algorithm')).text, /fast model.*failed/i);
+  assert.equal((await dispatchOwner('define an algorithm')).text, 'I couldn’t answer that right now. Please try again later.');
   // Ten owner requests each get typing and one returned final answer, and no interim chat message.
   assert.equal(events.filter((event) => event.startsWith('interim:')).length, 0);
   assert.equal(events.filter((event) => event === 'typing').length, 10);
@@ -375,6 +375,8 @@ test('standalone quota rejects an expired window before reporting usage', async 
   const now = () => observed * 1000;
   assert.match(await standaloneQuotaStatus({ read: async () => receipt, now }), /5-hour · 15% used/);
   const weeklyOnly = await standaloneQuotaStatus({ read: async () => ({ observed, weekly: receipt.weekly }), now });
+  assert.match(weeklyOnly, /^5-hour · unavailable\nweekly · 31% used · resets .* CT\n/);
+  assert.doesNotMatch(weeklyOnly, /\\n/);
   assert.match(weeklyOnly, /5-hour · unavailable/);
   assert.match(weeklyOnly, /weekly · 31% used/);
   await assert.rejects(standaloneQuotaStatus({ read: async () => ({ observed }), now }), /windows are unavailable/);

@@ -64,6 +64,9 @@ IPV6_DOC_NET = IPv6Network("2001:db8::/32")
 IPV6_FIXTURE_PATH = "tests/first_officer/test_guard.py"
 IPV6_FIXTURES = frozenset({0x20014860486000000000000000008888, (0xFD00 << 112) | 1})
 EXAMPLE_ADDRESSES = {(8, 8, 8, 8), (1, 1, 1, 1), (1, 2, 3, 4)}
+# A removed rejection test used dummy URL userinfo that resembles a mailbox.
+# Only the exact quoted URL in that test's patches is synthetic.
+MEDIA_URL_FIXTURE = '"https://user:pass' + '@cdn.minimax.io/x"'
 EMAIL_HOSTS = {"example.com", "example.org", "example.net", "example.invalid", "github.com", "localhost"}
 SHA = re.compile(r"[0-9a-f]{40}")
 TRAILER = re.compile(
@@ -456,7 +459,10 @@ def scan_history(root):
             continue
         if not commit or not path or not raw.startswith(("+", "-")) or raw.startswith(("+++", "---")):
             continue
-        for finding in findings_in_text(raw[1:], path=path):
+        line = raw[1:]
+        if path == "tests/first_officer/test_andrea_media.py":
+            line = line.replace(MEDIA_URL_FIXTURE, " ")
+        for finding in findings_in_text(line, path=path):
             key = (finding["rule"], commit, path)
             if key not in seen:
                 seen.add(key)

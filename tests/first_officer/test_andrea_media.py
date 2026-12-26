@@ -58,9 +58,22 @@ def test_saved_preview_is_text_only(media, tool, tmp_path, kind, quality, model,
     assert tool.calls == [[kind, "--project=personal", "--model=" + model, "--", prompt]]
 
 
+@pytest.mark.parametrize("kind,text", [
+    ("image", "The Golden Gate Bridge in San Francisco at sunset"),
+    ("speech", "The music is cool"),
+    ("video", "An intact rack of plates"),
+])
+def test_ordinary_words_reach_the_tool_unchanged(media, tool, kind, text):
+    assert not media.protected(text)
+    media.preview({"kind": kind, "text": text})
+    assert tool.calls == [[kind, "--project=general", "--model=" + media.MODELS[kind], "--", text]]
+
+
 @pytest.mark.parametrize("field,topic", [
     ("text", "ConsoleIQ"), ("project", "conSole-Iq"), ("text", "CISCO"),
     ("project", "Ｃｉｓｃｏ"), ("text", "Adopt IQ"), ("text", "TACTrack"),
+    ("project", "team_Cisco_demo"), ("text", "For C.i-s c o's team"),
+    ("text", "The Console IQ dashboard"), ("project", "my/TAC-Track"),
 ])
 def test_protected_work_stops_before_tool(media, tool, field, topic):
     request = {"kind": "image", "text": "dawn", field: topic + " details"}

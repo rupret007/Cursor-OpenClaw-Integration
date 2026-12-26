@@ -20,14 +20,16 @@ import pinhttp
 MODELS = {"image": "MiniMax-H3-Image", "video": "MiniMax-H3", "speech": "speech-2.8-hd"}
 SUFFIXES = {"image": {".jpg", ".jpeg", ".png", ".webp"}, "video": {".mp4"}, "speech": {".mp3"}}
 BLOCKED = ("consoleiq", "adoptiq", "tactrack", "cisco")
+# Keep the outer word boundaries even when a name is spelled with separators.
+BLOCKED_NAME = re.compile(r"\b(?:" + "|".join(" ?".join(name) for name in BLOCKED) + r")\b")
 PROTECTED = "I can't use MiniMax for ConsoleIQ, Cisco, AdoptIQ or TACTrack work."
 UNAVAILABLE = "I couldn't verify a saved preview. Please check the request before trying again."
 
 
 def protected(value):
     normalized = unicodedata.normalize("NFKC", value).casefold()
-    compact = re.sub("[^a-z0-9]", "", normalized)
-    return any(topic in compact for topic in BLOCKED)
+    words = re.sub(r"[\W_]+", " ", normalized)
+    return BLOCKED_NAME.search(words) is not None
 
 
 def media_directory():

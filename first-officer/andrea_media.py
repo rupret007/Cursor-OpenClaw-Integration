@@ -1,12 +1,20 @@
 #!/usr/bin/env python3
 """One approved MiniMax request in, one local preview or plain explanation out."""
 
+from http.client import HTTPException
+from ipaddress import ip_address
 import json
 from pathlib import Path
 import re
+import socket
 import subprocess
 import sys
+from tempfile import NamedTemporaryFile
 import unicodedata
+from urllib.parse import urlsplit
+from urllib.request import HTTPRedirectHandler, Request
+
+import pinhttp
 
 
 MODELS = {"image": "MiniMax-H3-Image", "video": "MiniMax-H3", "speech": "speech-2.8-hd"}
@@ -33,6 +41,54 @@ def saved_path(kind, value):
             or not path.is_file() or path.stat().st_size == 0):
         raise ValueError("Invalid preview")
     return path
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
+def image_suffix(header):
+    if header.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ".png"
+    if header.startswith(b"\xff\xd8\xff"):
+        return ".jpg"
+    if header.startswith(b"RIFF") and header[8:12] == b"WEBP":
+        return ".webp"
+    raise ValueError("Not an image")
+
+
+def save_image(url):
+    # Only the tool's result URL reaches here. No prompt, cookies, auth or proxy.
+    parts = urlsplit(url)
+    if (parts.scheme != "https" or not parts.hostname or parts.port not in (None, 443)
+            or parts.username is not None or parts.fragment or not parts.path.startswith("/")):
+        raise ValueError("Invalid download URL")
+    addresses = [r[4][0] for r in socket.getaddrinfo(parts.hostname, 443, type=socket.SOCK_STREAM)]
+    if not addresses or any(not ip_address(a).is_global or ip_address(a).is_multicast for a in addresses):
+        raise ValueError("Non-public download")
+    opener = pinhttp.opener("https", addresses, NoRedirect)
+    with opener.open(Request(url), timeout=20) as response:
+        limit = 16 * 1024 * 1024
+        size = response.headers.get("Content-Length")
+        if response.status != 200 or (size is not None and not 0 < int(size) <= limit):
+            raise ValueError("Invalid image response")
+        data = response.read(limit + 1)
+        if len(data) > limit or (size is not None and len(data) != int(size)):
+            raise ValueError("Invalid image length")
+    suffix = image_suffix(data)
+    directory = media_directory()
+    if directory.resolve() != directory:
+        raise ValueError("Invalid media directory")
+    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with NamedTemporaryFile(dir=directory, prefix="image-", suffix=suffix, delete=False) as out:
+        try:
+            out.write(data)
+            out.flush()
+        except OSError:
+            Path(out.name).unlink(missing_ok=True)
+            raise
+        return out.name
 
 
 def preview(request):
@@ -69,8 +125,13 @@ def preview(request):
             return {"error": "MiniMax accepted the video, but there's no saved preview yet. Don't resubmit it."}
         if reply.get("status") != "ok":
             return {"error": UNAVAILABLE}
+        if kind == "image" and "file" not in reply:
+            urls = reply["data"]["image_urls"]
+            if not isinstance(urls, list) or len(urls) != 1 or not isinstance(urls[0], str):
+                return {"error": UNAVAILABLE}
+            reply["file"] = save_image(urls[0])
         path = saved_path(kind, reply["file"])
-    except (OSError, ValueError, TypeError, KeyError, AttributeError, subprocess.TimeoutExpired):
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, HTTPException, subprocess.TimeoutExpired):
         return {"error": UNAVAILABLE}
     summary = " ".join(text.split())
     if len(summary) > 110:

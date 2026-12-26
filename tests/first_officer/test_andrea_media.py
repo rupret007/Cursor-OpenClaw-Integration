@@ -98,3 +98,65 @@ def test_no_unverified_path_or_diagnostics(media, tool, tmp_path):
     tool.code, tool.error = 1, "Refused: ConsoleIQ/AdoptIQ/TACTrack/Cisco topics stay off MiniMax. private"
     error = media.preview({"kind": "speech", "text": "Hello"})["error"]
     assert "can't" in error and "private" not in error
+
+
+def test_image_url_becomes_a_private_local_file(media, tool, monkeypatch, tmp_path):
+    from io import BytesIO
+    from unittest.mock import Mock
+
+    url = "https://cdn.minimax.io/generated-image?signature=private"
+    data = b"\x89PNG\r\n\x1a\nfixture"
+    tool.reply = {"status": "ok", "model": "MiniMax-H3-Image", "data": {"image_urls": [url]},
+                  "base_resp": {"status_code": 0}}
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *_a, **_k: [(None,) * 4 + (("8.8.8.8", 443),)])
+    response = BytesIO(data)
+    response.status, response.headers = 200, {"Content-Length": str(len(data))}
+    opener = Mock()
+    opener.return_value.open.return_value = response
+    monkeypatch.setattr(media.pinhttp, "opener", opener)
+    result = media.preview({"kind": "image", "text": "A bluejay in snow"})
+    path = Path(result["path"])
+    assert path.parent == tmp_path / "work/setup/jarvis/media"
+    assert path.suffix == ".png" and path.read_bytes() == data
+    assert path.stat().st_mode & 0o077 == 0
+    assert "private" not in str(result) and "bluejay" in result["description"]
+    assert len(tool.calls) == 1
+    opener.assert_called_once()
+    scheme, addresses, redirect = opener.call_args.args
+    assert scheme == "https" and addresses == ["8.8.8.8"]
+    assert redirect().redirect_request(None, None, 302, None, {}, url) is None
+    opener.return_value.open.assert_called_once()
+    request, = opener.return_value.open.call_args.args
+    assert request.full_url == url and request.get_method() == "GET" and request.data is None
+    assert not request.headers
+
+
+@pytest.mark.parametrize("url", [
+    "http://cdn.minimax.io/x", "file:///secret", "https://user:pass@cdn.minimax.io/x",
+    "https://cdn.minimax.io:8443/x", "https://localhost/x", "https://127.0.0.1/x",
+])
+def test_never_download_from_an_unsafe_url(media, tool, monkeypatch, url):
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *_a, **_k: [(None,) * 4 + (("127.0.0.1", 443),)])
+    tool.reply = {"status": "ok", "model": "MiniMax-H3-Image", "data": {"image_urls": [url]}}
+    result = media.preview({"kind": "image", "text": "A bluejay"})
+    assert set(result) == {"error"} and url not in result["error"]
+
+
+@pytest.mark.parametrize("status,body,length", [
+    (302, b"", "0"), (200, b"<html>", "6"), (200, b"\xff\xd8\xffshort", "100"),
+    (200, b"\xff\xd8\xffhuge", str(2**32)),
+])
+def test_bad_download_never_leaves_a_preview(media, tool, monkeypatch, status, body, length):
+    from io import BytesIO
+    from unittest.mock import Mock
+
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *_a, **_k: [(None,) * 4 + (("8.8.8.8", 443),)])
+    response = BytesIO(body)
+    response.status, response.headers = status, {"Content-Length": length}
+    opener = Mock()
+    opener.return_value.open.return_value = response
+    monkeypatch.setattr(media.pinhttp, "opener", opener)
+    tool.reply = {"status": "ok", "model": "MiniMax-H3-Image",
+                  "data": {"image_urls": ["https://cdn.minimax.io/x"]}}
+    assert "error" in media.preview({"kind": "image", "text": "A bluejay"})
+    assert not list(media.media_directory().glob("*"))

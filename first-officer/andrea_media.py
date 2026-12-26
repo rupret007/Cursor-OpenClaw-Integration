@@ -10,6 +10,7 @@ import socket
 import subprocess
 import sys
 from tempfile import NamedTemporaryFile
+import time
 import unicodedata
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request
@@ -58,7 +59,7 @@ def image_suffix(header):
     raise ValueError("Not an image")
 
 
-def save_image(url):
+def save_download(kind, url):
     # Only the tool's result URL reaches here. No prompt, cookies, auth or proxy.
     parts = urlsplit(url)
     if (parts.scheme != "https" or not parts.hostname or parts.port not in (None, 443)
@@ -69,29 +70,60 @@ def save_image(url):
         raise ValueError("Non-public download")
     opener = pinhttp.opener("https", addresses, NoRedirect)
     with opener.open(Request(url), timeout=20) as response:
-        limit = 16 * 1024 * 1024
+        limit = (16 if kind == "image" else 128) * 1024 * 1024
         size = response.headers.get("Content-Length")
         if response.status != 200 or (size is not None and not 0 < int(size) <= limit):
-            raise ValueError("Invalid image response")
-        data = response.read(limit + 1)
-        if len(data) > limit or (size is not None and len(data) != int(size)):
-            raise ValueError("Invalid image length")
-    suffix = image_suffix(data)
-    directory = media_directory()
-    if directory.resolve() != directory:
-        raise ValueError("Invalid media directory")
-    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
-    with NamedTemporaryFile(dir=directory, prefix="image-", suffix=suffix, delete=False) as out:
+            raise ValueError("Invalid media response")
+        header = response.read(12)
+        if kind == "video":
+            if header[4:8] != b"ftyp":
+                raise ValueError("Not an MP4")
+            suffix = ".mp4"
+        else:
+            suffix = image_suffix(header)
+        directory = media_directory()
+        if directory.resolve() != directory:
+            raise ValueError("Invalid media directory")
+        directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+        out = NamedTemporaryFile(dir=directory, prefix=kind + "-", suffix=suffix, delete=False)
         try:
-            out.write(data)
-            out.flush()
-        except OSError:
+            with out:
+                out.write(header)
+                while block := response.read(65536):
+                    if out.tell() + len(block) > limit:
+                        raise ValueError("Media too large")
+                    out.write(block)
+                if size is not None and out.tell() != int(size):
+                    raise ValueError("Incomplete media")
+        except BaseException:
             Path(out.name).unlink(missing_ok=True)
             raise
         return out.name
 
 
-def preview(request):
+def video_url(task_id, get):
+    """The setup host supplies authenticated JSON reads. Never resubmit a job."""
+    if not re.fullmatch(r"[0-9]{1,40}", str(task_id)):
+        raise ValueError("Invalid task")
+    for attempt in range(12):
+        if attempt:
+            time.sleep(5)
+        job = get(f"/v1/query/video_generation?task_id={task_id}")
+        if job["base_resp"]["status_code"] != 0 or str(job["task_id"]) != str(task_id):
+            raise ValueError("Invalid job receipt")
+        if job["status"] in ("Preparing", "Queueing", "Processing"):
+            continue
+        if job["status"] != "Success" or not re.fullmatch(r"[0-9]{1,40}", str(job["file_id"])):
+            raise ValueError("Video failed")
+        file_id = job["file_id"]
+        receipt = get(f"/v1/files/retrieve?file_id={file_id}")
+        if receipt["base_resp"]["status_code"] != 0 or str(receipt["file"]["file_id"]) != str(file_id):
+            raise ValueError("Invalid file receipt")
+        return receipt["file"]["download_url"]
+    return None
+
+
+def preview(request, *, video_get=None):
     if not isinstance(request, dict) or request.keys() - {"kind", "text", "project", "quality"}:
         return {"error": "I can only make a local preview. I can't send or upload it."}
     kind, text = request.get("kind"), request.get("text")
@@ -122,14 +154,17 @@ def preview(request):
                 or reply.get("base_resp", {}).get("status_code", 0) != 0):
             return {"error": UNAVAILABLE}
         if kind == "video" and reply.get("status") == "submitted" and reply.get("task_id"):
-            return {"error": "MiniMax accepted the video, but there's no saved preview yet. Don't resubmit it."}
-        if reply.get("status") != "ok":
+            url = video_url(reply["task_id"], video_get) if video_get else None
+            if not url:
+                return {"error": "MiniMax accepted the video, but there's no saved preview yet. Don't resubmit it."}
+            reply["file"] = save_download(kind, url)
+        elif reply.get("status") != "ok":
             return {"error": UNAVAILABLE}
         if kind == "image" and "file" not in reply:
             urls = reply["data"]["image_urls"]
             if not isinstance(urls, list) or len(urls) != 1 or not isinstance(urls[0], str):
                 return {"error": UNAVAILABLE}
-            reply["file"] = save_image(urls[0])
+            reply["file"] = save_download(kind, urls[0])
         path = saved_path(kind, reply["file"])
     except (OSError, ValueError, TypeError, KeyError, AttributeError, HTTPException, subprocess.TimeoutExpired):
         return {"error": UNAVAILABLE}
@@ -139,9 +174,13 @@ def preview(request):
     return {"path": str(path), "description": f"{kind.capitalize()} requested for “{summary}”"}
 
 
-if __name__ == "__main__":
+def main(*, video_get=None):
     try:
         request = json.load(sys.stdin)
     except ValueError:
         request = None
-    print(json.dumps(preview(request), ensure_ascii=False))
+    print(json.dumps(preview(request, video_get=video_get), ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()

@@ -160,3 +160,62 @@ def test_bad_download_never_leaves_a_preview(media, tool, monkeypatch, status, b
                   "data": {"image_urls": ["https://cdn.minimax.io/x"]}}
     assert "error" in media.preview({"kind": "image", "text": "A bluejay"})
     assert not list(media.media_directory().glob("*"))
+
+
+def test_submitted_video_is_not_a_file_or_a_second_request(media, tool):
+    tool.reply = {"status": "submitted", "task_id": "12345", "model": "MiniMax-H3",
+                  "base_resp": {"status_code": 0}}
+    result = media.preview({"kind": "video", "text": "A canoe at dawn"})
+    assert set(result) == {"error"} and "no saved preview" in result["error"]
+    assert "12345" not in str(result)
+    assert len(tool.calls) == 1
+
+
+def test_submitted_video_can_finish_via_setup_reads(media, tool, monkeypatch):
+    from io import BytesIO
+    from unittest.mock import Mock
+
+    tool.reply = {"status": "submitted", "task_id": "12345", "model": "MiniMax-H3",
+                  "base_resp": {"status_code": 0}}
+    url = "https://cdn.minimax.io/canoe.mp4?signature=private"
+    reads = Mock(side_effect=[
+        {"status": "Processing", "task_id": "12345", "base_resp": {"status_code": 0}},
+        {"status": "Success", "task_id": "12345", "file_id": "67890", "base_resp": {"status_code": 0}},
+        {"file": {"file_id": 67890, "download_url": url}, "base_resp": {"status_code": 0}},
+    ])
+    monkeypatch.setattr(media.time, "sleep", lambda _: None)
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *_a, **_k: [(None,) * 4 + (("8.8.8.8", 443),)])
+    data = b"\x00\x00\x00\x18ftypmp42fixture"
+    response = BytesIO(data)
+    response.status, response.headers = 200, {}
+    opener = Mock()
+    opener.return_value.open.return_value = response
+    monkeypatch.setattr(media.pinhttp, "opener", opener)
+    result = media.preview({"kind": "video", "text": "A canoe at dawn"}, video_get=reads)
+    path = Path(result["path"])
+    assert path.suffix == ".mp4" and path.read_bytes() == data
+    assert "private" not in str(result) and "canoe" in result["description"]
+    assert len(tool.calls) == 1
+    assert [call.args for call in reads.call_args_list] == [
+        ("/v1/query/video_generation?task_id=12345",),
+        ("/v1/query/video_generation?task_id=12345",),
+        ("/v1/files/retrieve?file_id=67890",),
+    ]
+    opener.return_value.open.assert_called_once()
+    request, = opener.return_value.open.call_args.args
+    assert request.get_method() == "GET" and request.full_url == url
+    assert not request.headers and request.data is None
+
+
+@pytest.mark.parametrize("state", ["Fail", "Processing", "Success"])
+def test_no_preview_when_video_fails_stalls_or_receipt_mismatches(media, tool, monkeypatch, state):
+    from unittest.mock import Mock
+
+    tool.reply = {"status": "submitted", "task_id": "12345", "model": "MiniMax-H3",
+                  "base_resp": {"status_code": 0}}
+    monkeypatch.setattr(media.time, "sleep", lambda _: None)
+    reads = Mock(return_value={"status": state, "task_id": "999" if state == "Success" else "12345",
+                               "base_resp": {"status_code": 0}, "file_id": "9876"})
+    result = media.preview({"kind": "video", "text": "A canoe"}, video_get=reads)
+    assert set(result) == {"error"} and "12345" not in str(result)
+    assert 1 <= reads.call_count <= 12 and len(tool.calls) == 1

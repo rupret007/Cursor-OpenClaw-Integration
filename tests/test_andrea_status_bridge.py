@@ -1,0 +1,132 @@
+"""Offline checks for bin/andrea-status: the read-only status reply for Andrea Nano.
+
+Recorded samples only (tests/fixtures/andrea_status). No network, no Telegram, no live tools.
+Run: python3 tests/test_andrea_status_bridge.py   (also collects under pytest)
+"""
+import hashlib
+import importlib.machinery
+import importlib.util
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+TOOL = os.path.join(ROOT, "bin", "andrea-status")
+FIX = os.path.join(ROOT, "tests", "fixtures", "andrea_status")
+NOW = "2026-12-26T12:50:00-06:00"
+FIXTURES = ["jarvis-status-1250.txt", "open-prs.json", "snapshot-1250.md",
+            "pace.log", "cooldowns.json", "andrea-releases.v1"]
+
+
+def load_tool():
+    loader = importlib.machinery.SourceFileLoader("andrea_status", TOOL)
+    spec = importlib.util.spec_from_loader("andrea_status", loader)
+    mod = importlib.util.module_from_spec(spec)
+    loader.exec_module(mod)
+    return mod
+
+
+def argv():
+    return ["--now", NOW,
+            "--status-file", os.path.join(FIX, "jarvis-status-1250.txt"),
+            "--prs-file", os.path.join(FIX, "open-prs.json"),
+            "--gateway-state", "active",
+            "--snapshot", os.path.join(FIX, "snapshot-1250.md"),
+            "--pace-log", os.path.join(FIX, "pace.log"),
+            "--cooldowns", os.path.join(FIX, "cooldowns.json"),
+            "--catalog", os.path.join(FIX, "andrea-releases.v1")]
+
+
+def reply(cwd):
+    r = subprocess.run([sys.executable, TOOL, *argv()], capture_output=True, text=True, cwd=cwd, timeout=30)
+    assert r.returncode == 0, r.stderr
+    assert r.stderr == ""
+    return r.stdout
+
+
+def block(text, heading):
+    """The one block that starts with `heading`, up to the next blank line."""
+    m = re.search(rf"^{re.escape(heading)}[^\n]*\n((?:- [^\n]*\n?)*)", text, re.M)
+    assert m, f"no block for {heading!r} in:\n{text}"
+    return m.group(0)
+
+
+class AndreaStatusBridge(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = self._tmp.name
+        self.text = reply(self.tmp)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def test_one_short_block_per_topic_with_ct_timestamps(self):
+        for h in ("Lanes (", "Open pull requests (", "Health (", "Usage ("):
+            self.assertEqual(self.text.count(h), 1)
+        blocks = self.text.strip().split("\n\n")
+        self.assertEqual(len(blocks), 4)
+        for b in blocks:
+            self.assertLessEqual(len(b.splitlines()), 8, b)
+        self.assertIn("12:50 PM CT", self.text)
+        self.assertIsNone(re.search(r"\d{1,2}:\d\d [AP]M(?! CT)", self.text), "a time without CT")
+
+    def test_stale_shared_week_reading_is_labeled_and_fresh_readings_are_not(self):
+        usage = block(self.text, "Usage (")
+        week = next(l for l in usage.splitlines() if "Shared Grok/Cursor week" in l)
+        self.assertIn("44.4% used", week)
+        self.assertIn("read 7:33 AM CT — stale (5h 16m old)", week)
+        self.assertNotIn("stale", next(l for l in usage.splitlines() if "MiniMax" in l))
+        self.assertIn("- Claude: cooling down, back at 3:22 PM CT.", usage)
+        self.assertEqual(self.text.count("stale"), 1)
+
+    def test_lane_counts_match_the_recorded_jarvis_status(self):
+        lanes = block(self.text, "Lanes (")
+        recorded = {"bandduder": (24, 1, 3, 10, 5), "bands": (3, 1, 5, 3, 0), "consoleiq": (22, 1, 0, 6, 4)}
+        for line in lanes.splitlines()[1:]:
+            name = line.split()[1].rstrip(":").lower()
+            counts = tuple(int(n) for n in re.findall(r"(?:to do|in progress|shipped|done|blocked) (\d+)", line))
+            self.assertEqual(counts, recorded[name], line)
+        self.assertIn("BandDuder: running, working on event-band-zone", lanes)
+        self.assertIn("Bands: idle, last item rush-neon", lanes)
+
+    def test_consoleiq_and_other_private_work_never_show_item_text(self):
+        for secret in ("cisco-customer-import", "Real Cisco customer", "street addresses",
+                       "Import real Cisco", "TACTrack", "AdoptIQ private plan",
+                       "Add event starts", "M4 draft: review-raddad"):
+            self.assertNotIn(secret.lower(), self.text.lower(), secret)
+        lanes = block(self.text, "Lanes (")
+        ciq = next(l for l in lanes.splitlines() if "ConsoleIQ" in l)
+        self.assertEqual(ciq, "- ConsoleIQ: running, (details private) — to do 22, in progress 1, shipped 0, done 6, blocked 4")
+        prs = block(self.text, "Open pull requests (")
+        self.assertIn("- consoleIQ: 1 open (details private)", prs)
+        self.assertIn("- AdoptIQ: 1 open (details private)", prs)
+        self.assertIn("- Cursor-OpenClaw-Integration: 2 open (#131, #132)", prs)
+
+    def test_recorded_run_is_offline_and_changes_nothing(self):
+        tool = load_tool()
+
+        def refuse(*a, **k):
+            raise AssertionError("a recorded run must not start any command")
+
+        def digest(name):
+            with open(os.path.join(FIX, name), "rb") as fh:
+                return hashlib.sha256(fh.read()).hexdigest()
+
+        before = {f: digest(f) for f in FIXTURES}
+        with mock.patch.object(tool.subprocess, "run", side_effect=refuse):
+            out = tool.main(argv())
+        after = {f: digest(f) for f in FIXTURES}
+        self.assertEqual(out, 0)
+        self.assertEqual(before, after)
+        self.assertEqual(os.listdir(self.tmp), [])
+        source = open(TOOL).read()  # noqa: SIM115
+        self.assertNotIn("grokbot-send", source)
+        self.assertIn("subprocess.run(argv", source)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

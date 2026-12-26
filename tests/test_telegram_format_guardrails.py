@@ -42,6 +42,7 @@ class TestOwnerTelegramReplyHasNoAndreaPrefix(unittest.TestCase):
             "Quota gate closed: Model quota evidence is missing. No paid route was contacted."
         )
         self.assertEqual(format_direct_message(f"{notices}\n{answer}"), answer)
+        self.assertEqual(format_direct_message(f"Andrea: {notices}\n{answer}"), answer)
         self.assertEqual(format_direct_message(notices), "I couldn’t answer that right now. Please try again later.")
         ordinary = "A fallback plan gives you another option."
         self.assertEqual(format_direct_message(ordinary), ordinary)
@@ -68,3 +69,18 @@ class TestOwnerTelegramReplyHasNoAndreaPrefix(unittest.TestCase):
             format_progress_message("tsk_demo", progress_text="Model fallback: fixture/other"),
             "I don’t have an update yet.",
         )
+
+    def test_owner_status_converts_utc_before_shortening_the_reply(self) -> None:
+        raw = "Two checks passed at 2026-12-20T00:00:00Z."
+        for reply in (
+            format_direct_message("Andrea: " + raw),
+            format_progress_message("tsk_demo", progress_text=raw),
+            format_final_message("tsk_demo", status="completed", summary=raw),
+        ):
+            self.assertTrue(reply.startswith("Two checks passed at Dec 19, 6:00 PM CT."), reply)
+        self.assertEqual(
+            format_direct_message("Done at 2026-07-04T04:20:00.000+00:00."),
+            "Done at Jul 3, 11:20 PM CT.",
+        )
+        literal = "Keep `at 2026-12-20T00:00:00Z` and https://example.org/2026-12-20T00:00:00Z."
+        self.assertEqual(format_direct_message(literal), literal)

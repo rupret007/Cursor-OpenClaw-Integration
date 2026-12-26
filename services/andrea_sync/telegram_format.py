@@ -1,9 +1,11 @@
 """Format Telegram-facing Andrea replies from projected task state."""
 from __future__ import annotations
 
+from datetime import datetime
 import os
 import re
 from typing import Any, Dict
+from zoneinfo import ZoneInfo
 
 from .user_surface import (
     dedupe_user_surface_items,
@@ -13,6 +15,29 @@ from .user_surface import (
     strip_routing_notices,
     surface_similarity_key,
 )
+
+_CENTRAL = ZoneInfo("America/Chicago")
+_UTC_STAMP = re.compile(
+    r"```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]*`|"
+    r"(?<!\S)(?P<instant>\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?(?:Z|\+00:00))(?=$|[\s.,)])"
+)
+
+
+def _owner_text(text: str) -> str:
+    """Convert standalone UTC timestamps, leaving links and code alone."""
+    def central(match: re.Match[str]) -> str:
+        if not match["instant"]:
+            return match[0]
+        try:
+            local = datetime.fromisoformat(match[0].replace("Z", "+00:00")).astimezone(_CENTRAL)
+        except (ValueError, OverflowError):
+            return match[0]
+        clock = local.strftime("%I:%M %p").lstrip("0")
+        return f"{local:%b} {local.day}, {clock} CT"
+
+    answer = re.sub(r"^Andrea:\s*", "", strip_routing_notices(text), flags=re.I)
+    return _UTC_STAMP.sub(central, answer)
+
 
 SOFT_FAILURE_SUMMARY_RE = re.compile(
     r"\b("
@@ -279,7 +304,7 @@ def format_progress_message(
     preferred_model_label: str = "",
 ) -> str:
     routing_note = _routing_note(routing_hint, collaboration_mode)
-    progress_text = strip_routing_notices(progress_text)
+    progress_text = _owner_text(progress_text)
     if not progress_text:
         return "I don’t have an update yet."
     headline = "Progress update."
@@ -307,7 +332,7 @@ def format_progress_message(
 
 def format_direct_message(reply_text: str) -> str:
     # The boilerplate helper collapses newlines, so remove gateway lines first.
-    answer = strip_routing_notices(reply_text)
+    answer = _owner_text(reply_text)
     if not answer and str(reply_text or "").strip():
         return "I couldn’t answer that right now. Please try again later."
     scrubbed = strip_conversational_soft_failure_boilerplate(answer)
@@ -395,8 +420,8 @@ def format_final_message(
 ) -> str:
     if backend == "openclaw" and worker_label == "Cursor":
         worker_label = "OpenClaw"
-    summary = strip_routing_notices(summary)
-    last_error = strip_routing_notices(last_error)
+    summary = _owner_text(summary)
+    last_error = _owner_text(last_error)
     summary_excerpt = _cursor_excerpt(summary)
     summary_sentence = _first_sentence(summary_excerpt)
     summary_key = surface_similarity_key(summary_excerpt)

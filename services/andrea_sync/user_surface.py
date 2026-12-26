@@ -6,7 +6,7 @@ from typing import Any, Iterable, List
 
 # Match gateway lines, not a discussion of fallback plans or usage limits.
 _ROUTING_NOTICE = re.compile(
-    r"^[\s*•⚠↪🔀🔄\ufe0f-]*(?:"
+    r"^\s*(?:Andrea:\s*)?[\s*•⚠↪🔀🔄\ufe0f-]*(?:"
     r"(?:model fallback(?: activated)?|quota gate(?: closed)?)\s*:|"
     r"(?:model )?quota evidence (?:is|does)\b|the approved subscription quota is exhausted\b|"
     r"no paid route was contacted\b|paid or fallback routes were rejected\b|"

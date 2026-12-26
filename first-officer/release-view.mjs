@@ -1,7 +1,9 @@
 // One read-only release view for the owner: open pull requests (ready or draft, review
 // state), CI on main, live health and the live release SHA. It never changes anything:
 // gh is only ever asked for the fixed read commands accepted by isReadOnlyCommand, run
-// without a shell. On the MiniMax route ConsoleIQ shows counts and nothing else.
+// without a shell. ConsoleIQ shows counts and nothing else, on every route, in every output
+// and in every saved reading. The NanoBot repository is outside the owner's boundary and is
+// never queried.
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { readHostRelease } from './segment1/host-release.mjs';
@@ -11,6 +13,8 @@ const GH = '/usr/bin/gh';
 const PR_FIELDS = 'number,title,isDraft,reviewDecision,headRefName,url';
 const RUN_FIELDS = 'headSha,status,conclusion,workflowName,createdAt,url';
 const REPO = /^rupret007\/[A-Za-z0-9_.-]+$/;
+const OUTSIDE_BOUNDARY = /^rupret007\/andrea_nanobot$/i;
+const API_REPO = /^repos\/(rupret007\/[A-Za-z0-9_.-]+)\/(?:commits\/main|pages\/builds\/latest|compare\/[a-f0-9]{8,40}\.\.\.main)$/;
 const LIVE_SHA = /^[a-f0-9]{8}(?:[a-f0-9]{32})?$/;
 const DECISIONS = new Set(['', 'APPROVED', 'CHANGES_REQUESTED', 'REVIEW_REQUIRED']);
 const LIMIT = 100;
@@ -26,9 +30,13 @@ export const PROJECTS = Object.freeze([
     live: { kind: 'site', url: 'https://stalemate.band/' } },
   { key: 'integration', name: 'Andrea Integration', repo: 'rupret007/Cursor-OpenClaw-Integration',
     live: { kind: 'gateway' } },
-  { key: 'nanobot', name: 'Andrea NanoBot', repo: 'rupret007/Andrea_NanoBot',
-    live: { kind: 'none' } },
 ]);
+
+// A command is in scope only for a listed project repository, and never for the NanoBot
+// repository even if a later change lists it again.
+const REPOS = new Set(PROJECTS.map((project) => project.repo));
+const inScope = (repository) => REPO.test(repository) && REPOS.has(repository) &&
+  !OUTSIDE_BOUNDARY.test(repository);
 
 const prList = (repository) => ['pr', 'list', '--repo', repository, '--state', 'open',
   '--limit', String(LIMIT), '--json', PR_FIELDS];
@@ -43,17 +51,18 @@ export function isReadOnlyCommand(args) {
   if (!Array.isArray(args) || !args.every((value) => typeof value === 'string')) return false;
   const [group, verb, ...rest] = args;
   if (group === 'pr' && verb === 'list') {
-    return rest.length === 8 && rest[0] === '--repo' && REPO.test(rest[1]) && rest[2] === '--state' &&
+    return rest.length === 8 && rest[0] === '--repo' && inScope(rest[1]) && rest[2] === '--state' &&
       rest[3] === 'open' && rest[4] === '--limit' && rest[5] === String(LIMIT) &&
       rest[6] === '--json' && rest[7] === PR_FIELDS;
   }
   if (group === 'run' && verb === 'list') {
-    return rest.length === 8 && rest[0] === '--repo' && REPO.test(rest[1]) && rest[2] === '--branch' &&
+    return rest.length === 8 && rest[0] === '--repo' && inScope(rest[1]) && rest[2] === '--branch' &&
       rest[3] === 'main' && rest[4] === '--limit' && rest[5] === '1' &&
       rest[6] === '--json' && rest[7] === RUN_FIELDS;
   }
   if (group === 'api') {
-    return args.length === 2 && /^repos\/rupret007\/[A-Za-z0-9_.-]+\/(?:commits\/main|pages\/builds\/latest|compare\/[a-f0-9]{8,40}\.\.\.main)$/.test(args[1]);
+    const match = args.length === 2 ? API_REPO.exec(args[1]) : null;
+    return Boolean(match) && inScope(match[1]);
   }
   return false;
 }
@@ -117,8 +126,10 @@ export function liveReader(gh = ghReader()) {
 }
 
 function countPulls(prs) {
-  if (!Array.isArray(prs) || !prs.every((pr) => pr && Number.isSafeInteger(pr.number) && pr.number > 0 &&
-      typeof pr.isDraft === 'boolean' && DECISIONS.has(pr.reviewDecision) && typeof pr.title === 'string')) {
+  // Only draft and review state are read. A pull request number, title, branch or link is
+  // never needed for a count, so none of them is required or kept.
+  if (!Array.isArray(prs) || !prs.every((pr) => pr && typeof pr.isDraft === 'boolean' &&
+      DECISIONS.has(pr.reviewDecision))) {
     return null;
   }
   const count = (test) => prs.filter(test).length;
@@ -140,11 +151,20 @@ function ciCell(runs, mainSha) {
   return mainSha && run.headSha !== mainSha ? 'old ' + cell : cell;
 }
 
-async function readProject(project, gh, live, signal, countsOnly) {
-  const read = (args) => {
-    if (!isReadOnlyCommand(args)) throw new Error('Refused: not a read-only gh command');
-    return gh(args, signal);
-  };
+const reader = (gh, signal) => (args) => {
+  if (!isReadOnlyCommand(args)) throw new Error('Refused: not a read-only gh command');
+  return gh(args, signal);
+};
+
+// A restricted project is counts only: one pull request listing, and nothing else is read.
+// The row carries no repository, CI, commit, live or health field at all.
+async function readCounts(project, gh, signal) {
+  const prs = await reader(gh, signal)(prList(project.repo)).catch(() => undefined);
+  return { key: project.key, name: project.name, restricted: true, counts: countPulls(prs) };
+}
+
+async function readProject(project, gh, live, signal) {
+  const read = reader(gh, signal);
   const [prs, runs, main, now] = await Promise.all([
     read(prList(project.repo)).catch(() => undefined),
     read(runList(project.repo)).catch(() => undefined),
@@ -154,7 +174,7 @@ async function readProject(project, gh, live, signal, countsOnly) {
   const mainSha = typeof main?.sha === 'string' && /^[a-f0-9]{40}$/.test(main.sha) ? main.sha : null;
   const liveSha = typeof now?.sha === 'string' && LIVE_SHA.test(now.sha) ? now.sha : null;
   const row = {
-    key: project.key, name: project.name, repo: project.repo, restricted: countsOnly,
+    key: project.key, name: project.name, repo: project.repo, restricted: false,
     counts: countPulls(prs), ci: ciCell(runs, mainSha), mainSha, liveSha,
     health: typeof now?.health === 'string' && now.health ? now.health : 'unverified',
     behind: null, relation: 'unverified',
@@ -209,11 +229,13 @@ function renderNotes(rows) {
   const differs = rows.filter((row) => row.relation === 'differs');
   const current = rows.filter((row) => row.relation === 'current');
   const unverified = rows.filter((row) => row.relation === 'unverified' || row.relation === 'unknown');
+  const withheld = rows.filter((row) => row.restricted);
   if (behind.length) notes.push('Live is behind main: ' + behind.map((row) => row.name + ' by ' + row.behind +
     ' commit' + (row.behind === 1 ? '' : 's')).join(', ') + '.');
   if (differs.length) notes.push('Live differs from main: ' + names(differs) + '.');
   if (current.length) notes.push('Live matches main: ' + names(current) + '.');
   if (unverified.length) notes.push('Live is unverified: ' + names(unverified) + '.');
+  if (withheld.length) notes.push('Details withheld: ' + names(withheld) + ' (counts only).');
   const unavailable = rows.filter((row) => !row.counts);
   if (unavailable.length) notes.push('Pull requests unavailable: ' + names(unavailable) + '.');
   const capped = rows.filter((row) => row.counts?.atLeast);
@@ -221,12 +243,13 @@ function renderNotes(rows) {
   return notes;
 }
 
-// An unknown or MiniMax route is treated as the MiniMax route: counts only for ConsoleIQ.
-export function createReleaseView({ gh = ghReader(), live = liveReader(gh), route } = {}) {
-  const countsOnly = route === undefined || route === null || /minimax/i.test(String(route));
+// There is no route argument: counts only for a restricted project is the only behaviour, so
+// no caller, route or model can widen it.
+export function createReleaseView({ gh = ghReader(), live = liveReader(gh) } = {}) {
   return async function releaseView(signal) {
-    const rows = await Promise.all(PROJECTS.map((project) =>
-      readProject(project, gh, live, signal, Boolean(project.restricted) && countsOnly)));
+    const rows = await Promise.all(PROJECTS.map((project) => project.restricted
+      ? readCounts(project, gh, signal)
+      : readProject(project, gh, live, signal)));
     signal?.throwIfAborted();
     const notes = renderNotes(rows);
     const table = renderTable(rows);

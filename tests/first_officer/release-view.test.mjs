@@ -4,6 +4,10 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { PROJECTS, createReleaseView, isReadOnlyCommand } from '../../first-officer/release-view.mjs';
+import { redact } from './release-view-live.mjs';
+
+const PR = 'number,title,isDraft,reviewDecision,headRefName,url';
+const RUN = 'headSha,status,conclusion,workflowName,createdAt,url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const fixtures = join(here, '..', 'fixtures', 'release-view');
@@ -55,16 +59,17 @@ const TABLE = [
   'Rad Dad                 3      0      3          0/0/3  pass       c0ab7cda   healthy',
   'Stalemate            100+     62     38        0/0/100  pass       —          healthy',
   'Andrea Integration      5      0      5          0/0/5  pass       6ef756b1   healthy',
-  'Andrea NanoBot          1      0      1          0/0/1  fail       —          unverified',
 ].join('\n');
+const CONSOLEIQ_LINE = 'ConsoleIQ              13      2     11         0/0/13  withheld   withheld   withheld';
 
-test('saved gh JSON renders a stable short table with counts only for ConsoleIQ on the MiniMax route', async () => {
-  const view = createReleaseView({ gh: fakeGh(), live: await fakeLive(), route: 'minimax/MiniMax-M4' });
+test('saved gh JSON renders a stable short table', async () => {
+  const view = createReleaseView({ gh: fakeGh(), live: await fakeLive() });
   const first = await view();
   assert.equal(first.table, TABLE);
   assert.deepEqual(first.notes, [
     'Live matches main: BandDuder, Rad Dad, Andrea Integration.',
-    'Live is unverified: ConsoleIQ, Stalemate, Andrea NanoBot.',
+    'Live is unverified: Stalemate.',
+    'Details withheld: ConsoleIQ (counts only).',
     'At least 100 open pull requests: Stalemate.',
   ]);
   assert.deepEqual(await view(), first, 'the same saved readings render identically');
@@ -80,13 +85,7 @@ test('saved gh JSON renders a stable short table with counts only for ConsoleIQ 
       }
     }
   }
-  assert.doesNotMatch(first.text, /rupret007\/(StoryBoard|consoleIQ|RadDadSite|StalemateSite)/);
-
-  const owner = await createReleaseView({ gh: fakeGh(), live: await fakeLive(), route: 'openai/gpt-6-astra' })();
-  assert.match(lineFor(owner.table, 'ConsoleIQ'), /^ConsoleIQ\s+13\s+2\s+11\s+0\/0\/13 {2}\S/);
-  assert.doesNotMatch(lineFor(owner.table, 'ConsoleIQ'), /withheld/);
-  const unknown = await createReleaseView({ gh: fakeGh(), live: await fakeLive() })();
-  assert.equal(lineFor(unknown.table, 'ConsoleIQ'), lineFor(TABLE, 'ConsoleIQ'), 'an unknown route is treated as MiniMax');
+  assert.doesNotMatch(first.text, /rupret007/);
 });
 
 test('says plainly when live is behind main and never turns a difference into current', async () => {
@@ -97,26 +96,92 @@ test('says plainly when live is behind main and never turns a difference into cu
   const behind = await createReleaseView({ gh: fakeGh({
     'raddad.commit-main': { sha: main },
     'raddad.compare': { ahead_by: 2, behind_by: 0, status: 'ahead' },
-  }), live: await fakeLive({ raddad: { health: 'healthy', sha: live } }), route: 'minimax' })();
+  }), live: await fakeLive({ raddad: { health: 'healthy', sha: live } }) })();
   assert.match(behind.notes[0], /^Live is behind main: Rad Dad by 2 commits\.$/);
   assert.match(lineFor(behind.table, 'Rad Dad'), /^Rad Dad\s+3\s+0\s+3\s+0\/0\/3\s+old pass\s+[a-f0-9]{8}\s+healthy$/);
 
   const unknown = await createReleaseView({ gh: fakeGh({
     'raddad.commit-main': { sha: main },
     'raddad.compare': new Error('comparison unavailable'),
-  }), live: await fakeLive({ raddad: { health: 'healthy', sha: live } }), route: 'minimax' })();
+  }), live: await fakeLive({ raddad: { health: 'healthy', sha: live } }) })();
   assert.match(unknown.notes[0], /^Live differs from main: Rad Dad\.$/);
 });
 
 test('an unavailable source is reported, never guessed', async () => {
   const view = createReleaseView({ gh: fakeGh({ 'consoleiq.pr-list': new Error('unavailable') }),
-    live: await fakeLive({ bandduder: new Error('unreachable') }), route: 'minimax' });
+    live: await fakeLive({ bandduder: new Error('unreachable') }) });
   const result = await view();
   const row = (key) => result.rows.find((entry) => entry.key === key);
   assert.equal(row('consoleiq').counts, null);
   assert.equal(row('bandduder').health, 'unverified');
   assert.match(result.notes.join('\n'), /Pull requests unavailable: ConsoleIQ\./);
-  assert.match(result.notes.join('\n'), /Live is unverified: BandDuder, ConsoleIQ, Stalemate, Andrea NanoBot\./);
+  assert.match(result.notes.join('\n'), /Live is unverified: BandDuder, Stalemate\./);
+});
+
+test('ConsoleIQ is counts only on every route, in every output and in every saved reading', async () => {
+  const counts = { open: 13, atLeast: false, ready: 2, draft: 11, approved: 0, changes: 0, waiting: 13 };
+  const first = await createReleaseView({ gh: fakeGh(), live: await fakeLive() })();
+  // A route is not an input at all. Any value a caller passes cannot widen the reply.
+  for (const route of [undefined, null, '', 'minimax/MiniMax-M4', 'openai/gpt-6-astra', 'anthropic/claude-opus']) {
+    const asked = [];
+    const gh = fakeGh();
+    const result = await createReleaseView({ gh: async (args) => { asked.push(args); return gh(args); },
+      live: await fakeLive(), route })();
+    assert.deepEqual(result, first, 'route ' + String(route) + ' must not change the view');
+    assert.deepEqual(result.rows.find((row) => row.key === 'consoleiq'),
+      { key: 'consoleiq', name: 'ConsoleIQ', restricted: true, counts });
+    assert.equal(lineFor(result.table, 'ConsoleIQ'), CONSOLEIQ_LINE);
+    // The only command issued for the restricted repository is its pull request listing.
+    assert.deepEqual(asked.filter((args) => JSON.stringify(args).includes('consoleIQ')),
+      [['pr', 'list', '--repo', 'rupret007/consoleIQ', '--state', 'open', '--limit', '100', '--json', PR]]);
+  }
+  assert.doesNotMatch(first.text, /consoleIQ|rupret007/);
+
+  const names = (await readdir(fixtures)).filter((name) => name.startsWith('consoleiq.'));
+  assert.deepEqual(names, ['consoleiq.pr-list.json'], 'no CI, commit, live or comparison reading is saved');
+  for (const pr of await load('consoleiq.pr-list.json')) {
+    assert.deepEqual(Object.keys(pr).sort(), ['isDraft', 'reviewDecision'], 'a saved pull request keeps no identity');
+  }
+});
+
+test('no live query reaches the NanoBot repository', async () => {
+  assert.ok(!PROJECTS.some((project) => /nanobot/i.test(project.repo)), 'NanoBot is not an active project');
+  const repository = 'rupret007/Andrea_NanoBot';
+  for (const name of [repository, 'rupret007/andrea_nanobot']) {
+    for (const args of [
+      ['pr', 'list', '--repo', name, '--state', 'open', '--limit', '100', '--json', PR],
+      ['run', 'list', '--repo', name, '--branch', 'main', '--limit', '1', '--json', RUN],
+      ['api', 'repos/' + name + '/commits/main'],
+      ['api', 'repos/' + name + '/pages/builds/latest'],
+      ['api', 'repos/' + name + '/compare/' + 'a'.repeat(40) + '...main'],
+    ]) assert.equal(isReadOnlyCommand(args), false, args.join(' '));
+  }
+  const runs = [];
+  await createReleaseView({ gh: async (args) => { runs.push(args); throw new Error('unavailable'); },
+    live: async () => ({ health: 'unverified', sha: null }) })();
+  const listed = new Set(PROJECTS.map((project) => project.repo));
+  assert.equal(runs.length, 13);
+  assert.ok(!JSON.stringify(runs).toLowerCase().includes('nanobot'), 'no command names the NanoBot repository');
+  for (const args of runs) {
+    const name = args[1] === 'list' ? args[3] : 'rupret007/' + args[1].split('/')[2];
+    assert.ok(listed.has(name), name + ' is an active project');
+  }
+});
+
+test('the fixture saver keeps a restricted reading to counts and never maps a live snapshot', async () => {
+  const restricted = PROJECTS.find((project) => project.restricted);
+  const open = PROJECTS.find((project) => !project.restricted);
+  const listed = [{ number: 7, title: 'private', isDraft: true, reviewDecision: '',
+    headRefName: 'private', url: 'https://example.invalid/7' }];
+  assert.deepEqual(redact(restricted, ['pr', 'list', '--repo', restricted.repo], listed),
+    [{ isDraft: true, reviewDecision: '' }]);
+  // A live snapshot is an object, never a list. It is not saved for a restricted project.
+  assert.equal(redact(restricted, ['live', restricted.key], { health: 'healthy', sha: 'a'.repeat(40) }), undefined);
+  assert.equal(redact(restricted, ['run', 'list', '--repo', restricted.repo], [{ status: 'completed' }]), undefined);
+  assert.equal(redact(restricted, ['api', 'repos/' + restricted.repo + '/commits/main'], { sha: 'b'.repeat(40) }), undefined);
+  assert.deepEqual(redact(open, ['live', open.key], { health: 'healthy', sha: null }), { health: 'healthy', sha: null });
+  assert.deepEqual(redact(open, ['api', 'repos/' + open.repo + '/commits/main'],
+    { sha: 'c'.repeat(40), commit: { message: 'private' } }), { sha: 'c'.repeat(40) });
 });
 
 test('the saved readings carry no personal data', async () => {
@@ -157,8 +222,8 @@ test('the tool contains no write gh subcommand and refuses one at run time', asy
   for (const args of refused) assert.equal(isReadOnlyCommand(args), false, args.join(' '));
   const runs = [];
   const view = createReleaseView({ gh: async (args) => { runs.push(args); throw new Error('unavailable'); },
-    live: async () => ({ health: 'unverified', sha: null }), route: 'minimax' });
+    live: async () => ({ health: 'unverified', sha: null }) });
   await view();
-  assert.equal(runs.length, 18);
+  assert.equal(runs.length, 13);
   assert.ok(runs.every(isReadOnlyCommand));
 });

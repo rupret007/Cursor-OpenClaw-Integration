@@ -1,12 +1,14 @@
 // Operator-only read check. Runs the release view against /usr/bin/gh and the live sites,
 // then compares each open pull request count with an independent `gh pr list`.
 // Read-only: no writes, no sends, no registration. With a directory argument it also saves
-// the raw gh JSON as fixtures; restricted (ConsoleIQ) rows are redacted before they are saved
-// and a main-commit reading is saved as its SHA alone.
+// the gh JSON as fixtures. A main-commit reading is saved as its SHA alone, and a restricted
+// (ConsoleIQ) reading is saved as draft and review state alone; every other restricted
+// reading is not saved at all.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { PROJECTS, createReleaseView, ghReader, liveReader } from '../../first-officer/release-view.mjs';
 
@@ -22,14 +24,20 @@ function fixtureName(args) {
   return key ? key + '.' + kind + '.json' : undefined;
 }
 
-function redact(project, args, value) {
+// The value to save for one reading, or undefined when the reading must not be saved.
+export function redact(project, args, value) {
+  if (project?.restricted) {
+    // Restricted: counts only. A pull request listing keeps draft and review state and loses
+    // its number, title, branch and link; nothing else about the repository is ever saved.
+    return args[0] === 'pr' && Array.isArray(value)
+      ? value.map((pr) => ({ isDraft: pr.isDraft, reviewDecision: pr.reviewDecision }))
+      : undefined;
+  }
+  if (args[0] === 'live') return value;
   // The view reads the SHA alone from a main-commit reading. Its author address, message
   // and signature are personal or private data and are never saved, for any repository.
   if (args[0] === 'api' && args[1].endsWith('/commits/main')) return { sha: value?.sha };
-  if (!project?.restricted) return value;
-  if (args[0] === 'api') return { sha: value?.sha }; // a private commit message is never saved
-  return value.map((pr) => ({ number: pr.number, title: 'redacted', isDraft: pr.isDraft,
-    reviewDecision: pr.reviewDecision, headRefName: 'redacted', url: '' }));
+  return value;
 }
 
 async function main() {
@@ -46,7 +54,7 @@ async function main() {
     seen.push([['live', project.key], value]);
     return value;
   };
-  const view = createReleaseView({ gh, live, route: 'minimax/MiniMax-M4' });
+  const view = createReleaseView({ gh, live });
   const result = await view(AbortSignal.timeout(60000));
   console.log(result.text);
   console.log('');
@@ -64,13 +72,17 @@ async function main() {
       const project = args[0] === 'live' ? PROJECTS.find((entry) => entry.key === args[1])
         : PROJECTS.find((entry) => entry.repo === (args[1] === 'list' ? args[3] : 'rupret007/' + args[1].split('/')[2]));
       const name = args[0] === 'live' ? args[1] + '.live.json' : fixtureName(args);
-      if (name) await writeFile(join(save, name), JSON.stringify(redact(project, args, value), null, 1) + '\n');
+      const kept = name ? redact(project, args, value) : undefined;
+      if (name && kept !== undefined) await writeFile(join(save, name), JSON.stringify(kept, null, 1) + '\n');
     }
     console.log('fixtures saved to ' + save);
   }
 }
 
-main().catch((error) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+// Importing this file (to test the saver) never runs a live read.
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  });
+}

@@ -1,0 +1,393 @@
+#!/usr/bin/env python3
+"""andrea-lane-control: safe lane and project controls for Jeff, asked for from Andrea Nano.
+
+Every control maps to a switch the lanes already read, or records one request a planner
+can read. It never starts a lane script itself and never edits the lane scripts.
+
+Switches that already exist (the lanes check these themselves):
+  stop-all       writes ~/work/state/JARVIS_STOP and signals lane workers with SIGTERM
+  resume-all     removes ~/work/state/JARVIS_STOP
+  stop PROJECT   writes the per-job STOP files the M4 lane and go3.sh read
+  resume PROJECT removes those per-job STOP files
+
+Recorded requests (nothing runs until a planner reads them):
+  pause PROJECT, start PROJECT, resume PROJECT, prioritize PROJECT N
+  -> ~/work/state/andrea-lane-control/requests/<time>-<action>-<project>.json
+
+Risky controls (stop-all, resume-all, resume PROJECT, prioritize PROJECT N) change nothing
+unless --confirm repeats the exact phrase the tool prints. No shell is used anywhere.
+OpenClaw, Andrea health, systemd and sshd processes, this process and its parents are
+never signaled.
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import os
+import re
+import signal
+import sys
+
+try:
+    from zoneinfo import ZoneInfo
+
+    def now():
+        return dt.datetime.now(ZoneInfo("America/Chicago"))
+except Exception:  # pragma: no cover - only without tzdata
+    def now():
+        return dt.datetime.now()
+
+# The only projects this route may control. ConsoleIQ, AdoptIQ, TACTrack and Cisco
+# stay on their own private lane and are refused by name.
+PROJECTS = {
+    "bandduder": ("work", "bandduder-1224"),
+    "bands": ("work", "bands-1224", "day"),
+    "andrea-nano": ("work", "andrea-nano-1226"),
+}
+
+WORKER_PATTERNS = (
+    r"(^|/)go3\.sh(\s|$)",
+    r"(^|/)m4-lane\.sh(\s|$)",
+    r"minimax-code",
+    r"(^|/)codex-lane\.sh(\s|$)",
+    r"codex-lanes/run-lane\.sh",
+)
+PROTECTED_TOKENS = ("openclaw", "andrea_health", "andrea-health", "systemd", "sshd")
+PRIVATE = re.compile(r"(console\s*iq|adopt\s*iq|tac\s*track|cisco)", re.I)
+RISKY = ("stop-all", "resume-all", "resume", "prioritize")
+ACTIONS = ("status", "requests", "stop", "start", "pause", "resume", "prioritize", "stop-all", "resume-all")
+
+EXIT_OK, EXIT_REFUSED, EXIT_CONFIRM = 0, 2, 3
+
+
+# ---- paths (all under HOME, so a temp HOME is a complete sandbox) -------------------
+
+def home():
+    return os.path.expanduser("~")
+
+
+def state_dir():
+    return os.path.join(home(), "work", "state")
+
+
+def kill_switch():
+    return os.path.join(state_dir(), "JARVIS_STOP")
+
+
+def request_dir():
+    return os.path.join(state_dir(), "andrea-lane-control", "requests")
+
+
+def job_dir(project):
+    return os.path.join(home(), *PROJECTS[project])
+
+
+def stop_files(project):
+    job = job_dir(project)
+    return [os.path.join(job, "STOP"), os.path.join(job, "m4", "STOP")]
+
+
+# ---- process safety ----------------------------------------------------------------
+
+def read_process_table(proc_root="/proc"):
+    """Return {pid: {"cmdline": str, "ppid": int}} for every readable process."""
+    table = {}
+    for name in os.listdir(proc_root):
+        if not name.isdigit():
+            continue
+        pid = int(name)
+        try:
+            with open(os.path.join(proc_root, name, "cmdline"), "rb") as handle:
+                raw = handle.read()
+            with open(os.path.join(proc_root, name, "stat"), "r", encoding="utf-8", errors="replace") as handle:
+                ppid = int(handle.read().rsplit(")", 1)[1].split()[1])
+        except (OSError, IndexError, ValueError):
+            continue  # unreadable: never a target
+        table[pid] = {"cmdline": raw.replace(b"\0", b" ").decode("utf-8", "replace").strip(), "ppid": ppid}
+    return table
+
+
+def protected_pids(table, self_pid=None):
+    """This process and every one of its parents. A lane that asks for a stop never stops itself."""
+    pid = os.getpid() if self_pid is None else self_pid
+    chain = set()
+    while pid and pid not in chain:
+        chain.add(pid)
+        entry = table.get(pid)
+        if not entry:
+            break
+        pid = entry.get("ppid") or 0
+    return chain
+
+
+def is_protected(pid, entry, chain):
+    if pid <= 1 or pid in chain:
+        return True
+    cmdline = (entry.get("cmdline") or "").lower()
+    if not cmdline:
+        return True
+    return any(token in cmdline for token in PROTECTED_TOKENS)
+
+
+def find_worker_pids(table, self_pid=None):
+    """Lane worker PIDs that may be signaled, lowest first. Protected processes are excluded."""
+    chain = protected_pids(table, self_pid)
+    targets = []
+    for pid in sorted(table):
+        entry = table[pid]
+        cmdline = entry.get("cmdline") or ""
+        if not any(re.search(pattern, cmdline) for pattern in WORKER_PATTERNS):
+            continue
+        if is_protected(pid, entry, chain):
+            continue
+        targets.append(pid)
+    return targets
+
+
+def terminate(pid):
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except (ProcessLookupError, PermissionError):
+        pass
+
+
+# ---- plans -------------------------------------------------------------------------
+
+def confirm_phrase(action, project=None, priority=None):
+    if action == "stop-all":
+        return "stop all lanes"
+    if action == "resume-all":
+        return "resume all lanes"
+    if action == "resume":
+        return f"resume {project}"
+    return f"prioritize {project} {priority}"
+
+
+def refuse(message):
+    print(f"Refused: {message}", file=sys.stderr)
+    return EXIT_REFUSED
+
+
+def build_plan(action, project, priority, table):
+    """Return (plan, notes). Each step is one change. An empty plan changes nothing."""
+    plan, notes = [], []
+    stamp = now().isoformat(timespec="seconds")
+    if action == "stop-all":
+        if not os.path.exists(kill_switch()):
+            plan.append({"op": "create", "path": kill_switch(),
+                         "text": f"stopped at {stamp} by andrea-lane-control\n"})
+        else:
+            notes.append("Kill switch was already active.")
+        for pid in find_worker_pids(table):
+            plan.append({"op": "signal", "pid": pid})
+        return plan, notes
+    if action == "resume-all":
+        if os.path.exists(kill_switch()):
+            plan.append({"op": "remove", "path": kill_switch()})
+        else:
+            notes.append("Kill switch is not active; nothing to clear.")
+        return plan, notes
+    if action == "stop":
+        for path in stop_files(project):
+            if not os.path.exists(path):
+                plan.append({"op": "create", "path": path, "text": f"stopped at {stamp} by andrea-lane-control\n"})
+        if not plan:
+            notes.append(f"{project} is already stopped.")
+        return plan, notes
+    if action == "resume":
+        for path in stop_files(project):
+            if os.path.exists(path):
+                plan.append({"op": "remove", "path": path})
+        plan.append({"op": "request", "action": "resume", "project": project, "priority": None,
+                     "confirmed": confirm_phrase("resume", project)})
+        return plan, notes
+    if action == "prioritize":
+        plan.append({"op": "request", "action": "prioritize", "project": project, "priority": priority,
+                     "confirmed": confirm_phrase("prioritize", project, priority)})
+        return plan, notes
+    if action == "pause":
+        plan.append({"op": "request", "action": "pause", "project": project, "priority": None, "confirmed": None})
+        return plan, notes
+    if action == "start":
+        plan.append({"op": "request", "action": "start", "project": project, "priority": None, "confirmed": None})
+        return plan, notes
+    raise ValueError(action)
+
+
+def write_request(step):
+    directory = request_dir()
+    os.makedirs(directory, mode=0o700, exist_ok=True)
+    stamp = now().strftime("%Y%m%d-%H%M%S")
+    base = f"{stamp}-{step['action']}-{step['project']}"
+    for attempt in range(1, 100):
+        path = os.path.join(directory, f"{base}.json" if attempt == 1 else f"{base}-{attempt}.json")
+        try:
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError:
+            continue
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump({"id": os.path.basename(path)[:-5], "action": step["action"], "project": step["project"],
+                       "priority": step["priority"], "status": "pending", "source": "andrea-nano",
+                       "requested_at": now().isoformat(timespec="seconds"), "confirmed": step["confirmed"]},
+                      handle, indent=2)
+            handle.write("\n")
+        return path
+    raise FileExistsError(base)
+
+
+def describe(step, past):
+    if step["op"] == "create":
+        return f"{'created' if past else 'would create'} {step['path']}"
+    if step["op"] == "remove":
+        return f"{'removed' if past else 'would remove'} {step['path']}"
+    if step["op"] == "signal":
+        return f"{'signaled' if past else 'would signal'} SIGTERM pid {step['pid']}"
+    detail = f"action={step['action']} project={step['project']}"
+    if step["priority"] is not None:
+        detail += f" priority={step['priority']}"
+    return f"{'recorded' if past else 'would record'} request: {detail}"
+
+
+def apply(plan, killer):
+    for step in plan:
+        if step["op"] == "create":
+            os.makedirs(os.path.dirname(step["path"]), exist_ok=True)
+            with open(step["path"], "w", encoding="utf-8") as handle:
+                handle.write(step["text"])
+        elif step["op"] == "remove":
+            os.remove(step["path"])
+        elif step["op"] == "signal":
+            killer(step["pid"])
+        elif step["op"] == "request":
+            step["path"] = write_request(step)
+
+
+# ---- read-only views ---------------------------------------------------------------
+
+def read_requests():
+    directory = request_dir()
+    rows = []
+    try:
+        names = sorted(os.listdir(directory))
+    except OSError:
+        return rows
+    for name in names:
+        if not name.endswith(".json"):
+            continue
+        try:
+            with open(os.path.join(directory, name), "r", encoding="utf-8") as handle:
+                row = json.load(handle)
+        except (OSError, ValueError):
+            continue
+        if isinstance(row, dict) and row.get("action") in ("pause", "start", "resume", "prioritize"):
+            rows.append(row)
+    return rows
+
+
+def show_status():
+    print(f"Lane controls ({now().strftime('%Y-%m-%d %H:%M')} CT):")
+    print(f"- Kill switch: {'ACTIVE (all lanes stopped)' if os.path.exists(kill_switch()) else 'off'}")
+    for project in PROJECTS:
+        present = [path for path in stop_files(project) if os.path.exists(path)]
+        print(f"- {project}: {'stopped (stop file)' if present else 'no stop file'}")
+    rows = read_requests()
+    counts = {}
+    for row in rows:
+        counts[row["action"]] = counts.get(row["action"], 0) + 1
+    summary = ", ".join(f"{name}={counts[name]}" for name in sorted(counts)) or "none"
+    print(f"- Requests recorded, not yet acted on: {len(rows)} ({summary})")
+    return EXIT_OK
+
+
+def show_requests():
+    rows = read_requests()
+    if not rows:
+        print("No requests recorded.")
+        return EXIT_OK
+    for row in rows:
+        extra = "" if row.get("priority") is None else f" priority={row['priority']}"
+        print(f"- {row.get('id')}: {row.get('action')} {row.get('project')}{extra} at {row.get('requested_at')}")
+    return EXIT_OK
+
+
+# ---- entry point -------------------------------------------------------------------
+
+def main(argv=None, table=None, killer=None):
+    parser = argparse.ArgumentParser(prog="andrea-lane-control", description="Safe lane controls for Andrea Nano.")
+    parser.add_argument("action", choices=ACTIONS)
+    parser.add_argument("project", nargs="?")
+    parser.add_argument("priority", nargs="?")
+    parser.add_argument("--confirm")
+    parser.add_argument("--dry-run", action="store_true")
+    args = parser.parse_args(argv)
+    action = args.action
+
+    if action in ("status", "requests"):
+        return show_status() if action == "status" else show_requests()
+
+    needs_project = action in ("stop", "start", "pause", "resume", "prioritize")
+    if needs_project and args.project is None:
+        return refuse(f"{action} needs a project: {', '.join(PROJECTS)}.")
+    if not needs_project and args.project is not None:
+        return refuse(f"{action} takes no project.")
+    project = args.project
+    if needs_project:
+        if PRIVATE.search(project):
+            return refuse("ConsoleIQ, AdoptIQ, TACTrack and Cisco stay on their own private lane; "
+                          "this route cannot control them.")
+        if project not in PROJECTS:
+            return refuse(f"unknown project. Allowed: {', '.join(PROJECTS)}.")
+        if not os.path.isdir(job_dir(project)):
+            return refuse(f"job folder not found for {project}; nothing was changed.")
+    if action == "prioritize":
+        if args.priority is None or not re.fullmatch(r"[1-5]", args.priority):
+            return refuse("prioritize needs a priority from 1 (first) to 5 (last).")
+        args.priority = int(args.priority)
+    elif args.priority is not None:
+        return refuse(f"{action} takes no priority.")
+
+    if action == "start" and os.path.exists(kill_switch()):
+        return refuse("the kill switch is active. Resume all lanes first.")
+    if action == "start" and any(os.path.exists(path) for path in stop_files(project)):
+        return refuse(f"{project} is stopped. Resume it first.")
+
+    plan, notes = build_plan(action, project, args.priority, read_process_table() if table is None else table)
+    phrase = confirm_phrase(action, project, args.priority) if action in RISKY else None
+
+    if args.dry_run:
+        print("Dry run: nothing changed.")
+        for step in plan:
+            print(f"- {describe(step, past=False)}")
+        for note in notes:
+            print(f"- {note}")
+        if phrase:
+            print(f"- needs confirmation: {phrase}")
+        return EXIT_OK
+
+    if phrase and args.confirm is None:
+        print(f"Nothing changed. To do this, send exactly: {phrase}")
+        return EXIT_CONFIRM
+    if phrase and args.confirm != phrase:
+        print(f"Refused: the confirmation does not match. Nothing changed. To do this, send exactly: {phrase}",
+              file=sys.stderr)
+        return EXIT_REFUSED
+
+    apply(plan, terminate if killer is None else killer)
+    for step in plan:
+        print(f"- {describe(step, past=True)}")
+    for note in notes:
+        print(f"- {note}")
+    if not plan:
+        print("- nothing to change")
+    if action in ("pause", "start", "resume", "prioritize"):
+        print("Recorded only: no lane was started, stopped or reordered by this command. "
+              "A planner has to act on the request.")
+    if action == "stop":
+        print("Codex lanes do not read per-job stop files; only stop-all stops them.")
+    return EXIT_OK
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -381,6 +381,27 @@ test('owner phone replay: busy GitHub status leads with the count and keeps fail
   assert.ok(text.length <= 300);
 });
 
+test('owner phone replay: count failing PRs beyond the preview only on verified heads', async () => {
+  const head = 'a'.repeat(40);
+  for (const totalCount of [5, 12]) {
+    const nodes = Array.from({ length: Math.min(totalCount, 10) }, (_, i) => ({
+      number: i + 1, headRefOid: head, repository: { nameWithOwner: 'fixture/sample' },
+      commits: { nodes: [{ commit: {
+        oid: i < 5 ? head : 'b'.repeat(40), statusCheckRollup: { state: 'FAILURE' },
+      } }] },
+    }));
+    const query = async () => ({ data: { viewer: { login: 'fixture', pullRequests: {
+      totalCount, nodes, pageInfo: { hasNextPage: totalCount > nodes.length },
+    } } } });
+    const text = await openPullRequests(AbortSignal.timeout(1000), { query, expectedLogin: 'fixture' });
+    const scope = totalCount === 5 ? '5' : 'the latest 10';
+    assert.ok(text.split('\n')[0].includes('Showing 3 of ' + scope + ' (5 failing).'), text);
+    assert.equal(text.split('\n').length, 4);
+    assert.equal(text.match(/ · failing/g)?.length, 3);
+    assert.ok(text.length <= 300);
+  }
+});
+
 test('owner phone replay: fleet status starts with readings and keeps unknowns', async () => {
   const now = Date.parse('2026-12-20T00:00:00Z');
   const read = async () => ({ ts: now / 1000, host: { heavy_jobs: 2 }, lane_counts: { running: 1 } });

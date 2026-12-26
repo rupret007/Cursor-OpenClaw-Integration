@@ -247,7 +247,9 @@ export async function openPullRequests(signal, { query = queryGithub, expectedLo
   let summary = count + ' at ' + stamp(Date.now()) + '.';
   if (total > limit) {
     rows.sort((a, b) => Number(b.failing) - Number(a.failing));
-    summary += ' Showing ' + limit + ' of ' + (total > rows.length ? 'the latest ' : '') + rows.length + '.';
+    const failures = rows.filter(row => row.failing).length;
+    const scope = (total > rows.length ? 'the latest ' : '') + rows.length;
+    summary += ' Showing ' + limit + ' of ' + scope + (failures ? ' (' + failures + ' failing)' : '') + '.';
   }
   return [summary, ...rows.slice(0, limit).map(row => row.text)].join('\n');
 }

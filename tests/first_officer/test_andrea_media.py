@@ -267,7 +267,8 @@ def test_no_preview_when_video_fails_stalls_or_receipt_mismatches(media, tool, m
     assert 1 <= reads.call_count <= 12 and len(tool.calls) == 1
 
 
-def test_cli_with_installed_skill_and_fake_executable(tmp_path):
+@pytest.fixture
+def installed_skill(tmp_path):
     """Run the skill entry point with a disposable tool and no host configuration."""
     import os
     import shutil
@@ -303,16 +304,23 @@ print(json.dumps({"status":"ok", "model":"speech-2.8-hd", "file":str(path)}))
 ''')
     executable.chmod(0o700)
 
-    def ask(kind, text):
+    def ask(kind, text=None, **fields):
+        if text is not None:
+            fields["text"] = text
         result = subprocess.run(
             [sys.executable, "-E", "-s", "-B", str(skill / "preview.py")],
             env={"HOME": str(tmp_path), "PATH": os.defpath}, cwd=tmp_path,
-            input=json.dumps({"kind": kind, "text": text}), text=True,
+            input=json.dumps({"kind": kind, **fields}), text=True,
             capture_output=True, check=True, timeout=10,
         )
         assert not result.stderr
         return json.loads(result.stdout)
 
+    return skill, ask
+
+
+def test_cli_with_installed_skill_and_fake_executable(tmp_path, installed_skill):
+    _, ask = installed_skill
     assert "can't" in ask("image", "ConsoleIQ")["error"]
     assert "Cisco" in ask("video", "Cisco")["error"]
     assert "reserve" in ask("image", "quota")["error"]
@@ -347,3 +355,44 @@ def test_reader_error_does_not_expose_host_diagnostics_or_retry(media, tool):
     result = media.preview({"kind": "video", "text": "a bird"}, video_get=broken)
     assert set(result) == {"error"} and "private" not in str(result)
     assert len(tool.calls) == 1
+
+
+@pytest.fixture
+def installed_video(installed_skill):
+    skill, ask = installed_skill
+    (skill / "minimax_video_reader.py").write_text(r'''
+from io import BytesIO
+from pathlib import Path
+from unittest.mock import Mock
+import andrea_media as media
+
+media.socket.getaddrinfo = lambda *a, **kw: [(None,) * 4 + (("8.8.8.8", 443),)]
+media.socket.socket.connect = Mock(side_effect=AssertionError("unexpected connection"))
+response = BytesIO(b"\x00\x00\x00\x18ftypmp42fixture")
+response.status, response.headers = 200, {}
+media.pinhttp.opener = Mock()
+media.pinhttp.opener.return_value.open.return_value = response
+
+def get_json(path):
+    with (Path.home() / "reads").open("a") as log:
+        print(path, file=log)
+    if path == "/v1/query/video_generation?task_id=42":
+        return {"status": "Success", "task_id": "42", "file_id": "77", "base_resp": {"status_code": 0}}
+    if path == "/v1/files/retrieve?file_id=77":
+        return {"file": {"file_id": "77", "download_url": "https://cdn.minimax.io/video"},
+                "base_resp": {"status_code": 0}}
+    raise AssertionError("unexpected read")
+''')
+    return ask
+
+
+def test_installed_video_reader_fetches_the_preview(tmp_path, installed_video):
+    result = installed_video("video", "a bird")
+    assert Path(result["path"]).read_bytes() == b"\x00\x00\x00\x18ftypmp42fixture"
+    assert "bird" in result["description"]
+    assert (tmp_path / "reads").read_text().splitlines() == [
+        "/v1/query/video_generation?task_id=42", "/v1/files/retrieve?file_id=77",
+    ]
+    assert [json.loads(line) for line in (tmp_path / "calls").read_text().splitlines()] == [
+        ["video", "--project=general", "--model=MiniMax-H3", "--", "a bird"],
+    ]

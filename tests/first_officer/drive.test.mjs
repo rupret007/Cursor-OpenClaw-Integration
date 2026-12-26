@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import { registerSegmentOne } from '../../first-officer/segment1/register.mjs';
 import { classifyRequest } from '../../first-officer/segment1/dispatch.mjs';
 import { searchDrive } from '../../first-officer/segment1/drive.mjs';
@@ -91,7 +92,9 @@ function privateRoute({ enabled = true, change = () => {} } = {}) {
   const owner = '7';
   const calls = [], other = [];
   let dispatch;
-  const config = { skills: { entries: { andrea_drive: { enabled } } } };
+  const config = JSON.parse(readFileSync(new URL('../../skills/andrea_drive/openclaw.merge.json', import.meta.url)));
+  assert.deepEqual(config, { skills: { entries: { andrea_drive: { enabled: true } } } });
+  if (!enabled) config.skills.entries.andrea_drive.enabled = false;
   const api = {
     config,
     on(hook, fn) { if (hook === 'before_dispatch') dispatch = fn; },

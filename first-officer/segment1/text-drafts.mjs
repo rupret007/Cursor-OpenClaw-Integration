@@ -17,6 +17,17 @@ export function textDraftRequest(input) {
   if (draft) return { kind: 'text-draft', fields: prompt.slice(draft[0].length) };
 }
 
+// Normalized hooks do not guarantee full Telegram provenance. Reject contrary
+// evidence when present. Local review can never authorize bridge delivery.
+function plainMessage(event) {
+  return event.isGroup === false && !event.media?.length && !event.mediaStagingPending &&
+    !event.isForwarded && !event.isEdited && !event.forwardOrigin && !event.viaBot &&
+    !['edit_date', 'forward_origin', 'forward_date', 'forward_from', 'forward_sender_name',
+      'forward_from_chat', 'via_bot', 'sender_chat', 'business_connection_id', 'external_reply',
+      'is_automatic_forward', 'sender_business_bot', 'quote', 'reply_to_story', 'message_thread_id']
+      .some(key => Object.hasOwn(event, key));
+}
+
 function privateScope(owner, ctx) {
   const matches = value => [owner, 'telegram:' + owner, 'tg:' + owner].includes(value);
   if (ctx.channelId !== 'telegram' || !matches(ctx.senderId) || !matches(ctx.conversationId) ||
@@ -31,11 +42,27 @@ export function createTextDrafts() {
   let pending;
   return {
     failure: 'I couldn’t verify the draft. Nothing was sent.',
+    route(request, event) {
+      if (request?.kind === 'text-draft') {
+        return plainMessage(event) ? request : { kind: 'text-draft', unavailable: true };
+      }
+      if (pending) {
+        if (/^(?:yes|looks good|approve(?: it| the draft)?|send(?: it| the draft)?(?: now)?)[.!]?$/i.test(event.content.trim())) {
+          return { kind: 'text-draft', reminder: true };
+        }
+        // An edit in free prose must never leave the old wording approvable.
+        pending = undefined;
+      }
+      return request;
+    },
     run(request, { owner, ctx }) {
       const scope = privateScope(owner, ctx);
       const message = Number(normalizeContinuityId(ctx.messageId));
       if (request.unavailable || !scope || !Number.isSafeInteger(message) || message <= 0) {
         return { text: 'Use a plain message in your private Telegram chat. Nothing was sent.' };
+      }
+      if (request.reminder) {
+        return { text: 'Draft only. Nothing was sent. To approve the wording, copy the approval command from the card.' };
       }
       const now = Date.now();
       if (request.approval !== undefined) {

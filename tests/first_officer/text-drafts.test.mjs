@@ -80,3 +80,43 @@ test('approval refuses appended changes and expires at 15 minutes', async t => {
   assert.match(await ask(command), /draft expired.*Nothing was sent\./i);
   assert.match(await ask(command), refused);
 });
+
+test('a pending card keeps generic assent and send requests local and requires the displayed code', async t => {
+  const ask = privateRoute(t);
+  const command = approval(await ask(request));
+  for (const prompt of ['Yes', 'Approve it', 'Send it', 'send now', 'Send the draft']) {
+    assert.match(await ask(prompt), /Nothing was sent\./);
+  }
+  assert.match(await ask(command), /You approved draft/);
+});
+
+test('an intervening owner instruction or incomplete replacement retires the previous code', async t => {
+  const ask = privateRoute(t);
+  for (const prompt of ['Actually make that 7.', 'Hi', 'Draft a text to Alex:', 'Draft a text to : Hi']) {
+    const command = approval(await ask(request));
+    await ask(prompt);
+    assert.match(await ask(command), refused);
+  }
+});
+
+test('only a later plain message in the same private owner session can approve', async t => {
+  const ask = privateRoute(t);
+  const command = approval(await ask(request));
+  for (const ctx of [{ senderId: '8' }, { accountId: 'other' }, { threadId: '1' }]) {
+    assert.equal(await ask(command, ctx), undefined);
+  }
+  assert.equal(await ask(command, {}, { isGroup: true }), undefined);
+  for (const ctx of [{ channelId: 'other' }, { conversationId: '8' }, { sessionKey: 'new' },
+    { sessionId: 'new' }, { sessionKey: null }, { messageId: undefined }, { messageId: '15' }]) {
+    const answer = await ask(command, ctx);
+    assert.match(answer, /Nothing was sent\./);
+    assert.doesNotMatch(answer, /You approved/);
+  }
+  for (const event of [{ media: [{}] }, { mediaStagingPending: true }, { forward_origin: {} },
+    { edit_date: 1 }, { via_bot: {} }, { quote: {} }]) {
+    const answer = await ask(command, {}, event);
+    assert.doesNotMatch(answer, /You approved/);
+    assert.match(answer, /Nothing was sent\./);
+  }
+  assert.match(await ask(command), /You approved draft/);
+});

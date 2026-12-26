@@ -578,16 +578,14 @@ export function registerSegmentOne(api, commands, services) {
     },
     classify(text, event, ctx) {
       let followUp = false;
-      const request = classifyRequest(text, {
+      const classified = classifyRequest(text, {
         legacyStatus: statusTopic, legacyRequest: parseRequest, isControl: controlIntent,
         isSimple(raw) {
           followUp = isLocalQuickChat(currentConfig()) && quickFollowUp(raw, routeFor, event);
           return followUp || standaloneSimple(raw, routeFor, event);
         },
       });
-      if (request?.kind === 'text-draft' && (event.isGroup !== false || event.media?.length || event.mediaStagingPending)) {
-        request.unavailable = true;
-      }
+      const request = registry['text-draft'].route(classified, event);
       if (request?.kind !== 'project-progress') progress.clear();
       else if (brokered || localFleetNode() !== 'bobserver' || ctx.channelId !== 'telegram' ||
           event.isGroup !== false || event.media?.length || event.mediaStagingPending) {

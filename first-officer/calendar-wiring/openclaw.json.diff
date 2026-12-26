@@ -1,0 +1,91 @@
+# Prepared config diff for ~/.openclaw/openclaw.json (NOT applied)
+#
+# Goal: let the gateway offer exactly one read-only calendar tool,
+# `andrea_calendar_window`, and change nothing else.
+#
+# Checked read-only against the installed OpenClaw 2026.11.5 schema and the
+# live config key names on Dec 26 2026 (no token, key or message was read):
+#   - tools has: exec, profile, deny, elevated, sandbox, codeMode, openclaw,
+#     loopDetection, subagents, web. It has NO `allow` and NO `alsoAllow`.
+#   - `tools.allow` means "exact tool names allowed in this policy scope" and
+#     would replace the profile for every tool. The right key for one extra
+#     tool is `tools.alsoAllow` ("additional allowlist entries merged into the
+#     inherited policy"). allow and alsoAllow cannot both be set.
+#   - Deny wins after allow expansion. `andrea_calendar_window` matches none
+#     of the 45 live deny names, including `*__send`, `*__write*`,
+#     `*__create_*`, `*__update_*` and `*__delete_*`.
+#   - tools.exec (host gateway, mode ask) is NOT touched. tools.deny keeps all
+#     45 names. No plugin, channel, MCP server or model setting changes.
+#
+# This diff alone does not add the tool. The factory in
+# first-officer/andrea-calendar.mjs is optional and no shipping plugin
+# registers it. The gateway can only offer `andrea_calendar_window` after a
+# private host package is installed and reviewed: it must issue the per-turn
+# grant, verify the private owner chat outside the model, and read the
+# calendar read-only (see docs/ANDREA_NATIVE_CALENDAR.md). That package does
+# not exist in this repository and is not prepared here, so its
+# plugins.load.paths and plugins.entries lines are deliberately absent.
+#
+# Apply only with Jeff's explicit go, after the host package exists. The diff
+# adds one line and removes none.
+
+--- a/openclaw.json
++++ b/openclaw.json
+@@ tools @@
+     "exec": {
+       "host": "gateway",
+       "mode": "ask",
+       "timeoutSeconds": 30,
+       "strictInlineEval": true,
+       "approvalRunningNoticeMs": 0,
+       "notifyOnExit": false
+     },
+     "profile": "coding",
++    "alsoAllow": ["andrea_calendar_window"],
+     "deny": [
+       "*__create_*",
+       "*__delete_*",
+       "*__fetch",
+       "*__git_*",
+       "*__merge_*",
+       "*__push_*",
+       "*__send",
+       "*__update_*",
+       "*__write*",
+       "apply_patch",
+       "call",
+       "canvas",
+       "checkout",
+       "conversations_send",
+       "cookies",
+       "deploy",
+       "dial",
+       "download",
+       "edit",
+       "elevenlabs",
+       "evaluate",
+       "fill",
+       "gateway",
+       "github_publish",
+       "grok",
+       "imessage-send",
+       "merge",
+       "message",
+       "microsoft",
+       "mlx",
+       "nodes",
+       "paid-fallback",
+       "payment",
+       "phone",
+       "process",
+       "realtime",
+       "resend",
+       "send",
+       "sessions_send",
+       "spend",
+       "upload",
+       "webrtc",
+       "wiki_apply",
+       "write",
+       "xai"
+     ],

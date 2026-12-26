@@ -84,3 +84,21 @@ class TestOwnerTelegramReplyHasNoAndreaPrefix(unittest.TestCase):
         )
         literal = "Keep `at 2026-12-20T00:00:00Z` and https://example.org/2026-12-20T00:00:00Z."
         self.assertEqual(format_direct_message(literal), literal)
+
+    def test_queued_and_running_updates_are_short_and_keep_the_prelude_answer(self) -> None:
+        raw = (
+            "Andrea: Model fallback: fixture/other\n"
+            "One check failed at 2026-12-19T23:00:00Z.\n"
+            "Quota gate closed: Model quota evidence is missing."
+        )
+        for worker in ("Cursor", "OpenClaw"):
+            queued = format_ack_message("tsk_demo", worker_label=worker, auto_start=False, prelude_reply_text=raw)
+            self.assertTrue(queued.startswith("One check failed at Dec 19, 5:00 PM CT.\n"), queued)
+            self.assertIn("queued and waiting to start", queued)
+            self.assertNotIn("I started", queued)
+            running = format_running_message("tsk_demo", worker_label=worker)
+            self.assertTrue(running.startswith(f"{worker} is actively working"), running)
+            for reply in (queued, running):
+                self.assertNotRegex(reply.lower(), r"model fallback|quota (gate|evidence)")
+                self.assertLessEqual(len(reply.splitlines()), 4, reply)
+                self.assertTrue(all(len(line) <= 100 for line in reply.splitlines()), reply)

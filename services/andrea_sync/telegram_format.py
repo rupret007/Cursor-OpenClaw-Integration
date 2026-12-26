@@ -209,41 +209,18 @@ def format_ack_message(
 ) -> str:
     routing_note = _routing_note(routing_hint, collaboration_mode)
     preferred_model_note = _preferred_model_note(preferred_model_label)
-    prelude = _normalize_whitespace(str(prelude_reply_text or ""))
-    footer = _footer_lines(task_id, "queued")
+    prelude = _clip(_normalize_whitespace(_owner_text(prelude_reply_text)), 240)
+    lines = [prelude] if prelude else []
     if worker_label == "OpenClaw":
-        execution_line = "- OpenClaw is starting now."
-        if not auto_start:
-            execution_line = "- OpenClaw is queued and waiting to start."
-        body = [
-            *([prelude, ""] if prelude else []),
-            "I started that and OpenClaw is taking point.",
-            "",
-            "What happens next:",
-            "- OpenClaw will coordinate the work and bring in Cursor only if the repo needs heavier execution.",
-            execution_line,
-            "- I’ll keep the updates in this thread.",
-            *([preferred_model_note] if preferred_model_note else []),
-            *([routing_note] if routing_note else []),
-            *(["", *footer] if footer else []),
-        ]
-        return "\n".join(body)
-    execution_line = "- Cursor is starting now."
-    if not auto_start:
-        execution_line = "- Cursor is queued and waiting to start."
-    return "\n".join(
-        [
-            *([prelude, ""] if prelude else []),
-            "I started that and Cursor is queued for the heavier work.",
-            "",
-            "What happens next:",
-            execution_line,
-            "- I’ll bring the result back here.",
-            *([preferred_model_note] if preferred_model_note else []),
-            *([routing_note] if routing_note else []),
-            *(["", *footer] if footer else []),
-        ]
-    )
+        lines.append("OpenClaw is starting now." if auto_start else "OpenClaw is queued and waiting to start.")
+        lines.append("OpenClaw will coordinate the work with Cursor as needed.")
+        lines.append("I’ll keep the updates in this thread.")
+    else:
+        lines.append("Cursor is queued for the heavier work." if auto_start else "Cursor is queued and waiting to start.")
+        lines.append("What happens next: I’ll post the result here.")
+    lines.extend(note for note in (preferred_model_note, routing_note) if note)
+    lines.extend(_footer_lines(task_id, "queued"))
+    return "\n".join(lines)
 
 
 def format_continuation_notice(
@@ -359,41 +336,24 @@ def format_running_message(
     if delegated_to_cursor and worker_label == "OpenClaw":
         worker_label = "OpenClaw and Cursor"
     if worker_label == "OpenClaw and Cursor":
-        headline = "OpenClaw and Cursor are actively working on your request now."
-        bullets = [
-            "- OpenClaw is coordinating the task and Cursor has been pulled in for the heavier execution.",
-            "- I will send the result back here when it finishes.",
-        ]
+        headline = "OpenClaw and Cursor are actively working on your request."
     elif worker_label == "OpenClaw":
-        headline = "OpenClaw is actively working on your request now."
-        bullets = [
-            "- The task moved from queued to running inside the OpenClaw lane.",
-            "- I will send the result back here when it finishes.",
-        ]
+        headline = "OpenClaw is actively working on your request."
     else:
-        headline = "Cursor is actively working on your request now."
-        bullets = [
-            "- The task moved from queued to running.",
-            "- I will send the result back here when it finishes.",
-        ]
-    lines = [
-        headline,
-        "",
-        "What happened:",
-        *bullets,
-        *([routing_note] if routing_note else []),
-        "",
-    ]
+        headline = "Cursor is actively working on your request."
+    lines = [headline]
+    if routing_note:
+        lines.append(routing_note)
     model_label = _model_label(provider, model)
     if model_label:
         if worker_label == "Cursor":
-            lines.insert(len(lines) - 1, f"- Active model context: {model_label}.")
+            lines.append(f"- Active model context: {model_label}.")
         else:
-            lines.insert(len(lines) - 1, f"- OpenClaw is currently coordinating with {model_label}.")
+            lines.append(f"- OpenClaw is currently coordinating with {model_label}.")
     else:
         preferred_model_note = _preferred_model_note(preferred_model_label)
         if preferred_model_note:
-            lines.insert(len(lines) - 1, preferred_model_note)
+            lines.append(preferred_model_note)
     lines.extend(_footer_lines(task_id, "running", agent_url=agent_url))
     return "\n".join(lines)
 

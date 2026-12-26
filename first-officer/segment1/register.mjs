@@ -16,7 +16,7 @@ import { createCaptain, localState, projectCI, resolveCaptainStateScript } from 
 import { createProjectBrief, createProgressReport } from './project-brief.mjs';
 import { installedDirectRoute, readHostRelease } from './host-release.mjs';
 import { nativeEvidenceOwner, trackDeferred } from './evidence-policy.mjs';
-import { classifyRequest, createDispatch, dallasForecast, deferToAgent } from './dispatch.mjs';
+import { classifyRequest, createDispatch, dallasForecast, deferToAgent, pausedStatusReply, statusReply } from './dispatch.mjs';
 import { usCityForecast } from './weather.mjs';
 import { renderPrivateText, createQuickChat, isLocalQuickChat, quickFollowUp, standaloneSimple } from './model-router.mjs';
 import { fleetStatus, localFleetNode, openPullRequests, readIntegrationGithub, readIntegrationProgress, readProjectGithub, standaloneGateStatus, standaloneQuotaStatus, summarizeAndrea } from './tools.mjs';
@@ -226,6 +226,13 @@ function toolRegistry(api, commands, liveConfig, services, state, chat) {
         ].join('\n\n'));
       },
       failure: 'The live fleet and gate status check timed out.',
+    },
+    // Local tools only. No model and no quota read, so no fallback or quota
+    // notice can reach Jeff. Without usable tool output: one plain sentence.
+    status: {
+      run: async () => plain(await statusReply(Array.isArray(services.statusReaders)
+        ? services.statusReaders : [() => statusFleet({}), () => gateStatus()])),
+      failure: pausedStatusReply,
     },
     quota: {
       run: async () => {

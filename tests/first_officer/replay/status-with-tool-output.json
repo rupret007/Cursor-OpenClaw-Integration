@@ -1,0 +1,65 @@
+{
+  "name": "status-with-tool-output",
+  "description": "Dec 25 2:33 PM CT shape: a status question while the model is unavailable. Fixture text only, no private log. The recorded reply began with a Model Fallback notice and said status was not accessible. With local tool output the reply starts with the status in CT and carries no fallback or quota text, with zero model calls and zero quota reads, for every complete status phrasing.",
+  "channel": "telegram",
+  "mode": "register",
+  "quota": "missing",
+  "now": "2026-12-25T20:33:00Z",
+  "recordedReply": "Model Fallback: the model is in fallback, so status is not accessible right now.",
+  "statusTools": [
+    "notice",
+    "text",
+    "fail"
+  ],
+  "statusToolText": "Bobserver \u00b7 0.42 / 0.31 / 0.20 at Dec 25, 2:33 PM CT \u00b7 1 heavy job as of Dec 25, 2:32 PM CT",
+  "turns": [
+    {
+      "text": "status?",
+      "expectKind": "status",
+      "replyMatches": [
+        "^Status as of 2:33 PM CT\\.",
+        "Bobserver"
+      ],
+      "replyNotMatches": [
+        "fallback",
+        "quota",
+        "not accessible",
+        "paused"
+      ],
+      "expectModelCalls": 0,
+      "expectQuotaReads": 0
+    },
+    {
+      "text": "Andrea, status?",
+      "expectKind": "status",
+      "replyMatches": [
+        "^Status as of 2:33 PM CT\\.",
+        "Bobserver"
+      ],
+      "replyNotMatches": [
+        "fallback",
+        "quota",
+        "not accessible",
+        "paused"
+      ],
+      "expectModelCalls": 0,
+      "expectQuotaReads": 0
+    },
+    {
+      "text": "Status, please?",
+      "expectKind": "status",
+      "replyMatches": [
+        "^Status as of 2:33 PM CT\\.",
+        "Bobserver"
+      ],
+      "replyNotMatches": [
+        "fallback",
+        "quota",
+        "not accessible",
+        "paused"
+      ],
+      "expectModelCalls": 0,
+      "expectQuotaReads": 0
+    }
+  ]
+}

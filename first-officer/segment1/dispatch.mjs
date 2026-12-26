@@ -1,4 +1,4 @@
-import { classifyStandby, continuityKey, normalizePunctuation, userFacingQuotaReason } from './continuity.mjs';
+import { classifyStandby, continuityKey, normalizePunctuation, quotaExhaustedReply, quotaPausedReply, userFacingQuotaReason } from './continuity.mjs';
 import { formatNwsForecast, resolveUsCity } from './weather.mjs';
 
 const textLimit = 1800;
@@ -70,6 +70,38 @@ export function classifyUsWeather(ask) {
 
 export const nodeIds = ['bobserver', 'mac-mini', 'nucbox', 'macbook-pro'];
 
+// A bare status question. Only complete read-only utterances, and only after
+// the specific fleet, gate, quota, GitHub and project routes have had theirs.
+const statusAsk = /^(?:andrea(?: nano)?,? )?(?:(?:what(?:'s| is)|give me|show me|get me|check) )?(?:the |your |our |a )?(?:current |latest |quick |overall |general )?(?:status|sitrep)(?: (?:update|check|report))?(?:,? (?:please|now|today|right now|on andrea(?: nano)?|for andrea(?: nano)?|andrea(?: nano)?))?$/;
+
+export function statusRequest(ask) {
+  return typeof ask === 'string' && statusAsk.test(ask);
+}
+
+export const pausedStatusReply = 'Andrea is paused.';
+const statusClock = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'America/Chicago', hour: 'numeric', minute: '2-digit',
+});
+// A fallback or quota notice is never part of a status answer, even when a
+// local tool returns one. The existing quota pause and exhaustion messages
+// carry no such word, so they are named here as well.
+const statusNotice = /\b(?:fallback|quota|not accessible)\b/i;
+const statusQuotaNotices = [quotaPausedReply, quotaExhaustedReply];
+const isStatusNotice = (line) => statusNotice.test(line)
+  || statusQuotaNotices.some((notice) => line.includes(notice));
+
+// Local tool output only: no model, no quota read, no network. With no usable
+// tool output the answer is one plain sentence that Andrea is paused.
+export async function statusReply(readers, { now = Date.now } = {}) {
+  const results = await Promise.allSettled(readers.map((read) => read()));
+  const lines = results.filter((result) => result.status === 'fulfilled')
+    .flatMap((result) => String(result.value ?? '').split('\n'))
+    .map((line) => line.trim())
+    .filter((line) => line && !isStatusNotice(line));
+  if (!lines.length) return pausedStatusReply;
+  return 'Status as of ' + statusClock.format(now()) + ' CT.\n\n' + lines.join('\n');
+}
+
 // Only full, read-only utterances. Do not extract a fragment from an instruction.
 function progressRequest(ask) {
   if (['what went live', 'what is still stuck', "what's still stuck", 'and andrea', 'how about andrea',
@@ -127,6 +159,7 @@ export function classifyRequest(input, { legacyStatus, legacyRequest, isControl,
   const andrea = andreaAddress.exec(text);
   if (andrea) {
     const operation = ask.slice(andrea[0].length).replace(/^please +/, '');
+    if (raw.length <= textLimit && !/[\r\n]/.test(raw) && statusRequest(operation)) return { kind: 'status' };
     return { kind: raw.length <= textLimit && (textSummaryRequest.test(operation) || andreaRecentRequest.test(operation))
       ? 'texts' : 'andrea-help' };
   }
@@ -184,6 +217,7 @@ export function classifyRequest(input, { legacyStatus, legacyRequest, isControl,
       /\b(?:current|latest|status|running|remaining|live|today|update|right now)\b/.test(ask)) {
     return { kind: 'status-help' };
   }
+  if (raw.length <= textLimit && !/[\r\n]/.test(raw) && statusRequest(ask)) return { kind: 'status' };
   if (isSimple(raw)) return { kind: 'simple', prompt: raw };
 }
 

@@ -859,16 +859,29 @@ export async function resolveQuotaEvidence(services = {}, now = Date.now()) {
   return readQuotaEvidence(quotaEvidencePath(services), now);
 }
 
-export const quotaPausedReply = 'I can still check Dallas weather, the time, and local status. Everyday chat is paused until the included OpenAI Pro reading is current.';
-export const quotaExhaustedReply = 'I can still check Dallas weather, the time, and local status. Everyday chat is paused because the included OpenAI Pro allowance is used up.';
+export const quotaPausedReply = 'Everyday chat is paused. I can’t check your usage right now.';
+export const quotaExhaustedReply = 'Everyday chat is paused because your allowance is used up.';
+export const chatUnavailableReply = 'I couldn’t answer that right now. Please try again later.';
+
+// Only remove diagnostic lines. Ordinary discussion of a quota or a
+// fallback plan is part of the answer.
+export function stripRoutingNotices(text) {
+  return text.split(/\r?\n/).filter(line => {
+    const body = line.replace(/^[\p{Extended_Pictographic}\uFE0F\s*•-]+/u, '');
+    return !/^(?:model fallback(?: activated)?|quota gate(?: closed)?)\s*:/i.test(body) &&
+      !/^(?:(?:model )?quota evidence (?:is|does)|the approved subscription quota is exhausted)\b/i.test(body) &&
+      !/^(?:no paid route was contacted|paid or fallback routes were rejected|unapproved (?:model )?route rejected)\b/i.test(body);
+  }).join('\n').trim();
+}
 
 export function userFacingQuotaReason(reason) {
   const text = String(reason ?? '');
   if (/exhausted/i.test(text)) return quotaExhaustedReply;
-  if (/quota evidence|paid route was contacted|subscription quota|Paid or fallback|approved subscription route/i.test(text)) {
+  if (/quota evidence|subscription quota|Paid or fallback|approved subscription route/i.test(text)) {
     return quotaPausedReply;
   }
-  return text;
+  // A rejected retry can carry provider details. Never echo the exception.
+  return chatUnavailableReply;
 }
 
 export function quotaNeedsRefresh(decision) {

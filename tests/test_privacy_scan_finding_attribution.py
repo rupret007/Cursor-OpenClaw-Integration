@@ -35,6 +35,8 @@ scan = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(scan)
 
 MEDIA_FILE = "tests/first_officer/test_andrea_media.py"
+# The squash commit that merged #144 (the media fixture) into main.
+MEDIA_MERGED_TO_MAIN = "a7e773c07358bd80bab4aca3065136cef0c3a3d4"
 MEDIA_COMMITS = (
     "5b5ffca769b99b8fc65e92a2022df044b8985747",
     "11fcdc6de49a461b82de29fc95dc4499be5f6252",
@@ -77,6 +79,12 @@ class PrivacyScanFindingAttributionTest(unittest.TestCase):
         return root
 
     def test_the_reported_media_file_and_commits_are_not_in_this_branch(self):
+        # Once #144 merged, main carries the media fixture, so a CI merge ref (or a branch
+        # updated from main) contains it. The claim only applies while main does not.
+        if _reaches(ROOT, MEDIA_MERGED_TO_MAIN):
+            text, code = scan.report(scan.survey(ROOT))
+            self.assertEqual(code, 0, text)
+            return
         self.assertFalse((ROOT / MEDIA_FILE).exists(), MEDIA_FILE)
         self.assertNotEqual(
             _git(ROOT, "cat-file", "-e", f"HEAD:{MEDIA_FILE}", check=False).returncode, 0,

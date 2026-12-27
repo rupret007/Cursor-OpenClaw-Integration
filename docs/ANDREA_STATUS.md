@@ -1,8 +1,14 @@
 # Andrea Nano status on bobserver
 
-**Staged only.** In Jeff's verified private chat with @andrea_nanobot, a new
-message containing just `status` returns four short blocks. Each block can
-also be requested separately. Letter case doesn't matter.
+**Staged only.** In Jeff's verified private chat with @andrea_nanobot, send
+`status` or ask “What’s the status?” in a new message. The dispatcher uses
+the same fixed reader for both, even when chat is paused. It skips the model
+and its quota check. Each of the four blocks can also be requested separately.
+Letter case doesn't matter.
+
+If a full status check has no readings or the reader fails, the entire reply
+is “Status checks are paused right now.” Partial results keep their Central
+times and mark missing readings as unavailable.
 
 | Command | What Jeff sees |
 | --- | --- |
@@ -58,8 +64,9 @@ to stdout. It has no send path or mutation commands.
 ## Offline proof
 
 From the repository root, run these focused checks with no gateway or Telegram
-access. The fixtures use reduced bobserver samples, a reconstructed midday
-reading and deliberately unsafe text to check filtering.
+access. The [Dec 25 replay](../tests/first_officer/fixtures/andrea_status/dec25-turn.json)
+uses synthetic text for the 2:33 PM CT incident. It checks the private hook
+with and without a reading and detects any model call or quota lookup.
 
 ```sh
 python3 -B -m pytest -q -p no:cacheprovider tests/first_officer/test_andrea_status.py

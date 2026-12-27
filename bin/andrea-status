@@ -125,6 +125,7 @@ def lanes(status, snap, now, units, leases):
     source = status if status_time(status) else snap
     at, snap_at = status_time(source), status_time(snap)
     rows = ["Lanes · " + reading(at or now, now, 5)]
+    observed = False
     running = {line.split()[0] for line in (units or "").splitlines() if line.strip()}
     for project, name in PROJECTS.items():
         work = []
@@ -134,6 +135,7 @@ def lanes(status, snap, now, units, leases):
             if units is None or leases[project] is None:
                 rows.append("Andrea unavailable")
             else:
+                observed = True
                 rows.append("Andrea running · " + ", ".join(work) if work else "Andrea idle")
             continue
 
@@ -142,6 +144,7 @@ def lanes(status, snap, now, units, leases):
         if not at or not counts:
             rows.append(name + " unavailable")
             continue
+        observed = True
         state, todo, doing, released, done, blocked = counts.groups()
         if project in JOBS:
             state = "running" if work or state == "running" else "idle"
@@ -153,7 +156,7 @@ def lanes(status, snap, now, units, leases):
                     f"{released} released, {done} done, {blocked} blocked")
         if work:
             rows.append(", ".join(work[:6]))
-    return "\n".join(rows)
+    return "\n".join(rows), observed
 
 
 def prs(now):
@@ -163,12 +166,15 @@ def prs(now):
                                  "--jq", "{total_count,incomplete_results}")) or {}
         n = result.get("total_count")
         if type(n) is not int or n < 0 or result.get("incomplete_results") is not False:
-            n = "unavailable"
-        return f"{'ConsoleIQ' if repo == 'consoleIQ' else repo} {n}"
+            return None
+        return n
 
     with ThreadPoolExecutor(len(REPOS)) as pool:
-        rows = list(pool.map(count, REPOS))
-    return "Open PRs · " + clock(now, now) + "\n" + " · ".join(rows[:3]) + "\n" + " · ".join(rows[3:])
+        counts = list(pool.map(count, REPOS))
+    rows = [f"{'ConsoleIQ' if repo == 'consoleIQ' else repo} {n if n is not None else 'unavailable'}"
+            for repo, n in zip(REPOS, counts)]
+    block = "Open PRs · " + clock(now, now) + "\n" + " · ".join(rows[:3]) + "\n" + " · ".join(rows[3:])
+    return block, any(n is not None for n in counts)
 
 
 def health(now):
@@ -176,13 +182,13 @@ def health(now):
                            "https://bandduder.com/api/health")) or {}
     heading = "Health · " + clock(now, now) + "\nBandDuder "
     if data.get("name") != "storyboard-api" or not isinstance(data.get("status"), str):
-        return heading + "unavailable"
+        return heading + "unavailable", False
     queue = data.get("queue")
     healthy = data["status"] == "ok" and not (isinstance(queue, dict) and queue.get("stuck"))
     sha = data.get("release")
     if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{7,40}", sha):
         sha = "unavailable"
-    return heading + ("healthy" if healthy else "needs attention") + " · release " + sha[:11]
+    return heading + ("healthy" if healthy else "needs attention") + " · release " + sha[:11], True
 
 
 def percent(value):
@@ -255,6 +261,7 @@ def reply(topic, now):
     if topic not in (*TOPICS, "status"):
         raise ValueError("Unknown status command")
     requested = TOPICS if topic == "status" else (topic,)
+    # Track readings separately from the display. A timestamp alone is not evidence.
     blocks = []
     with ThreadPoolExecutor(7) as pool:
         if "prs" in requested:
@@ -275,9 +282,12 @@ def reply(topic, now):
         if "health" in requested:
             blocks.append(live.result())
         if "usage" in requested:
-            blocks.append(f"Usage · {clock(now, now)}\nGrok/Cursor week {shared(status, snap, now)}\n"
-                          f"MiniMax {minimax(now)}\nClaude {claude(now)}")
-    return "\n\n".join(blocks)
+            week, left, cooldown = shared(status, snap, now), minimax(now), claude(now)
+            usage = f"Usage · {clock(now, now)}\nGrok/Cursor week {week}\nMiniMax {left}\nClaude {cooldown}"
+            blocks.append((usage, any(value != "unavailable" for value in (week, left, cooldown))))
+    if topic == "status" and not any(observed for _, observed in blocks):
+        return "Status checks are paused right now."
+    return "\n\n".join(block for block, _ in blocks)
 
 
 if __name__ == "__main__":

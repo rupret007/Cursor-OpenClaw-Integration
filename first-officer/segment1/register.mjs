@@ -484,6 +484,7 @@ export function registerSegmentOne(api, commands, services) {
   const statusEnabled = () => !brokered && localFleetNode() === 'bobserver' &&
     currentConfig().skills?.entries?.andrea_status?.enabled === true;
   const statusUnavailable = 'Status is unavailable right now.';
+  const statusPaused = 'Status checks are paused right now.';
   registry['andrea-status'] = {
     async run(request, { owner, ctx, signal }) {
       const allowed = () => statusEnabled() && telegramOwner(currentConfig(), account) === owner &&
@@ -492,11 +493,18 @@ export function registerSegmentOne(api, commands, services) {
         (ctx.accountId ?? account) === account && ctx.threadId == null;
       if (request.unavailable || !allowed()) return plain(statusUnavailable);
       const read = services.readAndreaStatus ?? (installedDirectRoute() && readAndreaStatus);
-      if (!read) return plain(statusUnavailable);
-      const answer = await read(request.topic, signal);
-      return plain(allowed() ? answer : statusUnavailable);
+      const missing = request.topic === 'status' ? statusPaused : statusUnavailable;
+      if (!read) return plain(missing);
+      let answer;
+      try {
+        answer = await read(request.topic, signal);
+      } catch {
+        api.logger.warn('Andrea status reader failed.');
+      }
+      if (!allowed()) return plain(statusUnavailable);
+      return plain(typeof answer === 'string' && answer.trim() ? answer : missing);
     },
-    failure: statusUnavailable,
+    failure: statusPaused,
   };
   registry['drive-search'] = {
     async run(request, { owner, ctx, signal }) {

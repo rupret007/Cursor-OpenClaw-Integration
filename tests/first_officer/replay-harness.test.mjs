@@ -117,7 +117,7 @@ async function replayRegisterFixture(t, fixture) {
   const dir = await mkdtemp(join(tmpdir(), 'fo-replay-'));
   await chmod(dir, 0o700);
   t.after(() => rm(dir, { recursive: true, force: true }));
-  const calls = { model: 0, quota: 0 };
+  const calls = { model: 0, quota: 0, status: 0 };
   const pauses = [];
   let dispatch;
   const api = {
@@ -160,7 +160,8 @@ async function replayRegisterFixture(t, fixture) {
     quotaEvidenceFile: join(dir, 'missing-quota.json'),
     andreaSshDirectory: join(dir, 'missing-ssh'),
     continuityFile: null,
-    ...(reading !== undefined ? {
+    // A missing reading must still count if a status turn tries to consult quota.
+    ...(reading !== undefined || fixture.statusTools ? {
       subscriptionQuota: async () => {
         calls.quota += 1;
         return reading;
@@ -171,6 +172,7 @@ async function replayRegisterFixture(t, fixture) {
     // of the existing quota pause and exhaustion messages.
     ...(Array.isArray(fixture.statusTools) ? {
       statusReaders: fixture.statusTools.map((outcome) => async () => {
+        calls.status += 1;
         if (outcome === 'text') return fixture.statusToolText;
         if (outcome === 'empty') return '';
         if (outcome === 'notice') return 'Model Fallback: status is not accessible.';
@@ -186,8 +188,12 @@ async function replayRegisterFixture(t, fixture) {
   for (const turn of fixture.turns) {
     const label = fixture.name + ': ' + turn.text;
     const classified = classifyRequest(turn.text, intentHooks);
-    if (turn.expectKind !== undefined) assert.equal(classified?.kind, turn.expectKind, label);
+    const priorReads = calls.status;
     const reply = await dispatch({ content: turn.text, isGroup: false }, { senderId: owner, messageId: String(nextId++) });
+    if (fixture.statusTools) {
+      assert.equal(calls.status - priorReads, fixture.statusTools.length, label + ': local tool reads');
+    }
+    if (turn.expectKind !== undefined) assert.equal(classified?.kind, turn.expectKind, label);
     assertReply(reply, turn, label);
     if (recoveryQuotas.has(fixture.name)) {
       const reason = { paid: /Paid or fallback routes/, expired: /evidence is expired/, exhausted: /quota is exhausted/ };
@@ -256,6 +262,21 @@ for (const { fixture } of fixtures) {
       await replayRegisterFixture(t, fixture);
     }
   });
+}
+
+// Replay the same incident expectations with combined modifiers and spaced punctuation.
+for (const { fixture } of fixtures.filter(({ fixture }) => fixture.statusTools)) {
+  for (const [quota, text] of [
+    ['missing', 'What is your status right now, please?'],
+    ['missing', 'What is the status ?'],
+    ['exhausted', 'Andrea, please give me a status update right now.'],
+    ['paid', '@Andrea, what’s your status right now, please ?'],
+    ['exhausted', 'Status on Andrea today, please?'],
+    ['paid', 'Can you give me a status update, please?'],
+  ]) {
+    test('replay: ' + fixture.name + ' / ' + text, (t) =>
+      replayRegisterFixture(t, { ...fixture, quota, turns: [{ ...fixture.turns[0], text }] }));
+  }
 }
 
 const progressAsk = 'Good just wanted to see if you can see real progress in all our project work overnight.';
@@ -822,12 +843,14 @@ test('status questions use local tools only and degrade to one plain sentence', 
   const at = Date.parse('2026-12-25T20:33:00Z');
   for (const text of ['status', 'Status?', 'status update', 'what is the status', "what's your status",
     'current status', 'sitrep', 'Andrea status', 'andrea nano status', 'status on Andrea', 'please status',
-    '@andrea status', 'Andrea, status?', 'Status, please?', 'Andrea nano, status, please?']) {
+    '@andrea status', 'Andrea, status?', 'Status, please?', 'Andrea nano, status, please?',
+    'Andrea: status?', 'Status,please?', 'What’s Andrea’s current status?', 'What’s the status of Andrea Nano right now?']) {
     assert.equal(classifyRequest(text, intentHooks)?.kind, 'status', text);
   }
   for (const text of ['fleet status', 'gate status', 'quota status', 'captain status', 'local ci status',
     'repo status', 'status of the deploy', 'project status', 'what is the status of PR 5',
-    'status? deploy it', 'send status']) {
+    'status? deploy it', 'send status', 'Andrea, please send the status right now',
+    'What is the status of the deploy right now, please?', 'Status, please, and restart', 'Status?\nPlease']) {
     assert.notEqual(classifyRequest(text, intentHooks)?.kind, 'status', text);
   }
   const ok = async () => 'Bobserver · 0.42 / 0.31 / 0.20 at Dec 25, 2:33 PM CT';

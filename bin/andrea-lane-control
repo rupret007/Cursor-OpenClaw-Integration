@@ -1,0 +1,256 @@
+#!/usr/bin/python3 -I
+"""Andrea Nano lane controls. Change only cooperative switches and planner requests."""
+
+import argparse
+from contextlib import ExitStack
+from dataclasses import dataclass
+from datetime import datetime
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import sys
+from zoneinfo import ZoneInfo
+
+
+JOBS = {
+    "bandduder": Path("work/bandduder-1224"),
+    "bands": Path("work/bands-1224/day"),
+    "andrea-nano": Path("work/andrea-nano-1226"),
+}
+# A worker ID is never a path. In particular two workers can share one job's STOP.
+LANES = {
+    "codex-candace", "codex-travis", "codex-jeff", "codex-jeff-2", "codex-jeff-3",
+    "codex-jeff-4", "m4-bands", "m4-bandduder", "m4-bandduder-2", "m4-andrea-nano",
+}
+GLOBAL = Path("work/state/JARVIS_STOP")
+REQUESTS = Path("work/state/andrea-lane-control/requests")
+
+
+class Refused(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class Control:
+    action: str
+    target: str
+    priority: int | None = None
+
+    @property
+    def phrase(self):
+        suffix = f" {self.priority}" if self.priority else ""
+        return f"{self.action} {self.target}{suffix}"
+
+    @property
+    def risky(self):
+        return self.target == "all lanes" or self.action in ("resume", "prioritize")
+
+
+def parse(text):
+    """Match a single complete instruction. Never extract an action from a sentence."""
+    if not isinstance(text, str) or len(text) > 128 or not text.isascii() or not text.isprintable():
+        raise Refused("Expected one plain lane request.")
+    words = " ".join(text.lower().split()).removeprefix("please ").removesuffix(".")
+    match = re.fullmatch(r"(stop|resume)(?:-all| all(?: lanes)?| everything)", words)
+    if match:
+        return Control(match[1], "all lanes")
+    match = re.fullmatch(r"(start|stop|pause|resume|prioritize|make) (?:the )?"
+                         r"(andrea nano|[a-z0-9-]+)(?: (lane|project))?(?: ([1-5]|first))?", words)
+    if not match:
+        raise Refused("Name one supported lane or project and one action.")
+    action, target, kind, rank = match.groups()
+    target = target.replace(" ", "-")
+    if target not in JOBS and target not in LANES:
+        raise Refused("Unknown or unavailable target.")
+    if kind and kind != ("project" if target in JOBS else "lane"):
+        raise Refused("The target does not match that scope.")
+    if action == "make" and rank == "first":
+        return Control("prioritize", target, 1)
+    if action == "prioritize" and rank and rank.isdigit():
+        return Control(action, target, int(rank))
+    if action in ("make", "prioritize") or rank:
+        raise Refused("Only prioritize takes a rank from 1 to 5.")
+    return Control(action, target)
+
+
+def planner_record(control):
+    now = datetime.now(ZoneInfo("America/Chicago"))
+    name = f"{now:%Y%m%d-%H%M%S-%f%z}-{control.action}-{control.target}"
+    row = {
+        "id": name, "action": control.action, "priority": control.priority,
+        "status": "pending", "source": "andrea-nano", "requested_at": now.isoformat(),
+        "confirmed": control.phrase if control.risky else None,
+        "project" if control.target in JOBS else "lane": control.target,
+    }
+    return REQUESTS / f"{name}.json", json.dumps(row, separators=(",", ":")) + "\n"
+
+
+@dataclass(frozen=True)
+class Change:
+    operation: str
+    path: Path
+    body: str = ""
+
+
+class Plan:
+    """Pin directories below HOME while preparing the complete, read-only preview."""
+
+    def __init__(self, stack):
+        self.stack = stack
+        self.home = Path(os.environ.get("HOME", ""))
+        if not self.home.is_absolute() or self.home == Path("/") or ".." in self.home.parts:
+            raise Refused("A dedicated absolute HOME is required.")
+        root = self.open_dir(self.home)
+        # Serialize this wrapper's requests without creating a lock file.
+        fcntl.flock(root, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        self.dirs = {Path("."): root}
+        self.changes = []
+
+    def open_dir(self, name, parent=None):
+        fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
+        self.stack.callback(os.close, fd)
+        return fd
+
+    def directory(self, path, *, create=False):
+        if path in self.dirs:
+            return self.dirs[path]
+        parent = self.directory(path.parent, create=create)
+        if parent is not None:
+            try:
+                self.dirs[path] = self.open_dir(path.name, parent)
+                return self.dirs[path]
+            except FileNotFoundError:
+                pass
+        if create:
+            self.changes.append(Change("mkdir", path))
+            self.dirs[path] = None
+        return None
+
+    def exists(self, path):
+        parent = self.directory(path.parent)
+        if parent is None:
+            return False
+        try:
+            info = os.stat(path.name, dir_fd=parent, follow_symlinks=False)
+        except FileNotFoundError:
+            return False
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise Refused("Unsafe switch or request file.")
+        return True
+
+    def prepare(self, control):
+        action, target = control.action, control.target
+        if target == "all lanes":
+            if self.exists(GLOBAL):
+                if action == "resume":
+                    self.changes.append(Change("remove", GLOBAL))
+            elif action == "stop":
+                self.directory(GLOBAL.parent, create=True)
+                self.changes.append(Change("create", GLOBAL))
+            return
+
+        if action == "start" and self.exists(GLOBAL):
+            raise Refused("The global stop is active.")
+        if target in JOBS:
+            job = JOBS[target]
+            if self.directory(job) is None:
+                raise Refused("The project folder is unavailable.")
+            flags = [job / "STOP", job / "m4/STOP"]
+            present = [flag for flag in flags if self.exists(flag)]
+            if action == "start" and present:
+                raise Refused("The project is stopped. Resume it first.")
+            if action == "stop":
+                for flag in flags:
+                    if flag not in present:
+                        self.directory(flag.parent, create=True)
+                        self.changes.append(Change("create", flag))
+                return
+
+        # Record the intent before releasing any hold. A planner must honor live stops.
+        path, body = planner_record(control)
+        self.directory(REQUESTS, create=True)
+        self.changes.append(Change("record", path, body))
+        if action == "resume" and target in JOBS:
+            self.changes.extend(Change("remove", flag) for flag in present)
+
+    def apply(self):
+        for change in self.changes:
+            path = change.path
+            parent = self.dirs[path.parent]
+            if change.operation == "mkdir":
+                os.mkdir(path.name, 0o700, dir_fd=parent)
+                self.dirs[path] = self.open_dir(path.name, parent)
+            elif change.operation == "remove":
+                os.unlink(path.name, dir_fd=parent)
+            elif change.operation == "create":
+                os.close(create_file(parent, path.name))
+            else:
+                publish_request(parent, path.name, change.body)
+
+    def report(self, control, dry_run):
+        if not self.changes:
+            print("No changes needed.")
+        for change in self.changes:
+            prefix = "Would " if dry_run else "Applied "
+            print(f"{prefix}{change.operation} {self.home / change.path}", end="")
+            print(f" {change.body.strip()}" if dry_run and change.body else "")
+        if dry_run and control.risky:
+            print(f'Requires exact confirmation "{control.phrase}".')
+        if any(c.operation == "record" for c in self.changes):
+            print("A planner must act on the request. No worker was launched or signaled.")
+        if control.action == "stop" and control.target in JOBS:
+            print("Only go3 and M4 check these flags. Codex ignores project stops.")
+
+
+def create_file(parent, name):
+    return os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                   0o600, dir_fd=parent)
+
+
+def publish_request(parent, name, body):
+    # Expose only complete JSON and never replace a pre-existing request.
+    pending = f".{name}.pending"
+    fd = create_file(parent, pending)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            stream.write(body)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.link(pending, name, src_dir_fd=parent, dst_dir_fd=parent, follow_symlinks=False)
+    finally:
+        os.unlink(pending, dir_fd=parent)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("request", nargs="+", help="One plain request, e.g. 'pause bands'")
+    parser.add_argument("--confirm", action="append", help="Jeff's exact reply to the prompt")
+    parser.add_argument("--dry-run", action="store_true", help="Preview all changes without writing")
+    args = parser.parse_args(argv)
+    try:
+        control = parse(" ".join(args.request))
+        if args.confirm is not None and args.confirm != [control.phrase]:
+            raise Refused("Confirmation does not match. Nothing changed.")
+        if control.risky and args.confirm is None and not args.dry_run:
+            print(f'Nothing changed. Reply exactly "{control.phrase}".')
+            return 3
+        with ExitStack() as stack:
+            plan = Plan(stack)
+            plan.prepare(control)
+            if not args.dry_run:
+                plan.apply()
+            plan.report(control, args.dry_run)
+        return 0
+    except Refused as exc:
+        print(f"Refused. {exc}", file=sys.stderr)
+        return 2
+    except OSError:
+        print("Lane controls unavailable. Check the switches and requests before retrying.", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

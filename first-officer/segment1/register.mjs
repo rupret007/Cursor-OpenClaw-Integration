@@ -632,14 +632,11 @@ export function registerSegmentOne(api, commands, services) {
     },
     classify(text, event, ctx) {
       const topic = andreaStatusTopic(text);
-      if (topic && statusEnabled()) {
-        progress.clear();
-        chat.clear();
-        return { kind: 'andrea-status', topic, unavailable: event.isGroup !== false ||
-          Boolean(event.media?.length || event.mediaStagingPending || event.replyToBody) };
-      }
       let followUp = false;
-      const classified = classifyRequest(text, {
+      const classified = topic && statusEnabled() ? {
+        kind: 'andrea-status', topic, unavailable: event.isGroup !== false ||
+          Boolean(event.media?.length || event.mediaStagingPending || event.replyToBody),
+      } : classifyRequest(text, {
         legacyStatus: statusTopic, legacyRequest: parseRequest, isControl: controlIntent,
         isSimple(raw) {
           followUp = isLocalQuickChat(currentConfig()) && quickFollowUp(raw, routeFor, event);

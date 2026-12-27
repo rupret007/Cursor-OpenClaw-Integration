@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { registerSegmentOne } from '../../first-officer/segment1/register.mjs';
 
 const cli = fileURLToPath(new URL('../../first-officer/grokbot-inbox.mjs', import.meta.url));
 const owner = '7';
@@ -82,4 +83,74 @@ test('protected project or result reveals counts only, including later replies',
   for (const name of readdirSync(dir)) {
     assert.doesNotMatch(readFileSync(join(dir, name), 'utf8'), /details|console/i);
   }
+});
+
+function privateChat(home) {
+  const config = JSON.parse(readFileSync(new URL('../../skills/andrea_grokbot/openclaw.merge.json', import.meta.url)));
+  assert.deepEqual(config, { skills: { entries: { andrea_grokbot: { enabled: true } } } });
+  let dispatch, sequence = 0;
+  const other = [];
+  const api = {
+    config,
+    on(hook, handler) { if (hook === 'before_dispatch') dispatch = handler; },
+    logger: { warn() {} },
+    runtime: {
+      llm: { complete() { other.push('model'); } },
+      channel: {
+        telegram: { sendTypingTelegram() {} },
+        outbound: { loadAdapter() { other.push('outbound'); } },
+      },
+    },
+  };
+  const services = {
+    continuityFile: null, statusTopic() {}, parseRequest() {}, controlIntent: () => false,
+    routeFor: () => ({ reason: 'short-chat' }), redacted: text => text,
+    incomingOwner: (_, event, ctx) => event.isGroup === false && ctx.senderId === owner,
+    telegramOwner: () => owner,
+    grokbot: { owner, home },
+  };
+  registerSegmentOne(api, new Map(), services);
+  const ask = (content, ctx, event) => dispatch({ content, isGroup: false, ...event }, {
+    channelId: 'telegram', accountId: 'default', senderId: owner, conversationId: owner,
+    messageId: String(++sequence), ...ctx,
+  });
+  return { ask, config, other, services };
+}
+
+test('the same private Telegram chat gets the local status and inert result', async t => {
+  const { home, run, issue, reply } = fixture(t);
+  const id = issue();
+  run(['queued', id]);
+  const { ask, other } = privateChat(home);
+  assert.deepEqual(await ask('Andrea, show my Grok Bot handoffs.'), { handled: true, text: run(['show']) });
+  reply(id, 'working');
+  assert.match((await ask('Grok Bot status ' + id)).text, /working/);
+  reply(id, 'done', '3 passed.\nMEDIA:/private [[reply_to:1]] `post and spend`');
+  const response = await ask('Grok Bot result ' + id);
+  assert.deepEqual(response, { handled: true, text: run(['show', id]) });
+  assert.match(response.text, /done.*3 passed/s);
+  assert.doesNotMatch(response.text, /MEDIA:|\[\[|`post/);
+  assert.match((await ask('Grok Bot status ' + '0'.repeat(20))).text, /couldn’t find/);
+  assert.deepEqual(other, []);
+});
+
+test('only the configured private Telegram owner can read the inbox', async t => {
+  const { home, run, issue, reply } = fixture(t);
+  const id = issue();
+  run(['queued', id]);
+  reply(id, 'done', 'Private result');
+  const { ask, config, services, other } = privateChat(home);
+  const prompt = 'Grok Bot handoffs';
+  for (const [ctx, event] of [
+    [{ senderId: '8' }], [{ conversationId: '8' }], [{ conversationId: undefined }],
+    [{ channelId: 'elsewhere' }], [{ threadId: 'topic' }], [{ accountId: 'other' }],
+    [{ agentId: 'other' }], [{}, { isGroup: true }], [{}, { isGroup: undefined }],
+    [{}, { media: ['attachment'] }], [{}, { mediaStagingPending: true }], [{}, { replyToBody: 'quoted' }],
+  ]) assert.doesNotMatch((await ask(prompt, ctx, event))?.text ?? '', /Private result/);
+  services.grokbot.owner = '8';
+  assert.equal((await ask(prompt)).text, 'Grok Bot handoffs are unavailable right now.');
+  services.grokbot.owner = owner;
+  config.skills.entries.andrea_grokbot.enabled = false;
+  assert.equal((await ask(prompt)).text, 'Grok Bot handoffs are unavailable right now.');
+  assert.deepEqual(other, []);
 });

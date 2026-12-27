@@ -177,6 +177,8 @@ class Plan:
         # Record the intent before releasing any hold. A planner must honor live stops.
         path, body = planner_record(control)
         self.directory(REQUESTS, create=True)
+        if self.exists(path) or self.exists(path.with_name(f".{path.name}.pending")):
+            raise Refused("Request ID already in use.")
         self.changes.append(Change("record", path, body))
         if action == "resume" and target in JOBS:
             self.changes.extend(Change("remove", flag) for flag in present)
@@ -198,10 +200,16 @@ class Plan:
     def report(self, control, dry_run):
         if not self.changes:
             print("No changes needed.")
+        verbs = {
+            "mkdir": ("Would create directory", "Created directory"),
+            "create": ("Would create", "Created"),
+            "remove": ("Would remove", "Removed"),
+            "record": ("Would record", "Recorded"),
+        }
         for change in self.changes:
-            prefix = "Would " if dry_run else "Applied "
-            print(f"{prefix}{change.operation} {self.home / change.path}", end="")
-            print(f" {change.body.strip()}" if dry_run and change.body else "")
+            preview, applied = verbs[change.operation]
+            detail = f" {change.body.strip()}" if dry_run and change.body else ""
+            print(f"{preview if dry_run else applied} {self.home / change.path}{detail}")
         if dry_run and control.risky:
             print(f'Requires exact confirmation "{control.phrase}".')
         if any(c.operation == "record" for c in self.changes):

@@ -238,3 +238,80 @@ def test_skill_stdin_preview_cannot_apply_or_take_cli_confirmation(home):
     assert f"Would create {home / GLOBAL}" in ask(home, "--stdin", data=data)
     ask(home, "--stdin", "--confirm", "stop all lanes", data='{"request":"stop all"}', code=2)
     assert contents(home) == before
+
+@pytest.fixture
+def timed_control(home, monkeypatch):
+    from datetime import datetime
+    import runpy
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz):
+            return cls(2026, 12, 26, 23, 50, 4, 123456, tzinfo=tz)
+
+    monkeypatch.setenv("HOME", str(home))
+    main = runpy.run_path(str(CONTROL))["main"]
+    monkeypatch.setitem(main.__globals__, "datetime", Clock)
+    return main
+
+
+@pytest.mark.parametrize("words,phrase", [
+    ("start bands", None), ("pause andrea-nano", None),
+    ("resume bandduder", "resume bandduder"),
+    ("make bands first", "prioritize bands 1"),
+    ("stop all", "stop all lanes"), ("resume all", "resume all lanes"),
+    ("stop bands", None), ("stop codex-jeff", None),
+])
+def test_preview_matches_every_directory_flag_and_request_byte(home, timed_control, capsys, words, phrase):
+    if words == "resume all":
+        (home / GLOBAL).touch()
+    if words == "stop bands":
+        (home / BANDS / "m4").rmdir()
+    before = contents(home)
+    assert timed_control([words, "--dry-run"]) == 0
+    preview = capsys.readouterr().out.splitlines()
+    assert contents(home) == before
+    expected = before.copy()
+    for line in preview:
+        if line.startswith("Would record "):
+            name, body = line.removeprefix("Would record ").rsplit(" {", 1)
+            path = Path(name).relative_to(home)
+            assert path.parent == REQUESTS
+            expected[path] = ("{" + body + "\n").encode()
+        elif line.startswith("Would create directory "):
+            expected[Path(line.removeprefix("Would create directory ")).relative_to(home)] = None
+        elif line.startswith("Would create "):
+            expected[Path(line.removeprefix("Would create ")).relative_to(home)] = b""
+        elif line.startswith("Would remove "):
+            del expected[Path(line.removeprefix("Would remove ")).relative_to(home)]
+        else:
+            assert not line.startswith("Would ")
+    assert expected != before
+    assert [line for line in preview if line.startswith("Requires")] == (
+        [f'Requires exact confirmation "{phrase}".'] if phrase else [])
+    assert timed_control([words] + (["--confirm", phrase] if phrase else [])) == 0
+    assert contents(home) == expected
+
+
+def test_existing_request_is_never_overwritten_or_previewed_as_new(home, timed_control, capsys):
+    assert timed_control(["pause bands"]) == 0
+    before = contents(home)
+    capsys.readouterr()
+    for args in [["pause bands", "--dry-run"], ["pause bands"]]:
+        assert timed_control(args) == 2
+        assert not capsys.readouterr().out
+        assert contents(home) == before
+
+
+def test_failed_request_publication_keeps_both_stop_flags(home, monkeypatch, timed_control):
+    import os
+
+    def failed(*args, **kwargs):
+        raise OSError("synthetic disk fault")
+
+    (home / DUDER / "m4/STOP").touch()
+    (home / REQUESTS).mkdir(parents=True)
+    before = contents(home)
+    monkeypatch.setattr(os, "link", failed)
+    assert timed_control(["resume bandduder", "--confirm", "resume bandduder"]) == 1
+    assert contents(home) == before

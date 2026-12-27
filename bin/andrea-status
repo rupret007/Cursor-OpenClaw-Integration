@@ -305,7 +305,10 @@ def block_health(now, status, gateway, commit):
         mem = re.search(r"mem=(\S+)", cap)
         room = "room for another big job" if cap.startswith("yes") else "no room for another big job"
         detail = ", ".join(x for x in (f"load {load.group(1)}" if load else "", f"{mem.group(1)} memory free" if mem else "") if x)
-        lines.append(f"- Server: {room}" + (f" ({detail})." if detail else "."))
+        when = status["time"]
+        age = (f"as of {stamp(when)}" + stale_tag(now, when, STATUS_STALE_MIN)
+               if when else "stale (no time on the reading)")
+        lines.append(f"- Server: {room}" + (f" ({detail})" if detail else "") + f", {age}.")
     return lines
 
 

@@ -88,6 +88,29 @@ class AndreaStatusBridge(unittest.TestCase):
         self.assertIn("- Claude: cooling down, back at 3:22 PM CT.", usage)
         self.assertEqual(self.text.count("stale"), 1)
 
+    def test_server_capacity_uses_its_own_status_time(self):
+        tool = load_tool()
+        args = argv()
+        i = args.index("--status-file") + 1
+        with open(args[i]) as fh:
+            recorded = fh.read()
+        args[i] = os.path.join(self.tmp, "status.txt")
+        for time, expected in (("10:50", "as of 10:50 AM CT — stale (2h 0m old)"),
+                               ("12:50", "as of 12:50 PM CT"),
+                               ("unknown", "stale (no time on the reading)")):
+            with self.subTest(time=time):
+                with open(args[i], "w") as fh:
+                    fh.write(recorded.replace("12:50 CT", time + " CT"))
+                with contextlib.redirect_stdout(io.StringIO()) as out:
+                    self.assertEqual(tool.main([*args, "health"]), 0)
+                lines = out.getvalue().splitlines()
+                self.assertEqual(lines[0], "Health (checked 12:50 PM CT)")
+                self.assertIn("- Gateway: running.", lines)
+                self.assertIn("- Release: 6ef756b1 (from the release record).", lines)
+                server = next(line for line in lines if line.startswith("- Server:"))
+                self.assertIn(expected, server)
+                self.assertEqual("stale" in server, time != "12:50")
+
     def test_lane_counts_match_the_recorded_jarvis_status(self):
         lanes = block(self.text, "Lanes (")
         recorded = {"bandduder": (24, 1, 3, 10, 5), "bands": (3, 1, 5, 3, 0), "consoleiq": (22, 1, 0, 6, 4)}

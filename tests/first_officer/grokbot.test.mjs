@@ -161,9 +161,9 @@ test('only the configured private Telegram owner can read the inbox', async t =>
 // here, never resolve an installed executable or load a real hook.
 function loopbackSender(hook) {
   let sentToday = 0;
-  return async (mode, plan, sharedWeekOpen) => {
+  return async (mode, plan, { approved, sharedWeekOpen }) => {
     assert.equal(mode, '--test-mode');
-    if (!plan.approved) return 2;
+    if (!approved) return 2;
     if (!sharedWeekOpen) return 3;
     if (sentToday >= 4) return 4;
     if ((statSync(hook).mode & 0o777) !== 0o600) return 5;
@@ -201,8 +201,10 @@ test('--test-mode loopback carries the approved ID and sender refusals never que
   const send = loopbackSender(hook);
   async function handoff(expected, { approved = true, sharedWeekOpen = true } = {}) {
     const id = issue();
-    const plan = Object.freeze({ handoff_id: id, task: 'Check fixture', approved });
-    const exit = await send('--test-mode', plan, sharedWeekOpen);
+    const plan = Object.freeze({
+      handoff_id: id, task: 'Check fixture', limits: 'No authority to send, post or spend.',
+    });
+    const exit = await send('--test-mode', plan, { approved, sharedWeekOpen });
     assert.equal(exit, expected);
     const record = () => run(['record-send', id, String(exit)]);
     if (expected === 0) {

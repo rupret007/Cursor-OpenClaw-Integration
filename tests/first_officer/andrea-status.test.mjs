@@ -102,6 +102,11 @@ test('Dec 25 replay: the private status question starts with the local CT readin
   assert.equal(answer, dec25.readerReply);
 });
 
+test('UTC status from the private reader uses the local date', async () => {
+  const answer = await replay(dec25.question, () => 'Last commit (2026-12-27T03:15:00Z).');
+  assert.equal(answer, 'Last commit (Dec 26, 2026, 9:15 PM CT).');
+});
+
 test('Dec 25 replay: no local output gives a single plain pause sentence', async () => {
   for (const read of [() => undefined, () => '  \n', () => { throw Error(dec25.agentReply); }]) {
     assert.equal(await replay(dec25.question, read), 'Status checks are paused right now.');

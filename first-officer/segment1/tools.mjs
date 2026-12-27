@@ -18,15 +18,25 @@ const clock = new Intl.DateTimeFormat('en-US', {
 });
 const stamp = (at) => clock.format(at) + ' CT';
 
-// Older status readers also return UTC timestamps in preformatted text.
-// Only convert standalone instants, never a date inside a link or identifier.
-export function centralStatusTimes(text, request = '') {
-  if (/\b(?:UTC|ISO(?:[ -]?8601)?|RFC[ -]?3339)\b/i.test(request) &&
-      !/\b(?:in|to|as) (?:CT|CST|CDT|Central)\b/i.test(request)) return text;
-  return text.replace(/(?<!\S)\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?(?:Z|\+00:00)(?=$|[\s.,)])/g, value => {
-    const at = Date.parse(value);
-    return Number.isFinite(at) && new Date(at).toISOString().slice(0, 19) === value.slice(0, 19)
-      ? stamp(at) : value;
+const timeOnly = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'America/Chicago', hour: 'numeric', minute: '2-digit',
+});
+
+// Skip code and only convert standalone UTC times, never part of a link or identifier.
+const utcStamp = /```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]*`|(?<![^\s(\[])(?:(\d{4}-\d\d-\d\d)[T ])?(\d\d:\d\d(?::\d\d(?:\.\d{1,6})?)?)(?:Z|\+00:00|[ \t]+UTC)(?=$|[\s.,;!?)\]])/g;
+
+export function centralStatusTimes(text, request = '', { preserveLiteral = false } = {}) {
+  const wantsCentral = /\b(?:in|to|as) (?:CT|CST|CDT|Central)\b/i.test(request);
+  if (!wantsCentral && /\b(?:UTC|ISO(?:[ -]?8601)?|RFC[ -]?3339)\b/i.test(request)) return text;
+  const literal = preserveLiteral && !wantsCentral;
+  if (literal && /^(?:UTC|ISO(?:[ -]?8601)?|RFC[ -]?3339):/i.test(text)) return text;
+  return text.replace(utcStamp, (value, day, time) => {
+    if (!time || (literal && day && value[10] === 'T' && value === text.replace(/\.$/, ''))) return value;
+    // A clock alone uses today's UTC date for DST, but displays only the clock.
+    const date = day ?? new Date(Date.now()).toISOString().slice(0, 10);
+    const at = Date.parse(date + 'T' + time + 'Z');
+    if (!Number.isFinite(at) || new Date(at).toISOString().slice(0, 10) !== date) return value;
+    return day ? stamp(at) : timeOnly.format(at) + ' CT';
   });
 }
 

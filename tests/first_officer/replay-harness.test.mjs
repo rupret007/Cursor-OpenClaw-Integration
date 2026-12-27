@@ -302,6 +302,39 @@ test('owner phone replay: legacy status shows Central time without gateway lines
   }
 });
 
+test('owner phone replay: UTC status in prose and punctuation', async t => {
+  t.mock.method(Date, 'now', () => Date.parse('2026-12-27T03:15:00Z'));
+  for (const [raw, expected] of [
+    ['It finished at 2026-12-27 03:15 UTC.', 'It finished at Dec 26, 2026, 9:15 PM CT.'],
+    ['It finished at 03:15 UTC.', 'It finished at 9:15 PM CT.'],
+    ['Last commit at 2026-12-27T03:15Z!', 'Last commit at Dec 26, 2026, 9:15 PM CT!'],
+    ['Healthy (2026-07-02T04:05:00Z).', 'Healthy (Jul 1, 2026, 11:05 PM CT).'],
+    ['At 2026-07-02T04:05:00Z; done.', 'At Jul 1, 2026, 11:05 PM CT; done.'],
+    ['Invalid 2026-02-30 03:15 UTC. Keep `at 03:15 UTC`.', 'Invalid 2026-02-30 03:15 UTC. Keep `at 03:15 UTC`.'],
+  ]) {
+    await replayDispatchFixture({
+      name: 'repo status', registry: { repo: raw },
+      turns: [{ text: 'repo status', expectKind: 'repo', replyMatches: ['^' + RegExp.escape(expected) + '$'] }],
+    });
+  }
+});
+
+test('owner phone replay: UTC status in a quick answer', async () => {
+  await replayDispatchFixture({
+    name: 'quick answer', registry: { simple: 'It finished at 2026-12-27 03:15 UTC.' },
+    turns: [{ text: 'What is the finish time?', expectKind: 'simple', replyMatches: ['^It finished at Dec 26, 2026, 9:15 PM CT'] }],
+  });
+});
+
+test('owner phone replay: a literal UTC answer stays copyable', async () => {
+  for (const raw of ['2026-12-27T03:15:12Z', 'UTC: 2026-12-27T03:15:12Z']) {
+    await replayDispatchFixture({
+      name: 'literal time', registry: { simple: raw },
+      turns: [{ text: 'What is the timestamp?', expectKind: 'simple', replyMatches: ['^' + RegExp.escape(raw) + '$'] }],
+    });
+  }
+});
+
 test('owner phone replay: Central year follows the local date unless UTC was requested', async () => {
   const result = 'Last checked at 2027-01-01T01:15:00Z.';
   await replayDispatchFixture({

@@ -1,7 +1,7 @@
 """Format Telegram-facing Andrea replies from projected task state."""
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 import os
 import re
 import textwrap
@@ -20,7 +20,8 @@ from .user_surface import (
 _CENTRAL = ZoneInfo("America/Chicago")
 _UTC_STAMP = re.compile(
     r"```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]*`|"
-    r"(?<!\S)(?P<instant>\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?(?:Z|\+00:00))(?=$|[\s.,)])"
+    r"(?<![^\s(\[])(?:(?P<day>\d{4}-\d\d-\d\d)(?P<separator>[T ]))?"
+    r"(?P<clock>\d\d:\d\d(?::\d\d(?:\.\d{1,6})?)?)(?:Z|\+00:00|[ \t]+UTC)(?=$|[\s.,;!?)\]])"
 )
 _UTC_FORMAT = re.compile(r"\b(?:UTC|ISO(?:[ -]?8601)?|RFC[ -]?3339)\b", re.I)
 _CENTRAL_REQUEST = re.compile(r"\b(?:in|to|as) (?:CT|CST|CDT|Central)\b", re.I)
@@ -29,20 +30,25 @@ _CENTRAL_REQUEST = re.compile(r"\b(?:in|to|as) (?:CT|CST|CDT|Central)\b", re.I)
 def _owner_text(text: str, *, request_text: str = "") -> str:
     """Convert standalone UTC timestamps, leaving links and code alone."""
     def central(match: re.Match[str]) -> str:
-        if not match["instant"]:
+        if not match["clock"]:
             return match[0]
         try:
-            local = datetime.fromisoformat(match[0].replace("Z", "+00:00")).astimezone(_CENTRAL)
+            # A clock alone uses today's UTC offset, without inventing a date in the reply.
+            day = match["day"] or datetime.now(timezone.utc).date().isoformat()
+            local = datetime.fromisoformat(f"{day}T{match['clock']}+00:00").astimezone(_CENTRAL)
         except (ValueError, OverflowError):
             return match[0]
         clock = local.strftime("%I:%M %p").lstrip("0")
+        if not match["day"]:
+            return f"{clock} CT"
         return f"{local:%b} {local.day}, {local.year}, {clock} CT"
 
     answer = re.sub(r"^Andrea:\s*", "", strip_routing_notices(text), flags=re.I)
     # A timestamp can itself be the answer. Keep its precision and offset
     # when it is a literal, labelled as UTC/ISO, or requested in that format.
     if not _CENTRAL_REQUEST.search(request_text):
-        if _UTC_FORMAT.search(request_text) or _UTC_STAMP.fullmatch(answer.rstrip(".")):
+        literal = _UTC_STAMP.fullmatch(answer.rstrip("."))
+        if _UTC_FORMAT.search(request_text) or (literal and literal["separator"] == "T"):
             return answer
         if _UTC_FORMAT.fullmatch(answer.partition(":")[0].strip()):
             return answer

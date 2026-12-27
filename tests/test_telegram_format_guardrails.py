@@ -94,6 +94,29 @@ class TestOwnerTelegramReplyHasNoAndreaPrefix(unittest.TestCase):
         literal = "Keep `at 2026-12-20T00:00:00Z` and https://example.org/2026-12-20T00:00:00Z."
         self.assertEqual(format_direct_message(literal), literal)
 
+    def test_utc_status_in_prose_and_punctuation(self) -> None:
+        from datetime import datetime, timezone
+        from unittest.mock import patch
+
+        with patch("services.andrea_sync.telegram_format.datetime", wraps=datetime, create=True) as clock:
+            clock.now.return_value = datetime(2026, 12, 27, tzinfo=timezone.utc)
+            for raw, expected in (
+                ("It finished at 2026-12-27 03:15 UTC.", "It finished at Dec 26, 2026, 9:15 PM CT."),
+                ("It finished at 03:15 UTC.", "It finished at 9:15 PM CT."),
+                ("Last commit at 2026-12-27T03:15Z!", "Last commit at Dec 26, 2026, 9:15 PM CT!"),
+                ("Healthy (2026-07-02T04:05:00Z).", "Healthy (Jul 1, 2026, 11:05 PM CT)."),
+                ("At 2026-07-02T04:05:00Z; done.", "At Jul 1, 2026, 11:05 PM CT; done."),
+            ):
+                with self.subTest(raw=raw):
+                    self.assertEqual(format_direct_message(raw), expected)
+                    self.assertEqual(
+                        format_final_message("demo", status="completed", summary=raw, visibility_mode="summary"),
+                        expected,
+                    )
+                    self.assertEqual(format_direct_message(raw, request_text="Show the time in UTC"), raw)
+        literal = "Invalid 2026-02-30 03:15 UTC. Keep `at 03:15 UTC`."
+        self.assertEqual(format_direct_message(literal), literal)
+
     def test_queued_and_running_updates_are_short_and_keep_the_prelude_answer(self) -> None:
         raw = (
             "Andrea: Model fallback: fixture/other\n"

@@ -230,7 +230,7 @@ export async function bounded(ms, work) {
   }
 }
 
-const statusKinds = new Set(['repo', 'github-open', 'github-pr', 'gate', 'fleet', 'overview', 'quota']);
+const statusKinds = new Set(['andrea-status', 'repo', 'github-open', 'github-pr', 'gate', 'fleet', 'overview', 'quota']);
 
 // The reader validates a fixed set of aggregate lines. Keep its wire format
 // intact and put missing coverage next to the result on the phone.
@@ -270,13 +270,10 @@ function ownerTextSummary(text) {
 }
 
 function ownerText(kind, text, request) {
-  if (kind === 'simple') {
-    text = stripRoutingNotices(text) || chatUnavailableReply;
-  }
-  if (statusKinds.has(kind)) {
-    text = centralStatusTimes(stripRoutingNotices(text), request)
-      .replace(/^GitHub · (\d+ open PRs?) at /, '$1 on GitHub at ');
-    if (!text) return 'I couldn’t check that status right now.';
+  if (kind === 'simple' || statusKinds.has(kind)) {
+    text = centralStatusTimes(stripRoutingNotices(text), request, { preserveLiteral: kind === 'simple' });
+    if (!text) return kind === 'simple' ? chatUnavailableReply : 'I couldn’t check that status right now.';
+    if (kind !== 'simple') text = text.replace(/^GitHub · (\d+ open PRs?) at /, '$1 on GitHub at ');
   }
   if (kind === 'texts') text = ownerTextSummary(text);
   return normalizePunctuation(text);

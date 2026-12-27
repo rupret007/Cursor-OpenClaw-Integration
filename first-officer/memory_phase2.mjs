@@ -310,8 +310,9 @@ function walkUnlinked(candidate) {
     let info;
     try {
       info = lstatSync(current);
-    } catch {
-      const error = new Error('Vault directory is unreadable');
+    } catch (cause) {
+      const error = new Error(cause.code === 'ENOENT'
+        ? 'The memory vault path is missing.' : 'Vault directory is unreadable');
       error.code = 'memory-phase2-rejected';
       throw error;
     }

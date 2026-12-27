@@ -303,6 +303,20 @@ class AndreaStatusBridge(unittest.TestCase):
         with open(os.path.join(FIX, "snapshot-1250.md")) as fh:
             self.assertIn("ConsoleIQ is intentionally counts + running/stopped only.", fh.read())
 
+    def test_prepared_wiring_leaves_gateway_permissions_alone(self):
+        docs = os.path.join(ROOT, "docs", "andrea-status-bridge")
+        with open(os.path.join(docs, "SKILL-addition.md")) as fh:
+            skill = fh.read()
+        patches = [os.path.join(docs, name) for name in os.listdir(docs) if name.endswith(".diff")]
+        result = subprocess.run(["git", "apply", "--numstat", *patches], cwd=self.tmp,
+                                capture_output=True, text=True, check=False, stdin=subprocess.DEVNULL)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual({line.split("\t")[-1] for line in result.stdout.splitlines()},
+                         {".config/systemd/user/andrea-status.service",
+                          ".config/systemd/user/andrea-status.timer"})
+        self.assertIn("andrea-status.txt", skill)
+        self.assertNotIn("@@ANDREA_STATUS@@", skill)
+
     def test_recorded_samples_carry_no_personal_data(self):
         """The repository privacy scan must find nothing in this tool's recorded samples.
 

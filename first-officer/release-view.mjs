@@ -18,6 +18,10 @@ const API_REPO = /^repos\/(rupret007\/[A-Za-z0-9_.-]+)\/(?:commits\/main|pages\/
 const LIVE_SHA = /^[a-f0-9]{8}(?:[a-f0-9]{32})?$/;
 const DECISIONS = new Set(['', 'APPROVED', 'CHANGES_REQUESTED', 'REVIEW_REQUIRED']);
 const LIMIT = 100;
+// Several workflows run for one main commit, so one run can never answer for main.
+const RUN_LIMIT = 30;
+// The same limit verifiedRelease in segment1/project-brief.mjs puts on a monitor sample.
+const HEALTH_MAX_AGE = 60_000;
 
 export const PROJECTS = Object.freeze([
   { key: 'bandduder', name: 'BandDuder', repo: 'rupret007/StoryBoard',
@@ -41,7 +45,7 @@ const inScope = (repository) => REPO.test(repository) && REPOS.has(repository) &
 const prList = (repository) => ['pr', 'list', '--repo', repository, '--state', 'open',
   '--limit', String(LIMIT), '--json', PR_FIELDS];
 const runList = (repository) => ['run', 'list', '--repo', repository, '--branch', 'main',
-  '--limit', '1', '--json', RUN_FIELDS];
+  '--limit', String(RUN_LIMIT), '--json', RUN_FIELDS];
 const commitMain = (repository) => ['api', 'repos/' + repository + '/commits/main'];
 const pagesBuild = (repository) => ['api', 'repos/' + repository + '/pages/builds/latest'];
 const compare = (repository, live) => ['api', 'repos/' + repository + '/compare/' + live + '...main'];
@@ -57,7 +61,7 @@ export function isReadOnlyCommand(args) {
   }
   if (group === 'run' && verb === 'list') {
     return rest.length === 8 && rest[0] === '--repo' && inScope(rest[1]) && rest[2] === '--branch' &&
-      rest[3] === 'main' && rest[4] === '--limit' && rest[5] === '1' &&
+      rest[3] === 'main' && rest[4] === '--limit' && rest[5] === String(RUN_LIMIT) &&
       rest[6] === '--json' && rest[7] === RUN_FIELDS;
   }
   if (group === 'api') {
@@ -86,16 +90,30 @@ async function get(url, signal) {
   return { status: response.status, body: await response.text() };
 }
 
-export function liveReader(gh = ghReader()) {
+// The gateway is healthy only on a fresh, healthy monitor sample for the confirmed release.
+// The live SHA comes from the deployment record, so it survives a stale or missing sample,
+// but not an unconfirmed release or a sample that names a different one.
+async function gatewayLive(readRelease, now, signal) {
+  // The host reader needs a real signal for its reads and for confirm().
+  const snapshot = await readRelease(signal ?? AbortSignal.timeout(8000));
+  const { deployment, health } = snapshot ?? {};
+  const unverified = { health: 'unverified', sha: null };
+  if (deployment?.state !== 'active' || !deployment.commit ||
+      typeof snapshot.confirm !== 'function' || await snapshot.confirm() !== true) return unverified;
+  if (health && !['repo', 'environment', 'commit', 'bundle', 'activation']
+    .every((key) => deployment[key] === health[key])) return unverified;
+  const sha = deployment.commit;
+  // Read the clock after confirmation, which takes time of its own.
+  const age = Number.isSafeInteger(health?.at) ? now() - health.at : NaN;
+  if (health?.healthy !== true || !(age >= 0)) return { health: 'unverified', sha };
+  return { health: age > HEALTH_MAX_AGE ? 'stale' : 'healthy', sha };
+}
+
+export function liveReader(gh = ghReader(), { readRelease = readHostRelease, now = Date.now } = {}) {
   return async (project, signal) => {
     const spec = project.live;
     if (spec.kind === 'none') return { health: 'unverified', sha: null };
-    if (spec.kind === 'gateway') {
-      const snapshot = await readHostRelease(signal);
-      return snapshot?.deployment?.commit
-        ? { health: 'healthy', sha: snapshot.deployment.commit }
-        : { health: 'unverified', sha: null };
-    }
+    if (spec.kind === 'gateway') return gatewayLive(readRelease, now, signal);
     let page;
     try {
       page = await get(spec.url, signal);
@@ -104,10 +122,13 @@ export function liveReader(gh = ghReader()) {
     }
     let sha = null;
     let healthy = page.status === 200;
+    let stuck = false;
     if (spec.kind === 'health') {
       try {
         const report = JSON.parse(page.body);
         healthy = healthy && report?.status === 'ok';
+        // The endpoint reports status ok even when its queue is stuck (see bin/andrea-status).
+        stuck = page.status === 200 && Boolean(report?.queue?.stuck);
         if (typeof report?.[spec.release] === 'string' && LIVE_SHA.test(report[spec.release])) sha = report[spec.release];
       } catch {
         healthy = false;
@@ -121,7 +142,7 @@ export function liveReader(gh = ghReader()) {
         sha = null;
       }
     }
-    return { health: healthy ? 'healthy' : 'http ' + page.status, sha };
+    return { health: stuck ? 'needs attention' : healthy ? 'healthy' : 'http ' + page.status, sha };
   };
 }
 
@@ -142,13 +163,25 @@ export function countPulls(prs) {
   };
 }
 
+const runCell = (run) => run.status !== 'completed' ? 'pending'
+  : run.conclusion === 'success' ? 'pass' : run.conclusion === 'failure' ? 'fail' : 'other';
+
+// CI for main is the latest run of every workflow on the current main commit. With no run for
+// that commit, the newest run is shown as old.
 function ciCell(runs, mainSha) {
-  const run = Array.isArray(runs) ? runs[0] : undefined;
-  if (!run || typeof run.status !== 'string' || typeof run.conclusion !== 'string' ||
-      typeof run.headSha !== 'string') return 'none';
-  const cell = run.status !== 'completed' ? 'pending'
-    : run.conclusion === 'success' ? 'pass' : run.conclusion === 'failure' ? 'fail' : 'other';
-  return mainSha && run.headSha !== mainSha ? 'old ' + cell : cell;
+  if (!Array.isArray(runs) || !runs.length || !runs.every((run) => run &&
+      [run.status, run.conclusion, run.headSha, run.workflowName, run.createdAt]
+        .every((value) => typeof value === 'string'))) return 'none';
+  const newest = runs.toSorted((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+  const commit = mainSha ?? newest[0].headSha;
+  const matching = newest.filter((run) => run.headSha === commit);
+  if (!matching.length) return 'old ' + runCell(newest[0]);
+  const latest = new Map();
+  for (const run of matching) if (!latest.has(run.workflowName)) latest.set(run.workflowName, run);
+  const cells = [...latest.values()].map(runCell);
+  for (const cell of ['fail', 'pending', 'other']) if (cells.includes(cell)) return cell;
+  // A full page of runs for one commit may have cut off another workflow: never call it a pass.
+  return matching.length >= RUN_LIMIT ? 'other' : 'pass';
 }
 
 const reader = (gh, signal) => (args) => {
@@ -220,10 +253,12 @@ function renderTable(rows) {
     line(COLUMNS.map(([, width]) => '-'.repeat(width))),
     ...rows.map((row) => {
       const c = row.counts;
+      // Every count from a capped list is a lower bound, not only the total.
+      const shown = (n) => c.atLeast ? n + '+' : n;
       const detail = row.restricted ? 'withheld' : '—';
-      return line([row.name, c ? (c.atLeast ? c.open + '+' : c.open) : '—',
-        c ? c.ready : '—', c ? c.draft : '—',
-        c ? c.approved + '/' + c.changes + '/' + c.waiting : '—',
+      return line([row.name, c ? shown(c.open) : '—',
+        c ? shown(c.ready) : '—', c ? shown(c.draft) : '—',
+        c ? [c.approved, c.changes, c.waiting].map(shown).join('/') : '—',
         row.restricted ? detail : row.ci,
         row.restricted ? detail : (row.liveSha ? row.liveSha.slice(0, 8) : '—'),
         row.restricted ? detail : row.health]);

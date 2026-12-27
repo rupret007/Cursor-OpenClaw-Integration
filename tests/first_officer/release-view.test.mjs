@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { inspect } from 'node:util';
-import { PROJECTS, createReleaseView, isReadOnlyCommand } from '../../first-officer/release-view.mjs';
+import { PROJECTS, createReleaseView, isReadOnlyCommand, liveReader } from '../../first-officer/release-view.mjs';
 import { checkOpenCount, redact } from './release-view-live.mjs';
 
 const PR = 'isDraft,reviewDecision';
@@ -51,6 +51,14 @@ async function fakeLive(overrides = {}) {
   };
 }
 
+// Everything an error carries except its stack, which always names the checkout path. An
+// attached error (a cause) is searched the same way.
+function exposed(error) {
+  return [String(error), ...Reflect.ownKeys(error).filter((key) => key !== 'stack').map((key) =>
+    String(key) + ': ' + (error[key] instanceof Error ? exposed(error[key])
+      : inspect(error[key], { depth: null, showHidden: true })))].join('\n');
+}
+
 const lineFor = (table, name) => table.split('\n').find((line) => line.startsWith(name));
 
 const TABLE = [
@@ -59,7 +67,7 @@ const TABLE = [
   'BandDuder              23      3     20         0/0/23  pass       59ed8ada   healthy',
   'ConsoleIQ              13      2     11         0/0/13  withheld   withheld   withheld',
   'Rad Dad                 3      0      3          0/0/3  pass       c0ab7cda   healthy',
-  'Stalemate            100+     62     38        0/0/100  pass       —          healthy',
+  'Stalemate            100+    62+    38+     0+/0+/100+  pass       —          healthy',
   'Andrea Integration      5      0      5          0/0/5  pass       6ef756b1   healthy',
 ].join('\n');
 const CONSOLEIQ_LINE = 'ConsoleIQ              13      2     11         0/0/13  withheld   withheld   withheld';
@@ -157,7 +165,7 @@ test('the live count check uses the restricted display name for matches and mism
   assert.equal(await checkOpenCount(project, 13, list), 'ConsoleIQ: view 13 = gh pr list 13');
   await assert.rejects(checkOpenCount(project, 12, list), (error) => {
     assert.match(error.message, /^ConsoleIQ open count must match gh pr list/);
-    assert.doesNotMatch(inspect(error), /rupret007|consoleIQ/);
+    assert.doesNotMatch(exposed(error), /rupret007|consoleIQ/);
     return true;
   });
 });
@@ -169,9 +177,22 @@ test('restricted command failures and invalid counts never print command or resp
     async () => ({ stdout: '{"private":true}' })]) {
     await assert.rejects(checkOpenCount(project, 13, run), (error) => {
       assert.match(error.message, /^ConsoleIQ open count unavailable$/);
-      assert.doesNotMatch(inspect(error), /rupret007|consoleIQ|private/);
+      assert.doesNotMatch(exposed(error), /rupret007|consoleIQ|private/);
       return true;
     });
+  }
+});
+
+test('the privacy check ignores only the stack and still finds a leak anywhere else', () => {
+  const private_ = 'rupret007/consoleIQ';
+  const clean = new Error('unavailable');
+  clean.stack = 'Error: unavailable\n    at /home/' + private_ + '/file.mjs';
+  assert.doesNotMatch(exposed(clean), /rupret007|consoleIQ/);
+  for (const leak of [new Error(private_), Object.assign(new Error('x'), { cmd: private_ }),
+    Object.assign(new Error('x'), { detail: { argv: [private_] } }),
+    new Error('x', { cause: new Error(private_) }),
+    new Error('x', { cause: Object.assign(new Error('y'), { stderr: private_ }) })]) {
+    assert.match(exposed(leak), /rupret007\/consoleIQ/);
   }
 });
 
@@ -182,7 +203,7 @@ test('no live query reaches the NanoBot repository', async () => {
     for (const args of [
       ['pr', 'list', '--repo', name, '--state', 'open', '--limit', '100', '--json', PR],
       ['pr', 'list', '--repo', name, '--state', 'open', '--limit', '100', '--json', IDENTIFYING_PR],
-      ['run', 'list', '--repo', name, '--branch', 'main', '--limit', '1', '--json', RUN],
+      ['run', 'list', '--repo', name, '--branch', 'main', '--limit', '30', '--json', RUN],
       ['api', 'repos/' + name + '/commits/main'],
       ['api', 'repos/' + name + '/pages/builds/latest'],
       ['api', 'repos/' + name + '/compare/' + 'a'.repeat(40) + '...main'],
@@ -297,4 +318,105 @@ test('the tool contains no write gh subcommand and refuses one at run time', asy
   await view();
   assert.equal(runs.length, 13);
   assert.ok(runs.every(isReadOnlyCommand));
+});
+
+const HEAD = '1'.repeat(40);
+const run = (workflowName, conclusion, minute, extra = {}) => ({ workflowName, conclusion,
+  status: conclusion ? 'completed' : 'in_progress', headSha: HEAD,
+  createdAt: '2026-12-27T10:' + String(minute).padStart(2, '0') + ':00Z', url: 'redacted', ...extra });
+
+test('main CI is judged across every workflow on the current main commit', async () => {
+  const old = { headSha: '2'.repeat(40) };
+  const cases = [
+    ['a later success never hides a failed workflow', 'fail', [run('B', 'success', 9), run('A', 'failure', 8)]],
+    ['a failure outranks a running workflow', 'fail', [run('B', '', 9), run('A', 'failure', 8)]],
+    ['a running workflow is pending', 'pending', [run('B', 'success', 9), run('A', '', 8)]],
+    ['a cancelled workflow is not a pass', 'other', [run('B', 'success', 9), run('A', 'cancelled', 8)]],
+    ['all workflows passed', 'pass', [run('B', 'success', 9), run('A', 'success', 8)]],
+    ['a later run of the same workflow replaces its failure', 'pass', [run('A', 'success', 9), run('A', 'failure', 8)]],
+    ['a later failure replaces a success in any listing order', 'fail', [run('A', 'success', 8), run('A', 'failure', 9)]],
+    ['a failure on an older commit does not count', 'pass', [run('B', 'success', 9), run('A', 'failure', 8, old)]],
+    ['a newer run for another commit does not count', 'pass', [run('A', 'failure', 9, old), run('A', 'success', 8)]],
+    ['with no run for main, the newest run is old', 'old pass', [run('B', 'success', 9, old), run('A', 'failure', 8, old)]],
+    ['a full page may hide a workflow', 'other', Array.from({ length: 30 }, (_, n) => run('A', 'success', n))],
+    ['no runs', 'none', []],
+    ['an unreadable run is not skipped', 'none', [run('B', 'success', 9), null]],
+  ];
+  for (const [label, expected, runs] of cases) {
+    const result = await createReleaseView({ gh: fakeGh({ 'raddad.commit-main': { sha: HEAD },
+      'raddad.run-list': runs, 'raddad.compare': { ahead_by: 1 } }), live: await fakeLive() })();
+    assert.equal(result.rows.find((row) => row.key === 'raddad').ci, expected, label);
+  }
+  // Without a readable main commit, the newest run's commit is still judged as a whole.
+  const unknown = await createReleaseView({ gh: fakeGh({ 'raddad.commit-main': new Error('unavailable'),
+    'raddad.run-list': [run('B', 'success', 9), run('A', 'failure', 8)] }), live: await fakeLive() })();
+  assert.equal(unknown.rows.find((row) => row.key === 'raddad').ci, 'fail');
+});
+
+test('the run listing is accepted only with its exact limit', () => {
+  const list = (limit) => ['run', 'list', '--repo', 'rupret007/StoryBoard', '--branch', 'main',
+    '--limit', limit, '--json', RUN];
+  assert.equal(isReadOnlyCommand(list('30')), true);
+  for (const limit of ['1', '20', '29', '31', '100', '030', ' 30', '']) {
+    assert.equal(isReadOnlyCommand(list(limit)), false, 'limit ' + limit);
+  }
+});
+
+test('gateway health needs a fresh, healthy sample of the confirmed release', async () => {
+  const now = 1_800_000_000_000;
+  const sha = 'a'.repeat(40);
+  const identity = { repo: 'rupret007/Cursor-OpenClaw-Integration', environment: 'bobserver/andrea',
+    commit: sha, bundle: 'b'.repeat(64), activation: 'c'.repeat(32) };
+  const deployment = { ...identity, state: 'active', at: now - 3_600_000 };
+  const sample = (extra) => ({ ...identity, healthy: true, at: now, ...extra });
+  const snapshot = (health, extra) => ({ deployment, health, confirm: async () => true, ...extra });
+  const project = PROJECTS.find((entry) => entry.live.kind === 'gateway');
+  const none = { health: 'unverified', sha: null };
+  const cases = [
+    ['fresh', snapshot(sample()), { health: 'healthy', sha }],
+    ['exactly 60 s old', snapshot(sample({ at: now - 60_000 })), { health: 'healthy', sha }],
+    ['older than 60 s', snapshot(sample({ at: now - 60_001 })), { health: 'stale', sha }],
+    ['in the future', snapshot(sample({ at: now + 1 })), { health: 'unverified', sha }],
+    ['no time', snapshot(sample({ at: undefined })), { health: 'unverified', sha }],
+    ['not healthy', snapshot(sample({ healthy: false })), { health: 'unverified', sha }],
+    ['missing sample', snapshot(undefined), { health: 'unverified', sha }],
+    ['sample of another release', snapshot(sample({ activation: 'd'.repeat(32) })), none],
+    ['release changed', snapshot(sample(), { confirm: async () => false }), none],
+    ['no confirmation', snapshot(sample(), { confirm: undefined }), none],
+    ['not active', snapshot(sample(), { deployment: { ...deployment, state: 'failed' } }), none],
+    ['no snapshot', undefined, none],
+  ];
+  for (const [label, value, expected] of cases) {
+    const read = liveReader(fakeGh(), { now: () => now, readRelease: async (signal) => {
+      assert.ok(signal instanceof AbortSignal, 'the host reader always gets a signal');
+      return value;
+    } });
+    assert.deepEqual(await read(project), expected, label);
+  }
+});
+
+test('BandDuder with a stuck queue needs attention even when its status is ok', async (t) => {
+  const project = PROJECTS.find((entry) => entry.key === 'bandduder');
+  const cases = [
+    [200, { status: 'ok', queue: { stuck: true } }, 'needs attention'],
+    [200, { status: 'ok', queue: { stuck: false } }, 'healthy'],
+    [200, { status: 'ok' }, 'healthy'],
+    [200, { status: 'down', queue: { stuck: false } }, 'http 200'],
+    [503, { status: 'ok', queue: { stuck: true } }, 'http 503'],
+  ];
+  for (const [status, report, health] of cases) {
+    t.mock.method(globalThis, 'fetch', async () =>
+      new Response(JSON.stringify({ ...report, release: '59ed8ada' }), { status }));
+    assert.deepEqual(await liveReader(fakeGh())(project), { health, sha: '59ed8ada' });
+  }
+});
+
+test('every count from a capped list is shown as a lower bound', async () => {
+  const pulls = (length) => Array.from({ length }, (_, n) => ({ isDraft: n >= 60,
+    reviewDecision: n < 10 ? 'APPROVED' : n < 15 ? 'CHANGES_REQUESTED' : '' }));
+  const lineOf = async (key, name, value) => lineFor((await createReleaseView({
+    gh: fakeGh({ [key + '.pr-list']: value }), live: await fakeLive() })()).table, name);
+  assert.match(await lineOf('raddad', 'Rad Dad', pulls(100)), /^Rad Dad\s+100\+\s+60\+\s+40\+\s+10\+\/5\+\/85\+\s/);
+  assert.match(await lineOf('raddad', 'Rad Dad', pulls(99)), /^Rad Dad\s+99\s+60\s+39\s+10\/5\/84\s/);
+  assert.match(await lineOf('consoleiq', 'ConsoleIQ', pulls(100)), /^ConsoleIQ\s+100\+\s+60\+\s+40\+\s+10\+\/5\+\/85\+\s/);
 });

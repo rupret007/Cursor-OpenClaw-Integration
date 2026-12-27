@@ -7,11 +7,15 @@ directly. The model receives no search results and gains no tool permissions.
 
 The [reader](../first-officer/segment1/drive.mjs) makes one Drive v3
 `GET /drive/v3/files` request with a literal `name contains` filter. It excludes
-trash and folders and requests only IDs and names for up to five files.
-Andrea builds the links locally from validated IDs. She ignores extra fields,
-including instructions, previews and provider URLs. A ConsoleIQ query or match
-limits the whole reply to a count. A failed or incomplete search gives an
-unavailable reply. Only a complete empty result means no matches.
+trash and folders and requests the ID, name, parent IDs and MIME type for up
+to five files. Andrea builds links locally from validated IDs. She ignores
+extra fields, including instructions, previews and provider URLs.
+
+Andrea returns names and links only when every match is a regular file with
+exactly one approved direct parent. A ConsoleIQ query or filename, a shortcut,
+or a match in an unknown folder limits the entire reply to a count. A failed
+or incomplete search gives an unavailable reply. Only a complete empty result
+means no matches.
 
 ## Unapplied wiring
 
@@ -25,7 +29,14 @@ unavailable reply. Only a complete empty result means no matches.
    `https://www.googleapis.com/auth/drive.metadata.readonly`. Keep credentials
    out of OpenClaw JSON, prompts, command lines and logs. The host owns renewal.
    A missing or expired token leaves Drive unavailable.
-3. Merge only [this config fragment](../skills/andrea_drive/openclaw.merge.json)
+3. In the same protected environment, set `FO_DRIVE_DETAIL_FOLDER_IDS` to a
+   comma-separated list of Drive folder IDs without spaces. Approve only
+   dedicated folders whose direct files are safe to name and link. Never list
+   a ConsoleIQ folder, any of its descendants, or a mixed folder. Approval
+   does not extend to subfolders. Withdraw approval before moving an approved
+   folder into a protected area or adding protected files. A missing or
+   malformed list limits all matches to counts.
+4. Merge only [this config fragment](../skills/andrea_drive/openclaw.merge.json)
    into the private owner's profile. Preserve all other entries, sender
    restrictions, `tools.deny` and execution approvals. Leave the entry off if
    these conditions cannot be met. Disable it and withdraw the host grant

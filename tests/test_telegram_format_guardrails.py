@@ -95,12 +95,16 @@ class TestOwnerTelegramReplyHasNoAndreaPrefix(unittest.TestCase):
         self.assertEqual(format_direct_message(literal), literal)
 
     def test_utc_status_in_prose_and_punctuation(self) -> None:
+        import json
         from datetime import datetime, timezone
+        from pathlib import Path
         from unittest.mock import patch
 
         with patch("services.andrea_sync.telegram_format.datetime", wraps=datetime, create=True) as clock:
             clock.now.return_value = datetime(2026, 12, 27, tzinfo=timezone.utc)
+            cases = Path(__file__).parent / "first_officer" / "fixtures" / "owner-status-times.json"
             for raw, expected in (
+                *json.loads(cases.read_text()),
                 ("It finished at 2026-12-27 03:15 UTC.", "It finished at Dec 26, 2026, 9:15 PM CT."),
                 ("It finished at 03:15 UTC.", "It finished at 9:15 PM CT."),
                 ("Last commit at 2026-12-27T03:15Z!", "Last commit at Dec 26, 2026, 9:15 PM CT!"),

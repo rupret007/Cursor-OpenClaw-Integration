@@ -305,6 +305,7 @@ test('owner phone replay: legacy status shows Central time without gateway lines
 test('owner phone replay: UTC status in prose and punctuation', async t => {
   t.mock.method(Date, 'now', () => Date.parse('2026-12-27T03:15:00Z'));
   for (const [raw, expected] of [
+    ...JSON.parse(readFileSync(join(here, 'fixtures/owner-status-times.json'), 'utf8')),
     ['It finished at 2026-12-27 03:15 UTC.', 'It finished at Dec 26, 2026, 9:15 PM CT.'],
     ['It finished at 03:15 UTC.', 'It finished at 9:15 PM CT.'],
     ['Last commit at 2026-12-27T03:15Z!', 'Last commit at Dec 26, 2026, 9:15 PM CT!'],

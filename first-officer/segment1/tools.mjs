@@ -22,21 +22,46 @@ const timeOnly = new Intl.DateTimeFormat('en-US', {
   timeZone: 'America/Chicago', hour: 'numeric', minute: '2-digit',
 });
 
-// Skip code and only convert standalone UTC times, never part of a link or identifier.
-const utcStamp = /```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]*`|(?<![^\s(\[])(?:(\d{4}-\d\d-\d\d)[T ])?(\d\d:\d\d(?::\d\d(?:\.\d{1,6})?)?)(?:Z|\+00:00|[ \t]+UTC)(?=$|[\s.,;!?)\]])/g;
+// Keep the date and its clock together. Never reinterpret part of a URL or code.
+const utcClock = /\d{1,2}:\d\d(?::\d\d(?:\.\d{1,6})?)?(?:[ \t]*[AP]M)?/.source;
+const utcStamp = new RegExp(
+  /```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]*`|(?:https?:\/\/|www\.)\S+|/.source +
+  /(?<![^\s(\[*])(?:(\d{4}-\d\d-\d\d|[a-z]{3,9} \d{1,2},? \d{4})(?:T| at | ))?/.source +
+  '(' + utcClock + ')(?:[ \\t]*[-–][ \\t]*(' + utcClock + '))?' +
+  /(?:Z|\+00:?00|[ \t]+(?:UTC|GMT))(?=$|[\s.,;!?)\]*])/.source, 'gi',
+);
+const dateContext = /\b(?:today|tomorrow|yesterday|mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]* \d{1,2}|\d{1,4}[-/]\d{1,2}[-/]\d{1,4})\b/i;
+
+function utcDay(day) {
+  if (!day) return new Date(Date.now()).toISOString().slice(0, 10);
+  if (/^\d/.test(day)) return day;
+  const [name, number, year] = day.toLowerCase().replace(',', '').split(' ');
+  const months = 'january february march april may june july august september october november december'.split(' ');
+  const month = months.findIndex(m => name === m || name === m.slice(0, 3)) + 1;
+  return [year, String(month).padStart(2, '0'), number.padStart(2, '0')].join('-');
+}
+
+function utcInstant(date, time) {
+  const [, hour, rest, ampm] = /^(\d+):([\d:.]+)\s*([ap]m)?$/i.exec(time);
+  if (ampm && (+hour < 1 || +hour > 12)) return NaN;
+  const h = ampm ? +hour % 12 + (/pm/i.test(ampm) ? 12 : 0) : +hour;
+  const at = Date.parse(date + 'T' + String(h).padStart(2, '0') + ':' + rest + 'Z');
+  return Number.isFinite(at) && new Date(at).toISOString().slice(0, 10) === date ? at : NaN;
+}
 
 export function centralStatusTimes(text, request = '', { preserveLiteral = false } = {}) {
   const wantsCentral = /\b(?:in|to|as) (?:CT|CST|CDT|Central)\b/i.test(request);
-  if (!wantsCentral && /\b(?:UTC|ISO(?:[ -]?8601)?|RFC[ -]?3339)\b/i.test(request)) return text;
+  if (!wantsCentral && /\b(?:UTC|GMT|ISO(?:[ -]?8601)?|RFC[ -]?3339)\b/i.test(request)) return text;
   const literal = preserveLiteral && !wantsCentral;
-  if (literal && /^(?:UTC|ISO(?:[ -]?8601)?|RFC[ -]?3339):/i.test(text)) return text;
-  return text.replace(utcStamp, (value, day, time) => {
-    if (!time || (literal && day && value[10] === 'T' && value === text.replace(/\.$/, ''))) return value;
-    // A clock alone uses today's UTC date for DST, but displays only the clock.
-    const date = day ?? new Date(Date.now()).toISOString().slice(0, 10);
-    const at = Date.parse(date + 'T' + time + 'Z');
-    if (!Number.isFinite(at) || new Date(at).toISOString().slice(0, 10) !== date) return value;
-    return day ? stamp(at) : timeOnly.format(at) + ' CT';
+  if (literal && /^(?:UTC|GMT|ISO(?:[ -]?8601)?|RFC[ -]?3339):/i.test(text)) return text;
+  const hasDate = dateContext.test(text);
+  return text.replace(utcStamp, (value, day, time, end) => {
+    if (!time || (!day && hasDate)) return value;
+    if (literal && day && value[10] === 'T' && value === text.replace(/\.$/, '')) return value;
+    const date = utcDay(day);
+    const times = (end ? [time, end] : [time]).map(clock => utcInstant(date, clock));
+    if (!times.every(Number.isFinite)) return value;
+    return times.map(at => day ? stamp(at) : timeOnly.format(at) + ' CT').join(' to ');
   });
 }
 

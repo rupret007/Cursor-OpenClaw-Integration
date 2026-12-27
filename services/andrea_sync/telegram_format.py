@@ -18,30 +18,53 @@ from .user_surface import (
 )
 
 _CENTRAL = ZoneInfo("America/Chicago")
+_UTC_CLOCK = r"\d{1,2}:\d\d(?::\d\d(?:\.\d{1,6})?)?(?:[ \t]*[AP]M)?"
 _UTC_STAMP = re.compile(
-    r"```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]*`|"
-    r"(?<![^\s(\[])(?:(?P<day>\d{4}-\d\d-\d\d)(?P<separator>[T ]))?"
-    r"(?P<clock>\d\d:\d\d(?::\d\d(?:\.\d{1,6})?)?)(?:Z|\+00:00|[ \t]+UTC)(?=$|[\s.,;!?)\]])"
+    r"```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]*`|(?:https?://|www\.)\S+|"
+    r"(?<![^\s(\[*])(?:(?P<day>\d{4}-\d\d-\d\d|[a-z]{3,9} \d{1,2},? \d{4})(?P<separator>T| at | ))?"
+    rf"(?P<clock>{_UTC_CLOCK})(?:[ \t]*[-–][ \t]*(?P<end>{_UTC_CLOCK}))?"
+    r"(?:Z|\+00:?00|[ \t]+(?:UTC|GMT))(?=$|[\s.,;!?)\]*])",
+    re.I,
 )
-_UTC_FORMAT = re.compile(r"\b(?:UTC|ISO(?:[ -]?8601)?|RFC[ -]?3339)\b", re.I)
+# Don't use today's offset for a clock attached to another day. If the
+# date can't be resolved, keep the original UTC date and time together.
+_DATE_CONTEXT = re.compile(
+    r"\b(?:today|tomorrow|yesterday|mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?|"
+    r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]* \d{1,2}|\d{1,4}[-/]\d{1,2}[-/]\d{1,4})\b",
+    re.I,
+)
+_UTC_FORMAT = re.compile(r"\b(?:UTC|GMT|ISO(?:[ -]?8601)?|RFC[ -]?3339)\b", re.I)
 _CENTRAL_REQUEST = re.compile(r"\b(?:in|to|as) (?:CT|CST|CDT|Central)\b", re.I)
 
 
 def _owner_text(text: str, *, request_text: str = "") -> str:
     """Convert standalone UTC timestamps, leaving links and code alone."""
     def central(match: re.Match[str]) -> str:
-        if not match["clock"]:
+        if not match["clock"] or (not match["day"] and has_date):
             return match[0]
         try:
-            # A clock alone uses today's UTC offset, without inventing a date in the reply.
             day = match["day"] or datetime.now(timezone.utc).date().isoformat()
-            local = datetime.fromisoformat(f"{day}T{match['clock']}+00:00").astimezone(_CENTRAL)
+            if day[0].isalpha():
+                fmt = "%b %d %Y" if len(day.split()[0]) == 3 else "%B %d %Y"
+                day = datetime.strptime(day.replace(",", ""), fmt).date().isoformat()
+            times = []
+            for clock in (match["clock"], match["end"]):
+                if not clock:
+                    break
+                hour, rest = clock.split(":", 1)
+                meridiem = rest[-2:].upper()
+                if meridiem in ("AM", "PM"):
+                    if not 1 <= int(hour) <= 12:
+                        return match[0]
+                    hour = str(int(hour) % 12 + (12 if meridiem == "PM" else 0))
+                    rest = rest[:-2].strip()
+                instant = datetime.fromisoformat(f"{day}T{hour.zfill(2)}:{rest}+00:00")
+                local = instant.astimezone(_CENTRAL)
+                prefix = f"{local:%b} {local.day}, {local.year}, " if match["day"] else ""
+                times.append(prefix + local.strftime("%I:%M %p").lstrip("0") + " CT")
+            return " to ".join(times)
         except (ValueError, OverflowError):
             return match[0]
-        clock = local.strftime("%I:%M %p").lstrip("0")
-        if not match["day"]:
-            return f"{clock} CT"
-        return f"{local:%b} {local.day}, {local.year}, {clock} CT"
 
     answer = re.sub(r"^Andrea:\s*", "", strip_routing_notices(text), flags=re.I)
     # A timestamp can itself be the answer. Keep its precision and offset
@@ -52,6 +75,7 @@ def _owner_text(text: str, *, request_text: str = "") -> str:
             return answer
         if _UTC_FORMAT.fullmatch(answer.partition(":")[0].strip()):
             return answer
+    has_date = bool(_DATE_CONTEXT.search(answer))
     return _UTC_STAMP.sub(central, answer)
 
 

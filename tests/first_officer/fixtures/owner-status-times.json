@@ -1,0 +1,18 @@
+[
+  ["The backup finished on Dec 27, 2026 at 03:15 UTC.", "The backup finished on Dec 26, 2026, 9:15 PM CT."],
+  ["It finished on 2026-12-27 at 03:15 UTC.", "It finished on Dec 26, 2026, 9:15 PM CT."],
+  ["It expires on December 28 at 02:00 UTC.", "It expires on December 28 at 02:00 UTC."],
+  ["Clean. Last commit Dec 27 03:15 UTC.", "Clean. Last commit Dec 27 03:15 UTC."],
+  ["Monday 03:15 UTC", "Monday 03:15 UTC"],
+  ["At 03:15 UTC on Friday.", "At 03:15 UTC on Friday."],
+  ["It finished at **2026-12-27T03:15:00Z**.", "It finished at **Dec 26, 2026, 9:15 PM CT**."],
+  ["It finished at 3:15 AM UTC.", "It finished at 9:15 PM CT."],
+  ["It finished at 3:15 UTC.", "It finished at 9:15 PM CT."],
+  ["It finished at 03:15 GMT.", "It finished at 9:15 PM CT."],
+  ["At 12:15 PM UTC.", "At 6:15 AM CT."],
+  ["At 12:15 AM UTC.", "At 6:15 PM CT."],
+  ["Maintenance 03:00-04:00 UTC.", "Maintenance 9:00 PM CT to 10:00 PM CT."],
+  ["Last commit 2026-07-02T04:05:00+0000.", "Last commit Jul 1, 2026, 11:05 PM CT."],
+  ["Bad input 25:60 UTC.", "Bad input 25:60 UTC."],
+  ["Keep `03:15 GMT` and https://example.org/2026-12-27T03:15Z.", "Keep `03:15 GMT` and https://example.org/2026-12-27T03:15Z."]
+]

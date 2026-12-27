@@ -1,0 +1,302 @@
+#!/usr/bin/python3 -I
+"""Andrea Nano lane controls. Change only cooperative switches and planner requests."""
+
+import argparse
+from contextlib import ExitStack
+from dataclasses import dataclass
+from datetime import datetime
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import sys
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+
+JOBS = {
+    "bandduder": Path("work/bandduder-1224"),
+    "bands": Path("work/bands-1224/day"),
+    "andrea-nano": Path("work/andrea-nano-1226"),
+}
+# A worker ID is never a path. In particular two workers can share one job's STOP.
+LANES = {
+    "m4-bandduder": "bandduder", "m4-bandduder-2": "bandduder",
+    "m4-bands": "bands", "m4-andrea-nano": "andrea-nano",
+    "codex-candace": "bands", "codex-travis": "bands",
+    # These workers pick up different projects. The planner must check the assignment.
+    "codex-jeff": None, "codex-jeff-2": None, "codex-jeff-3": None, "codex-jeff-4": None,
+}
+GLOBAL = Path("work/state/JARVIS_STOP")
+REQUESTS = Path("work/state/andrea-lane-control/requests")
+
+
+class Refused(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class Control:
+    action: str
+    target: str
+    priority: int | None = None
+
+    @property
+    def phrase(self):
+        suffix = f" {self.priority}" if self.priority else ""
+        return f"{self.action} {self.target}{suffix}"
+
+    @property
+    def risky(self):
+        return self.target == "all lanes" or self.action in ("resume", "prioritize")
+
+
+def parse(text):
+    """Match a single complete instruction. Never extract an action from a sentence."""
+    if not isinstance(text, str) or len(text) > 128 or not text.isascii() or not text.isprintable():
+        raise Refused("Expected one plain lane request.")
+    words = " ".join(text.lower().split()).removeprefix("please ").removesuffix(".")
+    match = re.fullmatch(r"(stop|resume)(?:-all| all(?: lanes)?| everything)", words)
+    if match:
+        return Control(match[1], "all lanes")
+    match = re.fullmatch(r"(start|stop|pause|resume|prioritize|make) (?:the )?"
+                         r"(andrea nano|[a-z0-9-]+)(?: (lane|project))?(?: ([1-5]|first))?", words)
+    if not match:
+        raise Refused("Name one supported lane or project and one action.")
+    action, target, kind, rank = match.groups()
+    target = target.replace(" ", "-")
+    if target not in JOBS and target not in LANES:
+        raise Refused("Unknown or unavailable target.")
+    if kind and kind != ("project" if target in JOBS else "lane"):
+        raise Refused("The target does not match that scope.")
+    if action == "make" and rank == "first":
+        return Control("prioritize", target, 1)
+    if action == "prioritize" and rank and rank.isdigit():
+        return Control(action, target, int(rank))
+    if action in ("make", "prioritize") or rank:
+        raise Refused("Only prioritize takes a rank from 1 to 5.")
+    return Control(action, target)
+
+
+def planner_record(control):
+    now = datetime.now(ZoneInfo("America/Chicago"))
+    name = f"{now:%Y%m%d-%H%M%S-%f%z}-{control.action}-{control.target}"
+    row = {
+        "id": name, "action": control.action, "priority": control.priority,
+        "status": "pending", "source": "andrea-nano", "requested_at": now.isoformat(),
+        "confirmed": control.phrase if control.risky else None,
+        "project" if control.target in JOBS else "lane": control.target,
+    }
+    return REQUESTS / f"{name}.json", json.dumps(row, separators=(",", ":")) + "\n"
+
+
+@dataclass(frozen=True)
+class Change:
+    operation: str
+    path: Path
+    body: str = ""
+
+
+class Plan:
+    """Pin directories below HOME while preparing the complete, read-only preview."""
+
+    def __init__(self, stack):
+        self.stack = stack
+        self.home = Path(os.environ.get("HOME", ""))
+        if not self.home.is_absolute() or self.home == Path("/") or ".." in self.home.parts:
+            raise Refused("A dedicated absolute HOME is required.")
+        root = self.open_dir(self.home)
+        # Serialize this wrapper's requests without creating a lock file.
+        fcntl.flock(root, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        self.dirs = {Path("."): root}
+        self.changes = []
+
+    def open_dir(self, name, parent=None):
+        fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
+        self.stack.callback(os.close, fd)
+        return fd
+
+    def directory(self, path, *, create=False):
+        if path in self.dirs:
+            return self.dirs[path]
+        parent = self.directory(path.parent, create=create)
+        if parent is not None:
+            try:
+                self.dirs[path] = self.open_dir(path.name, parent)
+                return self.dirs[path]
+            except FileNotFoundError:
+                pass
+        if create:
+            self.changes.append(Change("mkdir", path))
+            self.dirs[path] = None
+        return None
+
+    def exists(self, path):
+        parent = self.directory(path.parent)
+        if parent is None:
+            return False
+        try:
+            info = os.stat(path.name, dir_fd=parent, follow_symlinks=False)
+        except FileNotFoundError:
+            return False
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise Refused("Unsafe switch or request file.")
+        return True
+
+    def prepare(self, control):
+        action, target = control.action, control.target
+        if target == "all lanes":
+            if self.exists(GLOBAL):
+                if action == "resume":
+                    self.changes.append(Change("remove", GLOBAL))
+            elif action == "stop":
+                self.directory(GLOBAL.parent, create=True)
+                self.changes.append(Change("create", GLOBAL))
+            return
+
+        if action == "start" and self.exists(GLOBAL):
+            raise Refused("The global stop is active.")
+        project = target if target in JOBS else LANES[target]
+        present = []
+        if target in JOBS or (action == "start" and project):
+            job = JOBS[project]
+            if self.directory(job) is None:
+                raise Refused("The project folder is unavailable.")
+            flags = [job / "STOP", job / "m4/STOP"]
+            present = [flag for flag in flags if self.exists(flag)]
+            if action == "start" and present:
+                raise Refused("The project is stopped. Resume it first.")
+            if action == "stop":
+                for flag in flags:
+                    if flag not in present:
+                        self.directory(flag.parent, create=True)
+                        self.changes.append(Change("create", flag))
+                return
+
+        # Record the intent before releasing any hold. A planner must honor live stops.
+        path, body = planner_record(control)
+        self.directory(REQUESTS, create=True)
+        if self.exists(path) or self.exists(path.with_name(f".{path.name}.pending")):
+            raise Refused("Request ID already in use.")
+        self.changes.append(Change("record", path, body))
+        if action == "resume" and target in JOBS:
+            self.changes.extend(Change("remove", flag) for flag in present)
+
+    def apply(self):
+        for change in self.changes:
+            path = change.path
+            parent = self.dirs[path.parent]
+            if change.operation == "mkdir":
+                os.mkdir(path.name, 0o700, dir_fd=parent)
+                self.dirs[path] = self.open_dir(path.name, parent)
+            elif change.operation == "remove":
+                os.unlink(path.name, dir_fd=parent)
+            elif change.operation == "create":
+                os.close(create_file(parent, path.name))
+            else:
+                publish_request(parent, path.name, change.body)
+
+    def report(self, control, dry_run):
+        if not self.changes:
+            print("No changes needed.")
+        verbs = {
+            "mkdir": ("Would create directory", "Created directory"),
+            "create": ("Would create", "Created"),
+            "remove": ("Would remove", "Removed"),
+            "record": ("Would record", "Recorded"),
+        }
+        for change in self.changes:
+            preview, applied = verbs[change.operation]
+            detail = f" {change.body.strip()}" if dry_run and change.body else ""
+            print(f"{preview if dry_run else applied} {self.home / change.path}{detail}")
+        if dry_run and control.risky:
+            print(f'Requires exact confirmation "{control.phrase}".')
+        if any(c.operation == "record" for c in self.changes):
+            print("A planner must act on the request. No worker was launched or signaled.")
+        if control.action == "stop" and control.target in JOBS:
+            print("Only go3 and M4 check these flags. Codex ignores project stops.")
+
+
+def create_file(parent, name):
+    return os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                   0o600, dir_fd=parent)
+
+
+def publish_request(parent, name, body):
+    # Expose only complete JSON and never replace a pre-existing request.
+    pending = f".{name}.pending"
+    fd = create_file(parent, pending)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            stream.write(body)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.link(pending, name, src_dir_fd=parent, dst_dir_fd=parent, follow_symlinks=False)
+    finally:
+        os.unlink(pending, dir_fd=parent)
+
+
+def skill_input():
+    """Keep the two owner messages separate from the command and its switches."""
+    def unique(pairs):
+        obj = dict(pairs)
+        if len(obj) != len(pairs):
+            raise Refused("Duplicate input field.")
+        return obj
+
+    try:
+        raw = sys.stdin.read(2049)
+        if len(raw) > 2048:
+            raise ValueError
+        obj = json.loads(raw, object_pairs_hook=unique)
+    except (ValueError, RecursionError):
+        raise Refused("Expected one small JSON object.") from None
+    if (not isinstance(obj, dict) or obj.keys() - {"request", "confirm", "dry_run"}
+            or not isinstance(obj.get("confirm", ""), str)
+            or not isinstance(obj.get("dry_run", False), bool)):
+        raise Refused("Invalid request fields.")
+    return obj.get("request"), obj.get("confirm"), obj.get("dry_run", False)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("--stdin", action="store_true", help="Read one Andrea skill JSON object")
+    parser.add_argument("request", nargs="*", help="One plain request, e.g. 'pause bands'")
+    parser.add_argument("--confirm", action="append", help="Jeff's exact reply to the prompt")
+    parser.add_argument("--dry-run", action="store_true", help="Preview all changes without writing")
+    args = parser.parse_args(argv)
+    try:
+        if args.stdin:
+            if args.request or args.confirm or args.dry_run:
+                raise Refused("Do not mix skill input with command arguments.")
+            text, confirmation, dry_run = skill_input()
+        else:
+            if args.confirm and len(args.confirm) != 1:
+                raise Refused("Supply only one confirmation.")
+            text = " ".join(args.request)
+            confirmation = args.confirm[0] if args.confirm else None
+            dry_run = args.dry_run
+        control = parse(text)
+        if confirmation is not None and confirmation != control.phrase:
+            raise Refused("Confirmation does not match. Nothing changed.")
+        if control.risky and confirmation is None and not dry_run:
+            print(f'Nothing changed. Reply exactly "{control.phrase}".')
+            return 3
+        with ExitStack() as stack:
+            plan = Plan(stack)
+            plan.prepare(control)
+            if not dry_run:
+                plan.apply()
+            plan.report(control, dry_run)
+        return 0
+    except Refused as exc:
+        print(f"Refused. {exc}", file=sys.stderr)
+        return 2
+    except (OSError, ZoneInfoNotFoundError):
+        print("Lane controls unavailable. Check the switches and requests before retrying.", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

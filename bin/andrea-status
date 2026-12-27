@@ -22,7 +22,7 @@ import sys
 from zoneinfo import ZoneInfo
 
 CT = ZoneInfo("America/Chicago")
-PRIVATE = re.compile(r"(console\s*iq|adopt\s*iq|tac\s*track|cisco)", re.I)
+PRIVATE = re.compile(r"(console[\s._-]*iq|adopt[\s._-]*iq|tac[\s._-]*track|cisco)", re.I)
 
 STATUS_STALE_MIN = 15      # jarvis-ctl status text
 SNAPSHOT_STALE_MIN = 10    # "current item" comes from the snapshot

@@ -111,6 +111,30 @@ class AndreaStatusBridge(unittest.TestCase):
         self.assertIn("- AdoptIQ: 1 open (details private)", prs)
         self.assertIn("- Cursor-OpenClaw-Integration: 2 open (#131, #132)", prs)
 
+    def test_consoleiq_aliases_hide_items_state_and_pr_numbers(self):
+        tool = load_tool()
+        for alias in ("console-iq", "console_iq", "Console-IQ", "CONSOLE_IQ"):
+            with self.subTest(alias=alias):
+                args = argv()
+                for option in ("--status-file", "--snapshot", "--prs-file"):
+                    i = args.index(option) + 1
+                    with open(args[i]) as fh:
+                        sample = re.sub("consoleiq", alias, fh.read(), flags=re.I)
+                    args[i] = os.path.join(self.tmp, option)
+                    with open(args[i], "w") as fh:
+                        fh.write(sample)
+                with contextlib.redirect_stdout(io.StringIO()) as out:
+                    self.assertEqual(tool.main(args), 0)
+                text = out.getvalue()
+                with self.subTest(source="lanes"):
+                    self.assertNotIn("cisco-customer-import", text)
+                    self.assertIn(f"- {alias.title()}: to do 22, in progress 1, shipped 0, done 6, blocked 4",
+                                  block(text, "Lanes (").splitlines())
+                with self.subTest(source="prs"):
+                    self.assertIn(f"- {alias}: 1 open (details private)",
+                                  block(text, "Open pull requests (").splitlines())
+                    self.assertNotRegex(text, r"#7\b")
+
     def test_unreadable_cooldown_record_never_claims_claude_is_available(self):
         tool = load_tool()
         for bad in ("", "{not json", "[]", '{"jeff-claude": {"reason": "usage_limit"}}'):

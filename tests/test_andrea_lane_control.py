@@ -115,6 +115,71 @@ class PlainControls(Base):
         self.assertEqual(self.files(), before)
 
 
+class PathIsolation(Base):
+    def setUp(self):
+        super().setUp()
+        self.job = Path(mod.job_dir("bandduder"))
+        self.other = Path(mod.job_dir("bands"))
+
+    def test_linked_m4_refuses_stop_and_resume_before_any_change(self):
+        (self.job / "m4").rmdir()
+        (self.job / "m4").symlink_to(self.other / "m4")
+        for args in (("stop", "bandduder", "--dry-run"), ("stop", "bandduder")):
+            code, _, err = cli(*args, home=self.home)
+            self.assertEqual(code, mod.EXIT_REFUSED, err)
+            self.assertEqual(self.files(), [])
+        (self.job / "STOP").write_text("ours")
+        (self.other / "m4/STOP").write_text("theirs")
+        before = self.files()
+        code, _, err = cli("resume", "bandduder", "--confirm", "resume bandduder", home=self.home)
+        self.assertEqual(code, mod.EXIT_REFUSED, err)
+        self.assertEqual(self.files(), before)
+        self.assertEqual((self.other / "m4/STOP").read_text(), "theirs")
+
+    def test_linked_job_and_dangling_stop_cannot_redirect_creates(self):
+        (self.job / "STOP").symlink_to(self.other / "STOP")
+        self.assertEqual(run("stop", "bandduder")[0], mod.EXIT_REFUSED)
+        self.job.rename(self.job.with_suffix(".original"))
+        self.job.symlink_to(self.other)
+        self.assertEqual(run("stop", "bandduder")[0], mod.EXIT_REFUSED)
+        self.assertEqual(self.files(), [])
+
+    def test_linked_switch_or_request_storage_refuses_before_acting(self):
+        state = Path(mod.state_dir())
+        state.symlink_to(self.other)
+        killer = mock.Mock()
+        code, _, _ = run("stop-all", "--confirm", "stop all lanes", table=FAKE_TABLE, killer=killer)
+        self.assertEqual(code, mod.EXIT_REFUSED)
+        killer.assert_not_called()
+        state.unlink()
+        directory = Path(mod.request_dir())
+        directory.parent.mkdir(parents=True)
+        directory.symlink_to(self.other)
+        (self.job / "STOP").write_text("ours")
+        self.assertEqual(run("pause", "bandduder")[0], mod.EXIT_REFUSED)
+        self.assertEqual(run("resume", "bandduder", "--confirm", "resume bandduder")[0], mod.EXIT_REFUSED)
+        self.assertEqual(self.files(), ["work/bandduder-1224/STOP"])
+
+    def test_directory_swap_after_planning_cannot_redirect_mutations(self):
+        apply = mod.apply
+        def swap(plan, killer):
+            (self.job / "m4").rename(self.job / "saved")
+            (self.job / "m4").symlink_to(self.other / "m4")
+            return apply(plan, killer)
+
+        for args in (("stop", "bandduder"), ("resume", "bandduder", "--confirm", "resume bandduder")):
+            if args[0] == "resume":
+                (self.job / "m4").unlink()
+                (self.job / "saved").rename(self.job / "m4")
+                (self.job / "m4/STOP").write_text("ours")
+                (self.other / "m4/STOP").write_text("theirs")
+            with mock.patch.object(mod, "apply", swap):
+                self.assertEqual(run(*args)[0], mod.EXIT_REFUSED)
+            self.assertFalse((self.job / "STOP").exists())
+            self.assertEqual((self.other / "m4/STOP").exists(), args[0] == "resume")
+            self.assertEqual(self.requests(), [])
+
+
 class RiskyControls(Base):
     def test_risky_action_without_confirmation_changes_nothing_and_asks_once(self):
         for argv, phrase in ((("stop-all",), "stop all lanes"),

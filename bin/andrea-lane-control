@@ -28,7 +28,10 @@ import json
 import os
 import re
 import signal
+import stat
 import sys
+from contextlib import ExitStack, contextmanager, suppress
+from pathlib import Path
 
 try:
     from zoneinfo import ZoneInfo
@@ -91,6 +94,36 @@ def job_dir(project):
 def stop_files(project):
     job = job_dir(project)
     return [os.path.join(job, "STOP"), os.path.join(job, "m4", "STOP")]
+
+
+@contextmanager
+def open_directory(path, *, create=False):
+    """Walk from HOME one component at a time, never following a directory symlink."""
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    fd = os.open(home(), flags)
+    try:
+        for part in Path(path).relative_to(home()).parts:
+            if create:
+                with suppress(FileExistsError):
+                    os.mkdir(part, 0o700, dir_fd=fd)
+            child = os.open(part, flags, dir_fd=fd)
+            os.close(fd)
+            fd = child
+        yield fd
+    finally:
+        os.close(fd)
+
+
+def checked_exists(path, *, directory=False):
+    """Missing is safe to plan for. A link or unexpected file type is not."""
+    try:
+        with open_directory(os.path.dirname(path)) as parent:
+            mode = os.stat(os.path.basename(path), dir_fd=parent, follow_symlinks=False).st_mode
+    except FileNotFoundError:
+        return False
+    if not (stat.S_ISDIR(mode) if directory else stat.S_ISREG(mode)):
+        raise OSError(f"Unsafe control path: {path}")
+    return True
 
 
 # ---- process safety ----------------------------------------------------------------
@@ -266,8 +299,10 @@ def build_plan(action, project, priority, table):
     """Return (plan, notes). Each step is one change. An empty plan changes nothing."""
     plan, notes = [], []
     stamp = now().isoformat(timespec="seconds")
+    if action in ("start", "pause", "resume", "prioritize"):
+        checked_exists(request_dir(), directory=True)
     if action == "stop-all":
-        if not os.path.exists(kill_switch()):
+        if not checked_exists(kill_switch()):
             plan.append({"op": "create", "path": kill_switch(),
                          "text": f"stopped at {stamp} by andrea-lane-control\n"})
         else:
@@ -277,21 +312,21 @@ def build_plan(action, project, priority, table):
                          "starttime": table[pid].get("starttime")})
         return plan, notes
     if action == "resume-all":
-        if os.path.exists(kill_switch()):
+        if checked_exists(kill_switch()):
             plan.append({"op": "remove", "path": kill_switch()})
         else:
             notes.append("Kill switch is not active; nothing to clear.")
         return plan, notes
     if action == "stop":
         for path in stop_files(project):
-            if not os.path.exists(path):
+            if not checked_exists(path):
                 plan.append({"op": "create", "path": path, "text": f"stopped at {stamp} by andrea-lane-control\n"})
         if not plan:
             notes.append(f"{project} is already stopped.")
         return plan, notes
     if action == "resume":
         for path in stop_files(project):
-            if os.path.exists(path):
+            if checked_exists(path):
                 plan.append({"op": "remove", "path": path})
         plan.append({"op": "request", "action": "resume", "project": project, "priority": None,
                      "confirmed": confirm_phrase("resume", project)})
@@ -309,15 +344,14 @@ def build_plan(action, project, priority, table):
     raise ValueError(action)
 
 
-def write_request(step):
+def write_request(step, parent):
     directory = request_dir()
-    os.makedirs(directory, mode=0o700, exist_ok=True)
     stamp = now().strftime("%Y%m%d-%H%M%S")
     base = f"{stamp}-{step['action']}-{step['project']}"
     for attempt in range(1, 100):
         path = os.path.join(directory, f"{base}.json" if attempt == 1 else f"{base}-{attempt}.json")
         try:
-            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            fd = create_file(parent, os.path.basename(path))
         except FileExistsError:
             continue
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
@@ -343,19 +377,34 @@ def describe(step, past):
     return f"{'recorded' if past else 'would record'} request: {detail}"
 
 
+def create_file(parent, name):
+    return os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=parent)
+
+
 def apply(plan, killer):
-    for step in plan:
-        if step["op"] == "create":
-            os.makedirs(os.path.dirname(step["path"]), exist_ok=True)
-            with open(step["path"], "w", encoding="utf-8") as handle:
-                handle.write(step["text"])
-        elif step["op"] == "remove":
-            os.remove(step["path"])
-        elif step["op"] == "signal":
-            if killer(step) is False:
-                step["skipped"] = True
-        elif step["op"] == "request":
-            step["path"] = write_request(step)
+    # Pin every destination before changing the first flag. Reopening an absolute
+    # path after a check would allow a swapped directory to redirect the operation.
+    with ExitStack() as stack:
+        parents = {}
+        for step in plan:
+            if step["op"] == "signal":
+                continue
+            directory = request_dir() if step["op"] == "request" else os.path.dirname(step["path"])
+            parents[directory] = stack.enter_context(open_directory(directory, create=step["op"] != "remove"))
+
+        for step in plan:
+            if step["op"] == "signal":
+                if killer(step) is False:
+                    step["skipped"] = True
+            elif step["op"] == "request":
+                step["path"] = write_request(step, parents[request_dir()])
+            else:
+                directory, name = os.path.split(step["path"])
+                if step["op"] == "create":
+                    with os.fdopen(create_file(parents[directory], name), "w", encoding="utf-8") as handle:
+                        handle.write(step["text"])
+                elif step["op"] == "remove":
+                    os.unlink(name, dir_fd=parents[directory])
 
 
 # ---- read-only views ---------------------------------------------------------------
@@ -382,9 +431,9 @@ def read_requests():
 
 def show_status():
     print(f"Lane controls ({now().strftime('%Y-%m-%d %H:%M')} CT):")
-    print(f"- Kill switch: {'ACTIVE (all lanes stopped)' if os.path.exists(kill_switch()) else 'off'}")
+    print(f"- Kill switch: {'ACTIVE (all lanes stopped)' if checked_exists(kill_switch()) else 'off'}")
     for project in PROJECTS:
-        present = [path for path in stop_files(project) if os.path.exists(path)]
+        present = [path for path in stop_files(project) if checked_exists(path)]
         print(f"- {project}: {'stopped (stop file)' if present else 'no stop file'}")
     rows = read_requests()
     counts = {}
@@ -416,6 +465,13 @@ def main(argv=None, table=None, killer=None):
     parser.add_argument("--confirm")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
+    try:
+        return run_control(args, table, killer)
+    except OSError as exc:
+        return refuse(f"Cannot safely access lane controls: {exc}")
+
+
+def run_control(args, table, killer):
     action = args.action
 
     if action in ("status", "requests"):
@@ -433,7 +489,7 @@ def main(argv=None, table=None, killer=None):
                           "this route cannot control them.")
         if project not in PROJECTS:
             return refuse(f"unknown project. Allowed: {', '.join(PROJECTS)}.")
-        if not os.path.isdir(job_dir(project)):
+        if not checked_exists(job_dir(project), directory=True):
             return refuse(f"job folder not found for {project}; nothing was changed.")
     if action == "prioritize":
         if args.priority is None or not re.fullmatch(r"[1-5]", args.priority):
@@ -442,9 +498,9 @@ def main(argv=None, table=None, killer=None):
     elif args.priority is not None:
         return refuse(f"{action} takes no priority.")
 
-    if action == "start" and os.path.exists(kill_switch()):
+    if action == "start" and checked_exists(kill_switch()):
         return refuse("the kill switch is active. Resume all lanes first.")
-    if action == "start" and any(os.path.exists(path) for path in stop_files(project)):
+    if action == "start" and any(checked_exists(path) for path in stop_files(project)):
         return refuse(f"{project} is stopped. Resume it first.")
 
     # A confirmation only counts for the exact action it names, risky or not.

@@ -22,6 +22,27 @@ const recent = (at, now, age = maxAgeMs) => Number.isFinite(at) && at <= now + 3
 const validLoads = (loads) => loads.length === 3 && loads.every((value) => Number.isFinite(value) && value >= 0);
 const formatLoad = (loads) => loads.map((value) => value.toFixed(2)).join(' / ');
 
+const statusTopics = new Set(['status', 'lanes', 'prs', 'health', 'usage']);
+
+export function andreaStatusTopic(text) {
+  const topic = text.trim().toLowerCase();
+  return statusTopics.has(topic) ? topic : undefined;
+}
+
+// Fixed owner-installed reader. No chat text, model tool, shell or gateway secrets.
+export async function readAndreaStatus(topic, signal) {
+  if (!statusTopics.has(topic)) throw new Error('Invalid status request');
+  const { stdout } = await exec('/usr/bin/python3', ['-I', '-B', '/usr/local/libexec/andrea-status', topic], {
+    signal, timeout: 12_000, killSignal: 'SIGKILL', maxBuffer: 8192,
+    env: {
+      HOME: homedir(), PATH: '/usr/bin:/bin', GH_PROMPT_DISABLED: '1',
+      XDG_RUNTIME_DIR: '/run/user/' + process.getuid(), TZ: 'America/Chicago',
+    },
+  });
+  if (!stdout.trim()) throw new Error('Empty status reply');
+  return stdout.trim();
+}
+
 export async function readFleetSnapshot(path = join(homedir(), 'work/status/STATUS.json')) {
   const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {

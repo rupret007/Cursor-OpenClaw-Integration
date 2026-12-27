@@ -250,6 +250,22 @@ class TestOwnerTelegramReplyHasNoAndreaPrefix(unittest.TestCase):
         self.assertIn("omitted, including problems)", reply)
         self.assertTrue(reply.endswith("Shard 399 failed and its rows were lost."), reply)
 
+    def test_routine_checks_passed_without_errors_do_not_crowd_out_harm(self) -> None:
+        # Candace Codex review of #147 at edb5ac6e: 35 checks "passed without errors" were
+        # counted as adverse and used up the room kept for "The database was deleted."
+        checks = " ".join(f"Check {n} passed without errors." for n in range(1, 36))
+        raw = "Report follows. " + checks + " The database was deleted. Ready for review."
+        self.assertGreater(len(raw), 900, len(raw))
+        for status in ("completed", "failed"):
+            reply = format_final_message("tsk_demo", status=status, summary=raw, visibility_mode="summary")
+            self.assertIn("The database was deleted.", reply)
+            self.assertTrue(reply.endswith("Ready for review."), reply)
+        from services.andrea_sync.telegram_format import _adverse
+        for routine in ("Check 1 passed without errors.", "No errors found.", "All tests passed with no failures."):
+            self.assertFalse(_adverse(routine), routine)
+        for harm in ("Checks failed without warning.", "The database was deleted.", "Errors were not reported."):
+            self.assertTrue(_adverse(harm), harm)
+
     def test_a_soft_failure_still_mentions_the_pr(self) -> None:
         reply = format_final_message(
             "tsk_demo", status="completed", summary="Could not complete the deploy. The fix is pushed.",

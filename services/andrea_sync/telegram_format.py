@@ -109,6 +109,18 @@ _REASON_HARD_LIMIT = 900
 _RESULT_UNIT = 160
 
 
+# A negated problem word reports success, not harm: "passed without errors", "no failures".
+# Counting those as adverse let dozens of routine checks use up the room kept for real harm.
+_NEGATED_DETAIL = re.compile(
+    r"\b(?:without|no|zero)\s+(?:any\s+)?(?:errors?|failures?|issues?|problems?|warnings?|regressions?|incidents?|exceptions?)\b",
+    re.I,
+)
+
+
+def _adverse(text: str) -> bool:
+    return bool(_ADVERSE_DETAIL.search(_NEGATED_DETAIL.sub(" ", text)))
+
+
 def _result_units(text: str) -> list[tuple[str, bool]]:
     """Split a result into sentences, flagging those that must stay visible.
 
@@ -121,9 +133,9 @@ def _result_units(text: str) -> list[tuple[str, bool]]:
         if len(sentence) > 2 * _RESULT_UNIT:
             parts = textwrap.wrap(sentence, _RESULT_UNIT, break_long_words=False, break_on_hyphens=False)
         # Look across window edges so a two-word phrase cannot be split.
-        adverse = [bool(_ADVERSE_DETAIL.search(part)) for part in parts]
+        adverse = [_adverse(part) for part in parts]
         for index in range(len(parts) - 1):
-            if _ADVERSE_DETAIL.search(parts[index][-20:] + " " + parts[index + 1][:20]):
+            if _adverse(parts[index][-20:] + " " + parts[index + 1][:20]):
                 adverse[index] = adverse[index + 1] = True
         units.extend((part, any(adverse[max(0, i - 1):i + 2])) for i, part in enumerate(parts))
     return units

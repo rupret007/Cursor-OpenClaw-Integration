@@ -191,6 +191,30 @@ def test_only_latest_confirmed_preview_can_be_approved(relay, case):
     assert relay.ask(5, "approve email", **reply)["text"] != APPROVED
 
 
+@pytest.mark.parametrize("media", [
+    {"photo": [{"file_id": "fixture"}], "caption": "cancel"},
+    {"voice": {"file_id": "fixture"}},
+])
+def test_owner_media_requires_fresh_email_review(relay, media):
+    card = relay.ask(1, REQUEST, prose=BODY)
+    message = {"message_id": 3, "date": relay.now[0], "chat": card["chat"],
+               "from": {"id": 7, "is_bot": False}, **media}
+    relay.gateway.observe([dict(update_id=3, message=message)])
+    assert relay.gateway.inbox.next() is None
+    assert relay.ask(4, "approve email", reply_to_message=card)["text"] == "No matching email draft. Nothing was sent."
+    fresh = relay.ask(6, REQUEST, prose=BODY)
+    assert relay.ask(8, "approve email", reply_to_message=fresh)["text"] == APPROVED
+
+
+@pytest.mark.parametrize("flags", [{"chat": {"id": 7, "type": "group"}}, {"from": {"id": 9, "is_bot": False}}])
+def test_unrelated_media_does_not_cancel_owner_review(relay, flags):
+    card = relay.ask(1, REQUEST, prose=BODY)
+    message = {"message_id": 3, "date": relay.now[0], "chat": card["chat"],
+               "from": {"id": 7, "is_bot": False}, "photo": [{"file_id": "fixture"}], **flags}
+    relay.gateway.observe([dict(update_id=3, message=message)])
+    assert relay.ask(4, "approve email", reply_to_message=card)["text"] == APPROVED
+
+
 @pytest.mark.parametrize("bad", ["pat@example.invalid,other@example.invalid", "Pat", "pat@example.invalid\nBcc: x",
                                  "pat@console-iq.example.com"])
 def test_invalid_or_protected_destination_never_requests_prose(relay, bad):

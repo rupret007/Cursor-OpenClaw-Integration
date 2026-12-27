@@ -493,7 +493,7 @@ export function registerSegmentOne(api, commands, services) {
         detailFolderIds: process.env.FO_DRIVE_DETAIL_FOLDER_IDS,
       });
       if (!drive || drive.owner !== owner || !drive.token) return plain(driveUnavailable);
-      if (!request.query) return plain('Which file name should I search for in Drive?');
+      if (!request.query) return plain('Which file name should I search for in Drive? Send a new message like “Find Lease in Drive”.');
       const text = await searchDrive(request.query, signal, drive.token, drive.read, drive.detailFolderIds);
       return plain(allowed() && drive.owner === owner ? text : driveUnavailable);
     },
@@ -611,9 +611,9 @@ export function registerSegmentOne(api, commands, services) {
         progress.clear();
         return { ...request, unavailable: true };
       }
-      if (request?.kind === 'drive-search' &&
-          (event.isGroup !== false || event.replyToBody || event.media?.length || event.mediaStagingPending)) {
-        request.unavailable = true;
+      if (request?.kind === 'drive-search') {
+        if (event.isGroup !== false || event.media?.length || event.mediaStagingPending) request.unavailable = true;
+        if (event.replyToBody) request.query = undefined;
       }
       if (stagedStandby && (!request ||
           request.kind === 'captain' && !['role', 'brief', 'decisions', 'handoff', 'help', 'advance-project'].includes(request.action))) {

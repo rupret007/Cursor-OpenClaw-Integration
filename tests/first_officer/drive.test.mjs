@@ -165,6 +165,23 @@ test('private owner questions use the read-only path with no agent or follow-up 
   assert.deepEqual(other, []);
 });
 
+test('ordinary Drive phrasing leaves only the file prefix, preserving explicit names', async () => {
+  const { ask, calls } = privateRoute();
+  for (const [prompt, prefix] of [
+    ['Find my Lease Agreement in Drive', 'Lease Agreement'],
+    ['Find the Lease Agreement in Drive', 'Lease Agreement'],
+    ['Search my Drive for the Lease Agreement', 'Lease Agreement'],
+    ['Find the Passport scan file in Drive', 'Passport scan'],
+    ["Find 'My Lease Agreement' in Drive", 'My Lease Agreement'],
+    ['Find ‘The Lease’ in Drive', 'The Lease'],
+    ['Find the file named The Lease in Drive', 'The Lease'],
+    ['Find a file in Drive called My File', 'My File'],
+  ]) {
+    assert.equal((await ask(prompt)).handled, true);
+    assert.ok(calls.at(-1)[0].endsWith("name contains '" + prefix + "'"), prompt);
+  }
+});
+
 test('a generic Budget file in a ConsoleIQ folder never releases its name or link', async () => {
   const consoleIQFolder = 'folder_3';
   const { ask, calls, other } = privateRoute({ file: {
@@ -185,7 +202,10 @@ test('missing or invalid host folder approval cannot release Drive details', asy
 
 test('asking for an unnamed file does not search for the words “a file”', async () => {
   const { ask, calls } = privateRoute();
-  assert.equal((await ask('Find a file in Drive')).text, 'Which file name should I search for in Drive?');
+  const guidance = 'Which file name should I search for in Drive? Send a new message like “Find Lease in Drive”.';
+  assert.equal((await ask('Find a file in Drive')).text, guidance);
+  assert.equal((await ask('Find my file in Drive')).text, guidance);
+  assert.equal((await ask('Find Lease in Drive', {}, { replyToBody: guidance })).text, guidance);
   assert.deepEqual(calls, []);
 });
 

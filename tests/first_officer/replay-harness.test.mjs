@@ -844,7 +844,8 @@ test('status questions use local tools only and degrade to one plain sentence', 
   for (const text of ['status', 'Status?', 'status update', 'what is the status', "what's your status",
     'current status', 'sitrep', 'Andrea status', 'andrea nano status', 'status on Andrea', 'please status',
     '@andrea status', 'Andrea, status?', 'Status, please?', 'Andrea nano, status, please?',
-    'Andrea: status?', 'Status,please?', 'What’s Andrea’s current status?', 'What’s the status of Andrea Nano right now?']) {
+    'Andrea: status?', 'Status,please?', 'What’s Andrea’s current status?', 'What’s the status of Andrea Nano right now?',
+    'Andrea Nano’s status?', 'What’s your status as of now?']) {
     assert.equal(classifyRequest(text, intentHooks)?.kind, 'status', text);
   }
   for (const text of ['fleet status', 'gate status', 'quota status', 'captain status', 'local ci status',

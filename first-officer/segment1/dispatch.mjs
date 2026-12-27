@@ -72,10 +72,16 @@ export const nodeIds = ['bobserver', 'mac-mini', 'nucbox', 'macbook-pro'];
 
 // A bare status question. Only complete read-only utterances, and only after
 // the specific fleet, gate, quota, GitHub and project routes have had theirs.
-const statusAsk = /^(?:andrea(?: nano)?,? )?(?:(?:what(?:'s| is)|give me|show me|get me|check) )?(?:the |your |our |a )?(?:current |latest |quick |overall |general )?(?:status|sitrep)(?: (?:update|check|report))?(?:,? (?:please|now|today|right now|on andrea(?: nano)?|for andrea(?: nano)?|andrea(?: nano)?))?$/;
+const statusIntro = /^(?:(?:andrea|please|(?:can|could|would) you) )+/;
+const statusAsk = /^(?:(?:what(?:'s| is)|give me|show me|get me|tell me|check) )?(?:the |your |our |a |andrea's )?(?:current |latest |quick |overall |general )?(?:status|sitrep)(?: (?:update|check|report))?$/;
+const statusEnding = /(?: (?:please|now|today|right now|as of now|(?:(?:on|for|of) )?andrea))+$/;
 
 export function statusRequest(ask) {
-  return typeof ask === 'string' && statusAsk.test(ask);
+  if (typeof ask !== 'string') return false;
+  // Address, time and courtesy phrases can occur together. Strip only those
+  // at the edges and require the entire remaining question to match.
+  const words = ask.replace(/[,: ]+/g, ' ').trim().replace(/\bandrea nano\b/g, 'andrea');
+  return statusAsk.test(words.replace(statusIntro, '').replace(statusEnding, ''));
 }
 
 export const pausedStatusReply = 'Andrea is paused.';

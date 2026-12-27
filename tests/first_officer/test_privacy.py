@@ -73,6 +73,38 @@ def test_scan_catches_private_and_public_ipv6_addresses_without_printing_them(tm
     assert scan.findings_in_text(str(IPv6Address((0xFD00 << 112) | 1))) == [{"rule": "address", "line": 1}]
 
 
+def test_history_recognizes_only_the_exact_legacy_media_url_fixture(tmp_path):
+    def git(*args):
+        subprocess.run(["git", "-C", str(tmp_path), *args], check=True, capture_output=True)
+
+    git("init", "-q", "-b", "demo")
+    git("config", "user.name", "First Officer lane")
+    git("config", "user.email", "lane@example.invalid")
+    path = "tests/first_officer/test_andrea_media.py"
+    test = tmp_path / path
+    test.parent.mkdir(parents=True)
+    line = '    "http://cdn.minimax.io/x", "file:///secret", "https://user:pass' '@cdn.minimax.io/x",'
+    test.write_text(line + "\n")
+    git("add", path)
+    git("commit", "-qm", "original URL rejection test")
+    assert scan.findings_in_text(line, path=path) == [{"rule": "email", "line": 1}]
+    test.write_text(line.replace("@cdn.minimax.io", "@example.invalid") + "\n")
+    git("commit", "-qam", "replace fixture")
+    assert scan.scan_history(tmp_path) == ([], 2)
+
+    (tmp_path / "other.py").write_text(line + "\n")
+    test.write_text(line.replace("pass@", "person@") + "\n")
+    git("add", ".")
+    git("commit", "-qm", "similar values must still be reported")
+    findings, _ = scan.scan_history(tmp_path)
+    assert {(f["path"], f["rule"]) for f in findings} == {("other.py", "email"), (path, "email")}
+    with test.open("a") as f:
+        f.write(line + " " + EMAIL + " " + TOKEN + "\n")
+    git("commit", "-qam", "extra data on the same line")
+    findings, _ = scan.scan_history(tmp_path)
+    assert sorted(f["rule"] for f in findings if f["path"] == path) == ["credential", "email", "email"]
+
+
 def test_history_and_logs_keep_a_removed_secret_and_a_log_line(tmp_path, capsys):
     root = tmp_path / "checkout"
     root.mkdir()

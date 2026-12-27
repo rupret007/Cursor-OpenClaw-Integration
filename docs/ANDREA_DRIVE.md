@@ -1,7 +1,9 @@
 # Andrea Nano private Drive search
 
 **Staged only.** In the private owner chat, ask “Find Budget in Drive” or
-“Search my Google Drive for Budget”. Use the beginning of the file name.
+“Search my Google Drive for Budget”. Send a new message with the beginning
+of the file name. Quote literal titles such as “My Budget”. If Drive indicates
+another page, the chat suggests a longer name without fetching that page.
 The [dispatcher](../first-officer/segment1/register.mjs) handles the request
 directly. The model receives no search results and gains no tool permissions.
 

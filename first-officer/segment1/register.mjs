@@ -494,8 +494,12 @@ export function registerSegmentOne(api, commands, services) {
       });
       if (!drive || drive.owner !== owner || !drive.token) return plain(driveUnavailable);
       if (!request.query) return plain('Which file name should I search for in Drive? Send a new message like “Find Lease in Drive”.');
-      const text = await searchDrive(request.query, signal, drive.token, drive.read, drive.detailFolderIds);
-      return plain(allowed() && drive.owner === owner ? text : driveUnavailable);
+      let hint = '';
+      const text = await searchDrive(request.query, signal, drive.token, drive.read, {
+        detailFolderIds: drive.detailFolderIds,
+        onMore() { hint = '\n\nThere may be more matches. Try a longer file name.'; },
+      });
+      return plain(allowed() && drive.owner === owner ? text + hint : driveUnavailable);
     },
     failure: driveUnavailable,
   };

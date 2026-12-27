@@ -27,7 +27,7 @@ function fileLine({ id, name }) {
   return '`' + label + '`\nhttps://drive.google.com/open?id=' + id;
 }
 
-export async function searchDrive(query, signal, token, read = fetch, detailFolderIds) {
+export async function searchDrive(query, signal, token, read = fetch, { detailFolderIds, onMore } = {}) {
   if (!token || typeof query !== 'string' || !query.trim() || query.length > 200 ||
       /[\p{Cc}\p{Zl}\p{Zp}]/u.test(query)) return driveUnavailable;
   try {
@@ -53,6 +53,7 @@ export async function searchDrive(query, signal, token, read = fetch, detailFold
     if (countsOnly(query) || !allowDetails(files, detailFolderIds)) {
       return (nextPageToken ? 'At least ' : '') + files.length + (files.length === 1 ? ' matching file.' : ' matching files.');
     }
+    if (nextPageToken) onMore?.();
     return files.map(fileLine).join('\n\n');
   } catch {
     return driveUnavailable;

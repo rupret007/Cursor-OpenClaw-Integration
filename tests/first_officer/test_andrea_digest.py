@@ -1,0 +1,153 @@
+"""Replay synthetic Captain receipts with network and external commands blocked."""
+
+from datetime import datetime
+import importlib
+import json
+import os
+from pathlib import Path
+import socket
+import subprocess
+
+import pytest
+
+
+ROOT = Path(__file__).resolve().parents[2]
+SAMPLES = ROOT / "tests/fixtures/andrea_digest"
+HEAD = "abcd1234567890abcdef1234567890abcdef1234"
+TEXT = {
+    "morning": (
+        "Morning plan · Dec 26, 2026 · 7:15 AM CT\n"
+        "Integration #40 · abcd1234 · CI failed.\n"
+        "Start with the failing checks, then rerun them after the fix.\n"
+    ),
+    "evening": (
+        "Evening proof · Dec 26, 2026 · 6:30 PM CT\n"
+        "Integration #40 · abcd1234 · CI passed.\n"
+        "Merge and deployment are unverified.\n"
+    ),
+}
+
+
+@pytest.fixture
+def digest(tmp_path, monkeypatch):
+    def offline(*args, **kwargs):
+        pytest.fail("Digest attempted a network call or an external command")
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.syspath_prepend(str(ROOT / "first-officer"))
+    monkeypatch.setattr(socket, "getaddrinfo", offline)
+    monkeypatch.setattr(socket, "socket", offline)
+    monkeypatch.setattr(subprocess, "Popen", offline)
+    monkeypatch.setattr(os, "system", offline)
+    return importlib.import_module("andrea_digest")
+
+
+def sample(kind):
+    return json.loads((SAMPLES / f"{kind}.json").read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("kind", ["morning", "evening"])
+def test_recorded_project_status_in_central_time(digest, kind):
+    status = sample(kind)
+    status["projects"].insert(0, {"repository": "example/consoleiq", "issue": 913,
+                                  "action": "verify", "head": "c" * 40, "ci": "passing"})
+    assert digest.render(kind, status) == (HEAD, TEXT[kind])
+
+
+def test_summer_pending_checks_are_not_a_pass(digest):
+    status = sample("evening")
+    status.update(date="2026-07-01", observed=1782961140, recommended=None)
+    status["projects"][0].update(ci="pending", action="wait")
+    _, text = digest.render("evening", status)
+    assert "Jul 1, 2026 · 9:59 PM CT" in text
+    assert "CI pending" in text and "passed" not in text
+    assert "Wait for CI" in digest.render("morning", status)[1]
+
+
+@pytest.mark.parametrize("ci", ["passing", "changed", "unavailable"])
+def test_refresh_cannot_claim_success(digest, ci):
+    status = sample("evening")
+    status["recommended"] = None
+    status["projects"][0].update(ci=ci, action="refresh")
+    assert "Refresh the commit" in digest.render("morning", status)[1]
+    assert "passed" not in digest.render("evening", status)[1]
+
+
+def invoke(digest, directory, kind="morning", *, dry=False, at="2026-12-26T14:00+00:00", source=None):
+    args = [kind, str(source or SAMPLES / f"{kind}.json"), "--out-dir", str(directory)]
+    if dry:
+        args.append("--dry-run")
+    return digest.main(args, now=datetime.fromisoformat(at))
+
+
+def test_preview_then_write_each_kind_once_per_full_sha(digest, tmp_path, capsys):
+    directory = tmp_path / "digests"
+    for kind in TEXT:
+        assert invoke(digest, directory, kind, dry=True) == 0
+        preview = capsys.readouterr().out
+        assert TEXT[kind] in preview and "Would push" in preview and "Jeff" in preview
+        path = directory / f"{kind}-{HEAD}.txt"
+        assert not path.exists()
+        if kind == "morning":
+            assert not directory.exists()
+
+        assert invoke(digest, directory, kind) == 0
+        assert path.read_text(encoding="utf-8") == TEXT[kind]
+        assert path.stat().st_mode & 0o777 == 0o600
+        before = (path.stat().st_ino, path.stat().st_mtime_ns, directory.stat().st_mtime_ns)
+        capsys.readouterr()
+        assert invoke(digest, directory, kind, at="2026-12-27T15:00+00:00") == 0
+        assert "Would push" not in capsys.readouterr().out
+        assert (path.stat().st_ino, path.stat().st_mtime_ns, directory.stat().st_mtime_ns) == before
+
+    assert len(list(directory.iterdir())) == 2
+    changed = tmp_path / "changed.json"
+    changed.write_text((SAMPLES / "morning.json").read_text().replace(HEAD, HEAD[:-1] + "5"))
+    assert invoke(digest, directory, source=changed) == 0
+    assert len(list(directory.iterdir())) == 3
+
+
+@pytest.mark.parametrize("at,eligible", [
+    ("2026-12-27T03:59:59+00:00", True),   # 21:59:59 CST
+    ("2026-12-27T04:00:00+00:00", False),  # 22:00 CST
+    ("2026-12-27T12:59:59+00:00", False),
+    ("2026-12-27T13:00:00+00:00", True),   # 07:00 CST
+    ("2026-07-02T02:59:59+00:00", True),   # 21:59:59 CDT
+    ("2026-07-02T03:00:00+00:00", False),
+    ("2026-07-02T11:59:59+00:00", False),
+    ("2026-07-02T12:00:00+00:00", True),
+])
+def test_quiet_hours_use_run_time_not_sample_time(digest, tmp_path, capsys, at, eligible):
+    directory = tmp_path / "digests"
+    for dry in (True, False):
+        assert invoke(digest, directory, dry=dry, at=at) == 0
+        output = capsys.readouterr().out
+        assert ("Would push" in output) is eligible
+        if dry:
+            assert TEXT["morning"] in output and not directory.exists()
+        else:
+            assert (directory / f"morning-{HEAD}.txt").read_text() == TEXT["morning"]
+
+
+@pytest.mark.parametrize("bad", [
+    {"head": "../private"}, {"ci": "private"}, {"action": ["private"]},
+    {"repository": "example/consoleiq"}, {"issue": True},
+])
+def test_invalid_or_unrelated_evidence_creates_nothing(digest, tmp_path, capsys, bad):
+    status = sample("morning")
+    status["recommended"] = None
+    status["projects"][0].update(bad)
+    source = tmp_path / "receipt.json"
+    source.write_text(json.dumps(status))
+    directory = tmp_path / "digests"
+    assert invoke(digest, directory, source=source) == 1
+    out, err = capsys.readouterr()
+    assert not out and "private" not in err and "consoleiq" not in err
+    assert not directory.exists()
+
+
+def test_directory_collision_is_not_a_saved_digest(digest, tmp_path, capsys):
+    target = tmp_path / f"morning-{HEAD}.txt"
+    target.mkdir()
+    assert invoke(digest, tmp_path) == 1
+    assert target.is_dir() and not capsys.readouterr().out

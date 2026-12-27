@@ -30,6 +30,23 @@ def test_read_only_search_matches_and_shows_only_metadata(tmp_path):
     assert path.read_bytes() == before
 
 
+@pytest.mark.parametrize("subject", ["", "Family 👨‍👩‍👧‍👦", "Lunch\u00a0plans", "News ", "a" * 321])
+def test_unusual_subject_does_not_block_other_search_results(relay, tmp_path, subject):
+    snapshot(tmp_path, dict(ROW, subject=subject), ROW)
+    result = relay.ask(1, "Search my email for rehearsal")
+    assert result["text"] == "2026-12-26 · Pat <pat@example.invalid> · Rehearsal"
+
+
+def test_search_marks_blank_subjects_and_skips_undisplayable_matches(tmp_path):
+    snapshot(tmp_path, dict(ROW, subject=""), dict(ROW, subject="a" * 321),
+             dict(ROW, subject="a" * 321 + " ConsoleIQ"))
+    assert search_metadata(tmp_path, 7, "pat").splitlines() == [
+        "2026-12-26 · Pat <pat@example.invalid> · (no subject)",
+        "1 protected match.",
+        "I couldn’t display the headers for 1 match.",
+    ]
+
+
 def test_consoleiq_metadata_is_counts_only(tmp_path):
     snapshot(tmp_path, dict(ROW, project="ConsoleIQ"), dict(ROW, subject="Console IQ plan"))
     for query in ("ConsoleIQ", "pat"):

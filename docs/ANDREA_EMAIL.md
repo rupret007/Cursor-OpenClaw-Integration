@@ -8,8 +8,10 @@ draft, outbox or write credential.
 ## Example private conversation
 
 1. Jeff asks `Search my email for rehearsal`. Andrea shows up to five matching
-   dates, senders and subjects, plus a count for protected matches. The index
-   can be out of date. Search never matches bodies, snippets or attachments.
+   dates, senders and subjects, plus a count for protected matches. Blank
+   subjects appear as “(no subject)”. Andrea reports how many matches she
+   skipped if their headers are too long or unsafe to display. The index can
+   be out of date. Search never matches bodies, snippets or attachments.
 2. Jeff asks `Draft an email to pat@example.invalid about Rehearsal: Ask if Friday works.`
    The address and subject come from that request. Only the subject and writing
    instructions go to the existing quota-checked private prose renderer.

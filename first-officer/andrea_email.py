@@ -23,6 +23,12 @@ def checked(value, limit, *, multiline=False):
     return value
 
 
+def header(value):
+    if not isinstance(value, str) or "\r" in value or "\n" in value:
+        raise ValueError("Invalid email header")
+    return value.replace("\u00a0", " ").strip(" ")
+
+
 def search_metadata(directory, owner, query):
     """Search only the owner's bounded, read-only header index. Never inspect bodies."""
     term = checked(query, 200).casefold()
@@ -38,13 +44,13 @@ def search_metadata(directory, owner, query):
         raise ValueError("Invalid email index")
 
     lines = []
-    hidden = 0
+    hidden = skipped = 0
     for row in index["messages"]:
         if not isinstance(row, dict):
             raise ValueError("Invalid email metadata")
-        date = checked(row.get("date"), 64)
-        sender = checked(row.get("from"), 240)
-        subject = checked(row.get("subject"), 320)
+        date = header(row.get("date"))
+        sender = header(row.get("from"))
+        subject = header(row.get("subject", ""))
         project = checked(row["project"], 100) if "project" in row else ""
         fields = (date, sender, subject, project)
         restricted = any(protected(value) for value in fields)
@@ -53,9 +59,19 @@ def search_metadata(directory, owner, query):
         if restricted or counts_only:
             hidden += 1
         elif len(lines) < 5:
+            # Display limits apply to individual matches, after checking the full headers.
+            try:
+                checked(date, 64)
+                checked(sender, 240)
+                subject = checked(subject or "(no subject)", 320)
+            except ValueError:
+                skipped += 1
+                continue
             lines.append(f"{date} · {sender} · {subject}")
     if hidden:
         lines.append(f"{hidden} protected match{'es' if hidden != 1 else ''}.")
+    if skipped:
+        lines.append(f"I couldn’t display the headers for {skipped} match{'es' if skipped != 1 else ''}.")
     return "\n".join(lines) or "No matching email."
 
 

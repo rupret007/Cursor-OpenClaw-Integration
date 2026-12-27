@@ -36,6 +36,11 @@ export function redact(project, args, value) {
   // The view reads the SHA alone from a main-commit reading. Its author address, message
   // and signature are personal or private data and are never saved, for any repository.
   if (args[0] === 'api' && args[1].endsWith('/commits/main')) return { sha: value?.sha };
+  // A comparison also contains commit authors, messages and file patches.
+  if (args[0] === 'api' && args[1].includes('/compare/')) {
+    const ahead = value?.ahead_by;
+    return Number.isSafeInteger(ahead) && ahead >= 0 ? { ahead_by: ahead } : undefined;
+  }
   return value;
 }
 

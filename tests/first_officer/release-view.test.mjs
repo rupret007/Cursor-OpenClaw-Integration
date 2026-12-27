@@ -99,7 +99,9 @@ test('says plainly when live is behind main and never turns a difference into cu
   assert.equal((await load('raddad.commit-main.json')).sha, live, 'the saved Rad Dad readings match');
   const behind = await createReleaseView({ gh: fakeGh({
     'raddad.commit-main': { sha: main },
-    'raddad.compare': { ahead_by: 2, behind_by: 0, status: 'ahead' },
+    'raddad.compare': redact(PROJECTS.find((project) => project.key === 'raddad'),
+      ['api', 'repos/rupret007/RadDadSite/compare/' + live + '...main'],
+      { ahead_by: 2, behind_by: 0, status: 'ahead' }),
   }), live: await fakeLive({ raddad: { health: 'healthy', sha: live } }) })();
   assert.match(behind.notes[0], /^Live is behind main: Rad Dad by 2 commits\.$/);
   assert.match(lineFor(behind.table, 'Rad Dad'), /^Rad Dad\s+3\s+0\s+3\s+0\/0\/3\s+old pass\s+[a-f0-9]{8}\s+healthy$/);
@@ -200,6 +202,22 @@ test('the fixture saver keeps a restricted reading to counts and never maps a li
     { sha: 'c'.repeat(40), commit: { message: 'private' } }), { sha: 'c'.repeat(40) });
 });
 
+test('comparison fixtures retain only the number of commits ahead of live', () => {
+  const project = PROJECTS.find((entry) => entry.key === 'bandduder');
+  const args = ['api', 'repos/' + project.repo + '/compare/abcdef12...main'];
+  const response = {
+    ahead_by: 2, behind_by: 0, status: 'ahead',
+    commits: [{ commit: { author: { email: 'author@example.invalid' }, message: 'private' } }],
+    files: [{ filename: 'private.txt', patch: '+private' }],
+  };
+  assert.deepEqual(redact(project, args, response), { ahead_by: 2 });
+  assert.deepEqual(redact(project, args, { ...response, ahead_by: 0 }), { ahead_by: 0 });
+  for (const ahead_by of [undefined, -1, 'private', response.commits]) {
+    assert.equal(redact(project, args, { ...response, ahead_by }), undefined);
+  }
+  assert.equal(redact(PROJECTS.find((entry) => entry.restricted), args, response), undefined);
+});
+
 test('the saved readings carry no personal data', async () => {
   const address = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/;
   for (const name of await readdir(fixtures)) {
@@ -207,6 +225,11 @@ test('the saved readings carry no personal data', async () => {
     assert.doesNotMatch(text, address, name + ' must hold no email address');
     if (name.endsWith('.commit-main.json')) {
       assert.deepEqual(Object.keys(JSON.parse(text)), ['sha'], name + ' holds the main SHA alone');
+    }
+    if (name.endsWith('.compare.json')) {
+      const comparison = JSON.parse(text);
+      assert.deepEqual(Object.keys(comparison), ['ahead_by']);
+      assert.ok(Number.isSafeInteger(comparison.ahead_by) && comparison.ahead_by >= 0);
     }
   }
 });

@@ -97,7 +97,7 @@ async def review_email(msg, previous, inbox, render, clock, ttl):
     """Called only after the relay verifies and consumes an original owner instruction."""
     raw = msg["text"].strip()
     if raw.casefold() == "approve email":
-        if previous and previous.matches(msg, int(clock()), ttl):
+        if previous and previous.request > inbox.last_nontext_id and previous.matches(msg, int(clock()), ttl):
             return "Draft approved. Nothing was sent.", None
         return "No matching email draft. Nothing was sent.", None
 

@@ -33,6 +33,7 @@ class TelegramInbox:
             raise ValueError("Use a single verified Telegram owner and bot")
         self.owner, self.bot_id = owner, bot_id
         self.directory = directory
+        self.last_nontext_id = 0
         self.path = directory / "telegram-inbox.sqlite"
         with self.database() as db, db:
             db.execute("""
@@ -67,7 +68,7 @@ class TelegramInbox:
             db.execute("PRAGMA secure_delete=ON")
             yield db
 
-    def selected_message(self, update):
+    def _owner_message(self, update):
         message = update.get("message")
         if not isinstance(message, dict):
             return None
@@ -77,10 +78,15 @@ class TelegramInbox:
                 or author["id"] != self.owner or author.get("is_bot") is not False):
             return None
         message_id, sent_at, text = message.get("message_id"), message.get("date"), message.get("text")
-        if (not positive_id(message_id) or not positive_id(sent_at) or not isinstance(text, str)
-                or not text or len(text.encode("utf-8")) > MAX_TEXT_BYTES):
+        if not positive_id(message_id) or not positive_id(sent_at):
             return None
+        if not isinstance(text, str) or not text or len(text.encode("utf-8")) > MAX_TEXT_BYTES:
+            text = None
         return message_id, sent_at, text
+
+    def selected_message(self, update):
+        message = self._owner_message(update)
+        return message if message and message[2] is not None else None
 
     def _reply_digest(self, reply):
         """Bind a review to the original bot card in this DM without keeping quoted text."""
@@ -105,8 +111,12 @@ class TelegramInbox:
             if not positive_id(update_id):
                 raise ValueError("Invalid Telegram update identity")
             ids.append(update_id)
-            message = self.selected_message(update)
+            message = self._owner_message(update)
             if message is not None:
+                if message[2] is None:
+                    # Media interrupts in-memory review without queuing captions as commands.
+                    self.last_nontext_id = max(self.last_nontext_id, message[0])
+                    continue
                 raw = update["message"]
                 reply = raw.get("reply_to_message", {})
                 reply_id = reply.get("message_id") if isinstance(reply, dict) else None

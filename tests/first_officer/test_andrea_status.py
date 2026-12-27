@@ -92,3 +92,61 @@ def test_fresh_snapshot_does_not_refresh_old_reading(sample):
     assert "never-show" not in lanes and "note" not in lanes
     sample.now = datetime.fromisoformat("2026-12-26T13:20:00-06:00")
     assert "12:50 PM CT, stale" in sample.ask("lanes")
+
+
+def test_a_live_assignment_takes_precedence_over_the_project_worker_flag(sample):
+    sample.status = sample.status.replace("bandduder: running", "bandduder: stopped")
+    assert "BandDuder running" in sample.ask("lanes")
+    sample.data["units"] = ""
+    lanes = sample.ask("lanes")
+    assert "BandDuder idle" in lanes and "Andrea idle" in lanes
+    assert "progress-events" not in lanes and "an-status-bridge" not in lanes
+
+
+def test_missing_or_malformed_sources_never_mean_zero_or_healthy(sample):
+    sample.data["prs"]["StoryBoard"] = {"total_count": 0, "incomplete_results": True}
+    sample.data["prs"]["RadDadSite"]["total_count"] = 0
+    sample.data["prs"]["consoleIQ"]["total_count"] = "never-show"
+    sample.data["health"]["release"] = "never-show"
+    sample.data["health"]["queue"]["stuck"] = True
+    sample.data["leases"]["andrea-nano"] = None
+    (sample.state / "model-cooldowns.json").write_text("not json")
+    sample.status = sample.status.replace("doing=1", "doing=1 never-show")
+    output = sample.ask("status")
+    assert "StoryBoard unavailable · RadDadSite 0" in output
+    assert output.count("ConsoleIQ unavailable") == 2
+    assert "Andrea unavailable" in output and "Claude unavailable" in output
+    assert "BandDuder needs attention · release unavailable" in output
+    assert "never-show" not in output
+
+
+def test_snapshot_item_ids_cannot_be_invented_by_a_note_or_mixed_project_row(sample):
+    sample.status = None
+    sample.data["units"] = ""
+    snapshot = sample.state.parents[1] / ".openclaw/workspace/MEMORY.md"
+    snapshot.write_text(snapshot.read_text().replace("(partial note)", "(partial note; never-show (hidden))"))
+    sample.data["leases"]["bands"] = (
+        "consoleiq never-show m4-bands held until 2026-12-27T01:42:17 | working on it"
+    )
+    assert "never-show" not in sample.ask("lanes")
+
+
+def test_summer_ct_and_expired_cooldowns_and_readings(sample):
+    sample.now = datetime.fromisoformat("2027-07-01T13:50:00-05:00")
+    sample.status = "- Shared Grok/Cursor week: REFUSE: 82.0% is over today's line 60.0%"
+    meter = sample.state / "shared-week.json"
+    meter.write_text(json.dumps({"percent": 82, "read_at": "2027-07-01T18:43:20+00:00",
+                                 "resets_at": "2027-07-03T19:00:00+00:00"}))
+    (sample.state / "minimax-pace.log").write_text("2027-07-01 12:00:00 builder never-show after left=31.0 floor=5\n")
+    assert sample.ask("usage") == (
+        "Usage · 1:50 PM CT\nGrok/Cursor week 82% used (1:43 PM CT)\n"
+        "MiniMax 31% left (12:00 PM CT, stale)\nClaude no cooldown"
+    )
+    sample.now = datetime.fromisoformat("2027-07-04T13:50:00-05:00")
+    assert "Grok/Cursor week unavailable" in sample.ask("usage")
+
+
+def test_unknown_command_cannot_launch_any_read(sample):
+    with pytest.raises(ValueError):
+        sample.ask("status && stop")
+    assert not sample.calls

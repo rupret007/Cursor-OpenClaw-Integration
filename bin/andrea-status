@@ -103,18 +103,38 @@ def assignments(job, leases, units, now):
     return active
 
 
+def snapshot_items(snap, project, doing):
+    # Notes are free text. Only accept unambiguous rows with one ID per
+    # recorded in-progress item, never fragments of a note.
+    match = re.search(rf"^- {project} in progress: (.+)$", snap, re.M)
+    if not match:
+        return []
+    parts = match[1].split("; ")
+    if str(len(parts)) != doing:
+        return []
+    items = []
+    for part in parts:
+        row = re.fullmatch(r"(\S+) \([^()]*\)", part)
+        if not row or not safe_id(row[1]):
+            return []
+        items.append(row[1])
+    return items
+
+
 def lanes(status, snap, now, units, leases):
     source = status if status_time(status) else snap
-    at = status_time(source)
+    at, snap_at = status_time(source), status_time(snap)
     rows = ["Lanes · " + reading(at or now, now, 5)]
     running = {line.split()[0] for line in (units or "").splitlines() if line.strip()}
     for project, name in PROJECTS.items():
+        work = []
+        if project in JOBS and units is not None and leases[project] is not None:
+            work = assignments(JOBS[project], leases[project], running, now)
         if project == "andrea-nano":
             if units is None or leases[project] is None:
                 rows.append("Andrea unavailable")
-                continue
-            work = assignments(JOBS[project], leases[project], running, now)
-            rows.append("Andrea running · " + ", ".join(work) if work else "Andrea idle")
+            else:
+                rows.append("Andrea running · " + ", ".join(work) if work else "Andrea idle")
             continue
 
         counts = re.search(rf"^- {project}: (running|stopped) \| todo=(\d+) doing=(\d+) "
@@ -123,20 +143,14 @@ def lanes(status, snap, now, units, leases):
             rows.append(name + " unavailable")
             continue
         state, todo, doing, released, done, blocked = counts.groups()
-        if project in JOBS and state == "stopped":
-            state = "idle"
+        if project in JOBS:
+            state = "running" if work or state == "running" else "idle"
+            if doing != "0" and snap_at:
+                for item in snapshot_items(snap, project, doing):
+                    if not any(w.endswith(" · " + item) for w in work):
+                        work.append(f"{item} ({reading(snap_at, now, 5)})")
         rows.append(f"{name} {state} · {todo} waiting, {doing} in progress, "
                     f"{released} released, {done} done, {blocked} blocked")
-        if project not in JOBS:
-            continue
-        work = assignments(JOBS[project], leases[project] or "", running, now)
-        if doing != "0" and status_time(snap):
-            match = re.search(rf"^- {project} in progress: (.+)$", snap, re.M)
-            if match:
-                for part in match[1].split("; "):
-                    item = part.partition(" (")[0]
-                    if safe_id(item) and not any(w.endswith(" · " + item) for w in work):
-                        work.append(f"{item} ({reading(status_time(snap), now, 5)})")
         if work:
             rows.append(", ".join(work[:6]))
     return "\n".join(rows)

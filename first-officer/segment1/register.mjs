@@ -490,10 +490,11 @@ export function registerSegmentOne(api, commands, services) {
       // Telegram allowlist. No credentials or transport come from the request.
       const drive = services.drive ?? (installedDirectRoute() && {
         owner: process.env.FO_DRIVE_OWNER, token: process.env.FO_DRIVE_METADATA_TOKEN,
+        detailFolderIds: process.env.FO_DRIVE_DETAIL_FOLDER_IDS,
       });
       if (!drive || drive.owner !== owner || !drive.token) return plain(driveUnavailable);
       if (!request.query) return plain('Which file name should I search for in Drive?');
-      const text = await searchDrive(request.query, signal, drive.token, drive.read);
+      const text = await searchDrive(request.query, signal, drive.token, drive.read, drive.detailFolderIds);
       return plain(allowed() && drive.owner === owner ? text : driveUnavailable);
     },
     failure: driveUnavailable,

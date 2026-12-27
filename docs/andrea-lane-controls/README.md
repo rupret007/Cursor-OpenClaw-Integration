@@ -36,23 +36,32 @@ names another action is refused, for plain controls too.
 Projects: `bandduder`, `bands`, `andrea-nano`. ConsoleIQ, AdoptIQ, TACTrack and Cisco
 are refused by name.
 
+The wrapper refuses symlinks in paths to switches and request destinations under
+`HOME`, including the project's `m4` directory. It opens each destination directory
+before changing any flag, creates files exclusively and removes flags relative to
+the open directory. A link cannot redirect a stop or resume into another job.
+
 ## Process safety
 
 A process is a lane worker only when the lane script is the executable itself or the
 script an interpreter is running (`go3.sh`, `m4-lane.sh`, `minimax-code`,
 `codex-lane.sh`, `codex-lanes/run-lane.sh`), and `/proc/<pid>/exe` is that script or an
-interpreter. A lane script name anywhere else in the command line (`vim go3.sh`, `grep
-minimax-code`) is not a lane worker and is never signaled. Only SIGTERM is used.
+interpreter. The script must immediately follow the interpreter or its `--` separator.
+The wrapper skips processes with other interpreter options. In
+`python3 -W go3.sh unrelated.py`, the lane name is an option value. Editors and searches such as
+`vim go3.sh` and `grep minimax-code` are also excluded.
 
 A process is never signaled when its command line contains `openclaw`, `andrea_health`,
 `andrea-health`, `systemd` or `sshd`, when it is PID 1, when its command line, start
 time or executable cannot be read, or when it is this process or one of its parents. So a
 control asked for from inside a lane never stops that lane's own launcher.
 
-Each `stop-all` step records the worker's PID, argument vector and start time. All three
-are read again immediately before the signal and must be identical, so a PID that was
-reused after the plan was made is not signaled, not even when the new process is another
-lane worker. Such a worker is reported as not signaled.
+Each `stop-all` step records the worker's PID, argument vector and start time. Before
+rechecking the arguments, start time and worker protections, the wrapper opens a
+Linux PID file descriptor. It sends SIGTERM only through that descriptor, so a
+replacement process cannot receive the signal if the worker exits after the check.
+If PID descriptors are unavailable or verification fails, the kill switch remains
+active and the wrapper reports skipped signals.
 
 ## Requests for the planner
 

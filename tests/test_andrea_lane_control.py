@@ -162,6 +162,7 @@ class PathIsolation(Base):
 
     def test_directory_swap_after_planning_cannot_redirect_mutations(self):
         apply = mod.apply
+
         def swap(plan, killer):
             (self.job / "m4").rename(self.job / "saved")
             (self.job / "m4").symlink_to(self.other / "m4")
@@ -196,7 +197,7 @@ class RiskyControls(Base):
     def test_confirmation_of_a_different_action_is_refused(self):
         (self.home / "work" / "bandduder-1224" / "STOP").write_text("x\n")
         before = self.files()
-        wrong = {"stop-all": ("resume all lanes", "yes", "stop-all"),
+        wrong = {"stop-all": ("resume all lanes", "yes", "stop-all", "Do not stop all lanes", "stop all lanes please"),
                  "resume-all": ("stop all lanes",),
                  "resume": ("resume bands", "resume all lanes"),
                  "prioritize": ("prioritize bands 3", "prioritize bands", "pause bands")}
@@ -371,7 +372,8 @@ class SignalRecheck(Base):
             506: (["vim", "/home/jeff/work/setup/tools/go3.sh"], 4242, "/usr/bin/vim"),
             507: (go3, 4242, "/usr/bin/vim"),  # renamed itself; the kernel says vim
         })
-        with (mock.patch.object(mod.os, "kill") as kill,
+        with (mock.patch.object(mod.os, "getpid", return_value=999),
+              mock.patch.object(mod.os, "kill") as kill,
               mock.patch.object(mod.os, "pidfd_open", side_effect=lambda pid: pid + 1000) as bind,
               mock.patch.object(mod.signal, "pidfd_send_signal") as send,
               mock.patch.object(mod.os, "close") as close):
@@ -403,7 +405,8 @@ class SignalRecheck(Base):
         calls.read.return_value = worker
         # The original worker exits just after the read. Only its descriptor goes stale.
         calls.send.side_effect = ProcessLookupError
-        with (mock.patch.object(mod.os, "pidfd_open", calls.bind),
+        with (mock.patch.object(mod.os, "getpid", return_value=999),
+              mock.patch.object(mod.os, "pidfd_open", calls.bind),
               mock.patch.object(mod, "read_proc_entry", calls.read),
               mock.patch.object(mod.signal, "pidfd_send_signal", calls.send),
               mock.patch.object(mod.os, "kill", calls.kill),
@@ -444,6 +447,24 @@ class SignalRecheck(Base):
 
 
 class RoundTripAndDryRun(Base):
+    def test_global_resume_clears_only_the_switch_and_start_records_only_a_request(self):
+        self.assertEqual(run("stop", "bands")[0], 0)
+        flags = self.files()
+        self.assertEqual(run("stop-all", "--confirm", "stop all lanes", table={})[0], 0)
+        switch = Path(mod.kill_switch())
+        code, out, _ = cli("resume-all", "--dry-run", home=self.home)
+        self.assertEqual(code, 0)
+        self.assertEqual(out.splitlines(), [
+            "Dry run: nothing changed.", f"- would remove {switch}", "- needs confirmation: resume all lanes",
+        ])
+        self.assertTrue(switch.exists())
+        self.assertEqual(cli("resume-all", "--confirm", "resume all lanes", home=self.home)[0], 0)
+        self.assertEqual(self.files(), flags)
+        self.assertEqual(cli("start", "andrea-nano", home=self.home)[0], 0)
+        row, = self.requests()
+        self.assertEqual((row["action"], row["project"], row["confirmed"]), ("start", "andrea-nano", None))
+        self.assertEqual(self.files(), flags + [f"work/state/andrea-lane-control/requests/{row['id']}.json"])
+
     def test_stop_and_resume_round_trip(self):
         self.assertEqual(run("stop", "bandduder")[0], 0)
         self.assertIn("- bandduder: stopped (stop file)", run("status")[1])

@@ -235,7 +235,12 @@ test('the saved readings carry no personal data', async () => {
 });
 
 test('the tool contains no write gh subcommand and refuses one at run time', async () => {
-  const write = /\b(?:pr|issue|release|repo|run)\s+(?:merge|close|comment|edit|create|delete|reopen|review|ready)\b|--method\b|-X\b/;
+  const write = /\b(?:pr|issue|release|repo|run)(?:\s+|['"`]\s*,\s*['"`])(?:merge|close|comment|edit|create|delete|reopen|review|ready)\b|--method\b|-X\b/;
+  for (const verb of ['merge', 'close', 'comment', 'edit']) {
+    assert.match('gh pr ' + verb, write);
+    assert.match("['pr', '" + verb + "']", write);
+    assert.match(JSON.stringify(['pr', verb]), write);
+  }
   for (const file of [tool, liveCheck]) {
     const source = await readFile(file, 'utf8');
     assert.doesNotMatch(source, write, file + ' must not contain a write gh subcommand');

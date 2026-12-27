@@ -8,7 +8,7 @@ Read-only by construction: it only reads jarvis-ctl status output, the status sn
 open-PR list, the MiniMax pace log, the model cooldown file and the release record. It writes
 nothing, sends nothing and never asks for approval. The jarvis-ctl path is fixed: no option
 can point the status read at another program. ConsoleIQ (and AdoptIQ/TACTrack/Cisco) is
-counts and running/stopped only: no item text and no pull request titles ever reach the reply.
+counts only: no worker state, item text or pull request numbers reach the reply for them.
 
 Every reading carries its own time in CT and is labeled stale when it is too old to trust.
 """
@@ -235,19 +235,20 @@ def block_lanes(now, status, snapshot_text):
         return lines
     for p in status["projects"]:
         name = DISPLAY.get(p["name"], p["name"].title())
+        counts = ", ".join(f"{word} {p['counts'][k]}" for k, word in COUNT_WORDS if k in p["counts"])
+        if is_private(p["name"]):
+            lines.append(f"- {name}: {counts or 'counts unavailable'}")
+            continue
         state = "running" if p["state"] == "running" else "idle"
         parts = [f"- {name}: {state},"]
-        if is_private(p["name"]):
-            parts = [f"- {name}: {state} (details private)"]
-        else:
-            ids = current.get(p["name"]) or []
-            if ids:
-                verb = "working on" if state == "running" else "last item"
-                parts.append(verb + " " + ", ".join(ids[:2]))
-                if snap_time and snap_time != when:
-                    parts.append(f"(item as of {stamp(snap_time)}{stale_tag(now, snap_time, SNAPSHOT_STALE_MIN)})")
-        if p["counts"]:
-            parts.append("— " + ", ".join(f"{word} {p['counts'][k]}" for k, word in COUNT_WORDS if k in p["counts"]))
+        ids = current.get(p["name"]) or []
+        if ids:
+            verb = "working on" if state == "running" else "last item"
+            parts.append(verb + " " + ", ".join(ids[:2]))
+            if snap_time and snap_time != when:
+                parts.append(f"(item as of {stamp(snap_time)}{stale_tag(now, snap_time, SNAPSHOT_STALE_MIN)})")
+        if counts:
+            parts.append("— " + counts)
         lines.append(" ".join(parts))
     if status["kill"] == "on":
         lines.append("- All project workers are paused by the stop switch.")

@@ -16,8 +16,8 @@ worktree that is expected to move.
 - It prints one short block per topic with every time in CT and marks old readings "stale".
   Do not add your own numbers, do not smooth over a stale label, do not call jarvis-ctl yourself
   for a status question.
-- ConsoleIQ, AdoptIQ, TACTrack and Cisco: counts and running/stopped only. Never add item text
-  or pull request titles for them.
+- ConsoleIQ, AdoptIQ, TACTrack and Cisco: counts only. Never add worker state, item text,
+  pull request numbers or titles for them.
 - If a block says "Not available right now" or "no reading", say so; do not guess.
 - This command is the only status route. Anything that starts, stops, adds, plans, sends or
   merges still needs Jeff's explicit go in his own message.

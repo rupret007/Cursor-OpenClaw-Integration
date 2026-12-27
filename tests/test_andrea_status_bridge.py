@@ -105,7 +105,7 @@ class AndreaStatusBridge(unittest.TestCase):
             self.assertNotIn(secret.lower(), self.text.lower(), secret)
         lanes = block(self.text, "Lanes (")
         ciq = next(l for l in lanes.splitlines() if "ConsoleIQ" in l)
-        self.assertEqual(ciq, "- ConsoleIQ: running (details private) — to do 22, in progress 1, shipped 0, done 6, blocked 4")
+        self.assertEqual(ciq, "- ConsoleIQ: to do 22, in progress 1, shipped 0, done 6, blocked 4")
         prs = block(self.text, "Open pull requests (")
         self.assertIn("- consoleIQ: 1 open (details private)", prs)
         self.assertIn("- AdoptIQ: 1 open (details private)", prs)
@@ -221,12 +221,8 @@ class AndreaStatusBridge(unittest.TestCase):
                 tool.main([*argv(), bad])
             self.assertEqual(raised.exception.code, 2, bad)
 
-    def test_private_lane_lines_are_counts_and_running_or_stopped_and_nothing_else(self):
-        """Jeff's boundary for ConsoleIQ and the other private lanes is counts and running/stopped.
-
-        The state word is therefore part of what may be shown; item text, titles and any other
-        detail are not. Each private lane line must be exactly name, state, counts.
-        """
+    def test_private_lane_lines_are_identical_counts_whether_running_or_stopped(self):
+        """Even when the source supplies a state, the reply may show only counts."""
         tool = load_tool()
         with open(os.path.join(FIX, "jarvis-status-1250.txt")) as fh:
             recorded = fh.read()
@@ -236,13 +232,12 @@ class AndreaStatusBridge(unittest.TestCase):
         lanes = block(self.text, "Lanes (")
         for p in private:
             name = tool.DISPLAY.get(p["name"], p["name"].title())
-            state = "running" if p["state"] == "running" else "idle"
             counts = ", ".join(f"{word} {p['counts'][k]}" for k, word in tool.COUNT_WORDS
                                if k in p["counts"])
             line = next(l for l in lanes.splitlines() if l.startswith(f"- {name}:"))
-            self.assertEqual(line, f"- {name}: {state} (details private) — {counts}")
+            self.assertEqual(line, f"- {name}: {counts}")
 
-        # A stopped private lane reads "idle" and still carries nothing but its counts.
+        # Changing only the private state must leave the entire reply unchanged.
         with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as fh:
             fh.write(recorded.replace("- consoleiq: running |", "- consoleiq: stopped |"))
             path = fh.name
@@ -254,9 +249,10 @@ class AndreaStatusBridge(unittest.TestCase):
         finally:
             os.unlink(path)
         stopped = next(l for l in block(out.getvalue(), "Lanes (").splitlines() if "ConsoleIQ" in l)
-        self.assertEqual(stopped, "- ConsoleIQ: idle (details private) — to do 22, in progress 1, "
+        self.assertEqual(out.getvalue(), self.text)
+        self.assertEqual(stopped, "- ConsoleIQ: to do 22, in progress 1, "
                                   "shipped 0, done 6, blocked 4")
-        # The recorded snapshot states the same boundary for ConsoleIQ.
+        # Keep the upstream wording in the recording to exercise the stricter reply policy.
         with open(os.path.join(FIX, "snapshot-1250.md")) as fh:
             self.assertIn("ConsoleIQ is intentionally counts + running/stopped only.", fh.read())
 

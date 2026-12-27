@@ -1,0 +1,21 @@
+{
+  "date": "2026-12-26",
+  "epoch": 2,
+  "observed": 1798290900,
+  "projects": [
+    {
+      "repository": "rupret007/cursor-openclaw-integration",
+      "issue": 40,
+      "head": "abcd1234567890abcdef1234567890abcdef1234",
+      "ci": "failing",
+      "action": "fix"
+    }
+  ],
+  "recommended": {
+    "repository": "rupret007/cursor-openclaw-integration",
+    "issue": 40,
+    "head": "abcd1234567890abcdef1234567890abcdef1234",
+    "ci": "failing",
+    "action": "fix"
+  }
+}

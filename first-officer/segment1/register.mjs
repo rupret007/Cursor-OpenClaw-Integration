@@ -17,9 +17,13 @@ import { createProjectBrief, createProgressReport } from './project-brief.mjs';
 import { installedDirectRoute, readHostRelease } from './host-release.mjs';
 import { nativeEvidenceOwner, trackDeferred } from './evidence-policy.mjs';
 import { classifyRequest, createDispatch, dallasForecast, deferToAgent } from './dispatch.mjs';
+import { driveUnavailable, searchDrive } from './drive.mjs';
 import { usCityForecast } from './weather.mjs';
 import { renderPrivateText, createQuickChat, isLocalQuickChat, quickFollowUp, standaloneSimple } from './model-router.mjs';
-import { fleetStatus, localFleetNode, openPullRequests, readIntegrationGithub, readIntegrationProgress, readProjectGithub, standaloneGateStatus, standaloneQuotaStatus, summarizeAndrea } from './tools.mjs';
+import {
+  andreaStatusTopic, fleetStatus, localFleetNode, openPullRequests, readAndreaStatus, readIntegrationGithub,
+  readIntegrationProgress, readProjectGithub, standaloneGateStatus, standaloneQuotaStatus, summarizeAndrea,
+} from './tools.mjs';
 
 const account = 'default';
 const expectedGithubAccount = 'rupret007';
@@ -477,6 +481,56 @@ export function registerSegmentOne(api, commands, services) {
     timezone: () => currentConfig().agents?.defaults?.userTimezone,
     read: services.readProjectProgress ?? readIntegrationProgress,
   });
+  const statusEnabled = () => !brokered && localFleetNode() === 'bobserver' &&
+    currentConfig().skills?.entries?.andrea_status?.enabled === true;
+  const statusUnavailable = 'Status is unavailable right now.';
+  const statusPaused = 'Status checks are paused right now.';
+  registry['andrea-status'] = {
+    async run(request, { owner, ctx, signal }) {
+      const allowed = () => statusEnabled() && telegramOwner(currentConfig(), account) === owner &&
+        (ctx.agentId ?? 'main') === 'main' && ctx.channelId === 'telegram' &&
+        ctx.senderId === owner && ctx.conversationId === owner &&
+        (ctx.accountId ?? account) === account && ctx.threadId == null;
+      if (request.unavailable || !allowed()) return plain(statusUnavailable);
+      const read = services.readAndreaStatus ?? (installedDirectRoute() && readAndreaStatus);
+      const missing = request.topic === 'status' ? statusPaused : statusUnavailable;
+      if (!read) return plain(missing);
+      let answer;
+      try {
+        answer = await read(request.topic, signal);
+      } catch {
+        api.logger.warn('Andrea status reader failed.');
+      }
+      if (!allowed()) return plain(statusUnavailable);
+      return plain(typeof answer === 'string' && answer.trim() ? answer : missing);
+    },
+    failure: statusPaused,
+  };
+  registry['drive-search'] = {
+    async run(request, { owner, ctx, signal }) {
+      const allowed = () => !brokered && localFleetNode() === 'bobserver' &&
+        (ctx.agentId ?? 'main') === 'main' && ctx.channelId === 'telegram' &&
+        ctx.senderId === owner && ctx.conversationId === owner &&
+        (ctx.accountId ?? account) === account && ctx.threadId == null &&
+        liveConfig(owner).skills?.entries?.andrea_drive?.enabled === true;
+      if (request.unavailable || !allowed()) return plain(driveUnavailable);
+      // Bind the host's Drive grant to a specific owner independently of the
+      // Telegram allowlist. No credentials or transport come from the request.
+      const drive = services.drive ?? (installedDirectRoute() && {
+        owner: process.env.FO_DRIVE_OWNER, token: process.env.FO_DRIVE_METADATA_TOKEN,
+        detailFolderIds: process.env.FO_DRIVE_DETAIL_FOLDER_IDS,
+      });
+      if (!drive || drive.owner !== owner || !drive.token) return plain(driveUnavailable);
+      if (!request.query) return plain('Which file name should I search for in Drive? Send a new message like “Find Lease in Drive”.');
+      let hint = '';
+      const text = await searchDrive(request.query, signal, drive.token, drive.read, {
+        detailFolderIds: drive.detailFolderIds,
+        onMore() { hint = '\n\nThere may be more matches. Try a longer file name.'; },
+      });
+      return plain(allowed() && drive.owner === owner ? text + hint : driveUnavailable);
+    },
+    failure: driveUnavailable,
+  };
   registry['project-progress'] = {
     async run(request, turn) {
       if (request.unavailable) return plain('Project evidence is unavailable in this session.');
@@ -575,6 +629,13 @@ export function registerSegmentOne(api, commands, services) {
       }
     },
     classify(text, event, ctx) {
+      const topic = andreaStatusTopic(text);
+      if (topic && statusEnabled()) {
+        progress.clear();
+        chat.clear();
+        return { kind: 'andrea-status', topic, unavailable: event.isGroup !== false ||
+          Boolean(event.media?.length || event.mediaStagingPending || event.replyToBody) };
+      }
       let followUp = false;
       const request = classifyRequest(text, {
         legacyStatus: statusTopic, legacyRequest: parseRequest, isControl: controlIntent,
@@ -588,6 +649,10 @@ export function registerSegmentOne(api, commands, services) {
           event.isGroup !== false || event.media?.length || event.mediaStagingPending) {
         progress.clear();
         return { ...request, unavailable: true };
+      }
+      if (request?.kind === 'drive-search') {
+        if (event.isGroup !== false || event.media?.length || event.mediaStagingPending) request.unavailable = true;
+        if (event.replyToBody) request.query = undefined;
       }
       if (stagedStandby && (!request ||
           request.kind === 'captain' && !['role', 'brief', 'decisions', 'handoff', 'help', 'advance-project'].includes(request.action))) {

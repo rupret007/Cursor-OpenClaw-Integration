@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createServer, request } from 'node:http';
-import { chmodSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -231,4 +231,39 @@ test('--test-mode loopback carries the approved ID and sender refusals never que
     handled: true, text: 'Grok Bot · ' + id + ' · done\nResult · `Fixture passed.`',
   });
   assert.equal(received.length, 4);
+});
+
+test('a linked setup path cannot create an inbox or parent directories elsewhere', t => {
+  const { home, issue } = fixture(t);
+  const other = join(home, 'other');
+  mkdirSync(other);
+  symlinkSync(other, join(home, 'work'));
+  assert.throws(() => issue());
+  assert.deepEqual(readdirSync(other), []);
+});
+
+test('a malformed queue receipt cannot smuggle a result into the chat', async t => {
+  const { home, dir, run, issue } = fixture(t);
+  const id = issue();
+  run(['record-send', id, '0']);
+  const path = join(dir, id + '.queued.json');
+  const row = JSON.parse(readFileSync(path));
+  writeFileSync(path, JSON.stringify({ ...row, result: 'ConsoleIQ private text' }));
+  const { ask } = privateChat(home);
+  assert.equal((await ask('Grok Bot status ' + id)).text, 'Grok Bot handoffs are unavailable right now.');
+});
+
+test('only one of two simultaneous terminal replies can publish', async t => {
+  const { env, run, issue } = fixture(t);
+  const id = issue();
+  run(['record-send', id, '0']);
+  const processes = ['done', 'blocked'].map(status => {
+    const proc = spawn(process.execPath, [cli, '--test-mode', 'reply'], { env });
+    proc.stdin.end(JSON.stringify({ id, status, result: status + ' won' }));
+    return once(proc, 'close').then(([code]) => ({ code, status }));
+  });
+  const outcomes = await Promise.all(processes);
+  assert.deepEqual(outcomes.map(row => row.code).sort(), [0, 1]);
+  const winner = outcomes.find(row => row.code === 0);
+  assert.ok(run(['show', id]).includes(winner.status + ' won'));
 });

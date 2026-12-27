@@ -8,8 +8,14 @@ import { checkDirectory, current, inboxPath, issued, protectedText, showHandoffs
 async function createInbox(dir) {
   const root = dirname(dir);
   const jarvis = dirname(root);
-  await mkdir(jarvis, { recursive: true, mode: 0o700 });
-  if (await realpath(jarvis) !== jarvis) throw Error('Unsafe parent');
+  // Check each ancestor before creating anything beneath it.
+  const setup = dirname(jarvis);
+  const work = dirname(setup);
+  if (await realpath(dirname(work)) !== dirname(work)) throw Error('Unsafe home');
+  for (const path of [work, setup, jarvis]) {
+    await mkdir(path, { recursive: true, mode: 0o700 });
+    if (await realpath(path) !== path) throw Error('Unsafe parent');
+  }
   for (const path of [root, dir]) {
     await mkdir(path, { recursive: true, mode: 0o700 });
     await checkDirectory(path);

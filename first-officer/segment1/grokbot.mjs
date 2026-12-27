@@ -5,7 +5,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 export const unavailable = 'Grok Bot handoffs are unavailable right now.';
-export const handoffId = /^[0-9a-f]{20}$/;
+const handoffId = /^[0-9a-f]{20}$/;
 export const protectedText = text => text.normalize('NFKC').toLowerCase().replace(/[^a-z]/g, '').includes('consoleiq');
 
 export function inboxPath(owner, testMode = false, home = homedir()) {
@@ -40,7 +40,10 @@ async function read(dir, id, slot) {
     if (!info.isFile() || info.uid !== process.getuid() || info.nlink !== 1 ||
         (info.mode & 0o777) !== 0o600 || info.size > 8192) throw Error('Unsafe record');
     const row = JSON.parse(await file.readFile('utf8'));
-    if (row.id !== id || typeof row.countsOnly !== 'boolean') throw Error('Bad record');
+    const fields = ['id', 'status', 'countsOnly'];
+    if (slot === 1 || slot === 2) fields.push('result');
+    if (row.id !== id || typeof row.countsOnly !== 'boolean' ||
+        Object.keys(row).some(key => !fields.includes(key))) throw Error('Bad record');
     return row;
   } finally {
     await file.close();

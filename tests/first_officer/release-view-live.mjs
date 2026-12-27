@@ -44,6 +44,23 @@ export function redact(project, args, value) {
   return value;
 }
 
+export async function checkOpenCount(project, open, run = exec) {
+  let listed;
+  try {
+    const { stdout } = await run('/usr/bin/gh', ['pr', 'list', '--repo', project.repo, '--state', 'open',
+      '--limit', '100', '--json', 'isDraft', '--jq', 'length'], { timeout: 15000, maxBuffer: 4 << 20 });
+    listed = JSON.parse(stdout);
+    if (!Number.isSafeInteger(listed) || listed < 0) throw new Error('Invalid gh pr list count');
+  } catch (error) {
+    // Command errors include argv and stderr. Parse errors can quote the response.
+    if (project.restricted) throw new Error(project.name + ' open count unavailable');
+    throw error;
+  }
+  const label = project.restricted ? project.name : project.repo;
+  assert.equal(open, listed, label + ' open count must match gh pr list');
+  return label + ': view ' + open + ' = gh pr list ' + listed;
+}
+
 async function main() {
   const raw = ghReader();
   const seen = [];
@@ -68,12 +85,8 @@ async function main() {
   console.log(result.text);
   console.log('');
   for (const project of PROJECTS) {
-    const { stdout } = await exec('/usr/bin/gh', ['pr', 'list', '--repo', project.repo, '--state', 'open',
-      '--limit', '100', '--json', 'isDraft', '--jq', 'length'], { timeout: 15000, maxBuffer: 4 << 20 });
-    const listed = JSON.parse(stdout);
     const row = result.rows.find((entry) => entry.key === project.key);
-    assert.equal(row.counts?.open, listed, project.repo + ' open count must match gh pr list');
-    console.log(project.repo + ': view ' + row.counts?.open + ' = gh pr list ' + listed);
+    console.log(await checkOpenCount(project, row.counts?.open));
   }
   if (save) {
     await mkdir(save, { recursive: true });
@@ -84,7 +97,7 @@ async function main() {
   }
 }
 
-// Importing this file (to test the saver) never runs a live read.
+// Importing this file (to test the saver and count check) never runs a live read.
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   main().catch((error) => {
     console.error(error);

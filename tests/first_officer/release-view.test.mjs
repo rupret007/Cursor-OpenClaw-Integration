@@ -3,8 +3,9 @@ import { readFile, readdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { inspect } from 'node:util';
 import { PROJECTS, createReleaseView, isReadOnlyCommand } from '../../first-officer/release-view.mjs';
-import { redact } from './release-view-live.mjs';
+import { checkOpenCount, redact } from './release-view-live.mjs';
 
 const PR = 'isDraft,reviewDecision';
 const IDENTIFYING_PR = 'number,title,isDraft,reviewDecision,headRefName,url';
@@ -148,6 +149,30 @@ test('ConsoleIQ is counts only on every route, in every output and in every save
   assert.deepEqual(await load('consoleiq.pr-list.json'), counts, 'only totals may be stored');
   assert.equal(isReadOnlyCommand(['pr', 'list', '--repo', 'rupret007/consoleIQ',
     '--state', 'open', '--limit', '100', '--json', IDENTIFYING_PR]), false);
+});
+
+test('the live count check uses the restricted display name for matches and mismatches', async () => {
+  const project = PROJECTS.find((entry) => entry.restricted);
+  const list = async () => ({ stdout: '13\n' });
+  assert.equal(await checkOpenCount(project, 13, list), 'ConsoleIQ: view 13 = gh pr list 13');
+  await assert.rejects(checkOpenCount(project, 12, list), (error) => {
+    assert.match(error.message, /^ConsoleIQ open count must match gh pr list/);
+    assert.doesNotMatch(inspect(error), /rupret007|consoleIQ/);
+    return true;
+  });
+});
+
+test('restricted command failures and invalid counts never print command or response data', async () => {
+  const project = PROJECTS.find((entry) => entry.restricted);
+  const failure = Object.assign(new Error('failed ' + project.repo), { cmd: project.repo, stderr: 'private' });
+  for (const run of [async () => { throw failure; }, async () => ({ stdout: 'private' }),
+    async () => ({ stdout: '{"private":true}' })]) {
+    await assert.rejects(checkOpenCount(project, 13, run), (error) => {
+      assert.match(error.message, /^ConsoleIQ open count unavailable$/);
+      assert.doesNotMatch(inspect(error), /rupret007|consoleIQ|private/);
+      return true;
+    });
+  }
 });
 
 test('no live query reaches the NanoBot repository', async () => {

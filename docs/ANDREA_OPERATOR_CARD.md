@@ -138,6 +138,42 @@ Leave stored preferences intact. Older versions can display host-local time.
 Ask for the time first when combining it with a weather question. A location
 before the clock can refer to either request, so Andrea asks for clarification.
 
+## Local morning plan and evening proof
+
+[Andrea's digest command](../first-officer/andrea_digest.py) reads one recorded
+[Captain project receipt](../CAPTAIN.md#daily-read-only-project-briefing).
+The morning plan suggests the next check for Integration. The evening proof
+reports the recorded CI result for that commit. Neither verifies a merge or
+deployment. The time on each digest is the observation time in Central time.
+
+Run from the checkout with the two synthetic receipts. The first loop previews
+both texts without creating files. The second saves them locally.
+
+```sh
+samples=tests/fixtures/andrea_digest
+out=artifacts/andrea-digests
+for kind in morning evening; do
+  python3 -IB first-officer/andrea_digest.py "$kind" "$samples/$kind.json" --out-dir "$out" --dry-run
+done
+for kind in morning evening; do
+  python3 -IB first-officer/andrea_digest.py "$kind" "$samples/$kind.json" --out-dir "$out"
+done
+```
+
+Use a separate private output directory for real receipts. Supply a fresh
+observation for each run. The command reads the receipt's Central `date`,
+Unix `observed` time in seconds, `projects` and `recommended`. It needs the
+Integration row's full `head` SHA and `ci`. Other projects are omitted.
+The daily pilot saves only one observation per day, so its morning receipt
+alone cannot establish evening results.
+
+Each mode-0600 file is named `morning-<full SHA>.txt` or `evening-<full SHA>.txt`.
+Keep the files in place to suppress repeats across restarts and dates.
+From 10 PM until 7 AM in `America/Chicago`, the command still prepares the
+digest but omits the “Would push” line. That line is only a preview on
+standard output. No timer is installed, no message is queued and there is
+no send option. Scheduling and delivery remain off pending Jeff's approval.
+
 ## Overnight progress
 
 The optional [OpenClaw project tool](ANDREA_OPENCLAW_EVIDENCE.md) gives the agent a way

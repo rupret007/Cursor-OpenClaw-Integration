@@ -55,9 +55,15 @@ async function main(args) {
     return reference;
   }
   if (command === 'show' && args.length <= 2) return showHandoffs(dir, id);
+  // The trusted outbox reports the guarded sender's exit. A refusal must
+  // propagate unchanged, even if the local receipt directory is unavailable.
+  if (command === 'record-send' && args.length === 3 && args[2] !== '0') {
+    if (!/^[1-9]\d{0,2}$/.test(args[2]) || Number(args[2]) > 255) throw Error('Invalid exit');
+    process.exitCode = Number(args[2]);
+    return 'Send unconfirmed. No handoff queued.';
+  }
   await checkDirectory(dir);
-  if (command === 'queued' && args.length === 2) {
-    // Called by the outbox only after the existing guarded send succeeds.
+  if (command === 'record-send' && args.length === 3) {
     const original = await issued(dir, id);
     await publish(dir, 'queued', { id, status: 'queued', countsOnly: original.countsOnly });
     return 'Recorded.';

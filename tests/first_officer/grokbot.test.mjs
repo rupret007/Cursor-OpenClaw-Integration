@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { once } from 'node:events';
+import { createServer, request } from 'node:http';
+import { chmodSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -28,10 +30,10 @@ test('only a confirmed handoff can progress once to a matching result', t => {
   const id = issue(), other = issue();
   assert.notEqual(id, other);
   assert.throws(() => reply(id, 'done', 'Too early'));
-  assert.throws(() => run(['queued', '0'.repeat(id.length)]));
-  run(['queued', id]);
-  run(['queued', other]);
-  assert.throws(() => run(['queued', id]));
+  assert.throws(() => run(['record-send', '0'.repeat(id.length), '0']));
+  run(['record-send', id, '0']);
+  run(['record-send', other, '0']);
+  assert.throws(() => run(['record-send', id, '0']));
   assert.match(run(['show', id]), /queued/);
   reply(id, 'working', 'Checking the fixtures.');
   assert.match(run(['show', id]), /working.*Checking the fixtures\./s);
@@ -58,7 +60,7 @@ test('only a confirmed handoff can progress once to a matching result', t => {
 test('unknown, malformed and action-bearing replies create no files', t => {
   const { dir, run, issue } = fixture(t);
   const id = issue();
-  run(['queued', id]);
+  run(['record-send', id, '0']);
   const before = readdirSync(dir);
   for (const data of [
     { id: '0'.repeat(id.length), status: 'done', result: 'Unknown' },
@@ -74,7 +76,7 @@ test('unknown, malformed and action-bearing replies create no files', t => {
 test('protected project or result reveals counts only, including later replies', t => {
   const { dir, run, issue, reply } = fixture(t);
   const a = issue('Console-IQ'), b = issue();
-  for (const id of [a, b]) run(['queued', id]);
+  for (const id of [a, b]) run(['record-send', id, '0']);
   reply(a, 'blocked', 'Protected details');
   reply(b, 'working', 'Console IQ details');
   reply(b, 'done', 'Other details');
@@ -120,7 +122,7 @@ function privateChat(home) {
 test('the same private Telegram chat gets the local status and inert result', async t => {
   const { home, run, issue, reply } = fixture(t);
   const id = issue();
-  run(['queued', id]);
+  run(['record-send', id, '0']);
   const { ask, other } = privateChat(home);
   assert.deepEqual(await ask('Andrea, show my Grok Bot handoffs.'), { handled: true, text: run(['show']) });
   reply(id, 'working');
@@ -137,7 +139,7 @@ test('the same private Telegram chat gets the local status and inert result', as
 test('only the configured private Telegram owner can read the inbox', async t => {
   const { home, run, issue, reply } = fixture(t);
   const id = issue();
-  run(['queued', id]);
+  run(['record-send', id, '0']);
   reply(id, 'done', 'Private result');
   const { ask, config, services, other } = privateChat(home);
   const prompt = 'Grok Bot handoffs';
@@ -153,4 +155,80 @@ test('only the configured private Telegram owner can read the inbox', async t =>
   config.skills.entries.andrea_grokbot.enabled = false;
   assert.equal((await ask(prompt)).text, 'Grok Bot handoffs are unavailable right now.');
   assert.deepEqual(other, []);
+});
+
+// The setup sender is external to this checkout. Model its refusal boundary
+// here, never resolve an installed executable or load a real hook.
+function loopbackSender(hook) {
+  let sentToday = 0;
+  return async (mode, plan, sharedWeekOpen) => {
+    assert.equal(mode, '--test-mode');
+    if (!plan.approved) return 2;
+    if (!sharedWeekOpen) return 3;
+    if (sentToday >= 4) return 4;
+    if ((statSync(hook).mode & 0o777) !== 0o600) return 5;
+    assert.equal(readFileSync(hook, 'utf8'), 'http://127.0.0.1:4406/handoff');
+    const post = request({
+      host: '127.0.0.1', port: 4406, path: '/handoff', method: 'POST', agent: false,
+      signal: AbortSignal.timeout(2000),
+    });
+    post.end(JSON.stringify(plan));
+    const [response] = await once(post, 'response');
+    response.resume();
+    if (response.statusCode !== 202) return 6;
+    sentToday++;
+    return 0;
+  };
+}
+
+test('--test-mode loopback carries the approved ID and sender refusals never queue work', async t => {
+  const { home, run, issue, reply } = fixture(t);
+  const received = [];
+  const server = createServer(async (req, res) => {
+    assert.equal(req.method, 'POST');
+    assert.equal(req.url, '/handoff');
+    let data = '';
+    for await (const chunk of req) data += chunk;
+    received.push(JSON.parse(data));
+    res.writeHead(202).end();
+  });
+  server.listen(4406, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => new Promise(resolve => server.close(resolve)));
+
+  const hook = join(home, 'fixture-hook');
+  writeFileSync(hook, 'http://127.0.0.1:4406/handoff', { mode: 0o600 });
+  const send = loopbackSender(hook);
+  async function handoff(expected, { approved = true, sharedWeekOpen = true } = {}) {
+    const id = issue();
+    const plan = Object.freeze({ handoff_id: id, task: 'Check fixture', approved });
+    const exit = await send('--test-mode', plan, sharedWeekOpen);
+    assert.equal(exit, expected);
+    const record = () => run(['record-send', id, String(exit)]);
+    if (expected === 0) {
+      record();
+      assert.deepEqual(received.at(-1), plan);
+      assert.match(run(['show', id]), /queued/);
+    } else {
+      assert.throws(record, { status: exit });
+      assert.throws(() => reply(id, 'done', 'Never accepted'));
+      assert.ok(!run(['show']).includes(id));
+    }
+  }
+  await handoff(2, { approved: false });
+  await handoff(3, { sharedWeekOpen: false });
+  chmodSync(hook, 0o644);
+  await handoff(5);
+  chmodSync(hook, 0o600);
+  assert.equal(received.length, 0);
+  for (let i = 0; i < 4; i++) await handoff(0);
+  await handoff(4);
+  assert.equal(received.length, 4);
+  const id = received[1].handoff_id;
+  reply(id, 'done', 'Fixture passed.');
+  const { ask } = privateChat(home);
+  assert.deepEqual(await ask('Grok Bot status ' + id), {
+    handled: true, text: 'Grok Bot · ' + id + ' · done\nResult · `Fixture passed.`',
+  });
+  assert.equal(received.length, 4);
 });

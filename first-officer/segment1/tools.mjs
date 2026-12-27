@@ -26,7 +26,16 @@ const statusTopics = new Set(['status', 'lanes', 'prs', 'health', 'usage']);
 
 export function andreaStatusTopic(text) {
   const topic = text.trim().toLowerCase();
-  return statusTopics.has(topic) ? topic : undefined;
+  if (statusTopics.has(topic)) return topic;
+  // Match the whole question. Never pass chat text or additional instructions to the reader.
+  if (topic.length > 160 || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(topic)) return;
+  const ask = topic.replace(/’/g, "'").replace(/ +/g, ' ').replace(/[?!.]+$/, '')
+    .replace(/^@?andrea(?: nano)?(?:[,:] *| )/, '').replace(/,? please$/, '')
+    .replace(/^(?:(?:can|could|would) you )?(?:please )?/, '')
+    .replace(/^(?:what(?:'s| is)|(?:give|show|tell) me|can i get) /, '');
+  if (/^(?:(?:the|our|your|my|a) )?(?:current |project )?status(?: update)?(?: right now)?$/.test(ask)) {
+    return 'status';
+  }
 }
 
 // Fixed owner-installed reader. No chat text, model tool, shell or gateway secrets.

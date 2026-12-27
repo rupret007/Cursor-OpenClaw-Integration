@@ -266,6 +266,23 @@ class TestOwnerTelegramReplyHasNoAndreaPrefix(unittest.TestCase):
         for harm in ("Checks failed without warning.", "The database was deleted.", "Errors were not reported."):
             self.assertTrue(_adverse(harm), harm)
 
+    def test_zero_error_counts_do_not_crowd_out_reported_harm(self) -> None:
+        checks = " ".join(f"Check {n} passed with 0 errors." for n in range(1, 41))
+        for problem in (
+            "The database was deleted.",
+            "Check 41 passed with 10 errors.",
+            "Check 41 had 0 errors but 10 warnings.",
+        ):
+            with self.subTest(problem=problem):
+                reply = format_final_message(
+                    "tsk_demo", status="completed", visibility_mode="summary",
+                    summary=f"{checks} {problem} Ready for review.",
+                )
+                self.assertIn(problem, reply)
+                self.assertNotIn("including problems", reply)
+                self.assertTrue(reply.endswith("Ready for review."), reply)
+                self.assertLessEqual(len(reply), 240)
+
     def test_a_soft_failure_still_mentions_the_pr(self) -> None:
         reply = format_final_message(
             "tsk_demo", status="completed", summary="Could not complete the deploy. The fix is pushed.",

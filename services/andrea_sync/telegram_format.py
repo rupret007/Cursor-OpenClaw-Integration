@@ -112,7 +112,8 @@ _RESULT_UNIT = 160
 # A negated problem word reports success, not harm: "passed without errors", "no failures".
 # Counting those as adverse let dozens of routine checks use up the room kept for real harm.
 _NEGATED_DETAIL = re.compile(
-    r"\b(?:without|no|zero)\s+(?:any\s+)?(?:errors?|failures?|issues?|problems?|warnings?|regressions?|incidents?|exceptions?)\b",
+    r"\b(?:(?:without|no|zero)\s+(?:any\s+)?|(?<![.,])0\s+)"
+    r"(?:errors?|failures?|issues?|problems?|warnings?|regressions?|incidents?|exceptions?)\b",
     re.I,
 )
 

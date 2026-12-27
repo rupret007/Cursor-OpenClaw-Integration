@@ -306,7 +306,10 @@ class SignalRecheck(Base):
             506: (["vim", "/home/jeff/work/setup/tools/go3.sh"], 4242, "/usr/bin/vim"),
             507: (go3, 4242, "/usr/bin/vim"),  # renamed itself; the kernel says vim
         })
-        with mock.patch.object(mod.os, "kill") as kill:
+        with (mock.patch.object(mod.os, "kill") as kill,
+              mock.patch.object(mod.os, "pidfd_open", side_effect=lambda pid: pid + 1000) as bind,
+              mock.patch.object(mod.signal, "pidfd_send_signal") as send,
+              mock.patch.object(mod.os, "close") as close):
             self.assertTrue(mod.terminate(self._plan(500, go3, 4242), root))
             for pid, argv in ((501, ["python3", "-m", "openclaw", "gateway"]),
                               (502, ["/bin/bash", "/home/jeff/work/setup/tools/m4-lane.sh", "--openclaw"]),
@@ -323,7 +326,39 @@ class SignalRecheck(Base):
             self.assertFalse(mod.terminate(self._plan(500, go3, None), root))
             self.assertFalse(mod.terminate(self._plan(508, go3, 4242), root))  # gone
             self.assertFalse(mod.terminate(self._plan(1, go3, 4242), root))
-        kill.assert_called_once_with(500, mod.signal.SIGTERM)
+        kill.assert_not_called()
+        send.assert_called_once_with(1500, mod.signal.SIGTERM)
+        self.assertEqual(close.call_args_list, [mock.call(call.args[0] + 1000) for call in bind.call_args_list])
+
+    def test_exit_after_verification_cannot_signal_a_reused_pid(self):
+        worker = FAKE_TABLE[104]
+        step = self._plan(104, worker["argv"], worker["starttime"])
+        calls = mock.Mock()
+        calls.bind.return_value = 901
+        calls.read.return_value = worker
+        # The original worker exits just after the read. Only its descriptor goes stale.
+        calls.send.side_effect = ProcessLookupError
+        with (mock.patch.object(mod.os, "pidfd_open", calls.bind),
+              mock.patch.object(mod, "read_proc_entry", calls.read),
+              mock.patch.object(mod.signal, "pidfd_send_signal", calls.send),
+              mock.patch.object(mod.os, "kill", calls.kill),
+              mock.patch.object(mod.os, "close", calls.close)):
+            self.assertFalse(mod.terminate(step))
+        self.assertEqual(calls.mock_calls, [
+            mock.call.bind(104), mock.call.read(104, "/proc"),
+            mock.call.send(901, mod.signal.SIGTERM), mock.call.close(901),
+        ])
+
+    def test_no_numeric_pid_fallback_when_pidfds_are_unavailable(self):
+        worker = FAKE_TABLE[104]
+        step = self._plan(104, worker["argv"], worker["starttime"])
+        with (mock.patch.object(mod.os, "pidfd_open", side_effect=OSError),
+              mock.patch.object(mod, "read_proc_entry", return_value=worker),
+              mock.patch.object(mod.signal, "pidfd_send_signal") as send,
+              mock.patch.object(mod.os, "kill") as kill):
+            self.assertFalse(mod.terminate(step))
+        send.assert_not_called()
+        kill.assert_not_called()
 
     def test_stop_all_plan_carries_each_workers_identity(self):
         with mock.patch.object(mod.os, "getpid", return_value=500):

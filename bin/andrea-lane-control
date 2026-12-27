@@ -223,28 +223,26 @@ def find_worker_pids(table, self_pid=None):
 
 
 def terminate(step, proc_root="/proc"):
-    """SIGTERM the exact lane worker the plan named, and nothing else.
-
-    `step` carries the PID together with that worker's argv and start time from the plan.
-    Both are read again immediately before the signal and must be identical. A PID that
-    was reused after the plan, for any other process or for a different lane worker, is
-    not signaled. Returns False when nothing was signaled.
-    """
+    """Bind the PID before rechecking the plan. Never fall back to a numeric signal."""
     pid = step["pid"]
-    entry = read_proc_entry(pid, proc_root)
-    if entry is None or pid <= 1 or not entry["cmdline"]:
-        return False
-    if entry["starttime"] != step.get("starttime") or entry["argv"] != list(step.get("argv") or []):
-        return False  # not the process the plan verified
-    if not is_lane_worker(entry):
-        return False
-    if any(token in entry["cmdline"].lower() for token in PROTECTED_TOKENS):
+    if pid <= 1 or not hasattr(os, "pidfd_open") or not hasattr(signal, "pidfd_send_signal"):
         return False
     try:
-        os.kill(pid, signal.SIGTERM)
-    except (ProcessLookupError, PermissionError):
+        fd = os.pidfd_open(pid)
+    except OSError:
         return False
-    return True
+    try:
+        entry = read_proc_entry(pid, proc_root)
+        if entry is None or is_protected(pid, entry, {os.getpid()}) or not is_lane_worker(entry):
+            return False
+        if entry["starttime"] != step.get("starttime") or entry["argv"] != step.get("argv"):
+            return False
+        signal.pidfd_send_signal(fd, signal.SIGTERM)
+        return True
+    except OSError:
+        return False
+    finally:
+        os.close(fd)
 
 
 # ---- plans -------------------------------------------------------------------------
@@ -477,7 +475,7 @@ def main(argv=None, table=None, killer=None):
         if not step.get("skipped"):
             print(f"- {describe(step, past=True)}")
     if any(step.get("skipped") for step in plan):
-        print("- some workers were gone or no longer lane workers by the time of the signal; not signaled")
+        print("- some workers could not be verified or reached safely and were not signaled")
     for note in notes:
         print(f"- {note}")
     if not plan:

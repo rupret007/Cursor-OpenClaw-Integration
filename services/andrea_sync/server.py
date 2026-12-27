@@ -157,6 +157,8 @@ from .user_surface import (
     dedupe_user_surface_items,
     is_stale_openclaw_narrative,
     sanitize_user_surface_text as shared_sanitize_user_surface_text,
+    strip_heading_markers,
+    strip_routing_notices,
 )
 
 
@@ -1313,6 +1315,37 @@ class SyncServer:
             fallback="I ran into an internal limitation while working on this request.",
         )
 
+    def _telegram_compact_result(self, task_id: str, snapshot: Dict[str, Any]) -> tuple[str, str]:
+        # The projection clips completed results at 500 characters. On failure
+        # its summary may still be the owner's question. Use only the worker's
+        # public result fields, never its raw message or internal error.
+        def clean(value: Any) -> str:
+            # The formatter shortens long results. Clipping here would hide
+            # their ending from it. Removing markers never adds characters.
+            text = strip_heading_markers(strip_routing_notices(value))
+            return shared_sanitize_user_surface_text(text, limit=len(text))
+
+        projection = snapshot["projection"]
+        failed = projection.get("status") == "failed"
+        terminal = EventType.JOB_FAILED if failed else EventType.JOB_COMPLETED
+        error = ""
+        if failed:
+            error = clean(
+                self._projection_meta(projection, "execution").get("user_safe_error")
+                or self._projection_meta(projection, "openclaw").get("blocked_reason")
+            )
+        for _, _, event, payload in reversed(snapshot["events"]):
+            if event != terminal.value or not isinstance(payload, dict):
+                continue
+            for key in ("user_summary", "summary"):
+                result = clean(payload.get(key))
+                if result and not _is_generic_openclaw_summary(result):
+                    return result, error
+            break
+        if failed:
+            return "", error
+        return self._telegram_final_summary_text(projection, task_id=task_id), ""
+
     def _telegram_final_summary_text(self, projection: Dict[str, Any], *, task_id: str = "") -> str:
         tid = str(task_id or projection.get("task_id") or projection.get("id") or "").strip()
         if tid:
@@ -1370,7 +1403,7 @@ class SyncServer:
                 continue
             progress_text = str(payload.get("message") or "").strip()
             force_telegram_note = bool(payload.get("force_telegram_note"))
-            progress_text = _sanitize_user_surface_text(progress_text)
+            progress_text = shared_sanitize_user_surface_text(progress_text, limit=2000)
             if not progress_text:
                 continue
             if visibility_mode != "full" and not force_telegram_note:
@@ -1382,6 +1415,7 @@ class SyncServer:
                     format_progress_message(
                         task_id,
                         progress_text=progress_text,
+                        request_text=str(telegram_meta.get("accumulated_prompt") or ""),
                         worker_label=self._telegram_worker_label(projection, running=True),
                         routing_hint="",
                         collaboration_mode="",
@@ -1527,6 +1561,8 @@ class SyncServer:
         if status == "created":
             self._route_telegram_task(task_id)
             return
+        telegram_meta = self._projection_meta(projection, "telegram")
+        request_text = str(telegram_meta.get("accumulated_prompt") or "")
         assistant_meta = (
             projection.get("meta", {}).get("assistant", {})
             if isinstance(projection.get("meta"), dict)
@@ -1542,13 +1578,14 @@ class SyncServer:
                             and reply == self._outbound_draft_reply(draft)):
                         self._send_telegram_message_once(task_id, "direct", reply, review_digest=draft["digest"])
                 else:
-                    self._send_telegram_message_once(task_id, "direct", format_direct_message(reply))
+                    self._send_telegram_message_once(
+                        task_id, "direct", format_direct_message(reply, request_text=request_text)
+                    )
             except Exception as exc:  # noqa: BLE001
                 print(f"andrea_sync telegram direct reply error: {exc}", flush=True)
             return
         if status == "queued":
             worker_label = self._telegram_worker_label(projection)
-            telegram_meta = self._projection_meta(projection, "telegram")
             if self._telegram_send_lifecycle_messages(projection):
                 try:
                     self._send_telegram_message_once(
@@ -1573,6 +1610,7 @@ class SyncServer:
                                 or telegram_meta.get("preferred_model_label")
                                 or ""
                             ),
+                            request_text=request_text,
                             prelude_reply_text=str(
                                 self._projection_meta(projection, "execution").get("prelude_reply_text")
                                 or ""
@@ -1589,7 +1627,6 @@ class SyncServer:
             else {}
         )
         execution_meta = self._projection_meta(projection, "execution")
-        telegram_meta = self._projection_meta(projection, "telegram")
         if status == "running":
             agent_url = cursor_meta.get("agent_url")
             openclaw_meta = self._projection_meta(projection, "openclaw")
@@ -1633,18 +1670,22 @@ class SyncServer:
                 fin_preferred = str(
                     execution_meta.get("preferred_model_label") or telegram_meta.get("preferred_model_label") or ""
                 )
+                if visibility_mode == "summary":
+                    summary, error = self._telegram_compact_result(task_id, snapshot)
+                else:
+                    summary = self._telegram_final_summary_text(projection, task_id=task_id)
+                    error = self._telegram_user_safe_error_text(projection) if status == "failed" else ""
                 self._send_telegram_message_once(
                     task_id,
                     "final",
                     format_final_message(
                         task_id,
                         status=status,
-                        summary=self._telegram_final_summary_text(projection, task_id=task_id),
+                        request_text=request_text,
+                        summary=summary,
                         pr_url=str(cursor_meta.get("pr_url") or ""),
                         agent_url=str(cursor_meta.get("agent_url") or ""),
-                        last_error=self._telegram_user_safe_error_text(projection)
-                        if status == "failed"
-                        else "",
+                        last_error=error,
                         worker_label=self._telegram_worker_label(projection),
                         delegated_to_cursor=bool(execution_meta.get("delegated_to_cursor")),
                         backend=str(execution_meta.get("backend") or ""),

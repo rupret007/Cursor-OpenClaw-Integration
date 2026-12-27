@@ -14,9 +14,57 @@ const maxStatusBytes = 128 * 1024;
 const maxAgeMs = 300_000;
 const recentMs = 48 * 60 * 60 * 1000;
 const clock = new Intl.DateTimeFormat('en-US', {
-  timeZone: 'America/Chicago', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
+  timeZone: 'America/Chicago', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit',
 });
 const stamp = (at) => clock.format(at) + ' CT';
+
+const timeOnly = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'America/Chicago', hour: 'numeric', minute: '2-digit',
+});
+
+// Keep the date and its clock together. Never reinterpret part of a URL or code.
+const utcClock = /\d{1,2}:\d\d(?::\d\d(?:\.\d{1,6})?)?(?:[ \t]*[AP]M)?/.source;
+const utcStamp = new RegExp(
+  /```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]*`|(?:https?:\/\/|www\.)\S+|/.source +
+  /(?<![^\s(\[*])(?:(\d{4}-\d\d-\d\d|[a-z]{3,9} \d{1,2},? \d{4})(?:T| at | ))?/.source +
+  '(' + utcClock + ')(?:[ \\t]*[-–][ \\t]*(' + utcClock + '))?' +
+  /(?:Z|\+00:?00|[ \t]+(?:UTC|GMT))(?=$|[\s.,;!?)\]*])/.source, 'gi',
+);
+const dateContext = /\b(?:today|tomorrow|yesterday|mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]* \d{1,2}|\d{1,4}[-/]\d{1,2}[-/]\d{1,4})\b/i;
+
+function utcDay(day) {
+  if (!day) return new Date(Date.now()).toISOString().slice(0, 10);
+  if (/^\d/.test(day)) return day;
+  const [name, number, year] = day.toLowerCase().replace(',', '').split(' ');
+  const months = 'january february march april may june july august september october november december'.split(' ');
+  const month = months.findIndex(m => name === m || name === m.slice(0, 3)) + 1;
+  return [year, String(month).padStart(2, '0'), number.padStart(2, '0')].join('-');
+}
+
+function utcInstant(date, time) {
+  const [, hour, rest, ampm] = /^(\d+):([\d:.]+)\s*([ap]m)?$/i.exec(time);
+  if (ampm && (+hour < 1 || +hour > 12)) return NaN;
+  const h = ampm ? +hour % 12 + (/pm/i.test(ampm) ? 12 : 0) : +hour;
+  const at = Date.parse(date + 'T' + String(h).padStart(2, '0') + ':' + rest + 'Z');
+  return Number.isFinite(at) && new Date(at).toISOString().slice(0, 10) === date ? at : NaN;
+}
+
+export function centralStatusTimes(text, request = '', { preserveLiteral = false } = {}) {
+  const wantsCentral = /\b(?:in|to|as) (?:CT|CST|CDT|Central)\b/i.test(request);
+  if (!wantsCentral && /\b(?:UTC|GMT|ISO(?:[ -]?8601)?|RFC[ -]?3339)\b/i.test(request)) return text;
+  const literal = preserveLiteral && !wantsCentral;
+  if (literal && /^(?:UTC|GMT|ISO(?:[ -]?8601)?|RFC[ -]?3339):/i.test(text)) return text;
+  const hasDate = dateContext.test(text);
+  return text.replace(utcStamp, (value, day, time, end) => {
+    if (!time || (!day && hasDate)) return value;
+    if (literal && day && value[10] === 'T' && value === text.replace(/\.$/, '')) return value;
+    const date = utcDay(day);
+    const times = (end ? [time, end] : [time]).map(clock => utcInstant(date, clock));
+    if (!times.every(Number.isFinite)) return value;
+    return times.map(at => day ? stamp(at) : timeOnly.format(at) + ' CT').join(' to ');
+  });
+}
+
 const natural = (value) => Number.isSafeInteger(value) && value >= 0;
 const recent = (at, now, age = maxAgeMs) => Number.isFinite(at) && at <= now + 30_000 && now - at <= age;
 const validLoads = (loads) => loads.length === 3 && loads.every((value) => Number.isFinite(value) && value >= 0);
@@ -106,8 +154,7 @@ export async function standaloneQuotaStatus({ read, now = Date.now }) {
     }
     return label + ' · ' + window.used + '% used · resets ' + stamp(window.reset * 1000);
   });
-  return ['Local Codex quota · checked ' + stamp(quota.observed * 1000) + '.', ...windows,
-    'Other provider quota windows are unavailable from this local check.'].join('\\n');
+  return [...windows, 'Local Codex only · checked ' + stamp(quota.observed * 1000) + '.'].join('\n');
 }
 
 export function validLocalCapacity(reading, local, now) {
@@ -126,19 +173,23 @@ export async function fleetStatus({ node, localOnly }, {
   const fresh = recent(snapshot?.ts * 1000, checkedAt);
   const localEvidence = fresh && fleetSnapshotIsLocal(snapshot, local);
   if (localOnly) node = local;
-  const lines = ['Fleet load (1 / 5 / 15 minutes) and tracked work'];
+  const lines = [];
   for (const [id, name] of nodes) {
     if (node && node !== id) continue;
     if (id === local) {
       const loads = load();
-      let jobs = 'job count unavailable';
+      const loadTime = validLoads(loads) ? stamp(checkedAt) : undefined;
+      let jobs = 'job count unavailable', jobsTime;
       if (capacity && validLocalCapacity(live, local, checkedAt)) {
-        jobs = live.used + '/' + live.limit + ' tracked heavy processes as of ' + stamp(live.observed * 1000);
+        jobs = live.used + '/' + live.limit + ' tracked heavy processes';
+        jobsTime = stamp(live.observed * 1000);
       } else if (!capacity && localEvidence && natural(snapshot.host?.heavy_jobs)) {
-        jobs = snapshot.host.heavy_jobs + ' heavy jobs as of ' + stamp(snapshot.ts * 1000);
+        jobs = snapshot.host.heavy_jobs + ' heavy jobs';
+        jobsTime = stamp(snapshot.ts * 1000);
       }
-      lines.push(validLoads(loads)
-        ? name + ' · ' + formatLoad(loads) + ' at ' + stamp(checkedAt) + ' · ' + jobs
+      if (jobsTime && jobsTime !== loadTime) jobs += ' as of ' + jobsTime;
+      lines.push(loadTime
+        ? name + ' · ' + formatLoad(loads) + ' at ' + loadTime + ' · ' + jobs
         : name + ' · live load unavailable · ' + jobs);
       continue;
     }
@@ -163,6 +214,7 @@ export async function fleetStatus({ node, localOnly }, {
     lines.push(counts.length ? 'Lane counts at ' + stamp(snapshot.ts * 1000) + ' · ' + counts.join(', ') :
       'Current lane counts unavailable.');
   }
+  if (lines.length) lines[lines.length - 1] += ' · Load over 1/5/15 min';
   return lines.join('\n');
 }
 
@@ -236,7 +288,7 @@ export async function openPullRequests(signal, { query = queryGithub, expectedLo
       !natural(pulls.totalCount) || pulls.nodes.length > 10 ||
       pulls.nodes.length !== Math.min(pulls.totalCount, 10) ||
       pulls.pageInfo?.hasNextPage !== (pulls.totalCount > 10)) throw new Error('GitHub PR list could not be verified');
-  if (!pulls.totalCount) return 'GitHub shows no open PRs for the configured account as of ' + stamp(Date.now()) + '.';
+  if (!pulls.totalCount) return 'No open PRs on GitHub as of ' + stamp(Date.now()) + '.';
 
   const rows = pulls.nodes.map((pr) => {
     const slug = pr?.repository?.nameWithOwner;
@@ -247,15 +299,25 @@ export async function openPullRequests(signal, { query = queryGithub, expectedLo
     const rollup = commit?.statusCheckRollup;
     const ci = commit?.oid !== pr.headRefOid || rollup === undefined ? 'CI unavailable for this head' :
       rollup === null ? 'no check rollup reported' : (checks.get(rollup.state) ?? 'CI unavailable for this head');
-    return slug + ' #' + pr.number + (pr.isDraft === true ? ' (draft)' : '') + ' · ' +
-      pr.headRefOid.slice(0, 8) + ' · ' + ci;
+    return {
+      failing: ci === 'failing' || ci === 'error',
+      text: slug + ' #' + pr.number + (pr.isDraft === true ? ' (draft)' : '') + ' · ' +
+        pr.headRefOid.slice(0, 8) + ' · ' + ci,
+    };
   });
   const total = pulls.totalCount;
-  return [
-    'GitHub · ' + total + ' open PR' + (total === 1 ? '' : 's') + ' at ' + stamp(Date.now()) + '.',
-    ...(total > rows.length ? ['Showing the 10 most recently updated.'] : []),
-    ...rows,
-  ].join('\n');
+  const count = total + ' open PR' + (total === 1 ? '' : 's') + ' on GitHub';
+  const limit = 3;
+  // Validate all fetched heads first. Bring failing checks into the preview
+  // without claiming anything about PRs outside the queried page.
+  let summary = count + ' at ' + stamp(Date.now()) + '.';
+  if (total > limit) {
+    rows.sort((a, b) => Number(b.failing) - Number(a.failing));
+    const failures = rows.filter(row => row.failing).length;
+    const scope = (total > rows.length ? 'the latest ' : '') + rows.length;
+    summary += ' Showing ' + limit + ' of ' + scope + (failures ? ' (' + failures + ' failing)' : '') + '.';
+  }
+  return [summary, ...rows.slice(0, limit).map(row => row.text)].join('\n');
 }
 
 const themes = new Map([

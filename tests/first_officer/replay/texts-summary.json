@@ -10,7 +10,7 @@
     {
       "text": "summarize my texts",
       "expectKind": "texts",
-      "replyMatches": ["Andrea"]
+      "replyMatches": ["Andrea", "^2 incoming, 1 outgoing across 1 recent conversation\\.", "approved group chats"]
     }
   ]
 }

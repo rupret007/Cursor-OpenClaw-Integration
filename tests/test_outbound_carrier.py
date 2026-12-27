@@ -619,3 +619,194 @@ def test_nested_cursor_report_cannot_claim_owner_sender_change(tmp_path, monkeyp
     _, reason = server._maybe_handle_structured_assistant_action(tid)
     assert reason == "outbound_sender_unverified"
     assert server._load_pending_outbound_draft(tid) == first
+
+
+@pytest.mark.parametrize("status", ["completed", "failed"])
+def test_long_delegated_result_survives_telegram_followups(tmp_path, monkeypatch, status):
+    from services.andrea_sync.schema import EventType
+
+    server = _server(tmp_path / "sync.db", monkeypatch)
+    tid = _submit(server, "result", "Check the migration.", 9)
+    summary = "Two checks passed. " + "Routine detail here. " * 20 + "The migration failed and was rolled back."
+    event = EventType.JOB_COMPLETED if status == "completed" else EventType.JOB_FAILED
+    server._append_task_event(tid, event, {
+        "backend": "openclaw", "visibility_mode": "summary", "summary": summary,
+        "user_safe_error": "Release blocked." if status == "failed" else "",
+    })
+    with mock.patch.object(server, "_send_telegram_message_once") as send:
+        server._handle_task_followups(tid)
+    task, phase, text = send.call_args.args
+    assert (task, phase) == (tid, "final")
+    assert "The migration failed and was rolled back." in text
+    assert text.count("Two checks passed.") == 1
+    if status == "failed":
+        assert text.count("Release blocked.") == 1
+    else:
+        assert text.startswith("Two checks passed.")
+    assert len(text.splitlines()) <= 3
+
+
+def test_long_delegated_cursor_result_keeps_the_end_before_projection_clips(tmp_path, monkeypatch):
+    from services.andrea_sync.schema import EventType
+
+    server = _server(tmp_path / "sync.db", monkeypatch)
+    tid = _submit(server, "cursor", "Check the migration.", 10)
+    summary = "Two checks passed. " + "Routine detail here. " * 26 + "Migration failed. See #147."
+    server._append_task_event(tid, EventType.JOB_COMPLETED, {"backend": "cursor", "summary": summary})
+    with mock.patch.object(server, "_send_telegram_message_once") as send:
+        server._handle_task_followups(tid)
+    text = send.call_args.args[2]
+    assert text.endswith("Migration failed. See #147.")
+    assert text.startswith("Two checks passed.")
+
+
+def test_failed_telegram_job_without_result_does_not_echo_the_request(tmp_path, monkeypatch):
+    from services.andrea_sync.schema import EventType
+
+    server = _server(tmp_path / "sync.db", monkeypatch)
+    tid = _submit(server, "failed", "Check the migration.", 11)
+    server._append_task_event(tid, EventType.JOB_FAILED, {
+        "backend": "cursor", "user_safe_error": "Deployment blocked.", "message": "private detail",
+    })
+    with mock.patch.object(server, "_send_telegram_message_once") as send:
+        server._handle_task_followups(tid)
+    text = send.call_args.args[2]
+    assert text == "I could not complete your request.\nFailure: Deployment blocked."
+
+
+def test_failed_telegram_job_without_safe_error_keeps_internal_text_private(tmp_path, monkeypatch):
+    from services.andrea_sync.schema import EventType
+
+    server = _server(tmp_path / "sync.db", monkeypatch)
+    tid = _submit(server, "unavailable", "Check the migration.", 12)
+    server._append_task_event(tid, EventType.JOB_FAILED, {"backend": "cursor", "message": "private detail"})
+    with mock.patch.object(server, "_send_telegram_message_once") as send:
+        server._handle_task_followups(tid)
+    assert send.call_args.args[2] == "I could not complete your request."
+
+
+def test_long_delegated_progress_keeps_the_blocker_through_sync(tmp_path, monkeypatch):
+    from services.andrea_sync.schema import EventType
+
+    server = _server(tmp_path / "sync.db", monkeypatch)
+    tid = _submit(server, "progress", "Check the migration.", 13)
+    server._append_task_event(tid, EventType.JOB_STARTED, {"backend": "cursor"})
+    update = "Two checks passed. " + "Routine detail here. " * 26 + "Migration blocked."
+    server._append_task_event(tid, EventType.JOB_PROGRESS, {"message": update, "force_telegram_note": True})
+    with mock.patch.object(server, "_send_telegram_message_once") as send:
+        server._handle_task_followups(tid)
+    assert send.call_args.args[2].splitlines()[0] == update
+
+
+@pytest.mark.parametrize("route", ["direct", "delegated"])
+def test_telegram_preserves_requested_utc_iso_answer(tmp_path, monkeypatch, route):
+    from services.andrea_sync.schema import EventType
+
+    server = _server(tmp_path / "sync.db", monkeypatch)
+    tid = _submit(server, "timestamp", "When does it expire? Give the time in UTC ISO format.", 14)
+    answer = "The certificate expires 2027-12-27T00:00:23.123456Z."
+    raw = "Model fallback: fixture/other\n" + answer
+    if route == "direct":
+        server._append_task_event(tid, EventType.ASSISTANT_REPLIED, {"text": raw, "route": "direct"})
+    else:
+        server._append_task_event(tid, EventType.JOB_COMPLETED, {"backend": "cursor", "summary": raw})
+    with mock.patch.object(server, "_send_telegram_message_once") as send:
+        server._handle_task_followups(tid)
+    assert send.call_args.args[2] == answer
+
+
+def test_telegram_converts_a_bare_utc_answer_when_central_was_requested(tmp_path, monkeypatch):
+    from services.andrea_sync.schema import EventType
+
+    server = _server(tmp_path / "sync.db", monkeypatch)
+    tid = _submit(server, "local-time", "Convert the UTC timestamp to Central time.", 15)
+    server._append_task_event(tid, EventType.ASSISTANT_REPLIED, {"text": "2027-01-01T01:15:00Z", "route": "direct"})
+    with mock.patch.object(server, "_send_telegram_message_once") as send:
+        server._handle_task_followups(tid)
+    assert send.call_args.args[2] == "Dec 31, 2026, 7:15 PM CT"
+
+
+def _final_text(server, external_id, message_id, summary, *, status="completed", **payload):
+    from services.andrea_sync.schema import EventType
+
+    tid = _submit(server, external_id, "Check the migration.", message_id)
+    event = EventType.JOB_COMPLETED if status == "completed" else EventType.JOB_FAILED
+    server._append_task_event(tid, event, {
+        "backend": "openclaw", "visibility_mode": "summary", "summary": summary, **payload,
+    })
+    with mock.patch.object(server, "_send_telegram_message_once") as send:
+        server._handle_task_followups(tid)
+    return send.call_args.args[2]
+
+
+@pytest.mark.parametrize("status", ["completed", "failed"])
+@pytest.mark.parametrize("notice", ["Model fallback: fixture/other\n", ""])
+@pytest.mark.parametrize("heading", ["## Summary\n", "- ## Summary ##\n", "## Summary "])
+def test_a_leading_heading_does_not_drop_the_result(tmp_path, monkeypatch, status, notice, heading):
+    server = _server(tmp_path / "sync.db", monkeypatch)
+    summary = notice + heading + "Two checks passed.\nMigration failed and was rolled back."
+    text = _final_text(server, "heading", 16, summary, status=status)
+    assert "Two checks passed." in text
+    assert "Migration failed and was rolled back." in text
+    assert "Summary" in text
+    assert "#" not in text and "Model fallback" not in text
+    assert "I don’t have a summary" not in text
+
+
+def _mid_report_disaster(repeat):
+    routine = [f"The {name} service was reviewed and its settings match the plan. " for name in (
+        "billing", "catalog", "search", "email", "calendar", "gateway", "archive", "profile", "report", "queue",
+    )] * repeat
+    middle = len(routine) // 2
+    return ("Two checks passed. " + "".join(routine[:middle]) + "Customer data was wiped from production. "
+            + "".join(routine[middle:]) + "The change is ready for review.")
+
+
+@pytest.mark.parametrize("status", ["completed", "failed"])
+@pytest.mark.parametrize("repeat", [1, 6])
+def test_sync_followup_keeps_a_mid_report_disaster(tmp_path, monkeypatch, status, repeat):
+    server = _server(tmp_path / "sync.db", monkeypatch)
+    summary = _mid_report_disaster(repeat)
+    text = _final_text(server, "disaster", 17, summary, status=status)
+    assert "Customer data was wiped from production." in text
+    assert text.endswith("The change is ready for review.")
+    if repeat == 1:
+        assert 700 < len(summary) < 900
+        assert summary in text
+    else:
+        assert len(summary) > 2000
+        assert "omitted)" in text
+        assert len(text) < 1100
+
+
+def test_sync_followup_keeps_the_ending_of_a_result_over_2000_characters(tmp_path, monkeypatch):
+    server = _server(tmp_path / "sync.db", monkeypatch)
+    summary = "Two checks passed. " + "Routine detail here. " * 300 + "The database was deleted."
+    text = _final_text(server, "ending", 18, summary)
+    assert text.startswith("Two checks passed.")
+    assert text.endswith("The database was deleted.")
+
+
+@pytest.mark.parametrize(("summary", "lead", "finding"), [
+    ("I looked at the service logs. I then compared the metrics with last week. The site is healthy.",
+     "The site is healthy.", "I looked at the service logs."),
+    (" ".join(f"Check {n} passed with 0 errors." for n in range(1, 41)) + " The database was deleted. Ready for review.",
+     "Check 1 passed with 0 errors.", "The database was deleted."),
+])
+def test_worker_narrative_does_not_replace_the_hybrid_answer(tmp_path, monkeypatch, summary, lead, finding):
+    from scripts.andrea_sync_openclaw_hybrid import run_openclaw_hybrid
+
+    server = _server(tmp_path / "sync.db", monkeypatch)
+    marker = "LOCKSTEP_JSON: " + json.dumps({"summary": summary, "status": "completed"})
+    response = {"status": "completed", "result": {"payloads": [{"text": marker}]}}
+    with mock.patch("subprocess.run", return_value=mock.Mock(returncode=0, stdout=json.dumps(response), stderr="")):
+        result = run_openclaw_hybrid(
+            task_id="demo", prompt="Is the site healthy?", repo_path=str(tmp_path), agent_id="main",
+            session_id="", route_reason="test", collaboration_mode="auto", preferred_model_family="",
+            preferred_model_label="", timeout_seconds=30, thinking="",
+        )
+    text = _final_text(server, "site", 19, result["summary"], user_summary=result["user_summary"],
+                       execution_lane=result["execution_lane"])
+    assert text.startswith(lead)
+    assert finding in text
+    assert len(text) <= 240

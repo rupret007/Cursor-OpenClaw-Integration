@@ -66,16 +66,6 @@ def _sanitize_user_safe_text(text: Any, limit: int = 500) -> str:
     return shared_sanitize_user_surface_text(text, limit=limit)
 
 
-def _first_sentence(text: Any, limit: int = 320) -> str:
-    clean = _normalize_whitespace(text)
-    if not clean:
-        return ""
-    match = re.search(r"(?<=[.!?])\s+", clean)
-    if match:
-        clean = clean[: match.start()].strip()
-    return _clip(clean, limit)
-
-
 def _normalize_trace_item(value: Any) -> str:
     text = ""
     if isinstance(value, dict):
@@ -422,7 +412,8 @@ def _build_prompt(
         '  LOCKSTEP_JSON: {"delegated_to_cursor":false,"cursor_agent_url":"","cursor_agent_id":"","pr_url":"","summary":"","status":"completed","planner_summary":"","critic_summary":"","execution_summary":"","synthesis_summary":"","phase_trace":[],"collaboration_trace":[],"blocked_reason":"","internal_trace":""}\n'
         "- Fill unknown string fields with an empty string.\n"
         "- Set delegated_to_cursor=true only if you actually invoked cursor_handoff or another execution that reports a Cursor agent URL/PR in the lockstep contract.\n"
-        "- The summary field should be 1-2 sentences and must describe the final outcome.\n"
+        "- Lead the summary with the answer in plain language. Use 1-2 short sentences, include any failure "
+        "or partial result, and show times in Central Time unless another format was requested.\n"
         "- planner_summary, critic_summary, execution_summary, and synthesis_summary should stay concise and user-safe.\n"
         "- phase_trace should be a short array of structured step objects when possible, e.g. {\"phase\":\"plan\",\"lane\":\"openclaw\",\"summary\":\"...\"}.\n"
         "- collaboration_trace should be a short array of 0-4 meaningful steps. Keep each step user-safe and concise.\n"
@@ -665,7 +656,9 @@ def run_openclaw_hybrid(
     summary = str(contract.get("summary") or "").strip()
     if not summary:
         summary = "OpenClaw completed the delegated task."
-    user_summary = _first_sentence(summary, 320) or _clip(summary, 500)
+    # Keep the sanitized outcome intact for the channel formatter. The first
+    # sentence may only describe a check, with its result in the next sentence.
+    summary = _clip(summary, 2000)
     success_statuses = {"ok", "completed", "success"}
     status = str(payload.get("status") or "").strip().lower()
     if not status or status in success_statuses:
@@ -677,8 +670,8 @@ def run_openclaw_hybrid(
         "backend": "openclaw",
         "execution_lane": "openclaw_hybrid",
         "delegated_to_cursor": delegated_to_cursor,
-        "summary": _clip(summary, 2000),
-        "user_summary": user_summary,
+        "summary": summary,
+        "user_summary": summary,
         "collaboration_trace": contract.get("collaboration_trace") or [],
         "machine_collaboration_trace": contract.get("machine_collaboration_trace") or [],
         "phase_outputs": contract.get("phase_outputs") or {},

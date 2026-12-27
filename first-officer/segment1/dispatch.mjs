@@ -1,4 +1,5 @@
-import { classifyStandby, continuityKey, normalizePunctuation, userFacingQuotaReason } from './continuity.mjs';
+import { chatUnavailableReply, classifyStandby, continuityKey, normalizePunctuation, stripRoutingNotices, userFacingQuotaReason } from './continuity.mjs';
+import { centralStatusTimes } from './tools.mjs';
 import { formatNwsForecast, resolveUsCity } from './weather.mjs';
 
 const textLimit = 1800;
@@ -229,6 +230,55 @@ export async function bounded(ms, work) {
   }
 }
 
+const statusKinds = new Set(['andrea-status', 'repo', 'github-open', 'github-pr', 'gate', 'fleet', 'overview', 'quota']);
+
+// The reader validates a fixed set of aggregate lines. Keep its wire format
+// intact and put missing coverage next to the result on the phone.
+function ownerTextSummary(text) {
+  const [scope, ...lines] = text.split('\n');
+  if (!scope.startsWith('Andrea · ')) return text;
+  const index = lines.findIndex(line => /^\d+ incoming, \d+ outgoing across \d+ recent conversations?\.$/.test(line) ||
+    line.startsWith('Private text history could not be read.') ||
+    line === 'Andrea returned no recent previews in the chats checked.');
+  if (index < 0) return text;
+  const [result] = lines.splice(index, 1);
+  const answer = result.replace('across 1 recent conversations.', 'across 1 recent conversation.')
+    .replace('Andrea returned no recent previews in the chats checked.', 'No recent previews in the chats I checked.');
+  const coverage = [], details = [];
+  for (const line of lines) {
+    const failed = /^Andrea could not read ([1-4]) of the selected conversations\.$/.exec(line);
+    if (failed) coverage.push(failed[1] + (failed[1] === '1' ? ' unreadable chat' : ' unreadable chats'));
+    else if (line === 'Checked the four most recent conversations.') coverage.push('four most recent chats only');
+    else if (line === 'Andrea returned a partial chat list.') coverage.push('partial chat list');
+    else if (line.startsWith('May need your reply · ')) {
+      details.push(line.replace(/ in ([1-4]) conversations?/g, ' ($1)'));
+    } else if (details.at(-1)?.startsWith('Latest incoming · ') &&
+        /^(?:It came after your last outgoing message|You posted in that conversation)/.test(line)) {
+      details[details.length - 1] += ' ' + line.replace('outgoing message in that conversation.', 'outgoing message.');
+    } else details.push(line);
+  }
+  // The reader puts general topics first, then the latest message and
+  // possible follow-ups. Keep those and any coverage warning together.
+  if (coverage.length) details.push('Limits · ' + coverage.join(', ') + '.');
+  const source = scope.replace('activity in approved group chats', 'approved group chats')
+    .replace(' from the last 48 hours.', ', last 48 hours.');
+  // Five short lines fit the phone. Say so when the general topics do not.
+  const omitted = details.slice(0, -3);
+  const note = !omitted.length ? '' :
+    omitted[0].startsWith('Topics · ') ? ' Topics not shown.' : ' Activity not shown.';
+  return [answer, source + note, ...details.slice(-3)].join('\n');
+}
+
+function ownerText(kind, text, request) {
+  if (kind === 'simple' || statusKinds.has(kind)) {
+    text = centralStatusTimes(stripRoutingNotices(text), request, { preserveLiteral: kind === 'simple' });
+    if (!text) return kind === 'simple' ? chatUnavailableReply : 'I couldn’t check that status right now.';
+    if (kind !== 'simple') text = text.replace(/^GitHub · (\d+ open PRs?) at /, '$1 on GitHub at ');
+  }
+  if (kind === 'texts') text = ownerTextSummary(text);
+  return normalizePunctuation(text);
+}
+
 // Internal result only. The downstream agent still owes a final reply.
 export const deferToAgent = Symbol('deferToAgent');
 
@@ -291,7 +341,7 @@ export function createDispatch({ authorize, classify, acknowledge, registry, war
         return;
       }
       // Private approval cards are rendered separately by the relay.
-      if (typeof final?.text === 'string') final = { ...final, text: normalizePunctuation(final.text) };
+      if (typeof final?.text === 'string') final = { ...final, text: ownerText(request.kind, final.text, event.content) };
       if (delivery) {
         try {
           await projectDelivery.deliver(delivery, owner, final.text, ctx);

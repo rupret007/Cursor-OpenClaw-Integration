@@ -1,4 +1,4 @@
-import { approveModelRequest, completeApproved, routeRejection, suggestsUnapprovedRetry } from './continuity.mjs';
+import { approveModelRequest, completeApproved, routeRejection, stripRoutingNotices, suggestsUnapprovedRetry } from './continuity.mjs';
 import { localFleetNode } from './tools.mjs';
 
 const standalone = localFleetNode() !== 'bobserver';
@@ -8,7 +8,7 @@ export const fastModel = standalone ? localModel : 'gpt-6-astra';
 export const fastModelRef = fastProvider + '/' + fastModel;
 const localModelRef = 'litellm/' + localModel;
 
-const quickPrompt = 'You are Andrea, Jeff’s personal assistant. Reply directly to Jeff without introducing yourself. Use commas or periods instead of dashes for punctuation. Answer the current standalone question in plain language and at most three short sentences. ' +
+const quickPrompt = 'You are Andrea, Jeff’s personal assistant. Lead with the answer. Omit introductions and internal routing notices. Use commas or periods instead of dashes for punctuation. Answer the current standalone question in plain language and at most three short sentences. ' +
   'You have no tools or current operational evidence. Say when an answer would require a live source. ' +
   'Use Central Time for time references and omit credentials, private contacts, addresses, and private message excerpts.';
 
@@ -52,6 +52,8 @@ export function quickFollowUp(text, routeFor, event) {
 
 export function createQuickChat(runtime, redact, { now = () => performance.now(), requireLocal = false } = {}) {
   let recent;
+  // Clean before redaction can flatten lines or a follow-up can cache them.
+  const cleanAnswer = text => redact(stripRoutingNotices(text), 1250);
   return {
     clear() { recent = undefined; },
     async answer({ prompt, followUp }, { owner, signal }, config, quota) {
@@ -59,7 +61,7 @@ export function createQuickChat(runtime, redact, { now = () => performance.now()
         recent = undefined;
         if (requireLocal) throw new Error('The local Qwen model route is unavailable');
         if (followUp) return noContext;
-        return redact(await answerSimple(runtime, prompt, signal, config, [], quota), 1250);
+        return cleanAnswer(await answerSimple(runtime, prompt, signal, config, [], quota));
       }
       const previous = recent?.owner === owner && recent.expiresAt > now() ? recent.exchanges : [];
       const turn = { owner, exchanges: [], expiresAt: 0 };
@@ -73,7 +75,8 @@ export function createQuickChat(runtime, redact, { now = () => performance.now()
         size -= Buffer.byteLength(dropped.prompt) + Buffer.byteLength(dropped.answer);
       }
       if (followUp && (!context.length || !cleanPrompt)) return noContext;
-      const answer = redact(await answerSimple(runtime, followUp ? cleanPrompt : prompt, signal, config, context, quota), 1250);
+      const raw = await answerSimple(runtime, followUp ? cleanPrompt : prompt, signal, config, context, quota);
+      const answer = cleanAnswer(raw);
       if (recent === turn && cleanPrompt && answer && Buffer.byteLength(cleanPrompt + answer) < conversationBytes) {
         turn.exchanges = [...context.slice(-1), { prompt: cleanPrompt, answer }];
         turn.expiresAt = now() + conversationAgeMs;

@@ -188,6 +188,16 @@ function reportingWindow(period, zone, now) {
     includes: ms => ms <= now && local(ms) >= start && local(ms) < stop };
 }
 
+// The window already contains local calendar parts. Keep its original
+// minute-level key for overlapping checks and only change the display.
+const calendarDay = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' });
+function displayWindow(label) {
+  return label.replace(/(?:(\d{4}-\d\d-\d\d) )?(\d\d):(\d\d)/g, (_, day, hour, minute) => {
+    const date = day ? calendarDay.format(Date.parse(day + 'T00:00:00Z')) + ', ' : '';
+    return date + (Number(hour) % 12 || 12) + ':' + minute + (Number(hour) < 12 ? ' AM' : ' PM');
+  });
+}
+
 function progressRows(result, window, now) {
   const repo = result?.data?.repository;
   const pulls = repo?.pullRequests;
@@ -231,7 +241,7 @@ function verifiedRelease(snapshot, rows, window, landed, now) {
       typeof snapshot.isCurrent !== 'function' || snapshot.isCurrent() !== true) return;
   return '#' + matches[0].number + ' (' + deployment.commit.slice(0, 8) +
     ') went live on bobserver at ' + landed.format(deployment.at) +
-    '. That build was healthy at ' + landed.format(health.at) +
+    '.\nThat build was healthy at ' + landed.format(health.at) +
     '. Other deployments are unverified.';
 }
 
@@ -263,7 +273,7 @@ export function createProgressReport({ read, timezone, readRelease }) {
       const anchor = request.period ? now : previous.at;
       const window = reportingWindow(period, zone, anchor);
       if (!window) return 'I need a verified time zone before I can check a project window.';
-      const label = window.label + ' (' + zone + ')';
+      const label = displayWindow(window.label) + ' (' + zone + ')';
       if (canScope) {
         prior = { owner, conversation, sessionId, sessionKey, zone, period, at: anchor };
       }
@@ -309,11 +319,13 @@ export function createProgressReport({ read, timezone, readRelease }) {
         timeZone: zone, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
         hour12: true, timeZoneName: 'short',
       });
+      const incomplete = result.data.repository.pullRequests.pageInfo.hasNextPage;
+      const latest = rows.slice(0, 2);
       const report = rows.length
-        ? (result.data.repository.pullRequests.pageInfo.hasNextPage ? 'At least ' : '') + rows.length + ' PR' + (rows.length === 1 ? '' : 's') + ' merged into Integration main: ' +
-          rows.slice(0, 5).map(row => '#' + row.number + ' (' + row.oid.slice(0, 8) +
-            ') · ' + landed.format(row.at)).join('  /  ') +
-          (rows.length > 5 ? ' and ' + (rows.length - 5) + ' more.' : '.')
+        ? (incomplete ? 'At least ' : '') + rows.length + ' PR' + (rows.length === 1 ? '' : 's') + ' merged. ' +
+          latest.map(row => '#' + row.number + ' (' + row.oid.slice(0, 8) +
+            ') · ' + landed.format(row.at)).join(' / ') +
+          (rows.length > latest.length ? ' and ' + (rows.length - latest.length) + ' more.' : '.')
         : 'I found no Integration merges in the records checked.';
       let status;
       if (releaseReader && rows.length) {
@@ -331,10 +343,14 @@ export function createProgressReport({ read, timezone, readRelease }) {
       }
       if (request.focus === 'live') return status ??
         'I can’t verify what went live for Integration during ' + label + '. I need deployment and health receipts.';
-      const limit = result.data.repository.pullRequests.pageInfo.hasNextPage ? ' More records may exist.' : '';
-      return report + '\n' + label + '. Partial coverage.' + limit +
-        ' I couldn’t check NanoBot' + (request.focus === 'andrea' ? '.' : ' or other projects.') +
-        ' ' + (status ?? 'Live status is unverified. Check deployment receipts next.');
+      const limit = incomplete ? ' More records may exist.' : '';
+      const scopeNote = request.focus === 'andrea' ? ' I couldn’t check NanoBot.' : '';
+      return [
+        report,
+        'Integration main only. Partial coverage.' + limit + scopeNote,
+        label + '.',
+        status ?? 'Live status is unverified.',
+      ].join('\n');
     },
   };
 }

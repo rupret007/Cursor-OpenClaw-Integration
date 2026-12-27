@@ -195,6 +195,15 @@ python3 -m pytest -q tests/first_officer/test_memory_phase2.py
 node --test tests/first_officer/memory-phase2.test.mjs
 ```
 
+For the offline replay alone, run
+`node --test --test-name-pattern='offline replay' tests/first_officer/memory-phase2.test.mjs`.
+The test connects the dispatcher to the wiki seeder for a synthetic “remember”
+request. It deletes the source before asking about the topic, then repeats the
+question on a second account and again after removing the temporary vault.
+It exercises the Phase 2 owner and quota checks with a local `wiki_get`
+fixture that reads the seeded note. Automatic recall by the live
+`active-memory` hook remains unverified.
+
 `check` reads the committed profile and writes nothing. That read is allowed
 when the checkout itself sits under the home directory. A `--profile` path
 outside this repository that sits under a home directory, or any path under

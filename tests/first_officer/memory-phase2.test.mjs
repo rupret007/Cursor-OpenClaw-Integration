@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { classifyRequest, createDispatch } from '../../first-officer/segment1/dispatch.mjs';
 import { authorizeTool } from '../../first-officer/segment1/continuity.mjs';
 import {
   auditProfile, authorizeMemoryTool, authorizeOwner, ensureIsolatedVault, inspectVault, loadPhase2Profile,
@@ -144,6 +145,86 @@ test('quota evidence is checked before a recall model call', async () => {
   const answer = await recallBehindQuota(() => { called += 1; return 'remembered'; }, request, quotaReading(now), now);
   assert.equal(answer, 'remembered');
   assert.equal(called, 1);
+});
+
+test('offline replay returns the saved owner fact, refuses another account and reports a missing vault', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'fo-recall-'));
+  const priorRoot = process.env.FO_MEMORY_TEST_ROOT;
+  process.env.FO_MEMORY_TEST_ROOT = root;
+  t.after(async () => {
+    if (priorRoot === undefined) delete process.env.FO_MEMORY_TEST_ROOT;
+    else process.env.FO_MEMORY_TEST_ROOT = priorRoot;
+    await rm(root, { recursive: true, force: true });
+  });
+  const vault = ensureIsolatedVault();
+  const script = fileURLToPath(new URL('../../first-officer/memory_phase2.py', import.meta.url));
+  const source = join(root, 'synthetic-user.md');
+  let record; // Only the scope survives between turns outside the wiki.
+
+  // Stand in for the plugin and model with a literal lookup in the seeded wiki.
+  // Only the topic is supplied on recall. No previous messages go to this reader.
+  const lookup = t.mock.fn(async ({ path, topic }) => {
+    inspectVault(vault);
+    const note = await readFile(inspectVault(path), 'utf8');
+    return { text: note.split('\n').find(line => line.startsWith(topic + ': ')) };
+  });
+  const dispatch = createDispatch({
+    authorize: (event, ctx) => !event.isGroup && ctx.senderId,
+    classify: text => classifyRequest(text, {}),
+    acknowledge() {},
+    warn() {},
+    registry: {
+      remember: {
+        async run({ args }, { owner, ctx }) {
+          // Only this synthetic source exists in the fixture workspace.
+          await writeFile(source, args, { mode: 0o600 });
+          const seeded = spawnSync('python3', ['-B', script, 'seed', '--apply',
+            '--agent', ctx.agentId, '--vault', vault, '--user', source], {
+            encoding: 'utf8', env: { PATH: process.env.PATH, HOME: join(root, 'home'), ANDREA_WORKSPACE: root },
+          });
+          if (seeded.status !== 0) return { text: seeded.stderr };
+          const { writes } = JSON.parse(seeded.stdout);
+          record = scope(owner, ctx.accountId, ctx.agentId);
+          return { text: `Notes saved: ${writes}` };
+        },
+      },
+      recall: {
+        async run({ args }, { owner, ctx }) {
+          const request = {
+            ...approvedRequest(), actor: scope(owner, ctx.accountId, ctx.agentId), record,
+            tool: 'wiki_get', path: join(vault, record.agent, 'user.md'), topic: args,
+          };
+          try {
+            return await recallBehindQuota(lookup, request, quotaReading(Date.now()));
+          } catch (error) {
+            if (error.code === 'memory-phase2-rejected') return { text: error.message };
+            throw error;
+          }
+        },
+      },
+    },
+  });
+  const turn = (content, accountId = 'default') => dispatch({ content, isGroup: false },
+    { senderId: '7', agentId: 'andrea', accountId });
+
+  const saved = await turn('Remember that my rehearsal marker is a violet lantern');
+  assert.equal(saved.text, 'Notes saved: 1');
+  await rm(source);
+  const question = 'What did I tell you about rehearsal marker?';
+  const answer = await turn(question);
+  assert.equal(answer.text, 'rehearsal-marker: a violet lantern');
+  assert.equal(lookup.mock.callCount(), 1);
+
+  const refused = await turn(question, 'second');
+  assert.match(refused.text, /another account/);
+  assert.doesNotMatch(refused.text, /violet lantern/);
+  assert.equal(lookup.mock.callCount(), 1, 'refuse before opening the note');
+
+  await rm(vault, { recursive: true });
+  const missing = await turn(question);
+  assert.equal(missing.text, 'The memory vault path is missing.');
+  assert.equal(existsSync(vault), false);
+  for (const reply of [saved, answer, refused, missing]) t.diagnostic(reply.text);
 });
 
 test('phase 2 docs name the preflight and the rollback', async () => {

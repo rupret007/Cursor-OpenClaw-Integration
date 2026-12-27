@@ -347,10 +347,18 @@ test('main CI is judged across every workflow on the current main commit', async
       'raddad.run-list': runs, 'raddad.compare': { ahead_by: 1 } }), live: await fakeLive() })();
     assert.equal(result.rows.find((row) => row.key === 'raddad').ci, expected, label);
   }
-  // Without a readable main commit, the newest run's commit is still judged as a whole.
-  const unknown = await createReleaseView({ gh: fakeGh({ 'raddad.commit-main': new Error('unavailable'),
-    'raddad.run-list': [run('B', 'success', 9), run('A', 'failure', 8)] }), live: await fakeLive() })();
-  assert.equal(unknown.rows.find((row) => row.key === 'raddad').ci, 'fail');
+  // Without a readable main commit, CI is unverified: a successful run of some older commit
+  // must not read as a pass for current main, and an unreadable main SHA is never guessed.
+  for (const main of [new Error('unavailable'), {}, { sha: 'not-a-sha' }, { sha: null }]) {
+    for (const runs of [[run('B', 'success', 9)], [run('B', 'success', 9), run('A', 'failure', 8)],
+      [run('A', 'failure', 9), run('B', 'success', 8)]]) {
+      const unknown = await createReleaseView({ gh: fakeGh({ 'raddad.commit-main': main,
+        'raddad.run-list': runs }), live: await fakeLive() })();
+      const row = unknown.rows.find((entry) => entry.key === 'raddad');
+      assert.equal(row.ci, 'unverified', 'main SHA unavailable: ' + JSON.stringify(main));
+      assert.equal(row.mainSha, null);
+    }
+  }
 });
 
 test('the run listing is accepted only with its exact limit', () => {

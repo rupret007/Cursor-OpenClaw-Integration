@@ -172,8 +172,11 @@ function ciCell(runs, mainSha) {
   if (!Array.isArray(runs) || !runs.length || !runs.every((run) => run &&
       [run.status, run.conclusion, run.headSha, run.workflowName, run.createdAt]
         .every((value) => typeof value === 'string'))) return 'none';
+  // Without the current main SHA, no run can be tied to current main: never report a pass
+  // (or any verdict) borrowed from whichever commit the newest run happens to be on.
+  if (!mainSha) return 'unverified';
   const newest = runs.toSorted((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
-  const commit = mainSha ?? newest[0].headSha;
+  const commit = mainSha;
   const matching = newest.filter((run) => run.headSha === commit);
   if (!matching.length) return 'old ' + runCell(newest[0]);
   const latest = new Map();

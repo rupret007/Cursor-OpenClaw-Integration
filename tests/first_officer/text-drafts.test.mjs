@@ -83,6 +83,20 @@ test('approval refuses appended changes and expires at 15 minutes', async t => {
   assert.match(await ask(command), refused);
 });
 
+test('generic assent at expiry retires the card instead of prompting for its code', async t => {
+  let now = Date.parse('2026-12-26T22:03:00Z');
+  t.mock.method(Date, 'now', () => now);
+  const typing = t.mock.fn();
+  const ask = privateRoute(t, typing);
+  const command = approval(await ask(request));
+  now += 15 * 60_000 - 1;
+  assert.match(await ask('Yes'), /copy the approval command/);
+  now += 1;
+  assert.equal(await ask('Send it'), 'That draft expired. Request a new draft. Nothing was sent.');
+  assert.match(await ask(command), refused);
+  assert.equal(typing.mock.callCount(), 0);
+});
+
 test('a pending card keeps generic assent and send requests local and requires the displayed code', async t => {
   const ask = privateRoute(t);
   const command = approval(await ask(request));

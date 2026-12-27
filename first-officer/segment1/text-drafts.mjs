@@ -84,19 +84,21 @@ export function createTextDrafts() {
       if (request.unavailable || !scope) {
         return { text: 'Use a plain message in your private Telegram chat. Nothing was sent.' };
       }
-      if (request.reminder) {
-        return { text: 'Draft only. Nothing was sent. To approve the wording, copy the approval command from the card.' };
-      }
       const now = Date.now();
-      if (request.approval !== undefined) {
-        if (!pending || pending.scope !== scope || message <= pending.message || pending.code !== request.approval) {
+      if (request.reminder || request.approval !== undefined) {
+        const card = pending;
+        if (!card || card.scope !== scope) return { text: refused };
+        if (!request.reminder && (message <= card.message || card.code !== request.approval)) {
           return { text: refused };
         }
-        const card = pending;
-        pending = undefined;
         if (now < card.created || now - card.created >= ttl) {
+          pending = undefined;
           return { text: 'That draft expired. Request a new draft. Nothing was sent.' };
         }
+        if (request.reminder) {
+          return { text: 'Draft only. Nothing was sent. To approve the wording, copy the approval command from the card.' };
+        }
+        pending = undefined;
         return { text: `Draft only. You approved draft ${card.code}. Nothing was sent.` };
       }
 

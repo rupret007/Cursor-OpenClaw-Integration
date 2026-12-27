@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { andreaStatusTopic } from '../../first-officer/segment1/tools.mjs';
 import { registerSegmentOne } from '../../first-officer/segment1/register.mjs';
 
 function fixture() {
@@ -82,30 +83,28 @@ test('read errors and permission changes withhold output', async () => {
 // Reconstructed incident, no transcript. An unclaimed turn would go to the agent.
 const dec25 = JSON.parse(readFileSync(new URL('./fixtures/andrea_status/dec25-turn.json', import.meta.url)));
 
-function replay(read) {
+async function replay(question, read) {
   const { ask, calls, services } = fixture();
   services.readAndreaStatus = async topic => {
     calls.push(topic);
     return read();
   };
-  return async question => {
-    const reply = await ask(question);
-    const text = reply?.handled ? reply.text : dec25.agentReply;
-    assert.doesNotMatch(text, /fallback|quota|allowance|subscription/i);
-    assert.deepEqual(calls, ['status']);
-    return text;
-  };
+  const reply = await ask(question);
+  const text = reply?.handled ? reply.text : dec25.agentReply;
+  assert.doesNotMatch(text, /fallback|quota|allowance|subscription/i, question);
+  assert.deepEqual(calls, ['status'], question);
+  return text;
 }
 
 test('Dec 25 replay: the private status question starts with the local CT reading', async () => {
-  const answer = await replay(() => dec25.readerReply)(dec25.question);
+  const answer = await replay(dec25.question, () => dec25.readerReply);
   assert.match(answer, /^Lanes · 2:33 PM CT\nBandDuder running/);
   assert.equal(answer, dec25.readerReply);
 });
 
 test('Dec 25 replay: no local output gives a single plain pause sentence', async () => {
   for (const read of [() => undefined, () => '  \n', () => { throw Error(dec25.agentReply); }]) {
-    assert.equal(await replay(read)(dec25.question), 'Status checks are paused right now.');
+    assert.equal(await replay(dec25.question, read), 'Status checks are paused right now.');
   }
 });
 
@@ -120,8 +119,9 @@ test('a full status read that fails or has no installed reader stays local', asy
 
 test('standalone status questions bypass exhausted chat and use only the fixed topic', async () => {
   for (const question of ['What is the status?', 'Status?', 'Andrea, what’s our current status?',
-    'Can you give me a status update?', 'Status please']) {
-    assert.equal(await replay(() => dec25.readerReply)(question), dec25.readerReply);
+    'Can you give me a status update?', 'Status please', 'Can you check the status?',
+    "What's the status of our projects?"]) {
+    assert.equal(await replay(question, () => dec25.readerReply), dec25.readerReply);
   }
 });
 
@@ -138,4 +138,11 @@ test('status questions keep the private, standalone, opt-in boundary', async () 
   config.skills.entries.andrea_status.enabled = false;
   await ask(dec25.question);
   assert.deepEqual(calls, []);
+});
+
+test('definitions and specific status lookups stay on their existing routes', () => {
+  for (const question of ['What is a status update?', 'What is the gate status?', 'Quota status',
+    'Captain status', 'Repo status', 'What is the status of my order?']) {
+    assert.equal(andreaStatusTopic(question), undefined, question);
+  }
 });

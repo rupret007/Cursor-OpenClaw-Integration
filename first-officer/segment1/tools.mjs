@@ -32,8 +32,9 @@ export function andreaStatusTopic(text) {
   const ask = topic.replace(/’/g, "'").replace(/ +/g, ' ').replace(/[?!.]+$/, '')
     .replace(/^@?andrea(?: nano)?(?:[,:] *| )/, '').replace(/,? please$/, '')
     .replace(/^(?:(?:can|could|would) you )?(?:please )?/, '')
-    .replace(/^(?:what(?:'s| is)|(?:give|show|tell) me|can i get) /, '');
-  if (/^(?:(?:the|our|your|my|a) )?(?:current |project )?status(?: update)?(?: right now)?$/.test(ask)) {
+    .replace(/^(?:what(?:'s| is) |check |(?:(?:give|show|tell) me|can i get) (?:a )?)/, '');
+  if (/^(?:(?:the|our|your|my) )?(?:current )?(?:project )?status(?: update)?(?: right now)?$/.test(ask) ||
+      /^(?:the )?status (?:of|on) (?:our|my|the) projects$/.test(ask)) {
     return 'status';
   }
 }

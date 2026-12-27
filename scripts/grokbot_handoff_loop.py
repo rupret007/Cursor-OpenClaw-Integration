@@ -28,6 +28,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import tempfile
 
 HOME = os.path.expanduser("~")
 PROD_SEND_BIN = os.path.join(HOME, "work/setup/tools/grokbot-send")
@@ -63,7 +64,7 @@ def clean_text(value):
 
 
 def valid_id(value):
-    return bool(ID_RE.match(str(value or "")))
+    return isinstance(value, str) and ID_RE.fullmatch(value) is not None
 
 
 def inbox_path(inbox_dir, handoff_id):
@@ -231,27 +232,26 @@ def run_send(send_bin, plan_path, test_mode):
 
 def cmd_handoff(args):
     send_bin, inbox_dir = args.send_bin, args.inbox_dir
-    try:
-        with open(args.outbox_json, "r", encoding="utf-8") as f:
-            plan = json.load(f)
-    except Exception as exc:
-        print(json.dumps({"status": "error", "reason": f"outbox file unreadable ({type(exc).__name__})"}))
-        return 2
-    if not isinstance(plan, dict):
-        print(json.dumps({"status": "error", "reason": "outbox plan is not an object"}))
-        return 2
-    handoff_id = str(plan.get("id", "")).strip()
-    task = clean_text(plan.get("short_text", ""))
-    if not valid_id(handoff_id) or not task:
-        print(json.dumps({"status": "error", "reason": "outbox plan needs a safe id and short_text"}))
-        return 2
-    if not os.path.isfile(send_bin):
-        print(json.dumps({"status": "held", "id": handoff_id, "reason": "grokbot-send not installed; nothing sent"}))
-        return 3
-
-    # The lock is held from the duplicate check through sending and recording:
-    # two concurrent handoffs of one id must not both pass the check and send.
+    # Check, send and record one version of the plan under the same lock.
     with _Lock(inbox_dir):
+        try:
+            plan_bytes = Path(args.outbox_json).read_bytes()
+            plan = json.loads(plan_bytes.decode("utf-8"))
+        except Exception as exc:
+            print(json.dumps({"status": "error", "reason": f"outbox file unreadable ({type(exc).__name__})"}))
+            return 2
+        if not isinstance(plan, dict):
+            print(json.dumps({"status": "error", "reason": "outbox plan is not an object"}))
+            return 2
+        handoff_id = plan.get("id")
+        task = clean_text(plan.get("short_text", ""))
+        if not valid_id(handoff_id) or not task:
+            print(json.dumps({"status": "error", "reason": "outbox plan needs a safe id and short_text"}))
+            return 2
+        if not os.path.isfile(send_bin):
+            print(json.dumps({"status": "held", "id": handoff_id, "reason": "grokbot-send not installed; nothing sent"}))
+            return 3
+
         try:
             if load_record(inbox_dir, handoff_id) is not None:
                 print(json.dumps({"status": "held", "id": handoff_id, "reason": "handoff id already recorded; no second send"}))
@@ -260,12 +260,19 @@ def cmd_handoff(args):
             print(json.dumps({"status": "held", "id": handoff_id, "reason": f"inbox unreadable ({type(exc).__name__}); failing closed"}))
             return 3
 
-        code, out, payload = run_send(send_bin, args.outbox_json, args.test_mode)
+        # Outbox writers do not share our lock. Give the sender only the exact
+        # bytes we validated, in a private mode-600 file removed on return.
+        with tempfile.NamedTemporaryFile(dir=inbox_dir, prefix=".plan-", suffix=".json") as snapshot:
+            snapshot.write(plan_bytes)
+            snapshot.flush()
+            code, out, payload = run_send(send_bin, snapshot.name, args.test_mode)
         if out:
             print(out)
-        if code != 0 or payload.get("status") != "sent":
-            # grokbot-send refused or could not confirm: pass its exit code through, record nothing.
-            return code if code != 0 else 4
+        if code != 0:
+            return code
+        if not isinstance(payload, dict) or payload.get("status") != "sent" or payload.get("id") != handoff_id:
+            print(json.dumps({"status": "held", "id": handoff_id, "reason": "send not confirmed for this id; check before retrying"}))
+            return 4
 
         try:
             if load_record(inbox_dir, handoff_id) is not None:

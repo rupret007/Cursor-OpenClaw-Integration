@@ -60,8 +60,12 @@ way to the screen.
   (`done` or `blocked`). A second `working`, a second final reply, or any
   reply after a final one is refused as a duplicate.
 - A second handoff of an id already in the inbox is refused before anything
-  is sent. The inbox lock is held from that check through sending and
-  recording, so two concurrent handoffs of one id cannot both get past it.
+  is sent. The wrapper holds the inbox lock while reading the plan, checking
+  the id, sending and recording. The sender reads a private temporary copy
+  of those exact bytes, so replacing the outbox file cannot change the task.
+- A successful send must report `sent` and the same `id`. If confirmation is
+  missing or mismatched, the wrapper exits with code 4 and records nothing.
+  Check the sender's history before retrying because the post may have succeeded.
 - A corrupt inbox file fails closed.
 
 A handoff is never approval to send, post or spend.

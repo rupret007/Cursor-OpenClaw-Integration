@@ -166,6 +166,44 @@ class HandoffLoopTest(unittest.TestCase):
         self.assertIn("already recorded", again.stdout)
         self.assertEqual(len(self.server.posts), 1)
 
+    def test_replacing_outbox_before_sender_reads_cannot_switch_plans(self):
+        plan = self.plan("plan-a", "Original task")
+        replacement = self.plan("plan-b", "Different task")
+        self.write_record("plan-b", self.good_record("plan-b"))
+        # Swap the original file after the duplicate check, right before the
+        # sender opens its argument. No timing assumptions or sleeps.
+        stub = os.path.join(self.tmp, "swap-send")
+        with open(stub, "w") as f:
+            f.write(
+                "import os, sys\n"
+                f"os.replace({replacement!r}, {plan!r})\n"
+                f"os.execv(sys.executable, [sys.executable, {self.env['GROKBOT_SEND_BIN']!r}, *sys.argv[1:]])\n"
+            )
+        self.env["GROKBOT_SEND_BIN"] = stub
+        sent = self.run_loop("handoff", plan)
+        self.assertEqual(sent.returncode, 0, sent.stdout + sent.stderr)
+        self.assertEqual([post["plan_id"] for post in self.server.posts], ["plan-a"])
+        self.assertEqual(self.inbox_record("plan-a")["task"], "Original task")
+        self.assertEqual(self.inbox_record("plan-b"), self.good_record("plan-b"))
+        self.assertCountEqual(os.listdir(self.inbox), [".lock", "plan-a.json", "plan-b.json"])
+
+    def test_unconfirmed_sender_id_never_queues_a_handoff(self):
+        stub = os.path.join(self.tmp, "receipt-send")
+        self.env["GROKBOT_SEND_BIN"] = stub
+        for n, receipt in enumerate(({"status": "sent", "id": "other"}, {"status": "sent"}, [])):
+            with self.subTest(receipt=receipt):
+                with open(stub, "w") as f:
+                    f.write(f"print({json.dumps(receipt)!r})\n")
+                sent = self.handoff(f"plan-{n}")
+                self.assertEqual(sent.returncode, 4, sent.stdout + sent.stderr)
+                self.assertNotIn("queued", sent.stdout)
+                self.assertEqual(os.listdir(self.inbox), [".lock"])
+
+    def test_plan_id_must_match_the_wire_id_without_normalization(self):
+        sent = self.handoff("plan-a ")
+        self.assertEqual(sent.returncode, 2, sent.stdout + sent.stderr)
+        self.assertEqual(self.server.posts, [])
+
     def test_concurrent_handoff_of_same_id_sends_once(self):
         # A slow stub in front of the sender widens the window so both
         # handoffs reach the duplicate check before either one finishes sending.

@@ -122,3 +122,71 @@ def test_planner_requests_change_only_one_file(home, words, action, target, prio
     path = check_request(home, action, target, priority, confirmation)
     assert contents(home) == {**before, REQUESTS.parent: None, REQUESTS: None,
                               path: (home / path).read_bytes()}
+
+@pytest.mark.parametrize("words", [
+    "stop OpenClaw", "pause andrea-health", "resume andrea_health.py", "stop systemd",
+    "stop sshd", "stop consoleIQ", "start ../../outside", "stop /tmp/bands",
+    "stop bands; shutdown", "please do not stop bands", "stop bands and pause bandduder",
+    "prioritize bands 6", "prioritize bands 0", "prioritize bands", "stop bands 1",
+    "stop all lanes\nresume bands", "stop the codex-jeff-2 project",
+])
+def test_unknown_protected_or_ambiguous_text_is_never_echoed_or_applied(home, words):
+    before = contents(home)
+    assert words not in ask(home, words, code=2)
+    assert contents(home) == before
+
+
+@pytest.mark.parametrize("link,destination,words,confirm", [
+    (BANDS / "m4", DUDER / "m4", "stop bands", None),
+    (BANDS / "m4/STOP", DUDER / "STOP", "stop bands", None),
+    (DUDER / "m4/STOP", BANDS / "STOP", "resume bandduder", "resume bandduder"),
+    (GLOBAL, DUDER / "STOP", "resume all", "resume all lanes"),
+    (REQUESTS, ANDREA, "resume bandduder", "resume bandduder"),
+])
+def test_linked_paths_refused_before_any_flag_change(home, link, destination, words, confirm):
+    path = home / link
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.is_dir():
+        path.rmdir()
+    path.symlink_to(home / destination)
+    before = contents(home)
+    args = ["--confirm", confirm] if confirm else []
+    for extra in [[], ["--dry-run"]]:
+        result = subprocess.run([sys.executable, "-I", "-B", CONTROL, words, *args, *extra],
+                                env={"HOME": str(home)}, capture_output=True, timeout=5)
+        assert result.returncode in (1, 2)
+        assert contents(home) == before and path.is_symlink()
+
+
+def test_existing_flags_are_preserved_and_dry_run_lists_only_missing_one(home):
+    other = home / DUDER / "m4/STOP"
+    assert ask(home, "--dry-run", "stop bandduder").splitlines() == [
+        f"Would create {other}", "Only go3 and M4 check these flags. Codex ignores project stops.",
+    ]
+    assert not other.exists()
+    ask(home, "stop bandduder")
+    assert (home / DUDER / "STOP").read_text() == "operator hold"
+    assert ask(home, "--dry-run", "stop bandduder").startswith("No changes needed.")
+
+
+def test_never_targets_any_process_even_on_confirmed_global_stop(home, monkeypatch):
+    import os
+    import runpy
+    import signal
+    import socket
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("Control attempted process access, signaling, execution or networking")
+
+    monkeypatch.setenv("HOME", str(home))
+    for module, names in [
+        (os, ["kill", "killpg", "system", "pidfd_open", "posix_spawn", "execve"]),
+        (signal, ["pidfd_send_signal", "raise_signal"]),
+        (socket, ["socket", "getaddrinfo"]), (subprocess, ["Popen"]),
+    ]:
+        for name in names:
+            monkeypatch.setattr(module, name, forbidden, raising=False)
+    main = runpy.run_path(str(CONTROL))["main"]
+    for words in ["stop all lanes", "resume all lanes", "stop bands", "resume bands",
+                  "pause bands", "start bands", "prioritize bands 3", "stop codex-jeff"]:
+        assert main([words, "--confirm", words]) == 0

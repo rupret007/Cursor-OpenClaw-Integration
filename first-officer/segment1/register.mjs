@@ -20,7 +20,10 @@ import { classifyRequest, createDispatch, dallasForecast, deferToAgent } from '.
 import { driveUnavailable, searchDrive } from './drive.mjs';
 import { usCityForecast } from './weather.mjs';
 import { renderPrivateText, createQuickChat, isLocalQuickChat, quickFollowUp, standaloneSimple } from './model-router.mjs';
-import { fleetStatus, localFleetNode, openPullRequests, readIntegrationGithub, readIntegrationProgress, readProjectGithub, standaloneGateStatus, standaloneQuotaStatus, summarizeAndrea } from './tools.mjs';
+import {
+  andreaStatusTopic, fleetStatus, localFleetNode, openPullRequests, readAndreaStatus, readIntegrationGithub,
+  readIntegrationProgress, readProjectGithub, standaloneGateStatus, standaloneQuotaStatus, summarizeAndrea,
+} from './tools.mjs';
 
 const account = 'default';
 const expectedGithubAccount = 'rupret007';
@@ -478,6 +481,23 @@ export function registerSegmentOne(api, commands, services) {
     timezone: () => currentConfig().agents?.defaults?.userTimezone,
     read: services.readProjectProgress ?? readIntegrationProgress,
   });
+  const statusEnabled = () => !brokered && localFleetNode() === 'bobserver' &&
+    currentConfig().skills?.entries?.andrea_status?.enabled === true;
+  const statusUnavailable = 'Status is unavailable right now.';
+  registry['andrea-status'] = {
+    async run(request, { owner, ctx, signal }) {
+      const allowed = () => statusEnabled() && telegramOwner(currentConfig(), account) === owner &&
+        (ctx.agentId ?? 'main') === 'main' && ctx.channelId === 'telegram' &&
+        ctx.senderId === owner && ctx.conversationId === owner &&
+        (ctx.accountId ?? account) === account && ctx.threadId == null;
+      if (request.unavailable || !allowed()) return plain(statusUnavailable);
+      const read = services.readAndreaStatus ?? (installedDirectRoute() && readAndreaStatus);
+      if (!read) return plain(statusUnavailable);
+      const answer = await read(request.topic, signal);
+      return plain(allowed() ? answer : statusUnavailable);
+    },
+    failure: statusUnavailable,
+  };
   registry['drive-search'] = {
     async run(request, { owner, ctx, signal }) {
       const allowed = () => !brokered && localFleetNode() === 'bobserver' &&
@@ -601,6 +621,13 @@ export function registerSegmentOne(api, commands, services) {
       }
     },
     classify(text, event, ctx) {
+      const topic = andreaStatusTopic(text);
+      if (topic && statusEnabled()) {
+        progress.clear();
+        chat.clear();
+        return { kind: 'andrea-status', topic, unavailable: event.isGroup !== false ||
+          Boolean(event.media?.length || event.mediaStagingPending || event.replyToBody) };
+      }
       let followUp = false;
       const request = classifyRequest(text, {
         legacyStatus: statusTopic, legacyRequest: parseRequest, isControl: controlIntent,

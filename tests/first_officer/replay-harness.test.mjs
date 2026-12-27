@@ -265,6 +265,8 @@ for (const [label, result, expected] of [
     'An algorithm is a list of steps.',
     'Model fallback: fixture/other',
   ].join('\n'), 'An algorithm is a list of steps.'],
+  ['cleared fallback notice', '↪️ Model Fallback cleared: fixture/primary (was fixture/backup)\nAn algorithm is a list of steps.',
+    'An algorithm is a list of steps.'],
   ['prefixed notice', 'Andrea: ⚠️ Model fallback: fixture/other\nAn algorithm is a list of steps.', 'An algorithm is a list of steps.'],
   ['quota notice only', 'Model quota evidence is missing. No paid route was contacted.', 'I couldn’t answer that right now. Please try again later.'],
   ['notice only', 'Model fallback: fixture/other', 'I couldn’t answer that right now. Please try again later.'],

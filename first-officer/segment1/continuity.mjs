@@ -868,7 +868,7 @@ export const chatUnavailableReply = 'I couldn’t answer that right now. Please 
 export function stripRoutingNotices(text) {
   return text.split(/\r?\n/).filter(line => {
     const body = line.replace(/^\s*(?:Andrea:)?[\p{Extended_Pictographic}\uFE0F\s*•-]*/iu, '');
-    return !/^(?:model fallback(?: activated)?|quota gate(?: closed)?)\s*:/i.test(body) &&
+    return !/^(?:model fallback(?: activated| cleared)?|quota gate(?: closed)?)\s*:/i.test(body) &&
       !/^(?:(?:model )?quota evidence (?:is|does)|the approved subscription quota is exhausted)\b/i.test(body) &&
       !/^(?:no paid route was contacted|paid or fallback routes were rejected|unapproved (?:model )?route rejected)\b/i.test(body);
   }).join('\n').trim().replace(/^Andrea:\s*/i, '');

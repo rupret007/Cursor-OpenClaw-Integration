@@ -47,6 +47,15 @@ class TestOwnerTelegramReplyHasNoAndreaPrefix(unittest.TestCase):
         ordinary = "A fallback plan gives you another option."
         self.assertEqual(format_direct_message(ordinary), ordinary)
 
+    def test_cleared_fallback_notice_does_not_lead_the_answer(self) -> None:
+        notice = "↪️ Model Fallback cleared: fixture/primary (was fixture/backup)"
+        raw = notice + "\nIt moves heat."
+        self.assertEqual(format_direct_message(raw), "It moves heat.")
+        self.assertEqual(
+            format_final_message("tsk_demo", status="completed", summary=raw, visibility_mode="summary"),
+            "It moves heat.",
+        )
+
     def test_notices_removed_before_sync_collapses_the_answer(self) -> None:
         from services.andrea_sync.andrea_router import _finalize_direct_surface_reply
 

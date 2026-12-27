@@ -19,6 +19,29 @@ def strip_routing_notices(text: Any) -> str:
     return "\n".join(line for line in str(text or "").splitlines() if not _ROUTING_NOTICE.match(line)).strip()
 
 
+_HEADING_MARKERS = re.compile(r"^\s*(?:[-*+•]\s+)*#{1,6}(?:\s+|$)(?:(?:#{1,6}|[-*+•])\s+)*")
+
+
+def strip_heading_markers(text: Any) -> str:
+    """Drop Markdown heading markers but keep the heading's words.
+
+    A colon separates a heading from the text below it, so joining the lines
+    later does not run them together.
+    """
+    lines = [line for line in str(text or "").splitlines() if line.strip()]
+    out: List[str] = []
+    for index, line in enumerate(lines):
+        marker = _HEADING_MARKERS.match(line)
+        if marker:
+            line = re.sub(r"\s+#+\s*$", "", line[marker.end():]).strip()
+            if not line:
+                continue
+            if index < len(lines) - 1 and line[-1].isalnum():
+                line += ":"
+        out.append(line)
+    return "\n".join(out)
+
+
 INTERNAL_RUNTIME_RE = re.compile(
     r"\b("
     r"sessionkey|session key|sessionid|session id|session label|runtime id|"

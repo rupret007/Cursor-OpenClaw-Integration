@@ -4,6 +4,7 @@ from __future__ import annotations
 from datetime import datetime
 import os
 import re
+import textwrap
 from typing import Any, Dict
 from zoneinfo import ZoneInfo
 
@@ -12,6 +13,7 @@ from .user_surface import (
     normalize_whitespace as shared_normalize_whitespace,
     sanitize_user_surface_text,
     strip_conversational_soft_failure_boilerplate,
+    strip_heading_markers,
     strip_routing_notices,
 )
 
@@ -83,37 +85,106 @@ def _clip_update(text: str, limit: int = 700) -> str:
     return f"{head} ... {tail}"
 
 
-_RESULT_DETAIL = re.compile(
-    r"\b(?:fail(?:ed|ing|ures?)?|errors?|block(?:ed|ers?)?|rollback|rolled back|"
-    r"unable|not|couldn['’]t|skipped|pending|incomplete|timed out)\b|#\d+",
+# Err on the side of keeping a sentence. A false match costs a line on the
+# phone, while a miss can hide damage in the middle of a report.
+_ADVERSE_DETAIL = re.compile(
+    r"\b(?:fail\w*|errors?|block(?:ed|ers?|ing)?|roll(?:ed|ing)?[ -]?backs?|revert\w*|"
+    r"unable|not|cannot|never|without|\w+n['’]t|skipp?\w*|pending|incomplete|partial(?:ly)?|"
+    r"tim(?:ed|es|ing)[ -]?out|timeouts?|wip(?:ed?|es|ing)|los[est]\w*|lost|loss(?:es)?|gone|"
+    r"delet\w*|remov\w*|eras\w*|purg\w*|truncat\w*|overw\w*|drop(?:ped|s)?|"
+    r"corrupt\w*|destr\w*|damag\w*|outages?|down(?:time)?|offline|unavailable|unreachable|"
+    r"br(?:eak|oke)\w*|regress\w*|crash\w*|abort\w*|cancel\w*|reject\w*|den(?:y|ied)|"
+    r"expos(?:ed|es|ing|ure)|leak\w*|breach\w*|compromis\w*|vulnerab\w*|unauthori[sz]ed|"
+    r"unsafe|danger\w*|harm\w*|critical\w*|severe\w*|urgent\w*|fatal\w*|panic\w*|warnings?|"
+    r"degrad\w*|interrupt\w*|stuck|hung|stall\w*|missing|missed|expired|exceed\w*|"
+    r"exceptions?|incidents?|invalid|wrong\w*|incorrect\w*|unexpected\w*|problems?|issues?|"
+    r"bugs?|killed|terminated|stopped|conflict\w*|overcharg\w*|disabled)\b",
     re.I,
 )
+_PR_REFERENCE = re.compile(r"#\d+")
+_RESULT_BUDGET = 900
+# Leave room for the other lines inside Telegram's 4,096-character message.
+_RESULT_HARD_LIMIT = 2800
+_REASON_HARD_LIMIT = 900
+_RESULT_UNIT = 160
 
 
-def _compact_result(text: str, limit: int) -> str:
-    """Keep the answer, adverse outcomes and PRs together with the conclusion."""
+def _result_units(text: str) -> list[tuple[str, bool]]:
+    """Split a result into sentences, flagging those that must stay visible.
+
+    Bullets without full stops arrive as one long sentence. Split those into
+    word windows and keep the windows next to an adverse one for context.
+    """
+    units: list[tuple[str, bool]] = []
+    for sentence in re.split(r"(?<=[.!?])\s+", text):
+        parts = [sentence]
+        if len(sentence) > 2 * _RESULT_UNIT:
+            parts = textwrap.wrap(sentence, _RESULT_UNIT, break_long_words=False, break_on_hyphens=False)
+        # Look across window edges so a two-word phrase cannot be split.
+        adverse = [bool(_ADVERSE_DETAIL.search(part)) for part in parts]
+        for index in range(len(parts) - 1):
+            if _ADVERSE_DETAIL.search(parts[index][-20:] + " " + parts[index + 1][:20]):
+                adverse[index] = adverse[index + 1] = True
+        units.extend((part, any(adverse[max(0, i - 1):i + 2])) for i, part in enumerate(parts))
+    return units
+
+
+def _compact_result(text: str, hard_limit: int = _RESULT_HARD_LIMIT) -> str:
+    """Fit a result on the phone without hiding a reported problem.
+
+    Text within the budget loses only back-to-back repeats. Longer text keeps
+    its first and last sentences, every adverse sentence and PR reference,
+    then other distinct sentences while they fit. Omissions are counted.
+    """
     if len(text) <= 240:
         return text
-    sentences = re.split(r"(?<=[.!?])\s+", text)
-    kept: list[str] = []
-    for index, sentence in enumerate(sentences):
-        if index == 0 or index == len(sentences) - 1 or _RESULT_DETAIL.search(sentence):
-            kept.append(sentence)
-        elif len(text) <= limit and sentence != sentences[index - 1]:
-            # Within the worker excerpt budget omit only repeated detail.
-            kept.append(sentence)
-        elif kept[-1] != "...":
-            kept.append("...")
-    return _clip_update(" ".join(kept), limit)
+    units = _result_units(text)
+    last = len(units) - 1
+    kept = {0, last}
+    # Allow for the omission note that can follow each kept unit.
+    note = 60
+    size = len(units[0][0]) + len(units[last][0]) + 2 * note
+    for index, (unit, adverse) in enumerate(units):
+        if index in kept or (unit == units[index - 1][0]):
+            continue
+        fits = size + len(unit) + note <= hard_limit
+        if (len(text) <= min(_RESULT_BUDGET, hard_limit)) or (
+            fits and (adverse or _PR_REFERENCE.search(unit))
+        ):
+            kept.add(index)
+            size += len(unit) + note
+    if len(text) > _RESULT_BUDGET:
+        # "Check 1 passed." and "Check 2 passed." are the same routine detail.
+        seen = {re.sub(r"\d+", "#", units[index][0]) for index in kept}
+        size = sum(len(units[index][0]) + 1 for index in kept)
+        for index, (unit, adverse) in enumerate(units):
+            shape = re.sub(r"\d+", "#", unit)
+            if index in kept or adverse or shape in seen or size + len(unit) >= _RESULT_BUDGET:
+                continue
+            kept.add(index)
+            seen.add(shape)
+            size += len(unit) + 1
+    out: list[str] = []
+    omitted = 0
+    hidden_problem = False
+    for index, (unit, adverse) in enumerate(units):
+        if index not in kept:
+            omitted += 1
+            hidden_problem |= adverse and unit != units[index - 1][0]
+            continue
+        if omitted:
+            count = f"{omitted} detail{'' if omitted == 1 else 's'} omitted"
+            out.append(f"... ({count}{', including problems' if hidden_problem else ''}) ...")
+            omitted, hidden_problem = 0, False
+        out.append(unit)
+    return _clip_update(" ".join(out), hard_limit)
 
 
 def _cursor_excerpt(summary: str, limit: int = 700, *, compact: bool = False) -> str:
     lines: list[str] = []
-    for raw_line in str(summary or "").splitlines():
+    for raw_line in strip_heading_markers(summary).splitlines():
         line = raw_line.strip()
         if not line:
-            continue
-        if re.match(r"^#{1,6}(?:\s|$)", line):
             continue
         if line.startswith("- "):
             line = line[2:].strip()
@@ -121,7 +192,7 @@ def _cursor_excerpt(summary: str, limit: int = 700, *, compact: bool = False) ->
             line = line[2:].strip()
         lines.append(line)
     joined = _normalize_whitespace(" ".join(lines))
-    return _compact_result(joined, limit) if compact else _clip(joined, limit)
+    return _compact_result(joined) if compact else _clip(joined, limit)
 
 
 def _first_sentence(text: str, limit: int = 180) -> str:
@@ -439,11 +510,14 @@ def format_final_message(
         lines = ["I could not complete your request."]
         reason = _normalize_whitespace(last_error)
         if reason and reason not in (lines[0], _normalize_whitespace(summary)) and reason not in summary_excerpt:
-            lines.append(f"Failure: {_clip_update(reason, 220)}")
+            shown = _compact_result(reason, _REASON_HARD_LIMIT) if compact else _clip_update(reason, 220)
+            lines.append(f"Failure: {shown}")
         if outcome and outcome != lines[0] and not show_summary_block:
             lines.append(outcome)
         if joint and not compact:
             lines.append("OpenClaw and Cursor did not complete this task successfully.")
+        if pr_url and status == "completed":
+            lines.append("A PR is available for review.")
     elif pr_url:
         lines = [outcome] if outcome else []
         if not compact:

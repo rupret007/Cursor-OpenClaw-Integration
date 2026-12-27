@@ -198,3 +198,62 @@ class TestOwnerTelegramReplyHasNoAndreaPrefix(unittest.TestCase):
         self.assertTrue(reply.startswith("Check 1 passed."), reply)
         self.assertTrue(reply.endswith("See #147."), reply)
         self.assertLessEqual(len(reply), 240)
+
+    def test_heading_words_survive_in_every_mode(self) -> None:
+        for mode in ("", "summary"):
+            for raw in ("## Migration failed\nTwo checks passed.", "## Migration failed Two checks passed."):
+                reply = format_final_message("tsk_demo", status="completed", summary=raw, visibility_mode=mode)
+                self.assertTrue(reply.startswith("Migration failed"), reply)
+                self.assertIn("Two checks passed.", reply)
+        reply = format_final_message("tsk_demo", status="completed", summary="#147 is ready.", visibility_mode="summary")
+        self.assertEqual(reply, "#147 is ready.")
+
+    def test_compaction_never_hides_reported_harm(self) -> None:
+        names = ("billing", "catalog", "search", "email", "calendar", "gateway", "archive", "profile", "report", "queue")
+        routine = [f"The {name} service was reviewed and its settings match the plan. " for name in names]
+        for harm in (
+            "Customer data was wiped from production.", "Two invoices were lost.", "The backups were deleted.",
+            "The index is corrupted.", "There was a brief outage.", "The site is down.", "Login is broken.",
+            "We found a regression.", "The release was rolled back.", "Tokens were leaked.",
+        ):
+            for repeat in (1, 5):
+                with self.subTest(harm=harm, repeat=repeat):
+                    raw = ("Two checks passed. " + "".join(routine * repeat) + harm + " "
+                           + "".join(routine * repeat) + "Ready for review.")
+                    for status in ("completed", "failed"):
+                        reply = format_final_message("tsk_demo", status=status, summary=raw, visibility_mode="summary")
+                        self.assertIn(harm, reply)
+                        self.assertIn("omitted)", reply)
+                        self.assertTrue(reply.endswith("Ready for review."), reply)
+
+    def test_mid_report_harm_is_kept_whole_within_the_phone_budget(self) -> None:
+        names = ("billing", "catalog", "search", "email", "calendar", "gateway", "archive", "profile", "report", "queue", "audit")
+        routine = [f"The {name} service was reviewed and its settings match the plan. " for name in names]
+        raw = ("Two checks passed. " + "".join(routine[:6]) + "Customer data was wiped from production. "
+               + "".join(routine[6:]) + "The change is ready for review.")
+        self.assertTrue(700 < len(raw) < 900, len(raw))
+        self.assertEqual(format_final_message("tsk_demo", status="completed", summary=raw, visibility_mode="summary"), raw)
+
+    def test_bullets_without_full_stops_keep_the_adverse_one(self) -> None:
+        bullets = [f"- Reviewed the settings for service {chr(97 + n % 26)}{n}" for n in range(60)]
+        bullets.insert(30, "- Customer data was wiped from production")
+        reply = format_final_message("tsk_demo", status="completed", summary="\n".join(bullets), visibility_mode="summary")
+        self.assertIn("Customer data was wiped from production", reply)
+        self.assertIn("omitted", reply)
+
+    def test_many_problems_fit_one_message_and_say_what_is_missing(self) -> None:
+        raw = " ".join(f"Shard {n} failed and its rows were lost." for n in range(400))
+        reply = format_final_message(
+            "tsk_demo", status="failed", summary=raw, last_error=raw.replace("Shard", "Job"), visibility_mode="summary",
+        )
+        self.assertLess(len(reply), 4096)
+        self.assertIn("omitted, including problems)", reply)
+        self.assertTrue(reply.endswith("Shard 399 failed and its rows were lost."), reply)
+
+    def test_a_soft_failure_still_mentions_the_pr(self) -> None:
+        reply = format_final_message(
+            "tsk_demo", status="completed", summary="Could not complete the deploy. The fix is pushed.",
+            pr_url="https://github.com/fixture/sample/pull/1", visibility_mode="summary",
+        )
+        self.assertTrue(reply.startswith("I could not complete your request."), reply)
+        self.assertEqual(reply.count("A PR is available for review."), 1)

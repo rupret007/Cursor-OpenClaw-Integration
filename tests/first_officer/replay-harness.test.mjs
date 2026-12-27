@@ -369,7 +369,7 @@ test('owner phone replay: four follow-ups keep the latest message and coverage w
       '^8 incoming, 3 outgoing across 4 recent conversations', 'approved group chats', '48 hours',
       'Latest incoming .*pickups and logistics', 'after your last outgoing message',
       'May need your reply .*location.*1.*confirmation.*1.*action.*1.*timing.*1',
-      'four most recent chats only', 'partial chat list',
+      'four most recent chats only', 'partial chat list', 'last 48 hours\\. Topics not shown\\.',
     ] }],
   });
 });

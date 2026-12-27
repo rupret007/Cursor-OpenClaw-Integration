@@ -724,3 +724,64 @@ def test_telegram_converts_a_bare_utc_answer_when_central_was_requested(tmp_path
     with mock.patch.object(server, "_send_telegram_message_once") as send:
         server._handle_task_followups(tid)
     assert send.call_args.args[2] == "Dec 31, 2026, 7:15 PM CT"
+
+
+def _final_text(server, external_id, message_id, summary, *, status="completed", **payload):
+    from services.andrea_sync.schema import EventType
+
+    tid = _submit(server, external_id, "Check the migration.", message_id)
+    event = EventType.JOB_COMPLETED if status == "completed" else EventType.JOB_FAILED
+    server._append_task_event(tid, event, {
+        "backend": "openclaw", "visibility_mode": "summary", "summary": summary, **payload,
+    })
+    with mock.patch.object(server, "_send_telegram_message_once") as send:
+        server._handle_task_followups(tid)
+    return send.call_args.args[2]
+
+
+@pytest.mark.parametrize("status", ["completed", "failed"])
+@pytest.mark.parametrize("notice", ["Model fallback: fixture/other\n", ""])
+@pytest.mark.parametrize("heading", ["## Summary\n", "- ## Summary ##\n", "## Summary "])
+def test_a_leading_heading_does_not_drop_the_result(tmp_path, monkeypatch, status, notice, heading):
+    server = _server(tmp_path / "sync.db", monkeypatch)
+    summary = notice + heading + "Two checks passed.\nMigration failed and was rolled back."
+    text = _final_text(server, "heading", 16, summary, status=status)
+    assert "Two checks passed." in text
+    assert "Migration failed and was rolled back." in text
+    assert "Summary" in text
+    assert "#" not in text and "Model fallback" not in text
+    assert "I don’t have a summary" not in text
+
+
+def _mid_report_disaster(repeat):
+    routine = [f"The {name} service was reviewed and its settings match the plan. " for name in (
+        "billing", "catalog", "search", "email", "calendar", "gateway", "archive", "profile", "report", "queue",
+    )] * repeat
+    middle = len(routine) // 2
+    return ("Two checks passed. " + "".join(routine[:middle]) + "Customer data was wiped from production. "
+            + "".join(routine[middle:]) + "The change is ready for review.")
+
+
+@pytest.mark.parametrize("status", ["completed", "failed"])
+@pytest.mark.parametrize("repeat", [1, 6])
+def test_sync_followup_keeps_a_mid_report_disaster(tmp_path, monkeypatch, status, repeat):
+    server = _server(tmp_path / "sync.db", monkeypatch)
+    summary = _mid_report_disaster(repeat)
+    text = _final_text(server, "disaster", 17, summary, status=status)
+    assert "Customer data was wiped from production." in text
+    assert text.endswith("The change is ready for review.")
+    if repeat == 1:
+        assert 700 < len(summary) < 900
+        assert summary in text
+    else:
+        assert len(summary) > 2000
+        assert "omitted)" in text
+        assert len(text) < 1100
+
+
+def test_sync_followup_keeps_the_ending_of_a_result_over_2000_characters(tmp_path, monkeypatch):
+    server = _server(tmp_path / "sync.db", monkeypatch)
+    summary = "Two checks passed. " + "Routine detail here. " * 300 + "The database was deleted."
+    text = _final_text(server, "ending", 18, summary)
+    assert text.startswith("Two checks passed.")
+    assert text.endswith("The database was deleted.")

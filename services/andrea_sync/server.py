@@ -157,6 +157,8 @@ from .user_surface import (
     dedupe_user_surface_items,
     is_stale_openclaw_narrative,
     sanitize_user_surface_text as shared_sanitize_user_surface_text,
+    strip_heading_markers,
+    strip_routing_notices,
 )
 
 
@@ -1317,12 +1319,18 @@ class SyncServer:
         # The projection clips completed results at 500 characters. On failure
         # its summary may still be the owner's question. Use only the worker's
         # public result fields, never its raw message or internal error.
+        def clean(value: Any) -> str:
+            # The formatter shortens long results. Clipping here would hide
+            # their ending from it. Removing markers never adds characters.
+            text = strip_heading_markers(strip_routing_notices(value))
+            return shared_sanitize_user_surface_text(text, limit=len(text))
+
         projection = snapshot["projection"]
         failed = projection.get("status") == "failed"
         terminal = EventType.JOB_FAILED if failed else EventType.JOB_COMPLETED
         error = ""
         if failed:
-            error = shared_sanitize_user_surface_text(
+            error = clean(
                 self._projection_meta(projection, "execution").get("user_safe_error")
                 or self._projection_meta(projection, "openclaw").get("blocked_reason")
             )
@@ -1330,7 +1338,7 @@ class SyncServer:
             if event != terminal.value or not isinstance(payload, dict):
                 continue
             for key in ("user_summary", "summary"):
-                result = shared_sanitize_user_surface_text(payload.get(key), limit=2000)
+                result = clean(payload.get(key))
                 if result and not _is_generic_openclaw_summary(result):
                     return result, error
             break

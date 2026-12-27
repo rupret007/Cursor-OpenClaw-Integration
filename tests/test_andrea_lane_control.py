@@ -216,6 +216,23 @@ class StopAll(Base):
 class WorkerIdentity(Base):
     """A lane worker is the lane script as the executable or as an interpreter's script, and nothing else."""
 
+    def test_option_values_and_inline_code_are_never_scripts(self):
+        unrelated = [
+            ["python3", "-W", "go3.sh", "unrelated.py"],
+            ["python3", "-X", "minimax-code", "unrelated.py"],
+            ["bash", "--rcfile", "m4-lane.sh", "unrelated.sh"],
+            ["bash", "-lc", "go3.sh"],
+            ["node", "--require", "codex-lane.sh", "unrelated.js"],
+            ["env", "-u", "minimax-code", "bash", "unrelated.sh"],
+            ["bash", "--unknown/go3.sh", "unrelated.sh"],
+        ]
+        table = {pid: proc(args, 1, "/bin/" + ("bash" if args[0] == "env" else args[0]))
+                 for pid, args in enumerate(unrelated, 200)}
+        table[220] = proc(["bash", "--", "/tools/go3.sh"], 1, "/bin/bash")
+        self.assertEqual(mod.find_worker_pids(table, self_pid=500), [220])
+        for args in unrelated:
+            self.assertIsNone(mod.worker_script(args), args)
+
     def test_a_name_elsewhere_in_the_command_line_is_not_a_worker(self):
         table = {
             200: proc(["vim", "/home/jeff/work/setup/tools/go3.sh"], 1, "/usr/bin/vim"),
@@ -268,6 +285,13 @@ class SignalRecheck(Base):
 
     def _plan(self, pid, argv, starttime):
         return {"op": "signal", "pid": pid, "argv": list(argv), "starttime": starttime}
+
+    def test_an_empty_script_argument_is_not_skipped(self):
+        argv = ["bash", "", "go3.sh"]
+        root = self._proc({500: (argv, 4242, "/usr/bin/bash")})
+        entry = mod.read_proc_entry(500, root)
+        self.assertEqual(entry["argv"], argv)
+        self.assertFalse(mod.is_lane_worker(entry))
 
     def test_terminate_signals_only_the_exact_process_the_plan_named(self):
         go3 = ["/bin/bash", "/home/jeff/work/setup/tools/go3.sh", "/job"]

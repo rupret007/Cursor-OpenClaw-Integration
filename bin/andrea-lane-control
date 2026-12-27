@@ -58,8 +58,6 @@ WORKER_SCRIPTS = {
     "run-lane.sh": "codex-lanes",  # only codex-lanes/run-lane.sh
 }
 INTERPRETERS = ("sh", "bash", "dash", "ksh", "zsh", "python", "python3", "node", "nodejs", "perl", "ruby")
-# Interpreter options that make the next argument a command string or a module name, not a script file.
-INLINE_CODE_OPTIONS = ("-c", "-m", "-e", "-p", "-s", "--command", "--eval", "--print")
 PROTECTED_TOKENS = ("openclaw", "andrea_health", "andrea-health", "systemd", "sshd")
 PRIVATE = re.compile(r"(console\s*iq|adopt\s*iq|tac\s*track|cisco)", re.I)
 RISKY = ("stop-all", "resume-all", "resume", "prioritize")
@@ -112,7 +110,8 @@ def read_proc_entry(pid, proc_root="/proc"):
         exe = os.readlink(os.path.join(base, "exe"))
     except (OSError, IndexError, ValueError):
         return None
-    argv = [arg.decode("utf-8", "replace") for arg in raw.split(b"\0") if arg]
+    # Only the final NUL is a terminator. Empty arguments still occupy a position.
+    argv = os.fsdecode(raw.removesuffix(b"\0")).split("\0") if raw else []
     return {"argv": argv, "cmdline": " ".join(argv), "ppid": ppid, "starttime": starttime, "exe": exe}
 
 
@@ -149,24 +148,23 @@ def worker_script(argv):
     index = 0
     if index < len(argv) and os.path.basename(argv[0]) == "env":
         index = 1
-        while index < len(argv) and (argv[index].startswith("-") or "=" in argv[index]):
+        while index < len(argv) and re.match(r"[A-Za-z_][A-Za-z_0-9]*=", argv[index]):
             index += 1
-    if index >= len(argv):
+    if index >= len(argv) or argv[index].startswith("-"):
         return None
     command = os.path.basename(argv[index])
     if command in WORKER_SCRIPTS:
         return argv[index]
     if not is_interpreter(command):
         return None
-    for arg in argv[index + 1:]:
-        if arg.startswith("-"):
-            if arg in INLINE_CODE_OPTIONS or arg.startswith(("--eval=", "--command=")):
-                return None  # the next argument is code, not a script file
-            continue
-        if os.path.basename(arg) in WORKER_SCRIPTS:
-            return arg
+    # Never guess how many operands an interpreter option consumes (e.g. python -W).
+    # Accept a direct script argument or the explicit end of options only.
+    index += 1
+    if index < len(argv) and argv[index] == "--":
+        index += 1
+    if index >= len(argv) or argv[index].startswith("-"):
         return None
-    return None
+    return argv[index] if os.path.basename(argv[index]) in WORKER_SCRIPTS else None
 
 
 def is_lane_worker(entry):

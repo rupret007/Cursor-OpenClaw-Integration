@@ -6,8 +6,11 @@ return half locally.
 
 ## Commands
 
-`--test-mode` goes before the subcommand. Without it, production paths are
-hardcoded and env overrides are ignored.
+Put `--test-mode` before the subcommand. For every test command, set
+`GROKBOT_INBOX_DIR` to a separate temporary directory outside the production
+inbox. Missing, blank or overlapping paths are refused before reading or
+writing records or calling the sender. Use a loopback hook and temporary
+sender state for test handoffs. Production ignores these overrides.
 
 ```sh
 # 1. Hand off one approved outbox plan (runs grokbot-send unchanged)

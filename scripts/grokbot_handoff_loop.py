@@ -24,6 +24,7 @@ import datetime as dt
 import fcntl
 import json
 import os
+from pathlib import Path
 import re
 import subprocess
 import sys
@@ -41,13 +42,17 @@ NOTICE = "A handoff is never approval to send, post or spend."
 
 
 def resolve_paths(test_mode):
-    """Production paths are hardcoded. Env overrides apply only with --test-mode."""
-    if test_mode:
-        return (
-            os.environ.get("GROKBOT_SEND_BIN", PROD_SEND_BIN),
-            os.environ.get("GROKBOT_INBOX_DIR", PROD_INBOX_DIR),
-        )
-    return PROD_SEND_BIN, PROD_INBOX_DIR
+    """Never let test reads, locks or writes fall back to the live inbox."""
+    if not test_mode:
+        return PROD_SEND_BIN, PROD_INBOX_DIR
+    override = os.environ.get("GROKBOT_INBOX_DIR", "")
+    if not override.strip():
+        raise ValueError("missing test inbox")
+    inbox = Path(override).expanduser().resolve()
+    live = Path(PROD_INBOX_DIR).resolve()
+    if inbox == live or live in inbox.parents or inbox in live.parents:
+        raise ValueError("test and production inboxes overlap")
+    return os.environ.get("GROKBOT_SEND_BIN", PROD_SEND_BIN), str(inbox)
 
 
 def clean_text(value):
@@ -225,7 +230,7 @@ def run_send(send_bin, plan_path, test_mode):
 
 
 def cmd_handoff(args):
-    send_bin, inbox_dir = resolve_paths(args.test_mode)
+    send_bin, inbox_dir = args.send_bin, args.inbox_dir
     try:
         with open(args.outbox_json, "r", encoding="utf-8") as f:
             plan = json.load(f)
@@ -280,7 +285,7 @@ def cmd_handoff(args):
 
 
 def cmd_reply(args):
-    _, inbox_dir = resolve_paths(args.test_mode)
+    inbox_dir = args.inbox_dir
     handoff_id = str(args.id).strip()
     if not valid_id(handoff_id):
         print(json.dumps({"status": "error", "reason": "unknown handoff id"}))
@@ -310,7 +315,7 @@ def cmd_reply(args):
 
 
 def cmd_status(args):
-    _, inbox_dir = resolve_paths(args.test_mode)
+    inbox_dir = args.inbox_dir
     try:
         if args.id:
             handoff_id = str(args.id).strip()
@@ -333,7 +338,7 @@ def cmd_status(args):
 
 def build_parser():
     ap = argparse.ArgumentParser(description="Two-way Grok Bot handoff loop with a local reply inbox")
-    ap.add_argument("--test-mode", action="store_true", help="Loopback-only test mode honoring env overrides")
+    ap.add_argument("--test-mode", action="store_true", help="Loopback only, requires an isolated GROKBOT_INBOX_DIR")
     sub = ap.add_subparsers(dest="command", required=True)
 
     h = sub.add_parser("handoff", help="Send one approved outbox plan and record the handoff")
@@ -354,6 +359,11 @@ def build_parser():
 
 def main(argv=None):
     args = build_parser().parse_args(argv)
+    try:
+        args.send_bin, args.inbox_dir = resolve_paths(args.test_mode)
+    except (ValueError, OSError, RuntimeError):
+        print(json.dumps({"status": "error", "reason": "--test-mode requires an isolated GROKBOT_INBOX_DIR"}))
+        return 2
     return args.func(args)
 
 

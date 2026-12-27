@@ -102,7 +102,7 @@ class HandoffLoopTest(unittest.TestCase):
     def run_loop(self, *args):
         return subprocess.run(
             [sys.executable, LOOP, "--test-mode", *args],
-            capture_output=True, text=True, env=self.env, timeout=60,
+            capture_output=True, text=True, env=self.env, cwd=self.tmp, timeout=60,
         )
 
     def handoff(self, plan_id, text="Fix the sample formatter"):
@@ -253,6 +253,36 @@ class HandoffLoopTest(unittest.TestCase):
         self.assertEqual(self.server.posts, [])
 
     # --- production mode and untrusted text ---
+
+    def test_test_mode_requires_an_isolated_inbox(self):
+        # HOME is temporary even if the wrapper accidentally uses production defaults.
+        live = os.path.join(self.tmp, "work/setup/jarvis/grokbot-inbox")
+        os.makedirs(live)
+        record = self.good_record("live")
+        with open(os.path.join(live, "live.json"), "w") as f:
+            json.dump(record, f)
+        alias = os.path.join(self.tmp, "alias")
+        os.symlink(live, alias)
+        plan = self.plan("simulated")
+        for override in (None, "", "  ", live, alias, os.path.join(alias, "child")):
+            if override is None:
+                self.env.pop("GROKBOT_INBOX_DIR")
+            else:
+                self.env["GROKBOT_INBOX_DIR"] = override
+            for command in (
+                ("status",),
+                ("reply", "--id", "live", "--status", "done", "--result", "fake"),
+                ("handoff", plan),
+            ):
+                with self.subTest(override=override, command=command[0]):
+                    proc = self.run_loop(*command)
+                    self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+                    self.assertIn("GROKBOT_INBOX_DIR", proc.stdout)
+                    self.assertNotIn("Handoff live", proc.stdout)
+        self.assertEqual(self.server.posts, [])
+        self.assertEqual(os.listdir(live), ["live.json"])
+        with open(os.path.join(live, "live.json")) as f:
+            self.assertEqual(json.load(f), record)
 
     def test_production_mode_ignores_env_overrides(self):
         os.environ["GROKBOT_INBOX_DIR"] = self.inbox

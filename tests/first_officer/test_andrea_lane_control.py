@@ -190,3 +190,16 @@ def test_never_targets_any_process_even_on_confirmed_global_stop(home, monkeypat
     for words in ["stop all lanes", "resume all lanes", "stop bands", "resume bands",
                   "pause bands", "start bands", "prioritize bands 3", "stop codex-jeff"]:
         assert main([words, "--confirm", words]) == 0
+
+@pytest.mark.parametrize("lane", ["m4-bandduder", "m4-bandduder-2"])
+def test_a_named_lane_start_cannot_bypass_project_stop(home, lane):
+    before = contents(home)
+    ask(home, f"start {lane}", code=2)
+    assert contents(home) == before
+
+
+def test_named_lane_start_cannot_bypass_m4_only_stop(home):
+    (home / BANDS / "m4/STOP").touch()
+    before = contents(home)
+    ask(home, "start m4-bands", code=2)
+    assert contents(home) == before

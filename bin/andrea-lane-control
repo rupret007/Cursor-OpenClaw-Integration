@@ -22,8 +22,11 @@ JOBS = {
 }
 # A worker ID is never a path. In particular two workers can share one job's STOP.
 LANES = {
-    "codex-candace", "codex-travis", "codex-jeff", "codex-jeff-2", "codex-jeff-3",
-    "codex-jeff-4", "m4-bands", "m4-bandduder", "m4-bandduder-2", "m4-andrea-nano",
+    "m4-bandduder": "bandduder", "m4-bandduder-2": "bandduder",
+    "m4-bands": "bands", "m4-andrea-nano": "andrea-nano",
+    "codex-candace": "bands", "codex-travis": "bands",
+    # These workers pick up different projects. The planner must check the assignment.
+    "codex-jeff": None, "codex-jeff-2": None, "codex-jeff-3": None, "codex-jeff-4": None,
 }
 GLOBAL = Path("work/state/JARVIS_STOP")
 REQUESTS = Path("work/state/andrea-lane-control/requests")
@@ -154,8 +157,10 @@ class Plan:
 
         if action == "start" and self.exists(GLOBAL):
             raise Refused("The global stop is active.")
-        if target in JOBS:
-            job = JOBS[target]
+        project = target if target in JOBS else LANES[target]
+        present = []
+        if target in JOBS or (action == "start" and project):
+            job = JOBS[project]
             if self.directory(job) is None:
                 raise Refused("The project folder is unavailable.")
             flags = [job / "STOP", job / "m4/STOP"]

@@ -1,0 +1,18 @@
+{
+  "prs": {
+    "StoryBoard": {"incomplete_results":false,"total_count":22},
+    "RadDadSite": {"incomplete_results":false,"total_count":5},
+    "StalemateSite": {"incomplete_results":false,"total_count":281},
+    "Cursor-OpenClaw-Integration": {"incomplete_results":false,"total_count":7},
+    "consoleIQ": {"incomplete_results":false,"total_count":18,"items":[{"title":"never-show"}]}
+  },
+  "health": {"name":"storyboard-api","status":"ok","release":"7c554c1a","queue":{"depth":0,"failed":0,"waiting":0,"active":0,"delayed":0,"stuck":false,"thresholdMs":300000,"reason":null}},
+  "cooldowns": {"jeff-claude":{"until":"2026-12-27T01:22:00-06:00","reason":"never-show"}},
+  "watchdog": {"at":"2026-12-26T23:42:12","alerts":[{"kind":"minimax-reset","message":"MiniMax weekly remaining 55.0%; Full reset not due yet (alert at <= 8%, expires Dec 30 8:36 PM CT)"}]},
+  "units": "codex-jeff-nuc.service loaded active running\ncodex-jeff-nuc-4.service loaded active running\nm4-bands.service loaded active running",
+  "leases": {
+    "bandduder-1224": "bandduder-1224 progress-events codex-jeff-4 held until 2026-12-27T01:28:17 | working on it",
+    "bands": "bands fan-and-booker m4-bands held until 2026-12-27T01:42:17 | M4 draft PR opened; waiting for review",
+    "andrea-nano": "andrea-nano an-status-bridge codex-jeff held until 2026-12-27T01:32:15 | working on it"
+  }
+}

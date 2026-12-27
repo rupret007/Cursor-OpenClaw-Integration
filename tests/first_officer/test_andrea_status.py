@@ -150,3 +150,15 @@ def test_unknown_command_cannot_launch_any_read(sample):
     with pytest.raises(ValueError):
         sample.ask("status && stop")
     assert not sample.calls
+
+
+def test_no_status_readings_pause_instead_of_showing_four_empty_blocks(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+
+    def missing(*args, **kwargs):
+        raise FileNotFoundError
+
+    monkeypatch.setattr(subprocess, "run", missing)
+    turn = json.loads((DATA / "dec25-turn.json").read_text())
+    reply = runpy.run_path(str(TOOL))["reply"]
+    assert reply("status", datetime.fromisoformat(turn["at"])) == "Status checks are paused right now."

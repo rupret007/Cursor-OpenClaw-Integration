@@ -37,6 +37,17 @@ def test_unusual_subject_does_not_block_other_search_results(relay, tmp_path, su
     assert result["text"] == "2026-12-26 · Pat <pat@example.invalid> · Rehearsal"
 
 
+@pytest.mark.parametrize("subject,display", [
+    (None, "(no subject)"),
+    ("Planning session\n on Thursday", "Planning session on Thursday"),
+    ("Planning session\r\n\ton Thursday", "Planning session on Thursday"),
+])
+def test_missing_and_folded_subjects_are_searchable(tmp_path, subject, display):
+    snapshot(tmp_path, {**ROW, "subject": subject, "from": "Jo"}, ROW)
+    assert search_metadata(tmp_path, 7, "rehearsal") == "2026-12-26 · Pat <pat@example.invalid> · Rehearsal"
+    assert search_metadata(tmp_path, 7, "Jo") == f"2026-12-26 · Jo · {display}"
+
+
 def test_search_marks_blank_subjects_and_skips_undisplayable_matches(tmp_path):
     snapshot(tmp_path, dict(ROW, subject=""), dict(ROW, subject="a" * 321),
              dict(ROW, subject="a" * 321 + " ConsoleIQ"))

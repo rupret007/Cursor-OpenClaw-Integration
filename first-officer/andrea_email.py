@@ -24,7 +24,11 @@ def checked(value, limit, *, multiline=False):
 
 
 def header(value):
-    if not isinstance(value, str) or "\r" in value or "\n" in value:
+    if not isinstance(value, str):
+        raise ValueError("Invalid email header")
+    # Unfold only indented continuations. A new header or body line is invalid.
+    value = re.sub(r"\r?\n[ \t]+", " ", value)
+    if "\r" in value or "\n" in value:
         raise ValueError("Invalid email header")
     return value.replace("\u00a0", " ").strip(" ")
 
@@ -50,7 +54,7 @@ def search_metadata(directory, owner, query):
             raise ValueError("Invalid email metadata")
         date = header(row.get("date"))
         sender = header(row.get("from"))
-        subject = header(row.get("subject", ""))
+        subject = "" if row.get("subject") is None else header(row["subject"])
         project = checked(row["project"], 100) if "project" in row else ""
         fields = (date, sender, subject, project)
         restricted = any(protected(value) for value in fields)

@@ -54,7 +54,9 @@ Neither accepts this flag. No change to the live gateway is part of this work.
   only `ANDREA_EMAIL_DRAFTS=1`. Keep reads restricted and writes disabled.
 - For search, the host supplies `email-metadata.json` in `ANDREA_TEXT_STATE`.
   Use an owner-only regular file in the private directory, at most 1 MiB.
-  Populate only authorized headers and mark all ConsoleIQ rows with
+  Use single-line header strings or indent folded continuations with a space
+  or tab. A missing or null subject is treated as blank. Other line breaks
+  invalidate the index. Populate only authorized headers and mark all ConsoleIQ rows with
   `"project": "ConsoleIQ"`. No exporter, mailbox login or background sync
   runs here. A missing or invalid index leaves drafting independent.
   A synthetic file for owner 7 looks like this.

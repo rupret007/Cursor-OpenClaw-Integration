@@ -1,8 +1,8 @@
 """Focused offline checks for scripts/grokbot_handoff_loop.py.
 
 Everything runs in --test-mode against a temp inbox, a temp state dir, a stub
-shared-week gate and a loopback HTTP server on 127.0.0.1. The installed
-grokbot-send runs unmodified. No production POST is made.
+shared-week gate and a loopback HTTP server on 127.0.0.1. Use the unmodified
+grokbot-send where installed, otherwise exercise its CLI contract with a fixture.
 """
 import http.server
 import importlib.util
@@ -18,6 +18,7 @@ import unittest
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LOOP = os.path.join(REPO, "scripts", "grokbot_handoff_loop.py")
 INSTALLED_SEND = os.path.expanduser("~/work/setup/tools/grokbot-send")
+FIXTURE_SEND = os.path.join(REPO, "tests", "fixtures", "grokbot_send.py")
 
 
 def load_loop_module():
@@ -47,12 +48,9 @@ class _Handler(http.server.BaseHTTPRequestHandler):
 class HandoffLoopTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.have_send = os.path.isfile(INSTALLED_SEND)
         cls.module = load_loop_module()
 
     def setUp(self):
-        if not self.have_send:
-            self.skipTest("installed grokbot-send not present on this host")
         self.tmp = tempfile.mkdtemp(prefix="grokbot-loop-")
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.inbox = os.path.join(self.tmp, "inbox")
@@ -61,9 +59,10 @@ class HandoffLoopTest(unittest.TestCase):
         os.makedirs(self.state)
         os.makedirs(self.plans)
 
-        self.server = http.server.HTTPServer(("127.0.0.1", 0), _Handler)
+        port = int(os.environ.get("GROKBOT_TEST_PORT", 0))
+        self.server = http.server.HTTPServer(("127.0.0.1", port), _Handler)
         self.server.posts = []
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        threading.Thread(target=self.server.serve_forever, args=(0.05,), daemon=True).start()
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
 
@@ -74,10 +73,11 @@ class HandoffLoopTest(unittest.TestCase):
 
         self.env = dict(os.environ)
         self.env.update({
+            "HOME": self.tmp,
             "GROKBOT_HOOK_FILE": self.hook,
             "SHARED_WEEK_BIN": self.week,
             "JARVIS_STATE_DIR": self.state,
-            "GROKBOT_SEND_BIN": INSTALLED_SEND,
+            "GROKBOT_SEND_BIN": INSTALLED_SEND if os.path.isfile(INSTALLED_SEND) else FIXTURE_SEND,
             "GROKBOT_INBOX_DIR": self.inbox,
         })
 
@@ -167,7 +167,7 @@ class HandoffLoopTest(unittest.TestCase):
         self.assertEqual(len(self.server.posts), 1)
 
     def test_concurrent_handoff_of_same_id_sends_once(self):
-        # A slow stub in front of the real grokbot-send widens the window so both
+        # A slow stub in front of the sender widens the window so both
         # handoffs reach the duplicate check before either one finishes sending.
         stub = os.path.join(self.tmp, "slow-send")
         with open(stub, "w") as f:
@@ -178,7 +178,7 @@ class HandoffLoopTest(unittest.TestCase):
                 "os.execv(sys.executable, [sys.executable, os.environ['REAL_GROKBOT_SEND'], *sys.argv[1:]])\n"
             )
         os.chmod(stub, 0o755)
-        env = dict(self.env, GROKBOT_SEND_BIN=stub, REAL_GROKBOT_SEND=INSTALLED_SEND)
+        env = dict(self.env, GROKBOT_SEND_BIN=stub, REAL_GROKBOT_SEND=self.env["GROKBOT_SEND_BIN"])
         plan = self.plan("plan-race")
         procs = [
             subprocess.Popen(

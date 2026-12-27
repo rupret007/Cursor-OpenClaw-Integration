@@ -315,6 +315,26 @@ class TestOwnerTelegramReplyHasNoAndreaPrefix(unittest.TestCase):
                 self.assertTrue(reply.endswith("Ready for review."), reply)
                 self.assertLessEqual(len(reply), 240)
 
+    def test_routine_sensor_reports_stay_short_without_inventing_problems(self) -> None:
+        rooms = ("kitchen", "hall", "office", "garage", "bedroom", "attic", "porch", "den")
+        for observation in ("did not need a new battery", "didn’t require maintenance", "was checked"):
+            checks = " ".join(
+                f"The {room} sensor {observation} and its last reading matched the one before it."
+                for room in rooms * 4
+            )
+            for issue in ("", "The basement sensor did not respond."):
+                with self.subTest(observation=observation, issue=issue):
+                    reply = format_final_message(
+                        "demo", status="completed", visibility_mode="summary",
+                        summary=f"All sensors checked. {checks} {issue} Nothing else to do.",
+                    )
+                    self.assertTrue(reply.startswith("All sensors checked."), reply)
+                    self.assertTrue(reply.endswith("Nothing else to do."), reply)
+                    if issue:
+                        self.assertIn(issue, reply)
+                    self.assertNotIn("including problems", reply)
+                    self.assertLessEqual(len(reply), 300)
+
     def test_a_soft_failure_still_mentions_the_pr(self) -> None:
         reply = format_final_message(
             "tsk_demo", status="completed", summary="Could not complete the deploy. The fix is pushed.",

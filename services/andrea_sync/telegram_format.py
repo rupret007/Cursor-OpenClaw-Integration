@@ -109,15 +109,18 @@ _ADVERSE_DETAIL = re.compile(
 )
 _PR_REFERENCE = re.compile(r"#\d+")
 _RESULT_BUDGET = 900
+# Once a report needs shortening, spend only a few lines on routine details.
+_ROUTINE_BUDGET = 240
 # Leave room for the other lines inside Telegram's 4,096-character message.
 _RESULT_HARD_LIMIT = 2800
 _REASON_HARD_LIMIT = 900
 _RESULT_UNIT = 160
 
 
-# A negated problem word reports success, not harm: "passed without errors", "no failures".
-# Counting those as adverse let dozens of routine checks use up the room kept for real harm.
+# Ignore only the benign phrase. The same sentence can still report a
+# problem, as in "did not need a battery but did not respond".
 _NEGATED_DETAIL = re.compile(
+    r"\b(?:did|does|do)(?: not|n['’]t)\s+(?:need|require)\b|"
     r"\b(?:(?:without|no|zero)\s+(?:any\s+)?|(?<![.,])0\s+)"
     r"(?:errors?|failures?|issues?|problems?|warnings?|regressions?|incidents?|exceptions?)\b",
     re.I,
@@ -155,7 +158,7 @@ def _compact_result(text: str, hard_limit: int = _RESULT_HARD_LIMIT) -> str:
     its first and last sentences, every adverse sentence and PR reference,
     then other distinct sentences while they fit. Omissions are counted.
     """
-    if len(text) <= 240:
+    if len(text) <= _ROUTINE_BUDGET:
         return text
     units = _result_units(text)
     last = len(units) - 1
@@ -178,7 +181,7 @@ def _compact_result(text: str, hard_limit: int = _RESULT_HARD_LIMIT) -> str:
         size = sum(len(units[index][0]) + 1 for index in kept)
         for index, (unit, adverse) in enumerate(units):
             shape = re.sub(r"\d+", "#", unit)
-            if index in kept or adverse or shape in seen or size + len(unit) >= _RESULT_BUDGET:
+            if index in kept or adverse or shape in seen or size + len(unit) >= _ROUTINE_BUDGET:
                 continue
             kept.add(index)
             seen.add(shape)

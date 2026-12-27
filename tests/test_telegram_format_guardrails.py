@@ -335,6 +335,24 @@ class TestOwnerTelegramReplyHasNoAndreaPrefix(unittest.TestCase):
                     self.assertNotIn("including problems", reply)
                     self.assertLessEqual(len(reply), 300)
 
+    def test_worker_narrative_follows_the_answer(self) -> None:
+        steps = "I looked at the service logs. I then compared the metrics with last week."
+        for answer in ("The site is healthy.", "The site is down."):
+            reply = format_final_message(
+                "demo", status="completed", visibility_mode="summary", summary=f"{steps} {answer}",
+            )
+            self.assertTrue(reply.startswith(answer), reply)
+            self.assertEqual(reply.count(answer), 1)
+            self.assertIn(steps, reply)
+
+        for raw in (
+            "I checked the database and found errors. The site is healthy.",
+            "I checked the logs. I reviewed the metrics.",
+            "I checked the logs and found the cause. More details tomorrow.",
+        ):
+            reply = format_final_message("demo", status="completed", visibility_mode="summary", summary=raw)
+            self.assertEqual(reply, raw)
+
     def test_a_soft_failure_still_mentions_the_pr(self) -> None:
         reply = format_final_message(
             "tsk_demo", status="completed", summary="Could not complete the deploy. The fix is pushed.",

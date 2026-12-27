@@ -202,6 +202,27 @@ def _compact_result(text: str, hard_limit: int = _RESULT_HARD_LIMIT) -> str:
     return _clip_update(" ".join(out), hard_limit)
 
 
+_WORK_STEP = re.compile(
+    r"^(?:I|We) (?:(?:first|then|also) )?(?:looked (?:at|through)|checked|reviewed|inspected|compared|examined) ",
+    re.I,
+)
+
+
+def _answer_first(text: str) -> str:
+    """Move introductory checks behind the finding without dropping evidence."""
+    if not _WORK_STEP.match(text):
+        return text
+    sentences = re.split(r"(?<=[.!?])\s+", text)
+    for index, sentence in enumerate(sentences):
+        # A check with a finding or a warning can itself be the answer.
+        if (not _WORK_STEP.match(sentence) or _adverse(sentence)
+                or re.search(r"[,;:]|\b(?:and|but|found|saw|confirmed)\b", sentence, re.I)):
+            if index:
+                sentences.insert(0, sentences.pop(index))
+            break
+    return " ".join(sentences)
+
+
 def _cursor_excerpt(summary: str, limit: int = 700, *, compact: bool = False) -> str:
     lines: list[str] = []
     for raw_line in strip_heading_markers(summary).splitlines():
@@ -214,7 +235,7 @@ def _cursor_excerpt(summary: str, limit: int = 700, *, compact: bool = False) ->
             line = line[2:].strip()
         lines.append(line)
     joined = _normalize_whitespace(" ".join(lines))
-    return _compact_result(joined) if compact else _clip(joined, limit)
+    return _compact_result(_answer_first(joined)) if compact else _clip(joined, limit)
 
 
 def _first_sentence(text: str, limit: int = 180) -> str:

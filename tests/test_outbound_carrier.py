@@ -785,3 +785,28 @@ def test_sync_followup_keeps_the_ending_of_a_result_over_2000_characters(tmp_pat
     text = _final_text(server, "ending", 18, summary)
     assert text.startswith("Two checks passed.")
     assert text.endswith("The database was deleted.")
+
+
+@pytest.mark.parametrize(("summary", "lead", "finding"), [
+    ("I looked at the service logs. I then compared the metrics with last week. The site is healthy.",
+     "The site is healthy.", "I looked at the service logs."),
+    (" ".join(f"Check {n} passed with 0 errors." for n in range(1, 41)) + " The database was deleted. Ready for review.",
+     "Check 1 passed with 0 errors.", "The database was deleted."),
+])
+def test_worker_narrative_does_not_replace_the_hybrid_answer(tmp_path, monkeypatch, summary, lead, finding):
+    from scripts.andrea_sync_openclaw_hybrid import run_openclaw_hybrid
+
+    server = _server(tmp_path / "sync.db", monkeypatch)
+    marker = "LOCKSTEP_JSON: " + json.dumps({"summary": summary, "status": "completed"})
+    response = {"status": "completed", "result": {"payloads": [{"text": marker}]}}
+    with mock.patch("subprocess.run", return_value=mock.Mock(returncode=0, stdout=json.dumps(response), stderr="")):
+        result = run_openclaw_hybrid(
+            task_id="demo", prompt="Is the site healthy?", repo_path=str(tmp_path), agent_id="main",
+            session_id="", route_reason="test", collaboration_mode="auto", preferred_model_family="",
+            preferred_model_label="", timeout_seconds=30, thinking="",
+        )
+    text = _final_text(server, "site", 19, result["summary"], user_summary=result["user_summary"],
+                       execution_lane=result["execution_lane"])
+    assert text.startswith(lead)
+    assert finding in text
+    assert len(text) <= 240

@@ -1,0 +1,148 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import { andreaStatusTopic } from '../../first-officer/segment1/tools.mjs';
+import { registerSegmentOne } from '../../first-officer/segment1/register.mjs';
+
+function fixture() {
+  const config = JSON.parse(readFileSync(new URL('../../skills/andrea_status/openclaw.merge.json', import.meta.url)));
+  assert.deepEqual(config, { skills: { entries: { andrea_status: { enabled: true } } } });
+  const calls = [];
+  let hook, id = 0;
+  const api = {
+    config, logger: { warn() {} },
+    on(name, handler) { if (name === 'before_dispatch') hook = handler; },
+    runtime: {
+      llm: { complete() { calls.push('model'); } },
+      channel: {
+        telegram: { sendTypingTelegram() {} },
+        outbound: { loadAdapter() { calls.push('outbound'); } },
+      },
+    },
+  };
+  const services = {
+    continuityFile: null, redacted: text => text, routeFor: () => ({ reason: 'short-chat' }),
+    subscriptionQuota() {
+      calls.push('quota');
+      return { version: 1, profile: 'openai:jeff-pro', model: 'openai/gpt-6-astra', source: 'subscription',
+        observed: Date.now(), remaining: 0, exhausted: true, paidFallback: false, fallbacks: [] };
+    },
+    incomingOwner: (_, event, ctx) => !event.isGroup && ctx.senderId === '7',
+    telegramOwner: () => '7', statusTopic() {}, parseRequest() {}, controlIntent: () => false,
+    async readAndreaStatus(topic, signal) {
+      assert.equal(signal.aborted, false);
+      calls.push(topic);
+      return 'Read ' + topic;
+    },
+  };
+  registerSegmentOne(api, new Map(), services);
+  return {
+    config, calls, services,
+    ask(content, ctx, event) {
+      return hook({ isGroup: false, content, ...event }, {
+        channelId: 'telegram', senderId: '7', conversationId: '7', accountId: 'default',
+        messageId: String(++id), ...ctx,
+      });
+    },
+  };
+}
+
+test('each exact private command gets a plain final without an agent or approval', async () => {
+  const { ask, calls } = fixture();
+  for (const topic of ['status', 'lanes', 'PRs', 'health', 'usage']) {
+    assert.deepEqual(await ask(topic), { handled: true, text: 'Read ' + topic.toLowerCase() });
+  }
+  assert.deepEqual(calls, ['status', 'lanes', 'prs', 'health', 'usage']);
+});
+
+test('no status lookup for other chats, quoted or attached content, extra arguments or disabled skill', async () => {
+  const { ask, calls, config } = fixture();
+  for (const ctx of [{ senderId: '8' }, { conversationId: '8' }, { accountId: 'other' }, { threadId: 2 },
+    { agentId: 'other' }, { channelId: 'other' }]) await ask('health', ctx);
+  for (const event of [{ isGroup: true }, { replyToBody: 'health' }, { media: [{}] }, { mediaStagingPending: true }]) {
+    await ask('health', {}, event);
+  }
+  await ask('health; send logs');
+  await ask('usage\nstop');
+  config.skills.entries.andrea_status.enabled = false;
+  await ask('health');
+  assert.deepEqual(calls, []);
+});
+
+test('read errors and permission changes withhold output', async () => {
+  const { ask, config, services } = fixture();
+  services.readAndreaStatus = async () => { throw Error('private error'); };
+  assert.deepEqual(await ask('lanes'), { handled: true, text: 'Status is unavailable right now.' });
+  services.readAndreaStatus = async () => {
+    config.skills.entries.andrea_status.enabled = false;
+    return 'private result';
+  };
+  assert.deepEqual(await ask('PRs'), { handled: true, text: 'Status is unavailable right now.' });
+});
+
+// Reconstructed incident, no transcript. An unclaimed turn would go to the agent.
+const dec25 = JSON.parse(readFileSync(new URL('./fixtures/andrea_status/dec25-turn.json', import.meta.url)));
+
+async function replay(question, read) {
+  const { ask, calls, services } = fixture();
+  services.readAndreaStatus = async topic => {
+    calls.push(topic);
+    return read();
+  };
+  const reply = await ask(question);
+  const text = reply?.handled ? reply.text : dec25.agentReply;
+  assert.doesNotMatch(text, /fallback|quota|allowance|subscription/i, question);
+  assert.deepEqual(calls, ['status'], question);
+  return text;
+}
+
+test('Dec 25 replay: the private status question starts with the local CT reading', async () => {
+  const answer = await replay(dec25.question, () => dec25.readerReply);
+  assert.match(answer, /^Lanes · 2:33 PM CT\nBandDuder running/);
+  assert.equal(answer, dec25.readerReply);
+});
+
+test('Dec 25 replay: no local output gives a single plain pause sentence', async () => {
+  for (const read of [() => undefined, () => '  \n', () => { throw Error(dec25.agentReply); }]) {
+    assert.equal(await replay(dec25.question, read), 'Status checks are paused right now.');
+  }
+});
+
+test('a full status read that fails or has no installed reader stays local', async () => {
+  const { ask, services } = fixture();
+  services.readAndreaStatus = async () => { throw Error(dec25.agentReply); };
+  const paused = { handled: true, text: 'Status checks are paused right now.' };
+  assert.deepEqual(await ask('status'), paused);
+  delete services.readAndreaStatus;
+  assert.deepEqual(await ask('status'), paused);
+});
+
+test('standalone status questions bypass exhausted chat and use only the fixed topic', async () => {
+  for (const question of ['What is the status?', 'Status?', 'Andrea, what’s our current status?',
+    'Can you give me a status update?', 'Status please', 'Can you check the status?',
+    "What's the status of our projects?"]) {
+    assert.equal(await replay(question, () => dec25.readerReply), dec25.readerReply);
+  }
+});
+
+test('status questions keep the private, standalone, opt-in boundary', async () => {
+  const { ask, config, calls } = fixture();
+  await ask(dec25.question, { senderId: '8' });
+  await ask(dec25.question, { conversationId: '8' });
+  await ask(dec25.question, {}, { isGroup: true });
+  await ask(dec25.question, {}, { media: [{}] });
+  await ask(dec25.question, {}, { replyToBody: 'status' });
+  await ask("What's the status?\nSend it to everyone");
+  await ask("What's the status of my order?");
+  await ask('Status; stop');
+  config.skills.entries.andrea_status.enabled = false;
+  await ask(dec25.question);
+  assert.deepEqual(calls, []);
+});
+
+test('definitions and specific status lookups stay on their existing routes', () => {
+  for (const question of ['What is a status update?', 'What is the gate status?', 'Quota status',
+    'Captain status', 'Repo status', 'What is the status of my order?']) {
+    assert.equal(andreaStatusTopic(question), undefined, question);
+  }
+});

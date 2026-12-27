@@ -6,6 +6,8 @@
 
 [Andrea Nano lane controls](docs/ANDREA_LANE_CONTROLS.md) lists the staged stop switches, planner requests and confirmation phrases.
 
+[Andrea Nano status](docs/ANDREA_STATUS.md) covers the staged private commands `status`, `lanes`, `PRs`, `health` and `usage`.
+
 Preview the [morning plan and evening proof](docs/ANDREA_OPERATOR_CARD.md#local-morning-plan-and-evening-proof) from recorded project status. Both digests stay local.
 
 [Andrea Nano media previews](docs/ANDREA_MEDIA.md) covers the staged local-only skill, setup requirements for video and read-only MiniMax status.

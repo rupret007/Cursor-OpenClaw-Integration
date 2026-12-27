@@ -283,6 +283,13 @@ class HandoffLoopTest(unittest.TestCase):
         self.assertEqual(self.server.posts, [])
         self.assertFalse(os.path.exists(os.path.join(self.inbox, "plan-week.json")))
 
+    def test_readable_by_others_hook_is_refused(self):
+        os.chmod(self.hook, 0o644)
+        held = self.handoff("plan-hook")
+        self.assertEqual(held.returncode, 3, held.stdout + held.stderr)
+        self.assertEqual(self.server.posts, [])
+        self.assertFalse(os.path.exists(os.path.join(self.inbox, "plan-hook.json")))
+
     def test_non_loopback_hook_is_refused_in_test_mode(self):
         self.write_hook("https://example.invalid/hook")
         held = self.handoff("plan-remote")

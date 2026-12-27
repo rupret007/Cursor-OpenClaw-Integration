@@ -69,3 +69,12 @@ way to the screen.
 - A corrupt inbox file fails closed.
 
 A handoff is never approval to send, post or spend.
+
+## Offline check
+
+Run `python3 -B -m unittest discover -s tests -p test_grokbot_handoff_loop.py`.
+The tests use a temporary home, state and inbox, and a loopback HTTP server.
+They exercise the installed `~/work/setup/tools/grokbot-send` in test mode
+when present. Otherwise a fixture simulates its responses, so the tests
+verify how the wrapper handles refusals. Only a run with the installed
+sender verifies the sender's own guards.

@@ -20,7 +20,12 @@ function fixture() {
     },
   };
   const services = {
-    continuityFile: null, redacted: text => text, routeFor: () => ({}),
+    continuityFile: null, redacted: text => text, routeFor: () => ({ reason: 'short-chat' }),
+    subscriptionQuota() {
+      calls.push('quota');
+      return { version: 1, profile: 'openai:jeff-pro', model: 'openai/gpt-6-astra', source: 'subscription',
+        observed: Date.now(), remaining: 0, exhausted: true, paidFallback: false, fallbacks: [] };
+    },
     incomingOwner: (_, event, ctx) => !event.isGroup && ctx.senderId === '7',
     telegramOwner: () => '7', statusTopic() {}, parseRequest() {}, controlIntent: () => false,
     async readAndreaStatus(topic, signal) {
@@ -72,4 +77,65 @@ test('read errors and permission changes withhold output', async () => {
     return 'private result';
   };
   assert.deepEqual(await ask('PRs'), { handled: true, text: 'Status is unavailable right now.' });
+});
+
+// Reconstructed incident, no transcript. An unclaimed turn would go to the agent.
+const dec25 = JSON.parse(readFileSync(new URL('./fixtures/andrea_status/dec25-turn.json', import.meta.url)));
+
+function replay(read) {
+  const { ask, calls, services } = fixture();
+  services.readAndreaStatus = async topic => {
+    calls.push(topic);
+    return read();
+  };
+  return async question => {
+    const reply = await ask(question);
+    const text = reply?.handled ? reply.text : dec25.agentReply;
+    assert.doesNotMatch(text, /fallback|quota|allowance|subscription/i);
+    assert.deepEqual(calls, ['status']);
+    return text;
+  };
+}
+
+test('Dec 25 replay: the private status question starts with the local CT reading', async () => {
+  const answer = await replay(() => dec25.readerReply)(dec25.question);
+  assert.match(answer, /^Lanes · 2:33 PM CT\nBandDuder running/);
+  assert.equal(answer, dec25.readerReply);
+});
+
+test('Dec 25 replay: no local output gives a single plain pause sentence', async () => {
+  for (const read of [() => undefined, () => '  \n', () => { throw Error(dec25.agentReply); }]) {
+    assert.equal(await replay(read)(dec25.question), 'Status checks are paused right now.');
+  }
+});
+
+test('a full status read that fails or has no installed reader stays local', async () => {
+  const { ask, services } = fixture();
+  services.readAndreaStatus = async () => { throw Error(dec25.agentReply); };
+  const paused = { handled: true, text: 'Status checks are paused right now.' };
+  assert.deepEqual(await ask('status'), paused);
+  delete services.readAndreaStatus;
+  assert.deepEqual(await ask('status'), paused);
+});
+
+test('standalone status questions bypass exhausted chat and use only the fixed topic', async () => {
+  for (const question of ['What is the status?', 'Status?', 'Andrea, what’s our current status?',
+    'Can you give me a status update?', 'Status please']) {
+    assert.equal(await replay(() => dec25.readerReply)(question), dec25.readerReply);
+  }
+});
+
+test('status questions keep the private, standalone, opt-in boundary', async () => {
+  const { ask, config, calls } = fixture();
+  await ask(dec25.question, { senderId: '8' });
+  await ask(dec25.question, { conversationId: '8' });
+  await ask(dec25.question, {}, { isGroup: true });
+  await ask(dec25.question, {}, { media: [{}] });
+  await ask(dec25.question, {}, { replyToBody: 'status' });
+  await ask("What's the status?\nSend it to everyone");
+  await ask("What's the status of my order?");
+  await ask('Status; stop');
+  config.skills.entries.andrea_status.enabled = false;
+  await ask(dec25.question);
+  assert.deepEqual(calls, []);
 });

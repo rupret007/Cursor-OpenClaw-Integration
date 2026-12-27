@@ -4,12 +4,14 @@ Recorded samples only (tests/fixtures/andrea_status). No network, no Telegram, n
 Run: python3 tests/test_andrea_status_bridge.py   (also collects under pytest)
 """
 import contextlib
+import datetime as dt
 import hashlib
 import importlib.machinery
 import importlib.util
 import io
 import json
 import os
+from pathlib import Path
 import re
 import subprocess
 import sys
@@ -35,10 +37,15 @@ def load_tool():
     return mod
 
 
-def argv():
+def argv(directory):
+    # git checkouts do not preserve the capture time used by --prs-file.
+    prs = Path(directory, "open-prs.json")
+    prs.write_bytes(Path(FIX, "open-prs.json").read_bytes())
+    timestamp = dt.datetime.fromisoformat(NOW).timestamp()
+    os.utime(prs, (timestamp, timestamp))
     return ["--now", NOW,
             "--status-file", os.path.join(FIX, "jarvis-status-1250.txt"),
-            "--prs-file", os.path.join(FIX, "open-prs.json"),
+            "--prs-file", str(prs),
             "--gateway-state", "active",
             "--snapshot", os.path.join(FIX, "snapshot-1250.md"),
             "--pace-log", os.path.join(FIX, "minimax-pace-sample.txt"),
@@ -46,8 +53,8 @@ def argv():
             "--catalog", os.path.join(FIX, "andrea-releases.v1")]
 
 
-def reply(cwd):
-    r = subprocess.run([sys.executable, TOOL, *argv()], capture_output=True, text=True, cwd=cwd, timeout=30)
+def reply(cwd, args):
+    r = subprocess.run([sys.executable, TOOL, *args], capture_output=True, text=True, cwd=cwd, timeout=30)
     assert r.returncode == 0, r.stderr
     assert r.stderr == ""
     return r.stdout
@@ -63,8 +70,10 @@ def block(text, heading):
 class AndreaStatusBridge(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
-        self.tmp = self._tmp.name
-        self.text = reply(self.tmp)
+        self.args = argv(self._tmp.name)
+        self.tmp = os.path.join(self._tmp.name, "cwd")
+        os.mkdir(self.tmp)
+        self.text = reply(self.tmp, self.args)
 
     def tearDown(self):
         self._tmp.cleanup()
@@ -77,6 +86,7 @@ class AndreaStatusBridge(unittest.TestCase):
         for b in blocks:
             self.assertLessEqual(len(b.splitlines()), 8, b)
         self.assertIn("12:50 PM CT", self.text)
+        self.assertIn("Open pull requests (as of 12:50 PM CT)", self.text)
         self.assertIsNone(re.search(r"\d{1,2}:\d\d [AP]M(?! CT)", self.text), "a time without CT")
 
     def test_stale_shared_week_reading_is_labeled_and_fresh_readings_are_not(self):
@@ -90,7 +100,7 @@ class AndreaStatusBridge(unittest.TestCase):
 
     def test_server_capacity_uses_its_own_status_time(self):
         tool = load_tool()
-        args = argv()
+        args = self.args.copy()
         i = args.index("--status-file") + 1
         with open(args[i]) as fh:
             recorded = fh.read()
@@ -138,7 +148,7 @@ class AndreaStatusBridge(unittest.TestCase):
         tool = load_tool()
         for alias in ("console-iq", "console_iq", "Console-IQ", "CONSOLE_IQ"):
             with self.subTest(alias=alias):
-                args = argv()
+                args = self.args.copy()
                 for option in ("--status-file", "--snapshot", "--prs-file"):
                     i = args.index(option) + 1
                     with open(args[i]) as fh:
@@ -165,7 +175,7 @@ class AndreaStatusBridge(unittest.TestCase):
                 fh.write(bad)
                 path = fh.name
             try:
-                args = argv()
+                args = self.args.copy()
                 args[args.index("--cooldowns") + 1] = path
                 with contextlib.redirect_stdout(io.StringIO()) as out:
                     self.assertEqual(tool.main(args), 0)
@@ -184,7 +194,7 @@ class AndreaStatusBridge(unittest.TestCase):
             json.dump(prs, fh)
             path = fh.name
         try:
-            args = argv()
+            args = self.args.copy()
             args[args.index("--prs-file") + 1] = path
             with contextlib.redirect_stdout(io.StringIO()) as out:
                 self.assertEqual(tool.main(args), 0)
@@ -208,14 +218,15 @@ class AndreaStatusBridge(unittest.TestCase):
             with open(os.path.join(FIX, name), "rb") as fh:
                 return hashlib.sha256(fh.read()).hexdigest()
 
-        before = {f: digest(f) for f in FIXTURES}
+        inputs = [*FIXTURES, self.args[self.args.index("--prs-file") + 1]]
+        before = {f: digest(f) for f in inputs}
         with mock.patch.object(tool.subprocess, "run", side_effect=refuse):
-            out = tool.main(argv())
-        after = {f: digest(f) for f in FIXTURES}
+            out = tool.main(self.args)
+        after = {f: digest(f) for f in inputs}
         self.assertEqual(out, 0)
         self.assertEqual(before, after)
         self.assertEqual(os.listdir(self.tmp), [])
-        source = open(TOOL).read()  # noqa: SIM115
+        source = Path(TOOL).read_text()
         self.assertNotIn("grokbot-send", source)
         self.assertIn("subprocess.run(argv", source)
 
@@ -224,9 +235,9 @@ class AndreaStatusBridge(unittest.TestCase):
         # No option may point the status read at another program.
         for extra in (["--jarvis-ctl", "/bin/echo"], ["--jarvis-ctl=/bin/echo", "lanes"]):
             with self.assertRaises(SystemExit) as raised, contextlib.redirect_stderr(io.StringIO()):
-                tool.main([*argv(), *extra])
+                tool.main([*self.args, *extra])
             self.assertEqual(raised.exception.code, 2, extra)
-        source = open(TOOL).read()  # noqa: SIM115
+        source = Path(TOOL).read_text()
         self.assertNotIn('"--jarvis-ctl"', source)
 
         # A live run starts only the fixed command, with exactly one argument, and nothing else.
@@ -253,7 +264,7 @@ class AndreaStatusBridge(unittest.TestCase):
 
         def run(*topics):
             with contextlib.redirect_stdout(io.StringIO()) as out:
-                self.assertEqual(tool.main([*argv(), *topics]), 0)
+                self.assertEqual(tool.main([*self.args, *topics]), 0)
             return out.getvalue()
 
         self.assertEqual(run("status"), self.text)
@@ -265,7 +276,7 @@ class AndreaStatusBridge(unittest.TestCase):
             self.assertEqual(text.count(heading), 1)
         for bad in ("everything", "lane"):
             with self.assertRaises(SystemExit) as raised, contextlib.redirect_stderr(io.StringIO()):
-                tool.main([*argv(), bad])
+                tool.main([*self.args, bad])
             self.assertEqual(raised.exception.code, 2, bad)
 
     def test_private_lane_lines_are_identical_counts_whether_running_or_stopped(self):
@@ -289,7 +300,7 @@ class AndreaStatusBridge(unittest.TestCase):
             fh.write(recorded.replace("- consoleiq: running |", "- consoleiq: stopped |"))
             path = fh.name
         try:
-            args = argv()
+            args = self.args.copy()
             args[args.index("--status-file") + 1] = path
             with contextlib.redirect_stdout(io.StringIO()) as out:
                 self.assertEqual(tool.main(args), 0)

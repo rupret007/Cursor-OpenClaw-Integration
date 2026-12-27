@@ -99,7 +99,7 @@ const isStatusNotice = (line) => statusNotice.test(line)
 // Local tool output only: no model, no quota read, no network. With no usable
 // tool output the answer is one plain sentence that Andrea is paused.
 export async function statusReply(readers, { now = Date.now } = {}) {
-  const results = await Promise.allSettled(readers.map((read) => read()));
+  const results = await Promise.allSettled(readers.map(async (read) => read()));
   const lines = results.filter((result) => result.status === 'fulfilled')
     .flatMap((result) => String(result.value ?? '').split('\n'))
     .map((line) => line.trim())

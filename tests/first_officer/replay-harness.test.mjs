@@ -171,14 +171,15 @@ async function replayRegisterFixture(t, fixture) {
     // empty result, a failing tool, a tool line that is itself a notice, or one
     // of the existing quota pause and exhaustion messages.
     ...(Array.isArray(fixture.statusTools) ? {
-      statusReaders: fixture.statusTools.map((outcome) => async () => {
+      statusReaders: fixture.statusTools.map((outcome) => () => {
         calls.status += 1;
         if (outcome === 'text') return fixture.statusToolText;
         if (outcome === 'empty') return '';
         if (outcome === 'notice') return 'Model Fallback: status is not accessible.';
         if (outcome === 'quota-paused') return quotaPausedReply;
         if (outcome === 'quota-exhausted') return quotaExhaustedReply;
-        throw new Error('Replay status tool failed');
+        if (outcome === 'throw') throw new Error('Replay status tool threw before returning');
+        return Promise.reject(new Error('Replay status tool failed'));
       }),
     } : {}),
   };

@@ -7,6 +7,7 @@
   "now": "2026-12-25T20:33:00Z",
   "recordedReply": "Model Fallback: the model is in fallback, so status is not accessible right now.",
   "statusTools": [
+    "throw",
     "notice",
     "text",
     "fail"

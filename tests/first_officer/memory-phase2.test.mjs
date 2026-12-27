@@ -222,6 +222,9 @@ test('NODE_TEST_CONTEXT vault paths stay in an isolated temp directory', async (
   const vault = memoryVaultPath(env);
   assert.equal(vault, join(root, 'fo-phase2-memory-isolated'));
   assert.equal(existsSync(vault), false);
+  assert.throws(() => inspectVault(vault, env), {
+    code: 'memory-phase2-rejected', message: 'The memory vault path is missing.',
+  });
   assert.equal(vaultPathAllowed(declaredVault, env), false);
   assert.equal(vaultPathAllowed(grok, env), false);
   assert.equal(vaultPathAllowed(vault, env), true);

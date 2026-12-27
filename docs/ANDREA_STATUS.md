@@ -1,0 +1,74 @@
+# Andrea Nano status on bobserver
+
+**Staged only.** In Jeff's verified private chat with @andrea_nanobot, send
+`status` or ask “What’s the status?” in a new message. The dispatcher uses
+the same fixed reader for both, even when chat is paused. It skips the model
+and its quota check. Each of the four blocks can also be requested separately.
+Letter case doesn't matter.
+
+If a full status check has no readings or the reader fails, the entire reply
+is “Status checks are paused right now.” Partial results keep their Central
+times and mark missing readings as unavailable.
+
+| Command | What Jeff sees |
+| --- | --- |
+| `lanes` | Project counts with running or idle work and current item IDs. ConsoleIQ shows only counts and running or stopped. |
+| `PRs` | Open PR counts including drafts for StoryBoard, RadDadSite, StalemateSite, Cursor-OpenClaw-Integration and ConsoleIQ. |
+| `health` | BandDuder's live health and release SHA from its [health endpoint](https://bandduder.com/api/health). |
+| `usage` | Grok/Cursor weekly percentage used, MiniMax weekly percentage left and the latest active Claude cooldown. |
+
+Run [the reader](../bin/andrea-status) directly as `bin/andrea-status status`
+on bobserver. Substitute a single topic to limit reads. It prints plain text
+to stdout. It has no send path or mutation commands.
+
+## How to read the reply
+
+- The five project counts come from `jarvis-ctl status`. The generated
+  Jarvis snapshot in `~/.openclaw/workspace/MEMORY.md` supplies in-progress
+  IDs and a fallback if that command fails. The reader never runs the snapshot
+  writer. It marks project evidence over five minutes old stale.
+- An active Codex or MiniMax assignment can precede a change to the project
+  counts. The reader checks unexpired building or repair assignments against
+  running services. Completed work awaiting review is excluded. Andrea has
+  assignments only. No ConsoleIQ assignments are requested.
+- Each GitHub lookup uses a fixed repository and a GET search count.
+  An incomplete search is unavailable. The release comes from the live
+  service, never from GitHub's most recent merge.
+- All times use America/Chicago. The shared week goes stale after one hour
+  from the original reading, even when the snapshot is new. For example,
+  at 12:50 PM CT a reading from 7:33 AM CT is stale. MiniMax uses the newer
+  of the watchdog reading and the last recorded pacing sample and goes stale
+  after ten minutes. These are display thresholds only. The reader checks
+  Claude's two cooldown records directly because the status helper can rewrite
+  expired records. Missing readings say unavailable.
+
+## Owner-approved wiring, unapplied
+
+1. Include the staged [private dispatcher](../first-officer/segment1/register.mjs)
+   and [reader adapter](../first-officer/segment1/tools.mjs) in the regular
+   verified bobserver release. Place the reviewed `bin/andrea-status` at
+   `/usr/local/libexec/andrea-status` as a root-owned file in a root-controlled
+   directory, readable by the existing service account. The adapter uses
+   `/usr/bin/python3 -I -B` with that fixed file and one of the five command
+   names. The service account needs its existing status sources, user service
+   manager, curl and read access through its local GitHub CLI.
+2. Place the [exact skill](../skills/andrea_status/SKILL.md) in the trusted
+   private owner's `andrea_status/` skill directory. Merge only the
+   [config diff](../skills/andrea_status/openclaw.merge.json) into that
+   profile. Preserve all other entries, owner restrictions, `tools.deny`
+   and execution approvals. The private handler returns the reply directly
+   without a model turn or approval. No general execution tool is granted.
+3. Leave the entry disabled if the prerequisites are missing. To withdraw
+   the shortcut, remove the added entry or set its `enabled` flag to false.
+
+## Offline proof
+
+From the repository root, run these focused checks with no gateway or Telegram
+access. The [Dec 25 replay](../tests/first_officer/fixtures/andrea_status/dec25-turn.json)
+uses synthetic text for the 2:33 PM CT incident. It checks the private hook
+with and without a reading and detects any model call or quota lookup.
+
+```sh
+python3 -B -m pytest -q -p no:cacheprovider tests/first_officer/test_andrea_status.py
+node --test tests/first_officer/andrea-status.test.mjs
+```

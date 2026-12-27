@@ -1,54 +1,9 @@
-[
- {
-  "isDraft": false,
-  "reviewDecision": ""
- },
- {
-  "isDraft": false,
-  "reviewDecision": ""
- },
- {
-  "isDraft": true,
-  "reviewDecision": ""
- },
- {
-  "isDraft": true,
-  "reviewDecision": ""
- },
- {
-  "isDraft": true,
-  "reviewDecision": ""
- },
- {
-  "isDraft": true,
-  "reviewDecision": ""
- },
- {
-  "isDraft": true,
-  "reviewDecision": ""
- },
- {
-  "isDraft": true,
-  "reviewDecision": ""
- },
- {
-  "isDraft": true,
-  "reviewDecision": ""
- },
- {
-  "isDraft": true,
-  "reviewDecision": ""
- },
- {
-  "isDraft": true,
-  "reviewDecision": ""
- },
- {
-  "isDraft": true,
-  "reviewDecision": ""
- },
- {
-  "isDraft": true,
-  "reviewDecision": ""
- }
-]
+{
+ "open": 13,
+ "atLeast": false,
+ "ready": 2,
+ "draft": 11,
+ "approved": 0,
+ "changes": 0,
+ "waiting": 13
+}

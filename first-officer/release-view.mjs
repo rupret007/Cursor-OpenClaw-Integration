@@ -10,7 +10,7 @@ import { readHostRelease } from './segment1/host-release.mjs';
 
 const exec = promisify(execFile);
 const GH = '/usr/bin/gh';
-const PR_FIELDS = 'number,title,isDraft,reviewDecision,headRefName,url';
+const PR_FIELDS = 'isDraft,reviewDecision';
 const RUN_FIELDS = 'headSha,status,conclusion,workflowName,createdAt,url';
 const REPO = /^rupret007\/[A-Za-z0-9_.-]+$/;
 const OUTSIDE_BOUNDARY = /^rupret007\/andrea_nanobot$/i;
@@ -125,7 +125,7 @@ export function liveReader(gh = ghReader()) {
   };
 }
 
-function countPulls(prs) {
+export function countPulls(prs) {
   // Only draft and review state are read. A pull request number, title, branch or link is
   // never needed for a count, so none of them is required or kept.
   if (!Array.isArray(prs) || !prs.every((pr) => pr && typeof pr.isDraft === 'boolean' &&
@@ -160,7 +160,16 @@ const reader = (gh, signal) => (args) => {
 // The row carries no repository, CI, commit, live or health field at all.
 async function readCounts(project, gh, signal) {
   const prs = await reader(gh, signal)(prList(project.repo)).catch(() => undefined);
-  return { key: project.key, name: project.name, restricted: true, counts: countPulls(prs) };
+  const counts = Array.isArray(prs) ? countPulls(prs) : savedCounts(prs);
+  return { key: project.key, name: project.name, restricted: true, counts };
+}
+
+// Restricted fixtures contain totals only. Never forward an untrusted object into the row.
+function savedCounts(value) {
+  const { open, ready, draft, approved, changes, waiting } = value ?? {};
+  if (![open, ready, draft, approved, changes, waiting].every((n) => Number.isSafeInteger(n) && n >= 0) ||
+      ready + draft !== open || approved + changes + waiting !== open) return null;
+  return { open, atLeast: open >= LIMIT, ready, draft, approved, changes, waiting };
 }
 
 async function readProject(project, gh, live, signal) {

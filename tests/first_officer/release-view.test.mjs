@@ -6,7 +6,8 @@ import test from 'node:test';
 import { PROJECTS, createReleaseView, isReadOnlyCommand } from '../../first-officer/release-view.mjs';
 import { redact } from './release-view-live.mjs';
 
-const PR = 'number,title,isDraft,reviewDecision,headRefName,url';
+const PR = 'isDraft,reviewDecision';
+const IDENTIFYING_PR = 'number,title,isDraft,reviewDecision,headRefName,url';
 const RUN = 'headSha,status,conclusion,workflowName,createdAt,url';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -75,11 +76,14 @@ test('saved gh JSON renders a stable short table', async () => {
   assert.deepEqual(await view(), first, 'the same saved readings render identically');
   for (const project of PROJECTS) {
     const saved = await load(project.key + '.pr-list.json');
-    assert.equal(first.rows.find((row) => row.key === project.key).counts.open, saved.length);
-  }
-  // No pull request text, branch name or link from any saved list reaches the reply.
-  for (const project of PROJECTS) {
-    for (const pr of await load(project.key + '.pr-list.json')) {
+    const counts = first.rows.find((row) => row.key === project.key).counts;
+    if (project.restricted) {
+      assert.deepEqual(counts, saved);
+      continue;
+    }
+    assert.equal(counts.open, saved.length);
+    // No pull request text, branch name or link from any saved list reaches the reply.
+    for (const pr of saved) {
       for (const value of [pr.title, pr.headRefName, pr.url]) {
         if (value && value !== 'redacted') assert.ok(!first.text.includes(value), value + ' must not be shown');
       }
@@ -139,9 +143,9 @@ test('ConsoleIQ is counts only on every route, in every output and in every save
 
   const names = (await readdir(fixtures)).filter((name) => name.startsWith('consoleiq.'));
   assert.deepEqual(names, ['consoleiq.pr-list.json'], 'no CI, commit, live or comparison reading is saved');
-  for (const pr of await load('consoleiq.pr-list.json')) {
-    assert.deepEqual(Object.keys(pr).sort(), ['isDraft', 'reviewDecision'], 'a saved pull request keeps no identity');
-  }
+  assert.deepEqual(await load('consoleiq.pr-list.json'), counts, 'only totals may be stored');
+  assert.equal(isReadOnlyCommand(['pr', 'list', '--repo', 'rupret007/consoleIQ',
+    '--state', 'open', '--limit', '100', '--json', IDENTIFYING_PR]), false);
 });
 
 test('no live query reaches the NanoBot repository', async () => {
@@ -150,6 +154,7 @@ test('no live query reaches the NanoBot repository', async () => {
   for (const name of [repository, 'rupret007/andrea_nanobot']) {
     for (const args of [
       ['pr', 'list', '--repo', name, '--state', 'open', '--limit', '100', '--json', PR],
+      ['pr', 'list', '--repo', name, '--state', 'open', '--limit', '100', '--json', IDENTIFYING_PR],
       ['run', 'list', '--repo', name, '--branch', 'main', '--limit', '1', '--json', RUN],
       ['api', 'repos/' + name + '/commits/main'],
       ['api', 'repos/' + name + '/pages/builds/latest'],
@@ -172,9 +177,20 @@ test('the fixture saver keeps a restricted reading to counts and never maps a li
   const restricted = PROJECTS.find((project) => project.restricted);
   const open = PROJECTS.find((project) => !project.restricted);
   const listed = [{ number: 7, title: 'private', isDraft: true, reviewDecision: '',
-    headRefName: 'private', url: 'https://example.invalid/7' }];
-  assert.deepEqual(redact(restricted, ['pr', 'list', '--repo', restricted.repo], listed),
-    [{ isDraft: true, reviewDecision: '' }]);
+    headRefName: 'private', url: 'https://example.invalid/7' },
+    { isDraft: false, reviewDecision: 'CHANGES_REQUESTED' },
+    { isDraft: false, reviewDecision: 'APPROVED' },
+    { isDraft: true, reviewDecision: 'REVIEW_REQUIRED' }];
+  const args = ['pr', 'list', '--repo', restricted.repo];
+  const totals = { open: 4, atLeast: false, ready: 2, draft: 2, approved: 1, changes: 1, waiting: 2 };
+  const saved = redact(restricted, args, listed);
+  assert.deepEqual(saved, totals);
+  assert.deepEqual(redact(restricted, args, [...listed].reverse()), totals);
+  assert.equal(redact(restricted, args, [{ isDraft: true, reviewDecision: 'private' }]), undefined);
+  for (const reading of [listed, saved, { ...saved, private: listed }, { ...saved, open: 5 }]) {
+    const result = await createReleaseView({ gh: fakeGh({ 'consoleiq.pr-list': reading }), live: await fakeLive() })();
+    assert.deepEqual(result.rows.find((row) => row.restricted).counts, reading.open === 5 ? null : totals);
+  }
   // A live snapshot is an object, never a list. It is not saved for a restricted project.
   assert.equal(redact(restricted, ['live', restricted.key], { health: 'healthy', sha: 'a'.repeat(40) }), undefined);
   assert.equal(redact(restricted, ['run', 'list', '--repo', restricted.repo], [{ status: 'completed' }]), undefined);
@@ -215,8 +231,10 @@ test('the tool contains no write gh subcommand and refuses one at run time', asy
     ['api', 'repos/' + repository + '/pulls/1/merge', '-X', 'PUT'],
     ['api', '-X', 'PATCH', 'repos/' + repository + '/pulls/1'],
     ['api', 'repos/' + repository + '/issues/1/comments'],
-    ['pr', 'list', '--repo', repository, '--state', 'closed', '--limit', '100', '--json', 'number,title,isDraft,reviewDecision,headRefName,url'],
-    ['pr', 'list', '--repo', 'someone/else', '--state', 'open', '--limit', '100', '--json', 'number,title,isDraft,reviewDecision,headRefName,url'],
+    ['pr', 'list', '--repo', repository, '--state', 'closed', '--limit', '100', '--json', IDENTIFYING_PR],
+    ['pr', 'list', '--repo', 'someone/else', '--state', 'open', '--limit', '100', '--json', IDENTIFYING_PR],
+    ['pr', 'list', '--repo', repository, '--state', 'closed', '--limit', '100', '--json', PR],
+    ['pr', 'list', '--repo', 'someone/else', '--state', 'open', '--limit', '100', '--json', PR],
     ['api', 'repos/' + repository + '/commits/main', '--jq', '.sha'],
   ];
   for (const args of refused) assert.equal(isReadOnlyCommand(args), false, args.join(' '));

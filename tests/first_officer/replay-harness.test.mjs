@@ -271,6 +271,7 @@ for (const { fixture } of fixtures.filter(({ fixture }) => fixture.statusTools))
     ['missing', 'What is the status ?'],
     ['exhausted', 'Andrea, please give me a status update right now.'],
     ['paid', '@Andrea, what’s your status right now, please ?'],
+    ['missing', '@Andrea Nano, status?'],
     ['exhausted', 'Status on Andrea today, please?'],
     ['paid', 'Can you give me a status update, please?'],
   ]) {

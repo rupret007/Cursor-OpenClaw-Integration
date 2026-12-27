@@ -163,6 +163,24 @@ def project_question(raw):
     return bool(PROJECT_QUESTION.fullmatch(ask))
 
 
+# Mirror segment1/dispatch.mjs statusRequest only for addressed turns that
+# the private reader would otherwise claim. No extra request may follow.
+ADDRESSED_STATUS = re.compile(
+    r"(?:(?:andrea|please|(?:can|could|would) you) )*"
+    r"(?:(?:what(?:'s| is)|give me|show me|get me|tell me|check) )?"
+    r"(?:the |your |our |a |andrea's )?(?:current |latest |quick |overall |general )?"
+    r"(?:status|sitrep)(?: (?:update|check|report))?"
+    r"(?: (?:please|now|today|right now|as of now|(?:(?:on|for|of) )?andrea))*")
+
+
+def addressed_status(raw):
+    if len(raw) > 1800 or "\n" in raw or "\r" in raw or not re.match(r"@andrea(?=[\s,:])|andrea\b", raw, re.I):
+        return False
+    ask = raw.removeprefix("@").lower().replace("’", "'").replace("‘", "'").rstrip("?.!")
+    words = re.sub(r"[\s,:]+", " ", ask).strip()
+    return bool(ADDRESSED_STATUS.fullmatch(re.sub(r"\bandrea nano\b", "andrea", words)))
+
+
 class SelfSummaryTurns(TextTurns):
     """Reuse verified inbox handling only. Never prepare cards or submit drafts."""
 
@@ -170,7 +188,7 @@ class SelfSummaryTurns(TextTurns):
         raw = msg["text"].strip()
         if not self.approvals.begin_change(msg):
             return UNAVAILABLE
-        if project_question(raw):
+        if project_question(raw) or addressed_status(raw):
             return None
         if not SELF_READ.fullmatch(raw):
             if (re.search(r"\b(?:texts?|messages?|imessages?|threads?|chats?)\b", raw, re.I)

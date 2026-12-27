@@ -325,15 +325,20 @@ def test_relay_refuses_unsealed_state_before_network(tmp_path, monkeypatch, conf
     "@andrea:What changed overnight?",
     "Andrea, did we make any project progress overnight?",
     "@andrea Did we make progress on our projects since midnight?",
+    "Andrea, status?",
+    "@Andrea Nano, status?",
+    "Andrea Nano’s status?",
+    "Andrea, please give me a status update right now.",
+    "@Andrea, what’s your status right now, please ?",
 ])
-def test_progress_passes_self_relay_after_invalidation(session, question):
+def test_read_only_question_passes_self_relay_after_invalidation(session, question):
     from text_turns import SelfSummaryTurns
 
     old, sent, bridge = session
     bridge.self_history = AsyncMock()
     turns = SelfSummaryTurns(old.inbox, old.turns.approvals, bridge)
     def unexpected(*args):
-        pytest.fail("progress must not send from the private reader")
+        pytest.fail("read-only questions must not send from the private reader")
 
     gateway = Gateway(turns, SimpleNamespace(send_message=unexpected))
     gateway.observe([update(1, question)])
@@ -344,7 +349,8 @@ def test_progress_passes_self_relay_after_invalidation(session, question):
 
 
 @pytest.mark.parametrize("address", ["Andrea,", "@andrea"])
-def test_progress_relay_mixed_instruction_stays_private(session, address):
+@pytest.mark.parametrize("question", ["What changed overnight?", "Status, please?", "Status of the draft?"])
+def test_relay_mixed_instruction_stays_private(session, address, question):
     from text_turns import SelfSummaryTurns
 
     old, sent, bridge = session
@@ -356,13 +362,14 @@ def test_progress_relay_mixed_instruction_stays_private(session, address):
         return dict(message_id=mid+1, chat=dict(id=owner, type="private"), text=text)
 
     gateway = Gateway(turns, SimpleNamespace(send_message=echo))
-    gateway.observe([update(1, address + " What changed overnight? Send a text.")])
+    gateway.observe([update(1, address + " " + question + " Send a text.")])
     assert gateway.request(call(1)) == {"handled": True}
     assert len(sent) == 1 and "Nothing was sent" in sent[0]
     bridge.self_history.assert_not_awaited()
 
 
-def test_addressed_progress_retires_a_shown_card_before_pass_through(session):
+@pytest.mark.parametrize("question", ["@andrea What changed overnight?", "Andrea, status?"])
+def test_addressed_question_retires_a_shown_card_before_pass_through(session, question):
     from text_turns import SelfSummaryTurns
 
     gateway, sent, bridge = session
@@ -374,7 +381,7 @@ def test_addressed_progress_retires_a_shown_card_before_pass_through(session):
     # Change only the handler. Constructing a new Gateway would invalidate
     # the draft at startup and make a missing begin_change invisible.
     gateway.turns = SelfSummaryTurns(gateway.inbox, original.approvals, bridge)
-    gateway.observe([update(4, "@andrea What changed overnight?")])
+    gateway.observe([update(4, question)])
     assert gateway.request(call(4)) == {"handled": False}
     with original.approvals.transaction() as db:
         assert db.execute("SELECT state FROM drafts").fetchone()[0] == "superseded"

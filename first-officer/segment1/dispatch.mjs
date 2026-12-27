@@ -165,7 +165,7 @@ export function classifyRequest(input, { legacyStatus, legacyRequest, isControl,
   const andrea = andreaAddress.exec(text);
   if (andrea) {
     const operation = ask.slice(andrea[0].length).replace(/^please +/, '');
-    if (raw.length <= textLimit && !/[\r\n]/.test(raw) && statusRequest(operation)) return { kind: 'status' };
+    if (raw.length <= textLimit && !/[\r\n]/.test(raw) && statusRequest(ask.slice(1))) return { kind: 'status' };
     return { kind: raw.length <= textLimit && (textSummaryRequest.test(operation) || andreaRecentRequest.test(operation))
       ? 'texts' : 'andrea-help' };
   }

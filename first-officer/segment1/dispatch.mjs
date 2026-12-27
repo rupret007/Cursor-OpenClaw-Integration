@@ -143,6 +143,11 @@ export function classifyRequest(input, { legacyStatus, legacyRequest, isControl,
   const ask = text.replace(/[?.!]+$/, '').replace(/^please +/, '');
   const progress = raw.length <= 240 && !/[\r\n]/.test(raw) && progressRequest(ask.replace(/^@?andrea(?:[,:] *| +)/, '').replace(/^please +/, ''));
   if (progress) return progress;
+  if (raw.length <= 120 && !/[\r\n]/.test(raw)) {
+    const query = ask.replace(/^@?andrea(?:[,:] *| +)/, '').replace(/^(?:please )?(?:(?:show|check|list)(?: me)? )?(?:my )?/, '');
+    const grok = /^grok ?bot (?:handoffs|(?:status|result|handoff) ([a-f0-9]{20}))$/.exec(query);
+    if (grok) return { kind: 'grokbot-status', id: grok[1] };
+  }
   const drive = driveRequest(raw);
   if (drive) return drive;
   const andrea = andreaAddress.exec(text);

@@ -18,6 +18,7 @@ import { installedDirectRoute, readHostRelease } from './host-release.mjs';
 import { nativeEvidenceOwner, trackDeferred } from './evidence-policy.mjs';
 import { classifyRequest, createDispatch, dallasForecast, deferToAgent } from './dispatch.mjs';
 import { driveUnavailable, searchDrive } from './drive.mjs';
+import { inboxPath, showHandoffs, unavailable as grokbotUnavailable } from './grokbot.mjs';
 import { usCityForecast } from './weather.mjs';
 import { renderPrivateText, createQuickChat, isLocalQuickChat, quickFollowUp, standaloneSimple } from './model-router.mjs';
 import {
@@ -481,6 +482,22 @@ export function registerSegmentOne(api, commands, services) {
     timezone: () => currentConfig().agents?.defaults?.userTimezone,
     read: services.readProjectProgress ?? readIntegrationProgress,
   });
+  registry['grokbot-status'] = {
+    async run(request, { owner, ctx }) {
+      const allowed = () => !brokered && localFleetNode() === 'bobserver' &&
+        (ctx.agentId ?? 'main') === 'main' && ctx.channelId === 'telegram' &&
+        ctx.senderId === owner && ctx.conversationId === owner &&
+        (ctx.accountId ?? account) === account && ctx.threadId == null &&
+        liveConfig(owner).skills?.entries?.andrea_grokbot?.enabled === true &&
+        (services.grokbot ? services.grokbot.owner === owner :
+          installedDirectRoute() && process.env.FO_GROKBOT_OWNER === owner);
+      if (request.unavailable || !allowed()) return plain(grokbotUnavailable);
+      const dir = inboxPath(owner, Boolean(services.grokbot), services.grokbot?.home);
+      const text = await showHandoffs(dir, request.id, 4);
+      return plain(allowed() ? text : grokbotUnavailable);
+    },
+    failure: grokbotUnavailable,
+  };
   const statusEnabled = () => !brokered && localFleetNode() === 'bobserver' &&
     currentConfig().skills?.entries?.andrea_status?.enabled === true;
   const statusUnavailable = 'Status is unavailable right now.';
@@ -650,6 +667,8 @@ export function registerSegmentOne(api, commands, services) {
         progress.clear();
         return { ...request, unavailable: true };
       }
+      if (request?.kind === 'grokbot-status' && (event.isGroup !== false || event.media?.length ||
+          event.mediaStagingPending || event.replyToId || event.replyToBody)) request.unavailable = true;
       if (request?.kind === 'drive-search') {
         if (event.isGroup !== false || event.media?.length || event.mediaStagingPending) request.unavailable = true;
         if (event.replyToBody) request.query = undefined;

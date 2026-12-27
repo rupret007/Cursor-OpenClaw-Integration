@@ -357,6 +357,55 @@ class TestOwnerTelegramReplyHasNoAndreaPrefix(unittest.TestCase):
             reply = format_final_message("demo", status="completed", visibility_mode="summary", summary=raw)
             self.assertEqual(reply, raw)
 
+    def test_worker_narrative_keeps_lists_and_steps_in_order(self) -> None:
+        for steps in (
+            "I opened the log files. I ran the health query twice.",
+            "I looked at the logs and the metrics. I then compared them with last week.",
+            "I looked at the logs. I then checked disk space, memory and CPU.",
+            "Checked the logs. Reviewed the metrics.",
+            "First, I looked at the logs. Then I checked the metrics.",
+            "Let me check the logs.",
+        ):
+            with self.subTest(steps=steps):
+                reply = format_final_message(
+                    "demo", status="completed", visibility_mode="summary", summary=steps + " The site is healthy.",
+                )
+                self.assertEqual(reply, "The site is healthy. " + steps)
+
+    def test_routine_sensor_reports_with_repeated_status_phrases(self) -> None:
+        rooms = ("kitchen", "hall", "office", "garage", "bedroom", "attic", "porch", "den")
+        for observation in (
+            "battery has not dropped since the last visit.",
+            "sensor is not due for service.",
+            "alarm stopped at the normal time.",
+        ):
+            checks = " ".join(f"The {room} {observation}" for room in rooms * 4)
+            with self.subTest(observation=observation):
+                reply = format_final_message(
+                    "demo", status="completed", visibility_mode="summary",
+                    summary=f"All sensors work. {checks} Nothing else to do.",
+                )
+                self.assertTrue(reply.startswith("All sensors work."), reply)
+                self.assertTrue(reply.endswith("Nothing else to do."), reply)
+                self.assertNotIn("including problems", reply)
+                self.assertLessEqual(len(reply), 300)
+                damaged = format_final_message(
+                    "demo", status="completed", visibility_mode="summary",
+                    summary=f"Inspection complete. {checks} The database was dropped. Ready for review.",
+                )
+                self.assertIn("The database was dropped.", damaged)
+                self.assertLessEqual(len(damaged), 300)
+
+    def test_routine_sensor_repetition_does_not_hide_a_different_subject(self) -> None:
+        for predicate in ("stopped.", "was not backed up."):
+            checks = " ".join(f"The {chr(65 + i % 26)} sensor {predicate}" for i in range(70))
+            problem = f"The database {predicate}"
+            reply = format_final_message(
+                "demo", status="completed", visibility_mode="summary",
+                summary=f"Update. {checks} {problem} Ready for review.",
+            )
+            self.assertIn(problem, reply)
+
     def test_a_soft_failure_still_mentions_the_pr(self) -> None:
         reply = format_final_message(
             "tsk_demo", status="completed", summary="Could not complete the deploy. The fix is pushed.",

@@ -119,7 +119,8 @@ def _clip_update(text: str, limit: int = 700) -> str:
 # phone, while a miss can hide damage in the middle of a report.
 _ADVERSE_DETAIL = re.compile(
     r"\b(?:fail\w*|errors?|block(?:ed|ers?|ing)?|roll(?:ed|ing)?[ -]?backs?|revert\w*|"
-    r"unable|not|cannot|never|without|\w+n['’]t|skipp?\w*|pending|incomplete|partial(?:ly)?|"
+    r"(?P<context>not(?:\s+dropped)?|without|\w+n['’]t|stopped)|"
+    r"unable|cannot|never|skipp?\w*|pending|incomplete|partial(?:ly)?|"
     r"tim(?:ed|es|ing)[ -]?out|timeouts?|wip(?:ed?|es|ing)|los[est]\w*|lost|loss(?:es)?|gone|"
     r"delet\w*|remov\w*|eras\w*|purg\w*|truncat\w*|overw\w*|drop(?:ped|s)?|"
     r"corrupt\w*|destr\w*|damag\w*|outages?|down(?:time)?|offline|unavailable|unreachable|"
@@ -128,7 +129,7 @@ _ADVERSE_DETAIL = re.compile(
     r"unsafe|danger\w*|harm\w*|critical\w*|severe\w*|urgent\w*|fatal\w*|panic\w*|warnings?|"
     r"degrad\w*|interrupt\w*|stuck|hung|stall\w*|missing|missed|expired|exceed\w*|"
     r"exceptions?|incidents?|invalid|wrong\w*|incorrect\w*|unexpected\w*|problems?|issues?|"
-    r"bugs?|killed|terminated|stopped|conflict\w*|overcharg\w*|disabled)\b",
+    r"bugs?|killed|terminated|conflict\w*|overcharg\w*|disabled)\b",
     re.I,
 )
 _PR_REFERENCE = re.compile(r"#\d+")
@@ -151,8 +152,24 @@ _NEGATED_DETAIL = re.compile(
 )
 
 
-def _adverse(text: str) -> bool:
-    return bool(_ADVERSE_DETAIL.search(_NEGATED_DETAIL.sub(" ", text)))
+def _adverse(text: str, seen_context: set[str] | None = None) -> bool:
+    clean = _NEGATED_DETAIL.sub(" ", text)
+    match = _ADVERSE_DETAIL.search(clean)
+    if not match:
+        return False
+    # A repeated predicate like "is not due for service" is context, not
+    # evidence that every omitted row reports a problem. Keep an example.
+    # A separate warning or loss in the same sentence always takes priority.
+    if seen_context is not None and match["context"] and not _ADVERSE_DETAIL.search(clean, match.end()):
+        # Keep the subject noun in the key. A database and a sensor that
+        # both "stopped" are two different findings.
+        subject = re.search(r"[\w-]+(?:\s+(?:is|are|was|were|has|have|had|did|does|do))?\s+$",
+                            clean[:match.start()], re.I)
+        phrase = clean[subject.start() if subject else match.start():].casefold()
+        if phrase in seen_context:
+            return False
+        seen_context.add(phrase)
+    return True
 
 
 def _result_units(text: str) -> list[tuple[str, bool]]:
@@ -162,10 +179,12 @@ def _result_units(text: str) -> list[tuple[str, bool]]:
     word windows and keep the windows next to an adverse one for context.
     """
     units: list[tuple[str, bool]] = []
+    seen_context = set() if len(text) > _RESULT_BUDGET else None
     for sentence in re.split(r"(?<=[.!?])\s+", text):
-        parts = [sentence]
-        if len(sentence) > 2 * _RESULT_UNIT:
-            parts = textwrap.wrap(sentence, _RESULT_UNIT, break_long_words=False, break_on_hyphens=False)
+        if len(sentence) <= 2 * _RESULT_UNIT:
+            units.append((sentence, _adverse(sentence, seen_context)))
+            continue
+        parts = textwrap.wrap(sentence, _RESULT_UNIT, break_long_words=False, break_on_hyphens=False)
         # Look across window edges so a two-word phrase cannot be split.
         adverse = [_adverse(part) for part in parts]
         for index in range(len(parts) - 1):
@@ -227,23 +246,26 @@ def _compact_result(text: str, hard_limit: int = _RESULT_HARD_LIMIT) -> str:
 
 
 _WORK_STEP = re.compile(
-    r"^(?:I|We) (?:(?:first|then|also) )?(?:looked (?:at|through)|checked|reviewed|inspected|compared|examined) ",
+    r"^(?:(?:first|then|next),? )?(?:"
+    r"(?:(?:I|we) (?:(?:first|then|also) )?)?"
+    r"(?:looked (?:at|through)|checked|reviewed|inspected|compared|examined|opened|ran|queried|tested)|"
+    r"let (?:me|us) (?:look|check|review|inspect|compare|examine|open|run|query|test)) ",
     re.I,
 )
+_FINDING = re.compile(r"\b(?:but|found|saw|confirmed|discovered|showed|revealed|verified)\b", re.I)
 
 
 def _answer_first(text: str) -> str:
-    """Move introductory checks behind the finding without dropping evidence."""
+    """Keep the order of the introductory steps and move only the finding."""
     if not _WORK_STEP.match(text):
         return text
     sentences = re.split(r"(?<=[.!?])\s+", text)
     for index, sentence in enumerate(sentences):
-        # A check with a finding or a warning can itself be the answer.
-        if (not _WORK_STEP.match(sentence) or _adverse(sentence)
-                or re.search(r"[,;:]|\b(?:and|but|found|saw|confirmed)\b", sentence, re.I)):
-            if index:
-                sentences.insert(0, sentences.pop(index))
-            break
+        # Lists of things checked may contain commas and conjunctions.
+        if _WORK_STEP.match(sentence) and not (_adverse(sentence) or _FINDING.search(sentence)):
+            continue
+        sentences.insert(0, sentences.pop(index))
+        break
     return " ".join(sentences)
 
 

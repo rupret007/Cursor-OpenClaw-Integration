@@ -183,8 +183,8 @@ function ciCell(runs, mainSha) {
   for (const run of matching) if (!latest.has(run.workflowName)) latest.set(run.workflowName, run);
   const cells = [...latest.values()].map(runCell);
   for (const cell of ['fail', 'pending', 'other']) if (cells.includes(cell)) return cell;
-  // A full page of runs for one commit may have cut off another workflow: never call it a pass.
-  return matching.length >= RUN_LIMIT ? 'other' : 'pass';
+  // Runs for older commits also take up slots and can push a main workflow off the page.
+  return runs.length >= RUN_LIMIT ? 'other' : 'pass';
 }
 
 const reader = (gh, signal) => (args) => {

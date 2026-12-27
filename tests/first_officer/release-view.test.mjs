@@ -339,6 +339,10 @@ test('main CI is judged across every workflow on the current main commit', async
     ['a newer run for another commit does not count', 'pass', [run('A', 'failure', 9, old), run('A', 'success', 8)]],
     ['with no run for main, the newest run is old', 'old pass', [run('B', 'success', 9, old), run('A', 'failure', 8, old)]],
     ['a full page may hide a workflow', 'other', Array.from({ length: 30 }, (_, n) => run('A', 'success', n))],
+    ['a full page with an older commit may still hide a failed main workflow', 'other', [
+      ...Array.from({ length: 29 }, (_, n) => run('workflow-' + n, 'success', n + 1)),
+      run('A', 'success', 0, old),
+    ]],
     ['no runs', 'none', []],
     ['an unreadable run is not skipped', 'none', [run('B', 'success', 9), null]],
   ];

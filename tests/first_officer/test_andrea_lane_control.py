@@ -315,3 +315,24 @@ def test_failed_request_publication_keeps_both_stop_flags(home, monkeypatch, tim
     monkeypatch.setattr(os, "link", failed)
     assert timed_control(["resume bandduder", "--confirm", "resume bandduder"]) == 1
     assert contents(home) == before
+
+
+def test_staged_skill_command_and_config_are_scoped_to_this_wrapper(home):
+    import shutil
+
+    skill = CONTROL.parents[1] / "skills/andrea_lane_control"
+    assert json.loads((skill / "openclaw.merge.json").read_text()) == {
+        "skills": {"entries": {"andrea_lane_control": {"enabled": True}}},
+    }
+    command = 'python3 -I -B "{baseDir}/andrea-lane-control" --stdin'
+    assert command in (skill / "SKILL.md").read_text()
+    staged = home / "private skill"
+    staged.mkdir()
+    tool = shutil.copy2(CONTROL, staged)
+    reply = subprocess.run(
+        [sys.executable, "-I", "-B", tool, "--stdin"], env={"HOME": str(home)},
+        input='{"request":"Please pause the Bands project."}', capture_output=True,
+        text=True, check=True, timeout=5,
+    )
+    assert "planner" in reply.stdout and not reply.stderr
+    check_request(home, "pause", "bands")

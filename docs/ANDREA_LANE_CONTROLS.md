@@ -47,12 +47,17 @@ caller must bind the next reply to the original request. Every resume is
 guarded because a planner can also hold a worker without a local flag.
 
 Exit 0 means the displayed changes were applied, previewed or unnecessary.
-Exit 2 means refused input. On an I/O failure (exit 1), check the listed
-switches and request folder before retrying. Changes to multiple files
-are separate filesystem operations. The wrapper publishes a complete
-resume request before clearing any project flags.
+Exit 2 means refused input. Exit 1 indicates an I/O failure or missing time
+zone data. Check the switches and request folder before retrying.
+Changes to multiple files are separate filesystem operations. The wrapper
+publishes a complete resume request before clearing any project flags.
 
 ## Host and planner contract
+
+Use Python 3.10 or newer with `America/Chicago` available from the system
+time zone database or the Python `tzdata` package. If that zone is missing,
+the wrapper cannot timestamp a planner request. It reports that controls
+are unavailable and leaves project stops in place.
 
 The paths follow the job layout recorded in this repository's earlier
 lane-control draft (`9d36eb5`) and the worker names in the status reader

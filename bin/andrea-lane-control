@@ -12,7 +12,7 @@ from pathlib import Path
 import re
 import stat
 import sys
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 
 JOBS = {
@@ -293,7 +293,7 @@ def main(argv=None):
     except Refused as exc:
         print(f"Refused. {exc}", file=sys.stderr)
         return 2
-    except OSError:
+    except (OSError, ZoneInfoNotFoundError):
         print("Lane controls unavailable. Check the switches and requests before retrying.", file=sys.stderr)
         return 1
 

@@ -303,6 +303,21 @@ def test_existing_request_is_never_overwritten_or_previewed_as_new(home, timed_c
         assert contents(home) == before
 
 
+def test_missing_timezone_data_reports_unavailable_and_keeps_stops(home):
+    (home / DUDER / "m4/STOP").touch()
+    before = contents(home)
+    # Hide both the system zone database and the optional site-packages fallback.
+    result = subprocess.run(
+        [sys.executable, "-I", "-B", "-S", CONTROL, "--stdin"],
+        env={"HOME": str(home), "PYTHONTZPATH": ""},
+        input='{"request":"resume bandduder","confirm":"resume bandduder"}',
+        capture_output=True, text=True, timeout=5,
+    )
+    assert result.returncode == 1 and not result.stdout
+    assert result.stderr == "Lane controls unavailable. Check the switches and requests before retrying.\n"
+    assert contents(home) == before
+
+
 def test_failed_request_publication_keeps_both_stop_flags(home, monkeypatch, timed_control):
     import os
 

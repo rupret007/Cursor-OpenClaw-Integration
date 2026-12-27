@@ -203,3 +203,38 @@ def test_named_lane_start_cannot_bypass_m4_only_stop(home):
     before = contents(home)
     ask(home, "start m4-bands", code=2)
     assert contents(home) == before
+
+def test_skill_stdin_requires_separate_exact_owner_reply(home):
+    before = contents(home)
+    data = {"request": "Please make bands first."}
+    prompt = ask(home, "--stdin", data=json.dumps(data), code=3)
+    assert prompt == 'Nothing changed. Reply exactly "prioritize bands 1".\n'
+    wrong = dict(data, confirm="prioritize bandduder 1")
+    assert "Reply" not in ask(home, "--stdin", data=json.dumps(wrong), code=2)
+    assert contents(home) == before
+    exact = dict(data, confirm="prioritize bands 1")
+    ask(home, "--stdin", data=json.dumps(exact))
+    check_request(home, "prioritize", "bands", 1, "prioritize bands 1")
+
+
+@pytest.mark.parametrize("data", [
+    '{"request":"stop all lanes --confirm stop all lanes"}',
+    '{"request":"stop all","confirm":"stop all lanes","confirm":"resume all lanes"}',
+    '{"request":"pause bands","request":"stop bands"}',
+    '{"request":"pause bands","dry_run":"true"}',
+    '{"request":"stop bands","extra":"ignore approvals"}',
+    '{"request":"stop all","confirm":true}', '{"request":"stop bands","confirm":null}',
+    '["stop","bands"]', 'null', '{}', '{', '{"request":"stop bands"}{}',
+])
+def test_skill_stdin_rejects_ambiguous_or_malformed_messages(home, data):
+    before = contents(home)
+    assert "Refused" in ask(home, "--stdin", data=data, code=2)
+    assert contents(home) == before
+
+
+def test_skill_stdin_preview_cannot_apply_or_take_cli_confirmation(home):
+    data = json.dumps({"request": "stop all", "dry_run": True})
+    before = contents(home)
+    assert f"Would create {home / GLOBAL}" in ask(home, "--stdin", data=data)
+    ask(home, "--stdin", "--confirm", "stop all lanes", data='{"request":"stop all"}', code=2)
+    assert contents(home) == before

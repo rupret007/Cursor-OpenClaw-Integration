@@ -229,25 +229,58 @@ def publish_request(parent, name, body):
         os.unlink(pending, dir_fd=parent)
 
 
+def skill_input():
+    """Keep the two owner messages separate from the command and its switches."""
+    def unique(pairs):
+        obj = dict(pairs)
+        if len(obj) != len(pairs):
+            raise Refused("Duplicate input field.")
+        return obj
+
+    try:
+        raw = sys.stdin.read(2049)
+        if len(raw) > 2048:
+            raise ValueError
+        obj = json.loads(raw, object_pairs_hook=unique)
+    except (ValueError, RecursionError):
+        raise Refused("Expected one small JSON object.") from None
+    if (not isinstance(obj, dict) or obj.keys() - {"request", "confirm", "dry_run"}
+            or not isinstance(obj.get("confirm", ""), str)
+            or not isinstance(obj.get("dry_run", False), bool)):
+        raise Refused("Invalid request fields.")
+    return obj.get("request"), obj.get("confirm"), obj.get("dry_run", False)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument("request", nargs="+", help="One plain request, e.g. 'pause bands'")
+    parser.add_argument("--stdin", action="store_true", help="Read one Andrea skill JSON object")
+    parser.add_argument("request", nargs="*", help="One plain request, e.g. 'pause bands'")
     parser.add_argument("--confirm", action="append", help="Jeff's exact reply to the prompt")
     parser.add_argument("--dry-run", action="store_true", help="Preview all changes without writing")
     args = parser.parse_args(argv)
     try:
-        control = parse(" ".join(args.request))
-        if args.confirm is not None and args.confirm != [control.phrase]:
+        if args.stdin:
+            if args.request or args.confirm or args.dry_run:
+                raise Refused("Do not mix skill input with command arguments.")
+            text, confirmation, dry_run = skill_input()
+        else:
+            if args.confirm and len(args.confirm) != 1:
+                raise Refused("Supply only one confirmation.")
+            text = " ".join(args.request)
+            confirmation = args.confirm[0] if args.confirm else None
+            dry_run = args.dry_run
+        control = parse(text)
+        if confirmation is not None and confirmation != control.phrase:
             raise Refused("Confirmation does not match. Nothing changed.")
-        if control.risky and args.confirm is None and not args.dry_run:
+        if control.risky and confirmation is None and not dry_run:
             print(f'Nothing changed. Reply exactly "{control.phrase}".')
             return 3
         with ExitStack() as stack:
             plan = Plan(stack)
             plan.prepare(control)
-            if not args.dry_run:
+            if not dry_run:
                 plan.apply()
-            plan.report(control, args.dry_run)
+            plan.report(control, dry_run)
         return 0
     except Refused as exc:
         print(f"Refused. {exc}", file=sys.stderr)

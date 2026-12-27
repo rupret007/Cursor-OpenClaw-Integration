@@ -20,6 +20,7 @@ import './replay-harness.test.mjs';
 import './calendar-tool.test.mjs';
 import './drive.test.mjs';
 import './grokbot.test.mjs';
+import './andrea-status.test.mjs';
 
 const fixtures = [
   ["what's running / load on each machine", 'fleet'],

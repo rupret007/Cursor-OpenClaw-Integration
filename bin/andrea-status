@@ -17,13 +17,16 @@ REPOS = ("StoryBoard", "RadDadSite", "StalemateSite", "Cursor-OpenClaw-Integrati
 PROJECTS = {"bandduder": "BandDuder", "bands": "Bands", "andrea-nano": "Andrea", "consoleiq": "ConsoleIQ"}
 # Only these projects may contribute item IDs. Never request ConsoleIQ leases.
 JOBS = {"bandduder": "bandduder-1224", "bands": "bands", "andrea-nano": "andrea-nano"}
+MINIMAX_WORKERS = {
+    "m4-bandduder": "BandDuder 1", "m4-bandduder-2": "BandDuder 2",
+    "m4-bands": "Bands", "m4-andrea-nano": "Andrea",
+}
 LANES = {
     "codex-candace": ("codex-candace-bands", "Candace"),
     "codex-travis": ("codex-travis-bands", "Travis"),
     "codex-jeff": ("codex-jeff-nuc", "Jeff 1"),
     **{f"codex-jeff-{i}": (f"codex-jeff-nuc-{i}", f"Jeff {i}") for i in range(2, 5)},
-    **{f"m4-{p}": (f"m4-{p}", "MiniMax") for p in JOBS},
-    "m4-bandduder-2": ("m4-bandduder-2", "MiniMax 2"),
+    **{unit: (unit, "MiniMax 2" if unit == "m4-bandduder-2" else "MiniMax") for unit in MINIMAX_WORKERS},
 }
 TOPICS = ("lanes", "prs", "health", "usage")
 
@@ -90,7 +93,6 @@ def safe_id(item):
 
 
 def assignments(job, leases, units, now):
-    active = []
     for line in leases.splitlines():
         match = re.fullmatch(r"(\S+) (\S+) (\S+) held until (\S+) \| "
                              r"(?:working on it|MiniMax M4 building it|going on after a usage cut|repairing .+)", line)
@@ -99,8 +101,23 @@ def assignments(job, leases, units, now):
         unit, label = LANES[match[3]]
         until = timestamp(match[4])
         if until and until > now and unit + ".service" in units:
-            active.append(f"{label} · {match[2]}")
-    return active
+            yield unit, f"{label} · {match[2]}"
+
+
+def idle_workers(report, running, busy, now):
+    # A running service alone says nothing about whether it has an assignment.
+    at = timestamp(report.get("at"))
+    idle = report.get("active_without_build_lease")
+    if not at or not isinstance(idle, list):
+        return
+    confirmed = {unit for unit, _ in LANES.values()
+                 if unit in idle and unit + ".service" in running and unit not in busy}
+    names = [label for unit, label in LANES.values() if unit in confirmed and unit not in MINIMAX_WORKERS]
+    mini = [label for unit, label in MINIMAX_WORKERS.items() if unit in confirmed]
+    if mini:
+        names.append("MiniMax (" + ", ".join(mini) + ")")
+    if names:
+        return f"Idle ({reading(at, now, 5)}) · " + ", ".join(names)
 
 
 def snapshot_items(snap, project, doing):
@@ -121,16 +138,19 @@ def snapshot_items(snap, project, doing):
     return items
 
 
-def lanes(status, snap, now, units, leases):
+def lanes(status, snap, now, units, leases, report):
     source = status if status_time(status) else snap
     at, snap_at = status_time(source), status_time(snap)
     rows = ["Lanes · " + reading(at or now, now, 5)]
     observed = False
     running = {line.split()[0] for line in (units or "").splitlines() if line.strip()}
+    busy = set()
     for project, name in PROJECTS.items():
         work = []
         if project in JOBS and units is not None and leases[project] is not None:
-            work = assignments(JOBS[project], leases[project], running, now)
+            for unit, item in assignments(JOBS[project], leases[project], running, now):
+                busy.add(unit)
+                work.append(item)
         if project == "andrea-nano":
             if units is None or leases[project] is None:
                 rows.append("Andrea unavailable")
@@ -156,6 +176,10 @@ def lanes(status, snap, now, units, leases):
                     f"{released} released, {done} done, {blocked} blocked")
         if work:
             rows.append(", ".join(work[:6]))
+    if None not in leases.values():
+        idle = idle_workers(report, running, busy, now)
+        if idle:
+            rows.append(idle)
     return "\n".join(rows), observed
 
 
@@ -213,9 +237,8 @@ def shared(status, snap, now):
     return "unavailable"
 
 
-def minimax(now):
+def minimax(now, report):
     # Use the latest timestamped measurement, without contacting the provider.
-    report = object_from(HOME / "work/setup/health-alerts.json") or {}
     samples = []
     at = timestamp(report.get("at"))
     alerts = report.get("alerts")
@@ -282,14 +305,16 @@ def reply(topic, now):
         if "lanes" in requested or "usage" in requested:
             status = run(TOOLS / "jarvis-ctl", "status") or ""
             snap = snapshot()
+            report = object_from(HOME / "work/setup/health-alerts.json") or {}
         if "lanes" in requested:
-            blocks.append(lanes(status, snap, now, units.result(), {k: v.result() for k, v in leases.items()}))
+            jobs = {k: v.result() for k, v in leases.items()}
+            blocks.append(lanes(status, snap, now, units.result(), jobs, report))
         if "prs" in requested:
             blocks.append(pulls.result())
         if "health" in requested:
             blocks.append(live.result())
         if "usage" in requested:
-            week, left, cooldown = shared(status, snap, now), minimax(now), claude(now)
+            week, left, cooldown = shared(status, snap, now), minimax(now, report), claude(now)
             usage = f"Usage · {clock(now, now)}\nGrok/Cursor week {week}\nMiniMax {left}\nClaude {cooldown}"
             blocks.append((usage, any(value != "unavailable" for value in (week, left, cooldown))))
     if topic == "status" and not any(observed for _, observed in blocks):

@@ -146,6 +146,33 @@ def test_summer_ct_and_expired_cooldowns_and_readings(sample):
     assert "Grok/Cursor week unavailable" in sample.ask("usage")
 
 
+def test_idle_workers_need_a_report_and_a_running_service_and_yield_to_new_work(sample):
+    sample.now = datetime.fromisoformat("2026-12-27T23:44:30-06:00")
+    report = sample.state.parent / "setup/health-alerts.json"
+    data = json.loads((DATA / "dec27-capacity.json").read_text())
+    data["active_without_build_lease"].extend(["m4-consoleiq", "never-show"])
+    report.write_text(json.dumps(data))
+    sample.data["units"] = "\n".join(
+        f"{unit}.service loaded active running" for unit in data["active_without_build_lease"]
+    )
+    idle = "Idle (11:43 PM CT) · Candace, Travis, MiniMax (BandDuder 1, BandDuder 2, Bands, Andrea)"
+    lanes = sample.ask("lanes")
+    assert idle in lanes.splitlines()
+    assert "never-show" not in lanes and "m4-consoleiq" not in lanes
+    assert sample.ask("status").split("\n\n")[0] == lanes
+
+    sample.data["units"] = "codex-travis-bands.service\nm4-bands.service"
+    sample.data["leases"]["bands"] = (
+        "bands new-work codex-travis held until 2026-12-28T01:30:00 | working on it"
+    )
+    sample.now = datetime.fromisoformat("2026-12-27T23:55:00-06:00")
+    lanes = sample.ask("lanes")
+    assert "Travis · new-work" in lanes
+    assert "Idle (11:43 PM CT, stale) · MiniMax (Bands)" in lanes.splitlines()
+    sample.data["leases"]["bands"] = None
+    assert "Idle (" not in sample.ask("lanes")
+
+
 def test_minimax_capacity_reading_competes_with_pacing_log_by_measurement_time(sample):
     sample.now = datetime.fromisoformat("2026-12-27T23:44:30-06:00")
     report = sample.state.parent / "setup/health-alerts.json"

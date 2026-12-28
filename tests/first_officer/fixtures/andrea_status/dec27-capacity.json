@@ -1,5 +1,9 @@
 {
   "at": "2026-12-27T23:43:08",
+  "active_without_build_lease": [
+    "codex-candace-bands", "codex-travis-bands", "m4-andrea-nano",
+    "m4-bandduder", "m4-bandduder-2", "m4-bands"
+  ],
   "alerts": [
     {
       "kind": "capacity",

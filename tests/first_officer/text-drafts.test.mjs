@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { classifyRequest } from '../../first-officer/segment1/dispatch.mjs';
 import { registerSegmentOne } from '../../first-officer/segment1/register.mjs';
 
 const owner = '70007';
@@ -46,6 +47,18 @@ function approval(card) {
   assert.ok(command);
   return command[1];
 }
+
+test('only text-message commands and draft codes take the private draft route', () => {
+  const opts = { legacyStatus() {}, legacyRequest() {}, isControl: () => false, isSimple: () => false };
+  for (const prompt of ['Draft a text summary of this report', 'Draft text for the website banner',
+    'Draft text for the homepage: Welcome', 'Approve draft PR 12']) {
+    assert.notEqual(classifyRequest(prompt, opts)?.kind, 'text-draft', prompt);
+  }
+  for (const prompt of [request, 'Draft text to Sam: Hi', '@andrea please draft a text message for Sam: Hi',
+    'Draft a text to Alex:', 'Approve draft 0123456789abcdef and send']) {
+    assert.equal(classifyRequest(prompt, opts)?.kind, 'text-draft', prompt);
+  }
+});
 
 test('private Telegram card preserves the exact recipient and prose and approves once without delivery', async t => {
   const typing = t.mock.fn();

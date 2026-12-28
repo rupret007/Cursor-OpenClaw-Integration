@@ -12,11 +12,17 @@ const controls = /[\u0000-\u0009\u000b-\u001f\u007f\u2028-\u202e\u2066-\u2069]/;
 // Only the command is case-insensitive. Never normalize the recipient or body.
 export function textDraftRequest(input) {
   const prompt = input.trimStart().replace(/^@?andrea[ ,:]+/i, '');
-  if (/^approve draft\b/i.test(prompt)) {
+  // Keep a code with appended instructions local so it fails the exact match.
+  if (/^approve draft(?:$| [0-9a-f]{16})/i.test(prompt)) {
     return { kind: 'text-draft', approval: /^approve draft ([0-9a-f]{16})$/i.exec(prompt)?.[1] ?? '' };
   }
-  const draft = /^(?:(?:can|could) you )?(?:please )?draft (?:a )?text(?: message)?\b/i.exec(prompt);
-  if (draft) return { kind: 'text-draft', fields: prompt.slice(draft[0].length) };
+  const draft = /^(?:(?:can|could) you )?(?:please )?draft (?:a )?text( message)?\b/i.exec(prompt);
+  if (!draft) return;
+  const fields = prompt.slice(draft[0].length);
+  // “Draft text for …” is also an ordinary writing request.
+  if (!fields || /^ to\b/i.test(fields) || (draft[1] && /^ for\b/i.test(fields))) {
+    return { kind: 'text-draft', fields };
+  }
 }
 
 // Normalized hooks do not guarantee full Telegram provenance. Reject contrary

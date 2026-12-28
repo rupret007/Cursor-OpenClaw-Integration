@@ -61,6 +61,9 @@ def test_summer_pending_checks_are_not_a_pass(digest):
     _, text = digest.render("evening", status)
     assert "Jul 1, 2026 · 9:59 PM CT" in text
     assert "CI pending" in text and "passed" not in text
+    with pytest.raises(ValueError, match="before noon CT"):
+        digest.render("morning", status)
+    status["observed"] -= 12 * 3600  # Same pending checks at 9:59 AM CT.
     assert "Wait for CI" in digest.render("morning", status)[1]
 
 
@@ -69,8 +72,11 @@ def test_refresh_cannot_claim_success(digest, ci):
     status = sample("evening")
     status["recommended"] = None
     status["projects"][0].update(ci=ci, action="refresh")
-    assert "Refresh the commit" in digest.render("morning", status)[1]
     assert "passed" not in digest.render("evening", status)[1]
+    with pytest.raises(ValueError, match="before noon CT"):
+        digest.render("morning", status)
+    status["observed"] = sample("morning")["observed"]
+    assert "Refresh the commit" in digest.render("morning", status)[1]
 
 
 def invoke(digest, directory, kind="morning", *, dry=False, at="2026-12-26T14:00+00:00", source=None):
@@ -78,6 +84,70 @@ def invoke(digest, directory, kind="morning", *, dry=False, at="2026-12-26T14:00
     if dry:
         args.append("--dry-run")
     return digest.main(args, now=datetime.fromisoformat(at))
+
+
+def test_morning_receipt_cannot_take_the_evening_file(digest, tmp_path, capsys):
+    directory = tmp_path / "digests"
+    assert invoke(digest, directory, "morning") == 0
+    capsys.readouterr()
+    for dry in (True, False):
+        assert invoke(digest, directory, "evening", source=SAMPLES / "morning.json", dry=dry) == 1
+        out, err = capsys.readouterr()
+        assert not out and "6 PM CT" in err
+        assert not (directory / f"evening-{HEAD}.txt").exists()
+
+    assert invoke(digest, directory, "evening") == 0
+    assert (directory / f"evening-{HEAD}.txt").read_text() == TEXT["evening"]
+
+
+def test_evening_pass_cannot_hide_next_mornings_failure(digest, tmp_path, capsys):
+    directory = tmp_path / "digests"
+    source = tmp_path / "reading.json"
+    night = sample("evening")
+    night.update(date="2026-12-14",
+                 observed=int(datetime.fromisoformat("2026-12-15T02:40+00:00").timestamp()))
+    source.write_text(json.dumps(night))
+    for dry in (True, False):
+        assert invoke(digest, directory, "morning", source=source, dry=dry) == 1
+        out, err = capsys.readouterr()
+        assert not out and "before noon CT" in err
+        assert not directory.exists()
+
+    morning = sample("morning")
+    morning.update(date="2026-12-15",
+                   observed=int(datetime.fromisoformat("2026-12-15T13:10+00:00").timestamp()))
+    source.write_text(json.dumps(morning))
+    assert invoke(digest, directory, "morning", source=source) == 0
+    saved = (directory / f"morning-{HEAD}.txt").read_text()
+    assert "Dec 15, 2026 · 7:10 AM CT" in saved
+    assert "CI failed" in saved and "Start with the failing checks" in saved
+
+
+@pytest.mark.parametrize("noon", ["2026-12-26T18:00+00:00", "2026-07-01T17:00+00:00"])
+def test_morning_ends_at_central_noon(digest, noon):
+    status = sample("morning")
+    status.update(date=noon[:10], observed=int(datetime.fromisoformat(noon).timestamp()) - 1)
+    assert "11:59 AM CT" in digest.render("morning", status)[1]
+    status["observed"] += 1
+    with pytest.raises(ValueError):
+        digest.render("morning", status)
+
+
+@pytest.mark.parametrize("date,cutoff,next_date", [
+    ("2026-12-26", "2026-12-27T00:00:00+00:00", "2026-12-27"),
+    ("2026-07-01", "2026-07-01T23:00:00+00:00", "2026-07-02"),
+])
+def test_evening_evidence_uses_recorded_central_date_and_hour(digest, date, cutoff, next_date):
+    status = sample("evening")
+    start = int(datetime.fromisoformat(cutoff).timestamp())
+    status.update(date=date, observed=start - 1)
+    with pytest.raises(ValueError):
+        digest.render("evening", status)
+    status["observed"] = start
+    assert "6:00 PM CT" in digest.render("evening", status)[1]
+    status["date"] = next_date
+    with pytest.raises(ValueError):
+        digest.render("evening", status)
 
 
 def test_preview_then_write_each_kind_once_per_full_sha(digest, tmp_path, capsys):
@@ -105,6 +175,27 @@ def test_preview_then_write_each_kind_once_per_full_sha(digest, tmp_path, capsys
     changed.write_text((SAMPLES / "morning.json").read_text().replace(HEAD, HEAD[:-1] + "5"))
     assert invoke(digest, directory, source=changed) == 0
     assert len(list(directory.iterdir())) == 3
+
+
+@pytest.mark.parametrize("kind", ["morning", "evening"])
+def test_saved_sha_still_previews_input_without_rewriting_or_push_hint(digest, tmp_path, capsys, kind):
+    directory = tmp_path / "digests"
+    assert invoke(digest, directory, kind) == 0
+    capsys.readouterr()
+    path = directory / f"{kind}-{HEAD}.txt"
+    before = (path.stat().st_ino, path.stat().st_mtime_ns, directory.stat().st_mtime_ns)
+
+    # A new reading can change while the full SHA stays the same.
+    status = sample(kind)
+    status["observed"] += 60
+    source = tmp_path / "later.json"
+    source.write_text(json.dumps(status))
+    assert invoke(digest, directory, kind, dry=True, source=source) == 0
+    output = capsys.readouterr().out
+    assert digest.render(kind, status)[1] in output
+    assert "unchanged" in output and "Would push" not in output
+    assert path.read_text() == TEXT[kind]
+    assert (path.stat().st_ino, path.stat().st_mtime_ns, directory.stat().st_mtime_ns) == before
 
 
 @pytest.mark.parametrize("at,eligible", [

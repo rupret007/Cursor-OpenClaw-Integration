@@ -146,6 +146,78 @@ def test_summer_ct_and_expired_cooldowns_and_readings(sample):
     assert "Grok/Cursor week unavailable" in sample.ask("usage")
 
 
+def test_idle_workers_need_a_report_and_a_running_service_and_yield_to_new_work(sample):
+    sample.now = datetime.fromisoformat("2026-12-27T23:44:30-06:00")
+    report = sample.state.parent / "setup/health-alerts.json"
+    data = json.loads((DATA / "dec27-capacity.json").read_text())
+    data["active_without_build_lease"].extend(["m4-consoleiq", "never-show"])
+    report.write_text(json.dumps(data))
+    sample.data["units"] = "\n".join(
+        f"{unit}.service loaded active running" for unit in data["active_without_build_lease"]
+    )
+    idle = "Idle (11:43 PM CT) · Candace, Travis, MiniMax (BandDuder 1, BandDuder 2, Bands, Andrea)"
+    lanes = sample.ask("lanes")
+    assert idle in lanes.splitlines()
+    assert "never-show" not in lanes and "m4-consoleiq" not in lanes
+    assert sample.ask("status").split("\n\n")[0] == lanes
+
+    sample.data["units"] = "codex-travis-bands.service\nm4-bands.service"
+    sample.data["leases"]["bands"] = (
+        "bands new-work codex-travis held until 2026-12-28T01:30:00 | working on it"
+    )
+    sample.now = datetime.fromisoformat("2026-12-27T23:55:00-06:00")
+    lanes = sample.ask("lanes")
+    assert "Travis · new-work" in lanes
+    assert "Idle (11:43 PM CT, stale) · MiniMax (Bands)" in lanes.splitlines()
+    sample.data["leases"]["bands"] = None
+    assert "Idle (" not in sample.ask("lanes")
+
+
+@pytest.mark.parametrize("item", ["release.v2", "consoleiq-private"])
+def test_hidden_item_still_keeps_its_worker_busy(sample, item):
+    sample.now = datetime.fromisoformat("2026-12-27T23:44:30-06:00")
+    report = sample.state.parent / "setup/health-alerts.json"
+    report.write_text((DATA / "dec27-capacity.json").read_text())
+    sample.status = sample.status.replace("bands: running", "bands: stopped")
+    sample.data["units"] = "codex-travis-bands.service\nm4-bands.service"
+    sample.data["leases"]["bands"] = (
+        f"bands {item} codex-travis held until 2026-12-27T23:45:00 | working on it"
+    )
+
+    lanes = sample.ask("lanes")
+    assert "Idle (11:43 PM CT) · MiniMax (Bands)" in lanes.splitlines()
+    assert "Bands running" in lanes and "Travis" in lanes.splitlines()
+    assert item not in lanes
+
+    sample.now = datetime.fromisoformat("2026-12-27T23:45:01-06:00")
+    assert "Idle (11:43 PM CT) · Travis, MiniMax (Bands)" in sample.ask("lanes").splitlines()
+
+
+def test_minimax_capacity_reading_competes_with_pacing_log_by_measurement_time(sample):
+    sample.now = datetime.fromisoformat("2026-12-27T23:44:30-06:00")
+    report = sample.state.parent / "setup/health-alerts.json"
+    report.write_text((DATA / "dec27-capacity.json").read_text())
+    pace = sample.state / "minimax-pace.log"
+    pace.write_text("2026-12-27 16:49:25 builder item after left=5.0 floor=5\n")
+
+    assert sample.ask("usage").splitlines()[2] == "MiniMax 4% left (11:43 PM CT)"
+    sample.now = datetime.fromisoformat("2026-12-27T23:55:00-06:00")
+    assert sample.ask("usage").splitlines()[2] == "MiniMax 4% left (11:43 PM CT, stale)"
+    pace.write_text("2026-12-27 23:54:00 builder item after left=3.5 floor=5\n")
+    assert sample.ask("usage").splitlines()[2] == "MiniMax 3.5% left (11:54 PM CT)"
+
+
+def test_minimax_capacity_ignores_unrelated_or_unmeasured_alerts(sample):
+    report = sample.state.parent / "setup/health-alerts.json"
+    report.write_text(json.dumps({"at": sample.now.isoformat(), "alerts": [
+        {"kind": "capacity", "where": "other", "message": "2.0% left. never-show"},
+        {"kind": "other", "where": "minimax", "message": "3.0% left. never-show"},
+        {"kind": "capacity", "where": "minimax", "message": "reserve unknown"},
+        {"kind": "capacity", "where": "minimax", "message": "101% left. never-show"},
+    ]}))
+    assert sample.ask("usage").splitlines()[2] == "MiniMax unavailable"
+
+
 def test_unknown_command_cannot_launch_any_read(sample):
     with pytest.raises(ValueError):
         sample.ask("status && stop")

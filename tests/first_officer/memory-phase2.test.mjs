@@ -159,7 +159,8 @@ test('offline replay returns the saved owner fact, refuses another account and r
   const vault = ensureIsolatedVault();
   const script = fileURLToPath(new URL('../../first-officer/memory_phase2.py', import.meta.url));
   const source = join(root, 'synthetic-user.md');
-  let record; // Only the scope survives between turns outside the wiki.
+  // This private vault belongs to the configured owner, never the last writer.
+  const record = scope('7', 'default');
 
   // Stand in for the plugin and model with a literal lookup in the seeded wiki.
   // Only the topic is supplied on recall. No previous messages go to this reader.
@@ -176,6 +177,8 @@ test('offline replay returns the saved owner fact, refuses another account and r
     registry: {
       remember: {
         async run({ args }, { owner, ctx }) {
+          const decision = authorizeOwner(scope(owner, ctx.accountId, ctx.agentId), record);
+          if (!decision.ok) return { text: decision.reason };
           // Only this synthetic source exists in the fixture workspace.
           await writeFile(source, args, { mode: 0o600 });
           const seeded = spawnSync('python3', ['-B', script, 'seed', '--apply',
@@ -184,7 +187,6 @@ test('offline replay returns the saved owner fact, refuses another account and r
           });
           if (seeded.status !== 0) return { text: seeded.stderr };
           const { writes } = JSON.parse(seeded.stdout);
-          record = scope(owner, ctx.accountId, ctx.agentId);
           return { text: `Notes saved: ${writes}` };
         },
       },
@@ -219,6 +221,22 @@ test('offline replay returns the saved owner fact, refuses another account and r
   assert.match(refused.text, /another account/);
   assert.doesNotMatch(refused.text, /violet lantern/);
   assert.equal(lookup.mock.callCount(), 1, 'refuse before opening the note');
+
+  // A rejected save must not transfer the existing note to the caller.
+  const attempted = await turn('Remember bike lock: teal heron', 'second');
+  const retried = await turn(question, 'second');
+  assert.equal(retried.text, refused.text);
+  assert.equal(attempted.text, refused.text);
+  assert.equal(existsSync(source), false, 'refuse before staging a new source');
+  assert.equal(lookup.mock.callCount(), 1);
+  assert.equal((await turn(question)).text, answer.text);
+
+  // The seeder preserves an existing note, including on an owner retry.
+  const unchanged = await turn('Remember rehearsal marker: a red kite');
+  assert.equal(unchanged.text, 'Notes saved: 0');
+  await rm(source);
+  assert.equal((await turn(question)).text, answer.text);
+  assert.equal((await turn(question, 'second')).text, refused.text);
 
   await rm(vault, { recursive: true });
   const missing = await turn(question);

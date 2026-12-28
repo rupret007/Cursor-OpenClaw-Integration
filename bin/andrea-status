@@ -104,20 +104,28 @@ def assignments(job, leases, units, now):
             yield unit, label, match[2]
 
 
-def idle_workers(report, running, busy, now):
-    # A running service alone says nothing about whether it has an assignment.
+def worker_names(units):
+    names = [label for unit, label in LANES.values() if unit in units and unit not in MINIMAX_WORKERS]
+    mini = [label for unit, label in MINIMAX_WORKERS.items() if unit in units]
+    if mini:
+        names.append("MiniMax (" + ", ".join(mini) + ")")
+    return ", ".join(names)
+
+
+def worker_rows(report, running, busy, now):
     at = timestamp(report.get("at"))
     idle = report.get("active_without_build_lease")
     if not at or not isinstance(idle, list):
         return
-    confirmed = {unit for unit, _ in LANES.values()
-                 if unit in idle and unit + ".service" in running and unit not in busy}
-    names = [label for unit, label in LANES.values() if unit in confirmed and unit not in MINIMAX_WORKERS]
-    mini = [label for unit, label in MINIMAX_WORKERS.items() if unit in confirmed]
-    if mini:
-        names.append("MiniMax (" + ", ".join(mini) + ")")
-    if names:
-        return f"Idle ({reading(at, now, 5)}) · " + ", ".join(names)
+    # A worker can start between reports. Its service confirms it is running,
+    # but only the report can identify it as idle and only a lease names work.
+    remaining = {unit for unit, _ in LANES.values() if unit + ".service" in running} - busy
+    confirmed = {unit for unit in remaining if unit in idle}
+    if confirmed:
+        yield f"Idle ({reading(at, now, 5)}) · " + worker_names(confirmed)
+    unknown = remaining - confirmed
+    if unknown:
+        yield f"Running, item unknown ({clock(now, now)}) · " + worker_names(unknown)
 
 
 def snapshot_items(snap, project, doing):
@@ -177,9 +185,7 @@ def lanes(status, snap, now, units, leases, report):
         if work:
             rows.append(", ".join(work[:6]))
     if None not in leases.values():
-        idle = idle_workers(report, running, busy, now)
-        if idle:
-            rows.append(idle)
+        rows.extend(worker_rows(report, running, busy, now))
     return "\n".join(rows), observed
 
 

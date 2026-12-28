@@ -220,10 +220,17 @@ def minimax(now):
     at = timestamp(report.get("at"))
     alerts = report.get("alerts")
     for entry in alerts if isinstance(alerts, list) else []:
-        if isinstance(entry, dict) and entry.get("kind") == "minimax-reset" and at:
-            match = re.match(r"MiniMax weekly remaining ([\d.]+)%", str(entry.get("message")))
-            if match and percent(match[1]):
-                samples.append((at, percent(match[1])))
+        if not at or not isinstance(entry, dict):
+            continue
+        message = str(entry.get("message"))
+        if entry.get("kind") == "capacity" and entry.get("where") == "minimax":
+            match = re.match(r"(\d+(?:\.\d+)?)% left(?:\.|$)", message)
+        elif entry.get("kind") == "minimax-reset":
+            match = re.match(r"MiniMax weekly remaining ([\d.]+)%", message)
+        else:
+            continue
+        if match and (value := percent(match[1])):
+            samples.append((at, value))
     try:
         with (STATE / "minimax-pace.log").open("rb") as f:
             f.seek(max(0, f.seek(0, 2) - 8192))

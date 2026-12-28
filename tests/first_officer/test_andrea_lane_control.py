@@ -351,3 +351,45 @@ def test_staged_skill_command_and_config_are_scoped_to_this_wrapper(home):
     )
     assert "planner" in reply.stdout and not reply.stderr
     check_request(home, "pause", "bands")
+
+
+@pytest.mark.parametrize("words,action,target", [
+    ("Please pause the Travis lane.", "pause", "codex-travis"),
+    ("Stop lane Candace", "stop", "codex-candace"),
+    ("Start the lane Jeff 1", "start", "codex-jeff"),
+    ("Pause lane codex-jeff-3", "pause", "codex-jeff-3"),
+    ("Start project Andrea Nano", "start", "andrea-nano"),
+    ("Pause the Andrea project", "pause", "andrea-nano"),
+])
+def test_skill_scoped_names_record_only_the_named_target(home, words, action, target):
+    before = contents(home)
+    ask(home, "--stdin", data=json.dumps({"request": words}))
+    path = check_request(home, action, target)
+    assert contents(home) == {**before, REQUESTS.parent: None, REQUESTS: None,
+                              path: (home / path).read_bytes()}
+
+
+def test_skill_numbered_lane_and_priority_need_distinct_exact_numbers(home):
+    before = contents(home)
+    request = {"request": "Prioritize the Jeff 2 lane 3"}
+    exact = "prioritize codex-jeff-2 3"
+    assert ask(home, "--stdin", data=json.dumps(request), code=3) == (
+        f'Nothing changed. Reply exactly "{exact}".\n')
+    for wrong in ["prioritize codex-jeff-3 2", "prioritize codex-jeff-2 1", "yes"]:
+        reply = ask(home, "--stdin", data=json.dumps(dict(request, confirm=wrong)), code=2)
+        assert "Reply" not in reply
+    assert contents(home) == before
+    ask(home, "--stdin", data=json.dumps(dict(request, confirm=exact)))
+    check_request(home, "prioritize", "codex-jeff-2", 3, exact)
+
+
+@pytest.mark.parametrize("words", [
+    "Stop Travis", "Stop Andrea", "Stop lane Jeff", "Resume lane MiniMax",
+    "Prioritize lane Jeff 2", "Stop project Travis", "Stop lane Andrea",
+    "Stop project Bands lane", "Stop lane Candace lane", "Stop project Andrea health",
+    "Stop lane sshd", "Stop lane systemd", "Stop project OpenClaw",
+])
+def test_skill_refuses_ambiguous_or_protected_names(home, words):
+    before = contents(home)
+    ask(home, "--stdin", data=json.dumps({"request": words}), code=2)
+    assert contents(home) == before

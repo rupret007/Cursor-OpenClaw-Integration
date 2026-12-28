@@ -77,6 +77,8 @@ def test_ordinary_words_reach_the_tool_unchanged(media, tool, kind, text):
     ("text", "The Console IQ dashboard"), ("project", "my/TAC-Track"),
     ("project", "ConsoleIQDashboard"), ("text", "CiscoWebex logo"),
     ("text", "ConsoleIQ2 logo"), ("project", "myCiscoProject"),
+    ("project", "console-iq2"), ("text", "A flyer for the Console IQ2 launch"),
+    ("project", "mycisco"), ("text", "A banner for mycisco.com"),
 ])
 def test_protected_work_stops_before_tool(media, tool, field, topic):
     request = {"kind": "image", "text": "dawn", field: topic + " details"}

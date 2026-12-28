@@ -261,6 +261,8 @@ def timed_control(home, monkeypatch):
     ("make bands first", "prioritize bands 1"),
     ("stop all", "stop all lanes"), ("resume all", "resume all lanes"),
     ("stop bands", None), ("stop codex-jeff", None),
+    ("Stop project Andrea", None), ("Resume the Jeff 4 lane", "resume codex-jeff-4"),
+    ("Prioritize lane Jeff 2 3", "prioritize codex-jeff-2 3"),
 ])
 def test_preview_matches_every_directory_flag_and_request_byte(home, timed_control, capsys, words, phrase):
     if words == "resume all":
@@ -351,3 +353,126 @@ def test_staged_skill_command_and_config_are_scoped_to_this_wrapper(home):
     )
     assert "planner" in reply.stdout and not reply.stderr
     check_request(home, "pause", "bands")
+
+
+@pytest.mark.parametrize("words,action,target", [
+    ("Please pause the Travis lane.", "pause", "codex-travis"),
+    ("Stop lane Candace", "stop", "codex-candace"),
+    ("Start the lane Jeff 1", "start", "codex-jeff"),
+    ("Pause lane codex-jeff-3", "pause", "codex-jeff-3"),
+    ("Start project Andrea Nano", "start", "andrea-nano"),
+    ("Pause the Andrea project", "pause", "andrea-nano"),
+])
+def test_skill_scoped_names_record_only_the_named_target(home, words, action, target):
+    before = contents(home)
+    ask(home, "--stdin", data=json.dumps({"request": words}))
+    path = check_request(home, action, target)
+    assert contents(home) == {**before, REQUESTS.parent: None, REQUESTS: None,
+                              path: (home / path).read_bytes()}
+
+
+def test_skill_numbered_lane_and_priority_need_distinct_exact_numbers(home):
+    before = contents(home)
+    request = {"request": "Prioritize the Jeff 2 lane 3"}
+    exact = "prioritize codex-jeff-2 3"
+    assert ask(home, "--stdin", data=json.dumps(request), code=3) == (
+        f'Nothing changed. Reply exactly "{exact}".\n')
+    for wrong in ["prioritize codex-jeff-3 2", "prioritize codex-jeff-2 1", "yes"]:
+        reply = ask(home, "--stdin", data=json.dumps(dict(request, confirm=wrong)), code=2)
+        assert "Reply" not in reply
+    assert contents(home) == before
+    ask(home, "--stdin", data=json.dumps(dict(request, confirm=exact)))
+    check_request(home, "prioritize", "codex-jeff-2", 3, exact)
+
+
+@pytest.mark.parametrize("words", [
+    "Stop Travis", "Stop Andrea", "Stop lane Jeff", "Resume lane MiniMax",
+    "Prioritize lane Jeff 2", "Stop project Travis", "Stop lane Andrea",
+    "Stop project Bands lane", "Stop lane Candace lane", "Stop project Andrea health",
+    "Stop lane sshd", "Stop lane systemd", "Stop project OpenClaw",
+])
+def test_skill_refuses_ambiguous_or_protected_names(home, words):
+    before = contents(home)
+    ask(home, "--stdin", data=json.dumps({"request": words}), code=2)
+    assert contents(home) == before
+
+
+def test_skill_scoped_project_round_trip_preserves_other_holds(home):
+    before = contents(home)
+    ask(home, "--stdin", data='{"request":"Stop the Andrea project"}')
+    stopped = {**before, ANDREA / "STOP": b"", ANDREA / "m4/STOP": b""}
+    assert contents(home) == stopped
+    ask(home, "--stdin", data='{"request":"Start project Andrea"}', code=2)
+    request = {"request": "Resume project Andrea"}
+    prompt = ask(home, "--stdin", data=json.dumps(request), code=3)
+    assert prompt == 'Nothing changed. Reply exactly "resume andrea-nano".\n'
+    wrong = dict(request, confirm="resume m4-andrea-nano")
+    ask(home, "--stdin", data=json.dumps(wrong), code=2)
+    assert contents(home) == stopped
+    exact = dict(request, confirm="resume andrea-nano")
+    ask(home, "--stdin", data=json.dumps(exact))
+    path = check_request(home, "resume", "andrea-nano", confirmed="resume andrea-nano")
+    assert contents(home) == {**before, REQUESTS.parent: None, REQUESTS: None,
+                              path: (home / path).read_bytes()}
+
+
+def test_supervisor_handover_warns_on_preview_stop_and_repeat(home):
+    flag = home / DUDER / "STOP"
+    flag.write_text("HANDOVER\n")
+    before = contents(home)
+    preview = ask(home, "--dry-run", "stop bandduder")
+    assert contents(home) == before
+    assert f"Would create {home / DUDER / 'm4/STOP'}" in preview
+    first = ask(home, "stop bandduder")
+    repeat = ask(home, "stop bandduder")
+    for reply in [preview, first, repeat]:
+        assert str(flag) in reply and "HANDOVER" in reply
+        assert "temporary" in reply and "restart" in reply
+        assert "No changes needed" not in reply
+    assert contents(home) == {**before, DUDER / "m4/STOP": b""}
+
+
+def test_phone_capitalization_keeps_the_same_confirmation_action(home):
+    before = contents(home)
+    ask(home, "stop all", "--confirm", "Stop all lanes")
+    assert contents(home) == {**before, GLOBAL: b""}
+    ask(home, "--stdin", data='{"request":"resume all","confirm":"Resume all lanes"}')
+    assert contents(home) == before
+    ask(home, "--stdin", data='{"request":"Make Bands first","confirm":"Prioritize Bands 1"}')
+    check_request(home, "prioritize", "bands", 1, "prioritize bands 1")
+
+
+@pytest.mark.parametrize("wrong", [
+    "Stop all projects", "Stop  all lanes", "Stop all lanes!", "Stop all lanes ",
+    "Stop all laneſ", "Resume all lanes",
+])
+def test_capitalization_does_not_allow_other_confirmation_edits(home, wrong):
+    before = contents(home)
+    error = ask(home, "--stdin", data=json.dumps({"request": "Stop all", "confirm": wrong}), code=2)
+    assert "Reply" not in error and contents(home) == before
+
+
+@pytest.mark.parametrize("words,canonical", [
+    ("stop bands please", "stop bands"), ("Stop bands!", "stop bands"),
+    ("stop all projects", "stop all lanes"), ("stop all the lanes", "stop all lanes"),
+    ("make bands priority 2", "prioritize bands 2"), ("put bands first", "prioritize bands 1"),
+])
+def test_plain_phrasings_preview_the_identical_control(home, timed_control, capsys, words, canonical):
+    before = contents(home)
+    assert timed_control([canonical, "--dry-run"]) == 0
+    expected = capsys.readouterr().out
+    assert timed_control([words, "--dry-run"]) == 0
+    assert capsys.readouterr().out == expected
+    assert contents(home) == before
+
+
+@pytest.mark.parametrize("words,help_text", [
+    ("pause the bands lane", ("project bands", "lane m4-bands")),
+    ("Stop BandDuder lane", ("project bandduder", "lane m4-bandduder")),
+    ("prioritize bands", ("rank", "1 to 5", "make bands priority 2")),
+])
+def test_explain_ambiguous_scope_or_missing_rank_without_guessing(home, words, help_text):
+    before = contents(home)
+    reply = ask(home, "--stdin", data=json.dumps({"request": words}), code=2)
+    assert all(part in reply for part in help_text)
+    assert contents(home) == before

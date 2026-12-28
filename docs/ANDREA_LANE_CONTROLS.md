@@ -7,19 +7,37 @@ It has no dependency on a live gateway.
 
 | Jeff asks | Effect |
 | --- | --- |
-| “Stop all lanes” | After confirmation, create `~/work/state/JARVIS_STOP`. |
+| “Stop all lanes” or “Stop all projects” | After `stop all lanes` confirmation, create `~/work/state/JARVIS_STOP`. |
 | “Resume all lanes” | After confirmation, remove only that global flag. Project holds remain. |
 | “Stop Bands” | Create the missing `STOP` and `m4/STOP` files under the Bands job. |
 | “Resume Bands” | After confirmation, record a resume request and remove only the project's existing stop files. |
 | “Start Andrea Nano” or “Pause BandDuder” | Record a planner request. A start cannot release a stop. |
-| “Make Bands first” or “Prioritize Bands 3” | After confirmation, record rank 1 or 3. Ranks run from 1 (first) to 5 (last). |
+| “Put Bands first”, “Make Bands priority 2” or “Prioritize Bands 3” | After confirmation, record rank 1, 2 or 3. Ranks run from 1 (first) to 5 (last). |
 | “Stop the codex-jeff-2 lane” | Record a request for that worker alone. A shared job switch would affect other workers. |
+| “Pause the Travis lane” or “Pause lane Travis” | Record a pause for `codex-travis` alone. |
+| “Prioritize the Jeff 2 lane 3” | Ask for `prioritize codex-jeff-2 3` and record rank 3 only after an exact reply. |
+
+Use `lane` or `project` before or after a name. The short labels in
+[Andrea's status reply](ANDREA_STATUS.md) require that scope. Use `lane Candace`,
+`lane Travis` or `lane Jeff 1` through `lane Jeff 4` for the corresponding
+Codex worker. Use `project Andrea` for Andrea Nano. The wrapper refuses
+bare names like “Stop Andrea” and ambiguous labels like “Pause lane MiniMax”.
+Use the full M4 worker ID below for a specific MiniMax lane.
+“Bands lane” could mean the whole Bands project or one of its workers.
+The wrapper suggests both forms and makes no changes until Jeff chooses.
 
 All five actions accept a single named worker. These worker requests go to
 the planner. Global and project stops are cooperative. A running worker
 may finish work before checking a flag. Codex checks the global switch
 and ignores the two project flags. Clearing the global switch launches
 nothing. To release a project hold, resume that project separately.
+
+**Temporary stops.** If an existing project `STOP` contains the supervisor's
+`HANDOVER` marker, the wrapper preserves it, warns Jeff and creates only
+missing flags. The supervisor can remove that marker and restart work
+without a confirmed resume. The warning also appears on previews and
+repeat stops. A durable project stop requires another stop request after
+the supervisor releases the marker.
 
 ## Preview and confirmation
 
@@ -41,8 +59,10 @@ Stop all, every resume and every priority change return exit 3 and one
 prompt unless confirmed. For example, “Make Bands first” asks Jeff to
 reply exactly `prioritize bands 1`. The command-line equivalent after that
 reply is `bin/andrea-lane-control "make bands first" --confirm "prioritize bands 1"`.
-A different target, rank, extra word, repeated option or generic yes is
-refused. The wrapper keeps no pending confirmation file. The verified
+ASCII capitalization may differ, so `Prioritize Bands 1` also works.
+The wrapper records the canonical lowercase phrase. A different target,
+rank, spacing, punctuation, extra word, repeated option or generic yes
+is refused. The wrapper keeps no pending confirmation file. The verified
 caller must bind the next reply to the original request. Every resume is
 guarded because a planner can also hold a worker without a local flag.
 

@@ -28,10 +28,16 @@ of an instruction, pass that instruction with `"dry_run":true`. Never apply
 a preview. Do not guess missing targets or ranks, split compound instructions,
 or convert a start into a resume.
 
+The wrapper accepts “Pause the Travis lane” and “Start project Andrea Nano”.
+Short status labels need an explicit scope such as “lane Jeff 2” or “project
+Andrea”. Let the wrapper resolve the name. Relay its exact confirmation
+phrase with the full ID, even when Jeff used a short name.
+
 Never include `confirm` on the first call. If the wrapper asks for confirmation
 (exit 3), relay its single prompt exactly once. Only if Jeff's **very next
-message** in this same verified conversation exactly equals the requested
-phrase, repeat the original request with that entire new message as `confirm`.
+message** in this same verified conversation matches the requested phrase
+exactly apart from ASCII capitalization, repeat the original request with
+that entire new message unchanged as `confirm`.
 For example, after `{"request":"Make Bands first"}` and the exact reply
 `prioritize bands 1`, use
 `{"request":"Make Bands first","confirm":"prioritize bands 1"}`.
@@ -43,3 +49,6 @@ Give Jeff the result plainly. A request is pending planner action. A stop
 flag takes effect when a worker checks it. A project stop covers go3 and M4
 only. Never claim that a worker has started, stopped, resumed or changed
 priority based on these files. On refusal or error, stop and report it.
+Include any suggested wording for an ambiguous request. Always relay
+a temporary HANDOVER warning. The supervisor can clear that stop and
+restart work without a confirmed resume.

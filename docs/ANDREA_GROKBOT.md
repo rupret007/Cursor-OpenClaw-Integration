@@ -29,20 +29,36 @@ Never take the owner, command, project scope or sender outcome from a reply.
    `{"project":"Example","countsOnly":false}` on stdin. Use the actual
    project. Allow details only for verified non-ConsoleIQ work. Omit
    `countsOnly` or set it true for unknown, mixed or restricted scope.
-   Include the returned ID as `handoff_id` in the plan Jeff reviews, with
-   the limit “No authority to send, post or spend.” Never edit an already
-   approved plan. Issuing an ID does not queue work.
-2. In the existing sender’s receipt handler, use the ID from that exact plan
-   and run `node first-officer/grokbot-inbox.mjs record-send "$handoff_id" "$exit_code"`.
-   Supply 0 only for a confirmed accepted send. Nonzero exits propagate
-   unchanged and leave the ID ineligible for replies. A preview, refusal
-   or ambiguous outcome must never be reported as success. If confirmation
-   was lost or recording failed, reconcile the original receipt locally.
-   Never repeat the POST to repair the inbox.
+   Use the returned value as the new plan’s **`id`** before Jeff reviews it.
+   Put the task and its limits in `short_text`. The sender forwards `id`,
+   the first 600 characters of trimmed `short_text` as `text`, and its own
+   notice. It drops any separate `handoff_id` field.
+
+   ```json
+   {"id":"019abcdef01234567890","short_text":"Check the fixtures. No authority to send, post or spend."}
+   ```
+
+   Never edit an approved plan. Issuing an ID does not queue work.
+2. In the existing approved outbox handler, capture the sender’s stdout and
+   exit code from the same invocation. Use the reviewed plan’s `id` for
+   `plan_id`. Pass the sender’s JSON unchanged on stdin.
+
+   ```sh
+   printf '%s\n' "$sender_stdout" |
+     node first-officer/grokbot-inbox.mjs record-send "$plan_id" "$exit_code"
+   ```
+
+   A successful receipt looks like
+   `{"status":"sent","id":"019abcdef01234567890","http":202,"today_count":1}`.
+   Only exit 0, status `sent`, a matching ID and an HTTP 2xx code together
+   queue the handoff. A held repeat can exit 0 even after a failed POST.
+   The inbox rejects it and propagates nonzero sender exits unchanged.
+   If confirmation was lost or recording failed, reconcile the original
+   receipt locally. Never repeat the POST to repair the inbox.
 3. Have the trusted local Grok Bot result producer run
    `node first-officer/grokbot-inbox.mjs reply` with one JSON object on stdin.
    Copy the ID from the received plan. Pass the result as data, never shell
-   text. Only the fields below are accepted.
+   text. Each field below may appear only once. Extra fields are refused.
 
    ```json
    {"id":"019abcdef01234567890","status":"done","result":"All three fixtures passed."}
@@ -67,8 +83,17 @@ owner-only directories and new 0600 JSON records on writes. It never edits
 a plan or existing receipt. Use `--test-mode` before the subcommand for the
 separate `grokbot-inbox-test` directory.
 
-Run `node --test tests/first_officer/grokbot.test.mjs`. The tests use temporary
-homes and a synthetic sender restricted to `127.0.0.1:4406`. They verify that
-the inbox preserves refusal exits and that the private dispatcher returns
-the result for the ID received over loopback. They cannot verify the external
-sender’s actual gates or live Telegram delivery.
+Run `node --test tests/first_officer/grokbot.test.mjs` for the portable
+fixture. On a host with the setup sender, run the same checks against
+the actual executable as well.
+
+```sh
+FO_TEST_GROKBOT_SEND="$HOME/work/setup/tools/grokbot-send" \
+  node --test tests/first_officer/grokbot.test.mjs
+```
+
+The host check always passes `--test-mode` and uses temporary homes, a
+fixture shared-week command, isolated daily state and a made-up hook at
+`127.0.0.1:4386`. It exercises the sender’s cap, gate and file-mode checks,
+an HTTP error followed by a held repeat, and the private chat response to
+the ID received over loopback. Neither check contacts Telegram.

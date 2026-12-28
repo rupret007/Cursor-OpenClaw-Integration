@@ -35,7 +35,9 @@ to stdout. It has no send path or mutation commands.
   names workers the last watchdog report found without a build assignment.
   The reader excludes stopped workers and anyone with a live assignment.
   It marks the line stale after five minutes and omits it if it cannot
-  verify the assignments.
+  verify the assignments. A worker can start between reports. If its service
+  is running but neither an assignment nor an idle reading is confirmed,
+  “Running, item unknown” shows the time of the live service check.
 - Each GitHub lookup uses a fixed repository and a GET search count.
   An incomplete search is unavailable. The release comes from the live
   service, never from GitHub's most recent merge.
@@ -76,6 +78,9 @@ with and without a reading and detects any model call or quota lookup.
 The [Dec 27 sample](../tests/first_officer/fixtures/andrea_status/dec27-capacity.json)
 checks six idle workers and a 4% MiniMax reading at 11:43 PM CT that
 superseded the 5% pacing sample from 4:49 PM CT.
+The [Dec 28 replay](../tests/first_officer/fixtures/andrea_status/dec28-starts.json)
+checks the 2:34 AM CT starts after the 2:33 AM CT report. Jeff 1 has a
+confirmed item. Jeff 2 and Jeff 3 are running with no confirmed item.
 
 ```sh
 python3 -B -m pytest -q -p no:cacheprovider tests/first_officer/test_andrea_status.py

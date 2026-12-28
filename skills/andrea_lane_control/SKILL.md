@@ -35,8 +35,9 @@ phrase with the full ID, even when Jeff used a short name.
 
 Never include `confirm` on the first call. If the wrapper asks for confirmation
 (exit 3), relay its single prompt exactly once. Only if Jeff's **very next
-message** in this same verified conversation exactly equals the requested
-phrase, repeat the original request with that entire new message as `confirm`.
+message** in this same verified conversation matches the requested phrase
+exactly apart from ASCII capitalization, repeat the original request with
+that entire new message unchanged as `confirm`.
 For example, after `{"request":"Make Bands first"}` and the exact reply
 `prioritize bands 1`, use
 `{"request":"Make Bands first","confirm":"prioritize bands 1"}`.

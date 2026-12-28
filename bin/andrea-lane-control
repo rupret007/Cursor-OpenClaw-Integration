@@ -312,8 +312,11 @@ def main(argv=None):
             confirmation = args.confirm[0] if args.confirm else None
             dry_run = args.dry_run
         control = parse(text)
-        if confirmation is not None and confirmation != control.phrase:
-            raise Refused("Confirmation does not match. Nothing changed.")
+        # Phone keyboards capitalize replies. Do not run the request parser's
+        # alias, punctuation or whitespace normalization on a confirmation.
+        if confirmation is not None and (
+                not confirmation.isascii() or confirmation.lower() != control.phrase):
+            raise Refused("Confirmation does not match. Only letter case may differ. Nothing changed.")
         if control.risky and confirmation is None and not dry_run:
             print(f'Nothing changed. Reply exactly "{control.phrase}".')
             return 3

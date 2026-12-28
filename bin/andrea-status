@@ -160,7 +160,8 @@ def lanes(status, snap, now, units, leases, report):
                 busy.add(unit)
                 work.append(f"{label} · {item}" if safe_id(item) else label)
         if project == "andrea-nano":
-            if units is None or leases[project] is None:
+            # Two successful but blank commands do not establish an idle reading.
+            if units is None or leases[project] is None or not (units or leases[project]):
                 rows.append("Andrea unavailable")
             else:
                 observed = True

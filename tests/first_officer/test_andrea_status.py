@@ -236,6 +236,18 @@ def test_no_status_readings_pause_instead_of_showing_four_empty_blocks(tmp_path,
     assert reply("status", datetime.fromisoformat(turn["at"])) == "Status checks are paused right now."
 
 
+def test_blank_successful_commands_are_not_an_idle_reading(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+
+    def empty(argv, **kwargs):
+        return subprocess.CompletedProcess(argv, 0, "  \n", "")
+
+    monkeypatch.setattr(subprocess, "run", empty)
+    turn = json.loads((DATA / "dec25-turn.json").read_text())
+    reply = runpy.run_path(str(TOOL))["reply"]
+    assert reply("status", datetime.fromisoformat(turn["at"])) == "Status checks are paused right now."
+
+
 def test_workers_started_after_the_idle_report_stay_visible_without_guessing_items(sample):
     data = json.loads((DATA / "dec28-starts.json").read_text())
     sample.now = datetime.fromisoformat(data["at"])

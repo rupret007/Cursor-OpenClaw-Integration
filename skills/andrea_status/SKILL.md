@@ -9,7 +9,7 @@ Jeff can ask “What’s the status?” or send a command in a new private messa
 The private dispatcher answers directly without a model or approval.
 
 - `status` and standalone status questions return the four blocks below.
-- `lanes` shows project counts, running or idle work and current items.
+- `lanes` shows project counts, current items by worker and idle workers when verified.
 - `PRs` counts open pull requests by repository.
 - `health` shows BandDuder's live health and release SHA.
 - `usage` shows the shared Grok/Cursor week, MiniMax left and Claude cooldown.

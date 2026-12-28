@@ -20,6 +20,7 @@ import './replay-harness.test.mjs';
 import './calendar-tool.test.mjs';
 import './text-drafts.test.mjs';
 import './drive.test.mjs';
+import './grokbot.test.mjs';
 import './andrea-status.test.mjs';
 
 const fixtures = [

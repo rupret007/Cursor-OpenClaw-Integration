@@ -173,6 +173,26 @@ def test_idle_workers_need_a_report_and_a_running_service_and_yield_to_new_work(
     assert "Idle (" not in sample.ask("lanes")
 
 
+@pytest.mark.parametrize("item", ["release.v2", "consoleiq-private"])
+def test_hidden_item_still_keeps_its_worker_busy(sample, item):
+    sample.now = datetime.fromisoformat("2026-12-27T23:44:30-06:00")
+    report = sample.state.parent / "setup/health-alerts.json"
+    report.write_text((DATA / "dec27-capacity.json").read_text())
+    sample.status = sample.status.replace("bands: running", "bands: stopped")
+    sample.data["units"] = "codex-travis-bands.service\nm4-bands.service"
+    sample.data["leases"]["bands"] = (
+        f"bands {item} codex-travis held until 2026-12-27T23:45:00 | working on it"
+    )
+
+    lanes = sample.ask("lanes")
+    assert "Idle (11:43 PM CT) · MiniMax (Bands)" in lanes.splitlines()
+    assert "Bands running" in lanes and "Travis" in lanes.splitlines()
+    assert item not in lanes
+
+    sample.now = datetime.fromisoformat("2026-12-27T23:45:01-06:00")
+    assert "Idle (11:43 PM CT) · Travis, MiniMax (Bands)" in sample.ask("lanes").splitlines()
+
+
 def test_minimax_capacity_reading_competes_with_pacing_log_by_measurement_time(sample):
     sample.now = datetime.fromisoformat("2026-12-27T23:44:30-06:00")
     report = sample.state.parent / "setup/health-alerts.json"

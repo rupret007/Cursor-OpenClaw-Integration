@@ -8,7 +8,7 @@ const body = 'I’ll be there at 6 — really!  Bring A - B.\nPlease send it now
 const request = 'Draft a text to Sam Lee: ' + body;
 const refused = /No matching draft\. Nothing was sent\./;
 
-function privateRoute(t, typing = () => {}) {
+function privateRoute(t, typing = () => {}, telegram = {}) {
   let dispatch;
   let sequence = 100;
   const calls = [];
@@ -19,7 +19,7 @@ function privateRoute(t, typing = () => {}) {
   t.mock.method(globalThis, 'fetch', blocked('network'));
   t.after(() => assert.deepEqual(calls, []));
   registerSegmentOne({
-    config: { channels: { telegram: {} } },
+    config: { channels: { telegram } },
     on(hook, fn) { if (hook === 'before_dispatch') dispatch = fn; },
     logger: { warn: blocked('warning') },
     runtime: {
@@ -255,5 +255,31 @@ test('a card that Telegram would split after HTML escaping cannot be approved', 
   const answer = await ask('Draft a text to Sam: ' + '&'.repeat(1000));
   assert.match(answer, /shorter.*Nothing was sent/i);
   assert.doesNotMatch(answer, /Approve draft/);
+  assert.match(await ask(command), refused);
+});
+
+test('a configured pilot cannot claim draft cards, assent or approval commands', async t => {
+  const typing = t.mock.fn();
+  const ask = privateRoute(t, typing, { apiRoot: 'http://127.0.0.1:38742' });
+  const command = approval(await ask('Draft a text to Sam: I’ll be there at 6.'));
+  assert.match(await ask('send'), /copy the approval command/);
+  assert.match(await ask(command), /You approved draft .* Nothing was sent/);
+  assert.match(await ask(command), refused);
+  assert.equal(typing.mock.callCount(), 0);
+});
+
+test('an intervening instruction handled by the pilot still retires local review', async t => {
+  const apiRoot = 'http://127.0.0.1:38742';
+  const ask = privateRoute(t, undefined, { apiRoot, botToken: '123456:' + 'x'.repeat(32) });
+  const command = approval(await ask(request));
+  const relay = t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(url.origin, apiRoot);
+    assert.ok(url.pathname.endsWith('/foPrivateText'));
+    assert.deepEqual(JSON.parse(options.body), { chat_id: owner, fo_message_id: 102 });
+    return { ok: true, json: async () => ({ ok: true, result: { handled: true } }) };
+  });
+  assert.equal(await ask('Summarize my texts'), undefined);
+  assert.equal(relay.mock.callCount(), 1);
+  relay.mock.restore();
   assert.match(await ask(command), refused);
 });

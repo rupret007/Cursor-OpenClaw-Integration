@@ -17,7 +17,7 @@ import { createProjectBrief, createProgressReport } from './project-brief.mjs';
 import { installedDirectRoute, readHostRelease } from './host-release.mjs';
 import { nativeEvidenceOwner, trackDeferred } from './evidence-policy.mjs';
 import { classifyRequest, createDispatch, dallasForecast, deferToAgent } from './dispatch.mjs';
-import { createTextDrafts } from './text-drafts.mjs';
+import { createTextDrafts, textDraftRequest } from './text-drafts.mjs';
 import { driveUnavailable, searchDrive } from './drive.mjs';
 import { inboxPath, showHandoffs, unavailable as grokbotUnavailable } from './grokbot.mjs';
 import { usCityForecast } from './weather.mjs';
@@ -701,6 +701,12 @@ export function registerSegmentOne(api, commands, services) {
           !incomingOwner(config, event, ctx) || typeof event.content !== 'string' || !event.content.trim() ||
           event.media?.length || event.mediaStagingPending) return ordinary(event, ctx);
       const owner = telegramOwner(config, account);
+      // The optional pilot also recognizes “Draft a text to …”. Reserve local
+      // reviews and reminders before it can look up a chat. Other owner turns
+      // retire the card even if the pilot handles them without falling through.
+      if (textDraftRequest(event.content) || registry['text-draft'].route(undefined, event, ctx, owner)) {
+        return ordinary(event, ctx);
+      }
       try {
         const quota = async () => {
           const decision = await resolveQuotaEvidenceForModel(services);

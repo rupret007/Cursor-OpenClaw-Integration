@@ -40,7 +40,8 @@ working after replacement, another instruction, approval, expiry or restart.
 “Yes” and “send it” cannot approve a draft.
 
 Approval confirms the wording once. It creates no delivery permission and
-contacts no bridge. The [iMessage pilot](ANDREA_TEXT_APPROVALS.md) is separate.
+contacts no bridge. Even with the optional [iMessage pilot](ANDREA_TEXT_APPROVALS.md)
+configured, the draft command above and its approval stay on the local route.
 The existing First Officer hook includes this handler through `stage.py`.
 No new skill, gateway configuration or tool permission is required.
 

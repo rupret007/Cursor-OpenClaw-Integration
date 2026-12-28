@@ -42,7 +42,7 @@ Never take the owner, command, project scope or sender outcome from a reply.
 3. Have the trusted local Grok Bot result producer run
    `node first-officer/grokbot-inbox.mjs reply` with one JSON object on stdin.
    Copy the ID from the received plan. Pass the result as data, never shell
-   text. Only the fields below are accepted.
+   text. Each field below may appear only once. Extra fields are refused.
 
    ```json
    {"id":"019abcdef01234567890","status":"done","result":"All three fixtures passed."}
@@ -68,7 +68,7 @@ a plan or existing receipt. Use `--test-mode` before the subcommand for the
 separate `grokbot-inbox-test` directory.
 
 Run `node --test tests/first_officer/grokbot.test.mjs`. The tests use temporary
-homes and a synthetic sender restricted to `127.0.0.1:4406`. They verify that
+homes and a synthetic sender restricted to `127.0.0.1:4386`. They verify that
 the inbox preserves refusal exits and that the private dispatcher returns
 the result for the ID received over loopback. They cannot verify the external
 sender’s actual gates or live Telegram delivery.

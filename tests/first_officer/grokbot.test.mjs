@@ -183,6 +183,9 @@ test('only the configured private Telegram owner can read the inbox', async t =>
 
 // The setup sender is external to this checkout. Model its refusal boundary
 // here, never resolve an installed executable or load a real hook.
+const port = 4386;
+const hookUrl = 'http://127.0.0.1:' + port + '/handoff';
+
 function loopbackSender(hook) {
   let sentToday = 0;
   return async (mode, plan, { approved, sharedWeekOpen }) => {
@@ -191,9 +194,9 @@ function loopbackSender(hook) {
     if (!sharedWeekOpen) return 3;
     if (sentToday >= 4) return 4;
     if ((statSync(hook).mode & 0o777) !== 0o600) return 5;
-    assert.equal(readFileSync(hook, 'utf8'), 'http://127.0.0.1:4406/handoff');
+    assert.equal(readFileSync(hook, 'utf8'), hookUrl);
     const post = request({
-      host: '127.0.0.1', port: 4406, path: '/handoff', method: 'POST', agent: false,
+      host: '127.0.0.1', port, path: '/handoff', method: 'POST', agent: false,
       signal: AbortSignal.timeout(2000),
     });
     post.end(JSON.stringify(plan));
@@ -216,12 +219,12 @@ test('--test-mode loopback carries the approved ID and sender refusals never que
     received.push(JSON.parse(data));
     res.writeHead(202).end();
   });
-  server.listen(4406, '127.0.0.1');
+  server.listen(port, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => new Promise(resolve => server.close(resolve)));
 
   const hook = join(home, 'fixture-hook');
-  writeFileSync(hook, 'http://127.0.0.1:4406/handoff', { mode: 0o600 });
+  writeFileSync(hook, hookUrl, { mode: 0o600 });
   const send = loopbackSender(hook);
   async function handoff(expected, { approved = true, sharedWeekOpen = true } = {}) {
     const id = issue();
@@ -251,11 +254,22 @@ test('--test-mode loopback carries the approved ID and sender refusals never que
   await handoff(4);
   assert.equal(received.length, 4);
   const id = received[1].handoff_id;
+  const { ask, other } = privateChat(home);
+  assert.match((await ask('Grok Bot status ' + id)).text, /queued/);
+  assert.throws(() => reply('0'.repeat(id.length), 'done', 'Unmatched result'));
+  reply(id, 'working', 'Checking fixture.');
+  assert.match((await ask('Grok Bot status ' + id)).text, /working.*Checking fixture\./s);
   reply(id, 'done', 'Fixture passed.');
-  const { ask } = privateChat(home);
+  assert.throws(() => reply(id, 'blocked', 'Duplicate result'));
   assert.deepEqual(await ask('Grok Bot status ' + id), {
     handled: true, text: 'Grok Bot · ' + id + ' · done\nResult · `Fixture passed.`',
   });
+  const blocked = received[2].handoff_id;
+  reply(blocked, 'blocked', 'Missing input.');
+  assert.deepEqual(await ask('Grok Bot result ' + blocked), {
+    handled: true, text: 'Grok Bot · ' + blocked + ' · blocked\nResult · `Missing input.`',
+  });
+  assert.deepEqual(other, []);
   assert.equal(received.length, 4);
 });
 

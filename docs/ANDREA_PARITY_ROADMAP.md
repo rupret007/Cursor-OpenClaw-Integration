@@ -195,14 +195,36 @@ python3 -m pytest -q tests/first_officer/test_memory_phase2.py
 node --test tests/first_officer/memory-phase2.test.mjs
 ```
 
-For the offline replay alone, run
+For the lightweight offline replay alone, run
 `node --test --test-name-pattern='offline replay' tests/first_officer/memory-phase2.test.mjs`.
 The test connects the dispatcher to the wiki seeder for a synthetic “remember”
 request. It deletes the source before asking about the topic, then repeats the
 question on a second account and again after removing the temporary vault.
 It exercises the Phase 2 owner and quota checks with a local `wiki_get`
-fixture that reads the seeded note. Automatic recall by the live
-`active-memory` hook remains unverified.
+fixture that reads the seeded note.
+
+For a separate [SDK replay](../tests/first_officer/memory-recall-sdk.mjs),
+use Node 24 and an installed OpenClaw 2026.11.5 package. Set
+`OPENCLAW_PACKAGE_ROOT` to its absolute directory. On bobserver run
+
+```sh
+~/work/setup/tools/heavy-slot andrea-nano -- node tests/first_officer/memory-recall-sdk.mjs "$OPENCLAW_PACKAGE_ROOT"
+```
+
+Turn one parses a synthetic “remember” request and models an approved save by
+calling the bundled wiki’s local import handler in process. It deletes the
+input file. Turn two starts with an empty history and asks “What did I say
+earlier about my rehearsal marker?” The bundled `active-memory` hook builds
+the recall prompt. A deterministic model fixture selects `memory_search`
+and `memory_get` on the wiki corpus and answers from the hook’s injected
+context. The answer must match the random marker from turn one.
+
+The replay supplies the saved owner scope to `recallBehindQuota`. Changing
+only the account must be refused before lookup. After vault removal,
+`inspectVault` must report the missing path before the hook can reuse the
+answer or the SDK can recreate the wiki. All SDK state is temporary.
+This checks the plugins offline. Live save approval, automatic tool selection
+by a model and gateway wiring remain unverified.
 
 `check` reads the committed profile and writes nothing. That read is allowed
 when the checkout itself sits under the home directory. A `--profile` path

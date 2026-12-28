@@ -30,14 +30,22 @@ export function andreaStatusTopic(text) {
   // Match the whole question. Never pass chat text or additional instructions to the reader.
   if (topic.length > 160 || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(topic)) return;
   const ask = topic.replace(/’/g, "'").replace(/ +/g, ' ').replace(/[?!.]+$/, '')
-    .replace(/^@?andrea(?: nano)?(?:[,:] *| )/, '').replace(/,? please$/, '')
-    .replace(/^(?:(?:can|could|would) you )?(?:please )?/, '')
-    .replace(/^(?:what(?:'s| is) |check |(?:(?:give|show|tell) me|can i get) (?:a )?)/, '')
-    .replace(/ (?:of|on) (?:our|my|the) projects$/, '');
-  if (/^(?:(?:the|our|your|my) )?(?:(?:current|latest|overall) )?(?:project )?status(?: update)?(?: right now)?$/.test(ask) ||
-      /^any (?:project )?status updates?$/.test(ask)) {
-    return 'status';
-  }
+    .replace(/^(?:hey|hi|hello),? /, '')
+    .replace(/^@?andrea(?: nano)?(?:[,:] *| )/, '')
+    .replace(/,? (?:please|pls)$/, '')
+    .replace(/^(?:can|could|would) you /, '')
+    .replace(/^(?:please|pls) /, '')
+    .replace(/^(?:what(?:'?s| is) |check |(?:(?:give|show|tell) me|can i get) (?:a )?)/, '');
+
+  // Strip only whole-request qualifiers. Named lookups and extra instructions
+  // must leave words behind so they cannot match the general status request.
+  const subject = ask.replace(/ for me$/, '')
+    .replace(/ (?:right now|today)$/, '')
+    .replace(/ (?:of|on) (?:everything|(?:our|my|the) projects)$/, '')
+    .replace(/^(?:the|our|your|my) /, '')
+    .replace(/^(?:current|latest|overall) /, '');
+  if (/^(?:project )?status(?: update| report| check)?$/.test(subject) ||
+      /^any (?:project )?status updates?$/.test(subject)) return 'status';
 }
 
 // Fixed owner-installed reader. No chat text, model tool, shell or gateway secrets.

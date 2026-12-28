@@ -143,6 +143,15 @@ test('Dec 25 replay: requests for the latest status stay local with or without r
   }
 });
 
+for (const question of ['whats the status', "Hey Andrea, what's the status?", 'Hi Andrea, status?',
+  'status report', 'Status check', 'status pls', "what's the status of everything?",
+  "What's the status today?", 'could you check status for me']) {
+  test(`Dec 25 replay: “${question}” stays local with and without readings`, async () => {
+    assert.equal(await replay(question, () => dec25.readerReply), dec25.readerReply);
+    assert.equal(await replay(question, () => undefined), 'Status checks are paused right now.');
+  });
+}
+
 test('status questions keep the private, standalone, opt-in boundary', async () => {
   const { ask, config, calls } = fixture();
   await ask(dec25.question, { senderId: '8' });
@@ -161,7 +170,9 @@ test('status questions keep the private, standalone, opt-in boundary', async () 
 test('definitions and specific status lookups stay on their existing routes', () => {
   for (const question of ['What is a status update?', 'What is the gate status?', 'Quota status',
     'Captain status', 'Repo status', 'What is the status of my order?', 'Any status updates on my order?',
-    'What’s the latest gate status?', 'Can you give me a status update on our projects and send it?']) {
+    'What’s the latest gate status?', 'Can you give me a status update on our projects and send it?',
+    'What is a status report?', 'Hey Andrea, send the status report', 'Status check; stop',
+    'Hi Andrea, whats the status of my order today?', 'Could you check quota status for me?']) {
     assert.equal(andreaStatusTopic(question), undefined, question);
   }
 });

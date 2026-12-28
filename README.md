@@ -4,6 +4,8 @@
 
 ## Andrea as a backup for Grok Bot
 
+[Private email review](docs/ANDREA_EMAIL.md) covers staged metadata search and one-time approval of an exact Telegram preview. Nothing is sent.
+
 [Andrea Nano lane controls](docs/ANDREA_LANE_CONTROLS.md) lists the staged stop switches, planner requests and confirmation phrases.
 
 [Andrea Nano status](docs/ANDREA_STATUS.md) covers the staged private commands `status`, `lanes`, `PRs`, `health` and `usage`.

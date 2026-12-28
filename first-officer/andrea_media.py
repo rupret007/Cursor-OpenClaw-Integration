@@ -26,6 +26,9 @@ SUFFIXES = {"image": {".jpg", ".jpeg", ".png", ".webp"}, "video": {".mp4"}, "spe
 BLOCKED = ("consoleiq", "adoptiq", "tactrack", "cisco")
 # Keep the outer word boundaries even when a name is spelled with separators.
 BLOCKED_NAME = re.compile(r"\b(?:" + "|".join(" ?".join(name) for name in BLOCKED) + r")\b")
+# A compact name can also start an identifier or camel-case segment, e.g.
+# ConsoleIQ2 or myCiscoProject. Keep the left boundary for San Francisco.
+BLOCKED_PREFIX = re.compile(r"(?:\b|(?<=[a-z0-9])(?=[A-Z]))(?i:" + "|".join(BLOCKED) + ")")
 PROTECTED = "I can't use MiniMax for ConsoleIQ, Cisco, AdoptIQ or TACTrack work."
 UNAVAILABLE = "I couldn't verify a saved preview. Please have setup check before resubmitting."
 NO_READER = "Video previews are unavailable until setup connects the result reader."
@@ -33,9 +36,9 @@ QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
 
 
 def protected(value):
-    normalized = unicodedata.normalize("NFKC", value).casefold()
+    normalized = unicodedata.normalize("NFKC", value)
     words = re.sub(r"[\W_]+", " ", normalized)
-    return BLOCKED_NAME.search(words) is not None
+    return bool(BLOCKED_PREFIX.search(words) or BLOCKED_NAME.search(words.casefold()))
 
 
 def media_directory():

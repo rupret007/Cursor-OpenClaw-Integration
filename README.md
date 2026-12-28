@@ -4,6 +4,8 @@
 
 ## Andrea as a backup for Grok Bot
 
+See the [Dec 28 Telegram parity audit](PARITY.md) for what Jeff can do, the Dec 25 status replay and the next gaps to close.
+
 [Private email review](docs/ANDREA_EMAIL.md) covers staged metadata search and one-time approval of an exact Telegram preview. Nothing is sent.
 
 [Andrea Nano lane controls](docs/ANDREA_LANE_CONTROLS.md) lists the staged stop switches, planner requests and confirmation phrases.

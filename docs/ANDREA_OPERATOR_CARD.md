@@ -197,12 +197,20 @@ Use a separate private output directory for real receipts. Supply a fresh
 observation for each run. The command reads the receipt's Central `date`,
 Unix `observed` time in seconds, `projects` and `recommended`. It needs the
 Integration row's full `head` SHA and `ci`. Other projects are omitted.
-The daily pilot saves only one observation per day, so its morning receipt
-alone cannot establish evening results.
+
+Use a reading from before noon CT for a morning plan. Evening proof requires
+a reading from 6 PM CT or later, when the overnight progress window begins.
+Both use the receipt's Central date. A reading outside the requested window
+fails before preview or save, leaving the SHA available for a valid reading.
+The daily pilot saves only one observation per day, so it cannot supply both.
 
 Each mode-0600 file is named `morning-<full SHA>.txt` or `evening-<full SHA>.txt`.
 Keep the files in place to suppress repeats across restarts and dates.
-From 10 PM until 7 AM in `America/Chicago`, the command still prepares the
+After a save, `--dry-run` still shows the supplied reading, even if CI has
+changed for that SHA. It leaves the original file unchanged and omits the
+“Would push” line.
+
+When run from 10 PM until 7 AM in `America/Chicago`, the command still prepares the
 digest but omits the “Would push” line. That line is only a preview on
 standard output. No timer is installed, no message is queued and there is
 no send option. Scheduling and delivery remain off pending Jeff's approval.

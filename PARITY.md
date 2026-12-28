@@ -2,7 +2,9 @@
 
 **Dec 28, 2026 CT · Priority 6 · Integration `7b3b280`**
 
-**Start with status.** Jeff saw a fallback notice instead of an answer. The
+**Of 11 tasks, basic chat works in replay, eight are partial and two are missing.**
+
+Start with status. Jeff saw a fallback notice instead of an answer. The
 repository now handles that question offline, but the record does not establish
 that the new reader is serving Jeff’s chat. Calendar lookup and automatic
 digests still lack a complete Telegram path.
@@ -56,3 +58,48 @@ node --input-type=module -e '
   for (const q of ["lanes", "Which lanes are idle?", "usage", "Can you check usage?"])
     console.log(q, topic(q))'
 ```
+
+## Why evening proof needs a separate reading
+
+With the supplied receipts, the morning plan showed failed CI at 7:15 AM CT
+and the evening proof showed passing CI at 6:30 PM CT for the same commit.
+Giving the evening command the morning file also succeeded. It printed
+“Evening proof” with the 7:15 AM failure. The timestamp was accurate, but the
+label could mislead Jeff about the latest result. Reproduce from the checkout
+with these read-only previews.
+
+```sh
+for sample in morning evening; do
+  python3 -IB first-officer/andrea_digest.py evening \
+    "tests/fixtures/andrea_digest/$sample.json" --out-dir artifacts/andrea-digests --dry-run
+done
+```
+
+## Proposed next items
+
+In suggested order. These are proposals for the work list. None has been
+queued. Use synthetic owner turns and local fixtures for each proof. Keep
+existing approval checks, tool denials and ConsoleIQ counts-only handling.
+
+1. **`an-status-final-receipt` · Check the complete status reply.** Connect the
+   existing status replay to the final-receipt observer using a fake Telegram
+   adapter. With exhausted quota, require exactly one final beginning with the
+   CT reading or the plain pause sentence. A missing receipt must stay
+   unconfirmed. A duplicate update must cause no second reply.
+2. **`an-status-topic-questions` · Recognize two everyday questions.** Route
+   “Which lanes are idle?” to `lanes` and “Can you check usage?” to `usage` in
+   the enabled private route. Assert one fixed read, no model call, and no read
+   for a group, quoted command or appended instruction.
+3. **`an-calendar-owner-host` · Register one read-only window.** Package the
+   existing calendar factory behind an off-by-default private host. In an
+   isolated inventory, prove “tomorrow afternoon” reads once with a current
+   owner grant, retains incomplete-coverage warnings and disappears for a
+   different owner or expired grant. Leave the live diff unapplied.
+4. **`an-lane-request-status` · Show whether a request took effect.** Given
+   one local priority request, show “pending” until a planner receipt matches
+   its ID, scope and rank. Test missing and mismatched receipts. Never launch a
+   worker or clear a hold from a status question.
+5. **`an-digest-evening-evidence` · Check the evening result independently.**
+   Feed the existing preview an evening observation for the same commit as
+   the morning plan. Reject a reused morning reading or wrong local date.
+   Save only one evening file on a repeat run. Leave scheduling and delivery off.

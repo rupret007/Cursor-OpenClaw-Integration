@@ -135,6 +135,14 @@ test('standalone status questions bypass exhausted chat and use only the fixed t
   }
 });
 
+test('Dec 25 replay: requests for the latest status stay local with or without readings', async () => {
+  for (const question of ['What’s the latest status?', 'Andrea, what’s our overall status?',
+    'Any status updates?', 'Can you give me a status update on our projects?']) {
+    assert.equal(await replay(question, () => dec25.readerReply), dec25.readerReply, question);
+    assert.equal(await replay(question, () => ''), 'Status checks are paused right now.', question);
+  }
+});
+
 test('status questions keep the private, standalone, opt-in boundary', async () => {
   const { ask, config, calls } = fixture();
   await ask(dec25.question, { senderId: '8' });
@@ -152,7 +160,8 @@ test('status questions keep the private, standalone, opt-in boundary', async () 
 
 test('definitions and specific status lookups stay on their existing routes', () => {
   for (const question of ['What is a status update?', 'What is the gate status?', 'Quota status',
-    'Captain status', 'Repo status', 'What is the status of my order?']) {
+    'Captain status', 'Repo status', 'What is the status of my order?', 'Any status updates on my order?',
+    'What’s the latest gate status?', 'Can you give me a status update on our projects and send it?']) {
     assert.equal(andreaStatusTopic(question), undefined, question);
   }
 });

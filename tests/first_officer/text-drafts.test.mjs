@@ -202,3 +202,12 @@ test('a same-id correction before dispatch blocks the original card but a duplic
   assert.equal(await ask(request, next), undefined);
   assert.match(await ask(command), /You approved draft/);
 });
+
+test('another chat or channel cannot advance the private message counter or retire a card', async t => {
+  const ask = privateRoute(t);
+  await ask('Hi', { conversationId: '8', messageId: '500000' });
+  const command = approval(await ask(request, { messageId: '101' }));
+  await ask('Hi', { channelId: 'other', messageId: '600000' });
+  assert.match(await ask(command), /You approved draft/);
+  approval(await ask(request));
+});

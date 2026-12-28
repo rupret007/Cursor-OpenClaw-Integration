@@ -244,7 +244,7 @@ export function createDispatch({ authorize, classify, acknowledge, registry, war
   return async (event, ctx) => {
     const owner = authorize(event, ctx);
     if (!owner || typeof event.content !== 'string' || !event.content.trim()) return;
-    const request = classify(event.content, event, ctx);
+    const request = classify(event.content, event, ctx, owner);
     let delivery;
     if (projectDelivery && request?.kind === 'captain' && ['advance-project', 'handoff'].includes(request.action)) {
       try {

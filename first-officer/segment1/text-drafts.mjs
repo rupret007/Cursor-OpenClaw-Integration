@@ -52,8 +52,12 @@ export function createTextDrafts() {
   let latestDraftHash;
   return {
     failure: 'I couldn’t verify the draft. Nothing was sent.',
-    route(request, event, ctx) {
+    route(request, event, ctx, owner) {
       const draft = request?.kind === 'text-draft';
+      // Message IDs are comparable only inside the owner's private chat.
+      if (event.isGroup !== false || !privateScope(owner, ctx)) {
+        return draft ? { kind: 'text-draft', unavailable: true } : request;
+      }
       // Record changes in inbound order, before asynchronous dispatch. An
       // older draft must not be revived by delayed work or a reordered update.
       const message = Number(normalizeContinuityId(ctx.messageId));

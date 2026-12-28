@@ -647,7 +647,7 @@ export function registerSegmentOne(api, commands, services) {
         return telegramOwner(cfg, account);
       }
     },
-    classify(text, event, ctx) {
+    classify(text, event, ctx, owner) {
       const topic = andreaStatusTopic(text);
       let followUp = false;
       const classified = topic && statusEnabled() ? {
@@ -660,7 +660,7 @@ export function registerSegmentOne(api, commands, services) {
           return followUp || standaloneSimple(raw, routeFor, event);
         },
       });
-      const request = registry['text-draft'].route(classified, event, ctx);
+      const request = registry['text-draft'].route(classified, event, ctx, owner);
       if (request?.kind !== 'project-progress') progress.clear();
       else if (brokered || localFleetNode() !== 'bobserver' || ctx.channelId !== 'telegram' ||
           event.isGroup !== false || event.media?.length || event.mediaStagingPending) {

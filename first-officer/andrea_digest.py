@@ -28,6 +28,9 @@ def render(kind, receipt):
     observed = datetime.fromtimestamp(receipt["observed"], CENTRAL)
     if receipt.get("date") != observed.date().isoformat():
         raise ValueError("Observation date does not match Central time")
+    # Match the start of the overnight window in segment1/project-brief.mjs.
+    if kind == "evening" and observed.hour < 18:
+        raise ValueError("Evening proof needs an observation from 6 PM CT or later")
     projects, _ = validate_snapshot({
         "projects": receipt.get("projects"), "recommended": receipt.get("recommended"),
     })
@@ -80,7 +83,10 @@ def main(argv=None, *, now=None):
         receipt = json.loads(args.status.read_text(encoding="utf-8"))
         head, text = render(args.kind, receipt)
     except (OSError, ValueError, TypeError, OverflowError, RecursionError):
-        print("Need a valid recorded Integration status with commit and CI evidence.", file=sys.stderr)
+        message = "Need a valid recorded Integration status with commit and CI evidence."
+        if args.kind == "evening":
+            message += " Use a reading from 6 PM CT or later on the recorded date."
+        print(message, file=sys.stderr)
         return 1
 
     target = args.out_dir / f"{args.kind}-{head}.txt"

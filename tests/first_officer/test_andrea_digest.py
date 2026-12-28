@@ -80,6 +80,37 @@ def invoke(digest, directory, kind="morning", *, dry=False, at="2026-12-26T14:00
     return digest.main(args, now=datetime.fromisoformat(at))
 
 
+def test_morning_receipt_cannot_take_the_evening_file(digest, tmp_path, capsys):
+    directory = tmp_path / "digests"
+    assert invoke(digest, directory, "morning") == 0
+    capsys.readouterr()
+    for dry in (True, False):
+        assert invoke(digest, directory, "evening", source=SAMPLES / "morning.json", dry=dry) == 1
+        out, err = capsys.readouterr()
+        assert not out and "6 PM CT" in err
+        assert not (directory / f"evening-{HEAD}.txt").exists()
+
+    assert invoke(digest, directory, "evening") == 0
+    assert (directory / f"evening-{HEAD}.txt").read_text() == TEXT["evening"]
+
+
+@pytest.mark.parametrize("date,cutoff,next_date", [
+    ("2026-12-26", "2026-12-27T00:00:00+00:00", "2026-12-27"),
+    ("2026-07-01", "2026-07-01T23:00:00+00:00", "2026-07-02"),
+])
+def test_evening_evidence_uses_recorded_central_date_and_hour(digest, date, cutoff, next_date):
+    status = sample("evening")
+    start = int(datetime.fromisoformat(cutoff).timestamp())
+    status.update(date=date, observed=start - 1)
+    with pytest.raises(ValueError):
+        digest.render("evening", status)
+    status["observed"] = start
+    assert "6:00 PM CT" in digest.render("evening", status)[1]
+    status["date"] = next_date
+    with pytest.raises(ValueError):
+        digest.render("evening", status)
+
+
 def test_preview_then_write_each_kind_once_per_full_sha(digest, tmp_path, capsys):
     directory = tmp_path / "digests"
     for kind in TEXT:

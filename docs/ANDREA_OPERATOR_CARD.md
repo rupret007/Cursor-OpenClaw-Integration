@@ -197,8 +197,10 @@ Use a separate private output directory for real receipts. Supply a fresh
 observation for each run. The command reads the receipt's Central `date`,
 Unix `observed` time in seconds, `projects` and `recommended`. It needs the
 Integration row's full `head` SHA and `ci`. Other projects are omitted.
-The daily pilot saves only one observation per day, so its morning receipt
-alone cannot establish evening results.
+Evening proof requires a reading from 6 PM CT or later on the receipt's
+Central date, when the overnight progress window begins. The daily pilot
+saves only one observation per day. Reusing a morning receipt for evening
+proof fails before preview or save, leaving that SHA available for a later reading.
 
 Each mode-0600 file is named `morning-<full SHA>.txt` or `evening-<full SHA>.txt`.
 Keep the files in place to suppress repeats across restarts and dates.

@@ -223,3 +223,37 @@ test('a private attachment without text retires the draft without claiming the a
   }
   assert.equal(typing.mock.callCount(), 0);
 });
+
+test('Telegram shows literal markup and binds Reply to the visible card', async t => {
+  const ask = privateRoute(t);
+  const recipient = 'Sam _Lee_';
+  const text = 'use **both** doors, _x_ and `code`\n```\n  <b>literal</b> & more  ';
+  const source = await ask('Draft a text to ' + recipient + ': ' + text);
+  const command = approval(source);
+  const footer = '\n\nTo approve within 15 minutes, reply “' + command + '”.';
+  const visible = 'Draft only. Nothing was sent.\nTo: ' + recipient + '\n\n' + text + footer;
+  // Recheck this fixture against the pinned host without a gateway or a bot.
+  if (process.env.FO_TEST_OPENCLAW_DIR) {
+    const { pathToFileURL } = await import('node:url');
+    const dist = pathToFileURL(process.env.FO_TEST_OPENCLAW_DIR + '/dist/');
+    const { b: chunks, t: limit, T: plain } = await import(new URL('text-chunk-limit-1OCPVPq0.mjs', dist));
+    const pages = chunks(source, limit);
+    assert.equal(pages.length, 1);
+    assert.equal(plain(pages[0].html), visible);
+    assert.equal(pages[0].text, visible);
+  }
+  assert.equal(source, 'Draft only. Nothing was sent.\nTo: ` Sam _Lee_ `\n\n````\n' + text + '\n````' + footer);
+  const reply = replyToBody => ask(command, {}, { replyToId: '102', replyToBody });
+  assert.match(await reply(visible.replace('**both**', 'both')), refused);
+  assert.match(await reply(visible.replace('_Lee_', 'Lee')), refused);
+  assert.match(await reply(visible), /You approved draft/);
+});
+
+test('a card that Telegram would split after HTML escaping cannot be approved', async t => {
+  const ask = privateRoute(t);
+  const command = approval(await ask(request));
+  const answer = await ask('Draft a text to Sam: ' + '&'.repeat(1000));
+  assert.match(answer, /shorter.*Nothing was sent/i);
+  assert.doesNotMatch(answer, /Approve draft/);
+  assert.match(await ask(command), refused);
+});

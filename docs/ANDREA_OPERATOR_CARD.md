@@ -45,6 +45,9 @@ The existing First Officer hook includes this handler through `stage.py`.
 No new skill, gateway configuration or tool permission is required.
 
 Run `node --test tests/first_officer/text-drafts.test.mjs` for the offline replay.
+Set `FO_TEST_OPENCLAW_DIR` to an isolated OpenClaw 2026.11.5 package directory
+to also check that its Telegram formatter preserves literal markup in the
+recipient and body. The test needs no bot or running gateway.
 
 ## Transfer one task
 

@@ -44,6 +44,18 @@ function privateScope(owner, ctx) {
   return JSON.stringify([owner, ctx.conversationId, ctx.sessionKey, ctx.sessionId]);
 }
 
+// before_dispatch forwards only Markdown text. Keep simple prose unchanged,
+// and protect punctuation, indentation and blank lines from the Telegram renderer.
+function literal(value, block) {
+  const prose = /^\p{L}[\p{L}\p{N}\p{Extended_Pictographic} .,!?'"’—-]*$/u;
+  if (value.split('\n').every(line => prose.test(line) && !/ $|\.\S/.test(line))) return value;
+  let width = block ? 3 : 1;
+  for (const run of value.matchAll(/`+/g)) width = Math.max(width, run[0].length + 1);
+  const fence = '`'.repeat(width);
+  const pad = block ? '\n' : ' ';
+  return fence + pad + value + pad + fence;
+}
+
 // One in-memory review per owner registration. No message contents, contact
 // lookup, delivery grant or transport survive in the pending state.
 export function createTextDrafts() {
@@ -123,10 +135,18 @@ export function createTextDrafts() {
       // Bind the code to the exact displayed pair and distinguish even identical re-drafts.
       const code = createHash('sha256').update(randomBytes(16))
         .update(JSON.stringify([recipient, text])).digest('hex').slice(0, 16);
-      const card = `Draft only. Nothing was sent.\nTo: ${recipient}\n\n${text}\n\n` +
+      const card = (to, body) => `Draft only. Nothing was sent.\nTo: ${to}\n\n${body}\n\n` +
         `To approve within 15 minutes, reply “Approve draft ${code}”.`;
-      pending = { scope, message, created: now, code, cardHash: fingerprint(card) };
-      return { text: card };
+      const visible = card(recipient, text);
+      const markdown = card(literal(recipient, false), literal(text, true));
+      // OpenClaw budgets 4000 characters per chunk including escaped HTML and tags.
+      const escaped = visible.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+      if (markdown.length > 4000 || escaped.length + '<code></code><pre><code></code></pre>'.length > 4000) {
+        return { text: 'Please request a shorter draft so it fits on one card. Nothing was sent.' };
+      }
+      // Telegram quotes the visible text, without the Markdown delimiters.
+      pending = { scope, message, created: now, code, cardHash: fingerprint(visible) };
+      return { text: markdown };
     },
   };
 }

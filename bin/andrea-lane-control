@@ -64,13 +64,16 @@ def parse(text):
     """Match a single complete instruction. Never extract an action from a sentence."""
     if not isinstance(text, str) or len(text) > 128 or not text.isascii() or not text.isprintable():
         raise Refused("Expected one plain lane request.")
-    words = " ".join(text.lower().split()).removeprefix("please ").removesuffix(".")
-    match = re.fullmatch(r"(stop|resume)(?:-all| all(?: lanes)?| everything)", words)
+    words = " ".join(text.lower().split()).removeprefix("please ")
+    words = re.sub(r"[.!]$", "", words).removesuffix(" please")
+    if words == "stop all projects":
+        return Control("stop", "all lanes")
+    match = re.fullmatch(r"(stop|resume)(?:-all| all(?: (?:the )?lanes)?| everything)", words)
     if match:
         return Control(match[1], "all lanes")
-    match = re.fullmatch(r"(start|stop|pause|resume|prioritize|make) (?:the )?"
+    match = re.fullmatch(r"(start|stop|pause|resume|prioritize|make|put) (?:the )?"
                          r"(?:(lane|project) )?(andrea nano|jeff [1-4]|[a-z0-9-]+)"
-                         r"(?: (lane|project))?(?: ([1-5]|first))?", words)
+                         r"(?: (lane|project))?(?: (first|(?:priority )?[1-5]))?", words)
     if not match:
         raise Refused("Name one supported lane or project and one action.")
     action, prefix, target, suffix, rank = match.groups()
@@ -82,14 +85,21 @@ def parse(text):
     target = target.replace(" ", "-")
     if target not in JOBS and target not in LANES:
         raise Refused("Unknown or unavailable target.")
-    if kind and kind != ("project" if target in JOBS else "lane"):
-        raise Refused("The target does not match that scope.")
-    if action == "make" and rank == "first":
+    if kind == "lane" and target in JOBS:
+        raise Refused(f'Use "project {target}" for the whole project or name one worker, '
+                      f'such as "lane m4-{target}".')
+    if kind == "project" and target in LANES:
+        raise Refused(f'Use "lane {target}" for that worker.')
+    if action in ("make", "put") and rank == "first":
         return Control("prioritize", target, 1)
+    if action == "make" and rank and rank.startswith("priority "):
+        return Control("prioritize", target, int(rank.removeprefix("priority ")))
     if action == "prioritize" and rank and rank.isdigit():
         return Control(action, target, int(rank))
-    if action in ("make", "prioritize") or rank:
-        raise Refused("Only prioritize takes a rank from 1 to 5.")
+    if action in ("make", "put", "prioritize"):
+        raise Refused(f'Specify a rank from 1 to 5, for example "make {target} priority 2".')
+    if rank:
+        raise Refused("Only a priority change takes a rank.")
     return Control(action, target)
 
 

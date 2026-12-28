@@ -49,3 +49,6 @@ Give Jeff the result plainly. A request is pending planner action. A stop
 flag takes effect when a worker checks it. A project stop covers go3 and M4
 only. Never claim that a worker has started, stopped, resumed or changed
 priority based on these files. On refusal or error, stop and report it.
+Include any suggested wording for an ambiguous request. Always relay
+a temporary HANDOVER warning. The supervisor can clear that stop and
+restart work without a confirmed resume.

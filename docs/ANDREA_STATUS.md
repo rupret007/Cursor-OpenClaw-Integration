@@ -12,7 +12,7 @@ times and mark missing readings as unavailable.
 
 | Command | What Jeff sees |
 | --- | --- |
-| `lanes` | Project counts with running or idle work and current item IDs. ConsoleIQ shows only counts and running or stopped. |
+| `lanes` | Project counts, current items by worker and a timestamped list of idle workers when available. ConsoleIQ shows only counts and running or stopped. |
 | `PRs` | Open PR counts including drafts for StoryBoard, RadDadSite, StalemateSite, Cursor-OpenClaw-Integration and ConsoleIQ. |
 | `health` | BandDuder's live health and release SHA from its [health endpoint](https://bandduder.com/api/health). |
 | `usage` | Grok/Cursor weekly percentage used, MiniMax weekly percentage left and the latest active Claude cooldown. |
@@ -31,16 +31,22 @@ to stdout. It has no send path or mutation commands.
   counts. The reader checks unexpired building or repair assignments against
   running services. Completed work awaiting review is excluded. Andrea has
   assignments only. No ConsoleIQ assignments are requested.
+- A project can be running while some of its workers are idle. The idle line
+  names workers the last watchdog report found without a build assignment.
+  The reader excludes stopped workers and anyone with a live assignment.
+  It marks the line stale after five minutes and omits it if it cannot
+  verify the assignments.
 - Each GitHub lookup uses a fixed repository and a GET search count.
   An incomplete search is unavailable. The release comes from the live
   service, never from GitHub's most recent merge.
 - All times use America/Chicago. The shared week goes stale after one hour
   from the original reading, even when the snapshot is new. For example,
-  at 12:50 PM CT a reading from 7:33 AM CT is stale. MiniMax uses the newer
-  of the watchdog reading and the last recorded pacing sample and goes stale
-  after ten minutes. These are display thresholds only. The reader checks
-  Claude's two cooldown records directly because the status helper can rewrite
-  expired records. Missing readings say unavailable.
+  at 12:50 PM CT a reading from 7:33 AM CT is stale. MiniMax uses the latest
+  percentage from a capacity alert, a weekly reset alert or the pacing log.
+  A report with an unknown reserve cannot refresh an older measurement.
+  MiniMax goes stale after ten minutes. These are display thresholds only.
+  The reader checks Claude's two cooldown records directly because the status
+  helper can rewrite expired records. Missing readings say unavailable.
 
 ## Owner-approved wiring, unapplied
 
@@ -67,6 +73,9 @@ From the repository root, run these focused checks with no gateway or Telegram
 access. The [Dec 25 replay](../tests/first_officer/fixtures/andrea_status/dec25-turn.json)
 uses synthetic text for the 2:33 PM CT incident. It checks the private hook
 with and without a reading and detects any model call or quota lookup.
+The [Dec 27 sample](../tests/first_officer/fixtures/andrea_status/dec27-capacity.json)
+checks six idle workers and a 4% MiniMax reading at 11:43 PM CT that
+superseded the 5% pacing sample from 4:49 PM CT.
 
 ```sh
 python3 -B -m pytest -q -p no:cacheprovider tests/first_officer/test_andrea_status.py

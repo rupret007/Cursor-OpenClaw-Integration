@@ -55,6 +55,16 @@ test('each exact private command gets a plain final without an agent or approval
   assert.deepEqual(calls, ['status', 'lanes', 'prs', 'health', 'usage']);
 });
 
+test('a private status request retires the previous text draft without calling the model', async () => {
+  const { ask, calls } = fixture();
+  const card = await ask('Draft a text to Sam: See you at 6.');
+  const command = card.text.match(/Approve draft [0-9a-f]{16}/)?.[0];
+  assert.ok(command);
+  assert.deepEqual(await ask('status'), { handled: true, text: 'Read status' });
+  assert.deepEqual(await ask(command), { handled: true, text: 'No matching draft. Nothing was sent.' });
+  assert.deepEqual(calls, ['status']);
+});
+
 test('no status lookup for other chats, quoted or attached content, extra arguments or disabled skill', async () => {
   const { ask, calls, config } = fixture();
   for (const ctx of [{ senderId: '8' }, { conversationId: '8' }, { accountId: 'other' }, { threadId: 2 },

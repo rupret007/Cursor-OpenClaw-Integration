@@ -125,6 +125,7 @@ class Plan:
         fcntl.flock(root, fcntl.LOCK_EX | fcntl.LOCK_NB)
         self.dirs = {Path("."): root}
         self.changes = []
+        self.temporary_stops = []
 
     def open_dir(self, name, parent=None):
         fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
@@ -158,6 +159,19 @@ class Plan:
             raise Refused("Unsafe switch or request file.")
         return True
 
+    def is_handover(self, path):
+        # A supervisor owns this marker and can clear it without a resume.
+        # Recheck the opened file in case the path changed since exists().
+        fd = os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+                     dir_fd=self.dirs[path.parent])
+        try:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                raise Refused("Unsafe stop file.")
+            return b"HANDOVER" in os.read(fd, 4096)
+        finally:
+            os.close(fd)
+
     def prepare(self, control):
         action, target = control.action, control.target
         if target == "all lanes":
@@ -182,6 +196,7 @@ class Plan:
             if action == "start" and present:
                 raise Refused("The project is stopped. Resume it first.")
             if action == "stop":
+                self.temporary_stops = [flag for flag in present if self.is_handover(flag)]
                 for flag in flags:
                     if flag not in present:
                         self.directory(flag.parent, create=True)
@@ -212,7 +227,12 @@ class Plan:
                 publish_request(parent, path.name, change.body)
 
     def report(self, control, dry_run):
-        if not self.changes:
+        for flag in self.temporary_stops:
+            print(f"Warning. {self.home / flag} is a temporary HANDOVER stop. "
+                  "The supervisor may clear it and restart work without a resume.")
+        if not self.changes and self.temporary_stops:
+            print("No files would change." if dry_run else "No files changed.")
+        elif not self.changes:
             print("No changes needed.")
         verbs = {
             "mkdir": ("Would create directory", "Created directory"),

@@ -211,3 +211,15 @@ test('another chat or channel cannot advance the private message counter or reti
   assert.match(await ask(command), /You approved draft/);
   approval(await ask(request));
 });
+
+test('a private attachment without text retires the draft without claiming the attachment', async t => {
+  const typing = t.mock.fn();
+  const ask = privateRoute(t, typing);
+  const edited = { messageId: '104' };
+  for (const ctx of [{}, edited]) {
+    const command = approval(await ask(request, ctx));
+    assert.equal(await ask(undefined, ctx, { media: [{}] }), undefined);
+    assert.match(await ask(command), refused);
+  }
+  assert.equal(typing.mock.callCount(), 0);
+});

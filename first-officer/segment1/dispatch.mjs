@@ -243,7 +243,12 @@ export const deferToAgent = Symbol('deferToAgent');
 export function createDispatch({ authorize, classify, acknowledge, registry, warn, projectDelivery, timing = budgets, continuity, onDeferred } = {}) {
   return async (event, ctx) => {
     const owner = authorize(event, ctx);
-    if (!owner || typeof event.content !== 'string' || !event.content.trim()) return;
+    if (!owner) return;
+    if (typeof event.content !== 'string' || !event.content.trim()) {
+      // An attachment or edit can supersede a draft without being a text command.
+      registry['text-draft']?.route(undefined, event, ctx, owner);
+      return;
+    }
     const request = classify(event.content, event, ctx, owner);
     let delivery;
     if (projectDelivery && request?.kind === 'captain' && ['advance-project', 'handoff'].includes(request.action)) {

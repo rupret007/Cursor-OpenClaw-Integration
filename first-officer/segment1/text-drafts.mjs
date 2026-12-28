@@ -60,21 +60,22 @@ export function createTextDrafts() {
       }
       // Record changes in inbound order, before asynchronous dispatch. An
       // older draft must not be revived by delayed work or a reordered update.
+      const content = typeof event.content === 'string' ? event.content : '';
       const message = Number(normalizeContinuityId(ctx.messageId));
       const valid = Number.isSafeInteger(message) && message > 0;
       // Telegram edits reuse the original id. Retire the card before the
       // continuity ledger drops that id, but leave exact retries alone.
-      if (message === latestChange && latestDraftHash && fingerprint(event.content) !== latestDraftHash) {
+      if (message === latestChange && latestDraftHash && fingerprint(content) !== latestDraftHash) {
         latestDraftHash = undefined;
         pending = undefined;
         return { kind: 'text-draft', unavailable: true };
       }
-      if (!draft && pending && genericAssent.test(event.content.trim())) {
+      if (!draft && pending && genericAssent.test(content.trim())) {
         return { kind: 'text-draft', reminder: true };
       }
       if (request?.approval === undefined && (!valid || message > latestChange)) {
         if (valid) latestChange = message;
-        latestDraftHash = valid && draft ? fingerprint(event.content) : undefined;
+        latestDraftHash = valid && draft ? fingerprint(content) : undefined;
         pending = undefined;
       }
       if (!draft) return request;

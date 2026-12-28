@@ -17,6 +17,7 @@ import { createProjectBrief, createProgressReport } from './project-brief.mjs';
 import { installedDirectRoute, readHostRelease } from './host-release.mjs';
 import { nativeEvidenceOwner, trackDeferred } from './evidence-policy.mjs';
 import { classifyRequest, createDispatch, dallasForecast, deferToAgent } from './dispatch.mjs';
+import { createTextDrafts, textDraftRequest } from './text-drafts.mjs';
 import { driveUnavailable, searchDrive } from './drive.mjs';
 import { inboxPath, showHandoffs, unavailable as grokbotUnavailable } from './grokbot.mjs';
 import { usCityForecast } from './weather.mjs';
@@ -280,6 +281,7 @@ function toolRegistry(api, commands, liveConfig, services, state, chat) {
       run: async (request) => plain(reviewDiff(request.prompt)),
       failure: 'I couldn’t review that diff.',
     },
+    'text-draft': createTextDrafts(),
     draft: {
       run: async (request) => plain(draftReply(request.prompt)),
       failure: 'I couldn’t prepare a draft.',
@@ -645,22 +647,20 @@ export function registerSegmentOne(api, commands, services) {
         return telegramOwner(cfg, account);
       }
     },
-    classify(text, event, ctx) {
+    classify(text, event, ctx, owner) {
       const topic = andreaStatusTopic(text);
-      if (topic && statusEnabled()) {
-        progress.clear();
-        chat.clear();
-        return { kind: 'andrea-status', topic, unavailable: event.isGroup !== false ||
-          Boolean(event.media?.length || event.mediaStagingPending || event.replyToBody) };
-      }
       let followUp = false;
-      const request = classifyRequest(text, {
+      const classified = topic && statusEnabled() ? {
+        kind: 'andrea-status', topic, unavailable: event.isGroup !== false ||
+          Boolean(event.media?.length || event.mediaStagingPending || event.replyToBody),
+      } : classifyRequest(text, {
         legacyStatus: statusTopic, legacyRequest: parseRequest, isControl: controlIntent,
         isSimple(raw) {
           followUp = isLocalQuickChat(currentConfig()) && quickFollowUp(raw, routeFor, event);
           return followUp || standaloneSimple(raw, routeFor, event);
         },
       });
+      const request = registry['text-draft'].route(classified, event, ctx, owner);
       if (request?.kind !== 'project-progress') progress.clear();
       else if (brokered || localFleetNode() !== 'bobserver' || ctx.channelId !== 'telegram' ||
           event.isGroup !== false || event.media?.length || event.mediaStagingPending) {
@@ -701,6 +701,12 @@ export function registerSegmentOne(api, commands, services) {
           !incomingOwner(config, event, ctx) || typeof event.content !== 'string' || !event.content.trim() ||
           event.media?.length || event.mediaStagingPending) return ordinary(event, ctx);
       const owner = telegramOwner(config, account);
+      // The optional pilot also recognizes “Draft a text to …”. Reserve local
+      // reviews and reminders before it can look up a chat. Other owner turns
+      // retire the card even if the pilot handles them without falling through.
+      if (textDraftRequest(event.content) || registry['text-draft'].route(undefined, event, ctx, owner)) {
+        return ordinary(event, ctx);
+      }
       try {
         const quota = async () => {
           const decision = await resolveQuotaEvidenceForModel(services);

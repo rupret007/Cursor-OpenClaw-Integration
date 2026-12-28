@@ -261,6 +261,8 @@ def timed_control(home, monkeypatch):
     ("make bands first", "prioritize bands 1"),
     ("stop all", "stop all lanes"), ("resume all", "resume all lanes"),
     ("stop bands", None), ("stop codex-jeff", None),
+    ("Stop project Andrea", None), ("Resume the Jeff 4 lane", "resume codex-jeff-4"),
+    ("Prioritize lane Jeff 2 3", "prioritize codex-jeff-2 3"),
 ])
 def test_preview_matches_every_directory_flag_and_request_byte(home, timed_control, capsys, words, phrase):
     if words == "resume all":
@@ -393,3 +395,22 @@ def test_skill_refuses_ambiguous_or_protected_names(home, words):
     before = contents(home)
     ask(home, "--stdin", data=json.dumps({"request": words}), code=2)
     assert contents(home) == before
+
+
+def test_skill_scoped_project_round_trip_preserves_other_holds(home):
+    before = contents(home)
+    ask(home, "--stdin", data='{"request":"Stop the Andrea project"}')
+    stopped = {**before, ANDREA / "STOP": b"", ANDREA / "m4/STOP": b""}
+    assert contents(home) == stopped
+    ask(home, "--stdin", data='{"request":"Start project Andrea"}', code=2)
+    request = {"request": "Resume project Andrea"}
+    prompt = ask(home, "--stdin", data=json.dumps(request), code=3)
+    assert prompt == 'Nothing changed. Reply exactly "resume andrea-nano".\n'
+    wrong = dict(request, confirm="resume m4-andrea-nano")
+    ask(home, "--stdin", data=json.dumps(wrong), code=2)
+    assert contents(home) == stopped
+    exact = dict(request, confirm="resume andrea-nano")
+    ask(home, "--stdin", data=json.dumps(exact))
+    path = check_request(home, "resume", "andrea-nano", confirmed="resume andrea-nano")
+    assert contents(home) == {**before, REQUESTS.parent: None, REQUESTS: None,
+                              path: (home / path).read_bytes()}

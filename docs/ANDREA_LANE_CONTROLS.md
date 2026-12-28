@@ -14,6 +14,15 @@ It has no dependency on a live gateway.
 | “Start Andrea Nano” or “Pause BandDuder” | Record a planner request. A start cannot release a stop. |
 | “Make Bands first” or “Prioritize Bands 3” | After confirmation, record rank 1 or 3. Ranks run from 1 (first) to 5 (last). |
 | “Stop the codex-jeff-2 lane” | Record a request for that worker alone. A shared job switch would affect other workers. |
+| “Pause the Travis lane” or “Pause lane Travis” | Record a pause for `codex-travis` alone. |
+| “Prioritize the Jeff 2 lane 3” | Ask for `prioritize codex-jeff-2 3` and record rank 3 only after an exact reply. |
+
+Use `lane` or `project` before or after a name. The short labels in
+[Andrea's status reply](ANDREA_STATUS.md) require that scope. Use `lane Candace`,
+`lane Travis` or `lane Jeff 1` through `lane Jeff 4` for the corresponding
+Codex worker. Use `project Andrea` for Andrea Nano. The wrapper refuses
+bare names like “Stop Andrea” and ambiguous labels like “Pause lane MiniMax”.
+Use the full M4 worker ID below for a specific MiniMax lane.
 
 All five actions accept a single named worker. These worker requests go to
 the planner. Global and project stops are cooperative. A running worker

@@ -28,6 +28,11 @@ of an instruction, pass that instruction with `"dry_run":true`. Never apply
 a preview. Do not guess missing targets or ranks, split compound instructions,
 or convert a start into a resume.
 
+The wrapper accepts “Pause the Travis lane” and “Start project Andrea Nano”.
+Short status labels need an explicit scope such as “lane Jeff 2” or “project
+Andrea”. Let the wrapper resolve the name. Relay its exact confirmation
+phrase with the full ID, even when Jeff used a short name.
+
 Never include `confirm` on the first call. If the wrapper asks for confirmation
 (exit 3), relay its single prompt exactly once. Only if Jeff's **very next
 message** in this same verified conversation exactly equals the requested

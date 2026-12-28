@@ -52,6 +52,9 @@ Neither accepts this flag. No change to the live gateway is part of this work.
   [private renderer](../first-officer/segment1/model-router.mjs) together.
   [The relay environment diff](../skills/andrea_email/relay.env.diff) adds
   only `ANDREA_EMAIL_DRAFTS=1`. Keep reads restricted and writes disabled.
+  Confirm that the existing poller passes both `message` and `edited_message`
+  updates to the relay. Owner media and edits to the request or pending
+  approval invalidate the review without queuing captions or edits as commands.
 - For search, the host supplies `email-metadata.json` in `ANDREA_TEXT_STATE`.
   Use an owner-only regular file in the private directory, at most 1 MiB.
   Use single-line header strings or indent folded continuations with a space

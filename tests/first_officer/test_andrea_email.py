@@ -219,6 +219,31 @@ def test_only_latest_confirmed_preview_can_be_approved(relay, case):
     assert relay.ask(5, "approve email", **reply)["text"] != APPROVED
 
 
+def test_editing_request_recipient_requires_fresh_email_review(relay):
+    card = relay.ask(1, REQUEST, prose=BODY)
+    edit = {"message_id": 1, "date": relay.now[0], "edit_date": relay.now[0] + 1,
+            "chat": card["chat"], "from": {"id": 7, "is_bot": False},
+            "text": REQUEST.replace("pat@", "sam@")}
+    relay.now[0] += 2
+    relay.gateway.observe([dict(update_id=2, edited_message=edit)])
+    assert relay.gateway.inbox.next() is None
+    assert relay.ask(3, "approve email", reply_to_message=card)["text"] == "No matching email draft. Nothing was sent."
+    fresh = relay.ask(5, edit["text"], prose=BODY)
+    assert "To: sam@example.invalid" in fresh["text"]
+    assert relay.ask(7, "approve email", reply_to_message=fresh)["text"] == APPROVED
+
+
+def test_approval_edited_to_cancel_before_dispatch_is_refused(relay):
+    card = relay.ask(1, REQUEST, prose=BODY)
+    approval = {"message_id": 3, "date": relay.now[0], "chat": card["chat"],
+                "from": {"id": 7, "is_bot": False}, "text": "approve email", "reply_to_message": card}
+    relay.now[0] += 1
+    relay.gateway.observe([dict(update_id=3, message=approval),
+                           dict(update_id=4, edited_message=dict(approval, text="cancel", edit_date=relay.now[0]))])
+    assert relay.gateway.request(dict(chat_id=7, fo_message_id=3)) == {"handled": True}
+    assert relay.cards[-1]["text"] == "No matching email draft. Nothing was sent."
+
+
 @pytest.mark.parametrize("media", [
     {"photo": [{"file_id": "fixture"}], "caption": "cancel"},
     {"voice": {"file_id": "fixture"}},

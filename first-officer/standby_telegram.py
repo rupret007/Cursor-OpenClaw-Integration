@@ -33,7 +33,7 @@ class TelegramInbox:
             raise ValueError("Use a single verified Telegram owner and bot")
         self.owner, self.bot_id = owner, bot_id
         self.directory = directory
-        self.last_nontext_id = 0
+        self.last_review_interruption_id = 0
         self.path = directory / "telegram-inbox.sqlite"
         with self.database() as db, db:
             db.execute("""
@@ -68,8 +68,7 @@ class TelegramInbox:
             db.execute("PRAGMA secure_delete=ON")
             yield db
 
-    def _owner_message(self, update):
-        message = update.get("message")
+    def _owner_message(self, message):
         if not isinstance(message, dict):
             return None
         chat, author = message.get("chat"), message.get("from")
@@ -85,7 +84,7 @@ class TelegramInbox:
         return message_id, sent_at, text
 
     def selected_message(self, update):
-        message = self._owner_message(update)
+        message = self._owner_message(update.get("message"))
         return message if message and message[2] is not None else None
 
     def _reply_digest(self, reply):
@@ -111,13 +110,13 @@ class TelegramInbox:
             if not positive_id(update_id):
                 raise ValueError("Invalid Telegram update identity")
             ids.append(update_id)
-            message = self._owner_message(update)
+            raw = update.get("edited_message", update.get("message"))
+            message = self._owner_message(raw)
             if message is not None:
-                if message[2] is None:
-                    # Media interrupts in-memory review without queuing captions as commands.
-                    self.last_nontext_id = max(self.last_nontext_id, message[0])
+                if "edited_message" in update or message[2] is None:
+                    # Edits reuse the original ID. Never queue edits or captions as commands.
+                    self.last_review_interruption_id = max(self.last_review_interruption_id, message[0])
                     continue
-                raw = update["message"]
                 reply = raw.get("reply_to_message", {})
                 reply_id = reply.get("message_id") if isinstance(reply, dict) else None
                 original = original_message(raw)

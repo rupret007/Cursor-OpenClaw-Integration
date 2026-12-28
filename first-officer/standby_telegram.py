@@ -1,6 +1,7 @@
 """Private owner-only Telegram inbox for the standby broker."""
 
 from contextlib import closing, contextmanager
+from hashlib import sha256
 import http.client
 import json
 from pathlib import Path
@@ -32,6 +33,7 @@ class TelegramInbox:
             raise ValueError("Use a single verified Telegram owner and bot")
         self.owner, self.bot_id = owner, bot_id
         self.directory = directory
+        self.last_review_interruption_id = 0
         self.path = directory / "telegram-inbox.sqlite"
         with self.database() as db, db:
             db.execute("""
@@ -48,6 +50,8 @@ class TelegramInbox:
                 db.execute("ALTER TABLE inbox ADD COLUMN original_owner INTEGER NOT NULL DEFAULT 0")
             if "reply_id" not in columns:
                 db.execute("ALTER TABLE inbox ADD COLUMN reply_id INTEGER")
+            if "reply_digest" not in columns:
+                db.execute("ALTER TABLE inbox ADD COLUMN reply_digest TEXT")
             if "received_at_ms" not in columns:
                 db.execute("ALTER TABLE inbox ADD COLUMN received_at_ms INTEGER")
             if "clock" not in columns:
@@ -64,8 +68,7 @@ class TelegramInbox:
             db.execute("PRAGMA secure_delete=ON")
             yield db
 
-    def selected_message(self, update):
-        message = update.get("message")
+    def _owner_message(self, message):
         if not isinstance(message, dict):
             return None
         chat, author = message.get("chat"), message.get("from")
@@ -74,10 +77,28 @@ class TelegramInbox:
                 or author["id"] != self.owner or author.get("is_bot") is not False):
             return None
         message_id, sent_at, text = message.get("message_id"), message.get("date"), message.get("text")
-        if (not positive_id(message_id) or not positive_id(sent_at) or not isinstance(text, str)
-                or not text or len(text.encode("utf-8")) > MAX_TEXT_BYTES):
+        if not positive_id(message_id) or not positive_id(sent_at):
             return None
+        if not isinstance(text, str) or not text or len(text.encode("utf-8")) > MAX_TEXT_BYTES:
+            text = None
         return message_id, sent_at, text
+
+    def selected_message(self, update):
+        message = self._owner_message(update.get("message"))
+        return message if message and message[2] is not None else None
+
+    def _reply_digest(self, reply):
+        """Bind a review to the original bot card in this DM without keeping quoted text."""
+        if not isinstance(reply, dict) or not original_message(reply):
+            return None
+        chat, author, text = reply.get("chat"), reply.get("from"), reply.get("text")
+        if (isinstance(chat, dict) and chat.get("type") == "private"
+                and positive_id(chat.get("id")) and chat["id"] == self.owner
+                and isinstance(author, dict) and author.get("is_bot") is True
+                and positive_id(author.get("id")) and author["id"] == self.bot_id
+                and isinstance(text, str) and 0 < len(text) <= 4096):
+            return sha256(text.encode()).hexdigest()
+        return None
 
     def ingest(self, updates):
         """Return the next upstream offset only after the accepted rows commit."""
@@ -89,17 +110,24 @@ class TelegramInbox:
             if not positive_id(update_id):
                 raise ValueError("Invalid Telegram update identity")
             ids.append(update_id)
-            message = self.selected_message(update)
+            raw = update.get("edited_message", update.get("message"))
+            message = self._owner_message(raw)
             if message is not None:
-                raw = update["message"]
+                if "edited_message" in update or message[2] is None:
+                    # Edits reuse the original ID. Never queue edits or captions as commands.
+                    self.last_review_interruption_id = max(self.last_review_interruption_id, message[0])
+                    continue
                 reply = raw.get("reply_to_message", {})
                 reply_id = reply.get("message_id") if isinstance(reply, dict) else None
                 original = original_message(raw)
-                messages.append((*message, int(original), reply_id if positive_id(reply_id) else None))
+                review = original and raw["text"].strip().casefold() == "approve email"
+                messages.append((*message, int(original), reply_id if positive_id(reply_id) else None,
+                                 self._reply_digest(reply) if review else None))
         received = delivery_milliseconds()
         with self.database() as db, db:
-            db.executemany("INSERT OR IGNORE INTO inbox (message_id, sent_at, text, original_owner, reply_id, received_at_ms, clock) "
-                           "VALUES (?, ?, ?, ?, ?, ?, ?)", ((*message, received, DELIVERY_CLOCK) for message in messages))
+            db.executemany("INSERT OR IGNORE INTO inbox (message_id, sent_at, text, original_owner, reply_id, "
+                           "reply_digest, received_at_ms, clock) "
+                           "VALUES (?, ?, ?, ?, ?, ?, ?, ?)", ((*message, received, DELIVERY_CLOCK) for message in messages))
             pending = db.execute("SELECT count(*) FROM inbox WHERE outcome IS NULL").fetchone()[0]
             if pending > MAX_PENDING:
                 raise OverflowError("Telegram inbox needs attention")
@@ -118,7 +146,7 @@ class TelegramInbox:
         if not positive_id(message_id):
             return None
         with self.database() as db:
-            row = db.execute("SELECT message_id, sent_at, text, original_owner, reply_id FROM inbox "
+            row = db.execute("SELECT message_id, sent_at, text, original_owner, reply_id, reply_digest FROM inbox "
                              "WHERE outcome IS NULL ORDER BY message_id LIMIT 1").fetchone()
         if row is None or row[0] != message_id or row[3] != 1:
             return None
@@ -126,6 +154,8 @@ class TelegramInbox:
                    "chat": {"id": self.owner, "type": "private"}, "from": {"id": self.owner, "is_bot": False}}
         if row[4] is not None:
             message["reply_to_message"] = {"message_id": row[4]}
+            if row[5] is not None:
+                message["reply_to_message"]["text_digest"] = row[5]
         return message
 
     def pending(self, message_id):
@@ -182,7 +212,8 @@ class TelegramInbox:
             row = db.execute("SELECT outcome FROM inbox WHERE message_id = ?", (message_id,)).fetchone()
             if row is None or row[0] not in (None, outcome):
                 raise ValueError("Telegram inbox entry is unavailable")
-            db.execute("UPDATE inbox SET text = NULL, reply_id = NULL, original_owner = 0, outcome = ? WHERE message_id = ?", (outcome, message_id))
+            db.execute("UPDATE inbox SET text = NULL, reply_id = NULL, reply_digest = NULL, "
+                       "original_owner = 0, outcome = ? WHERE message_id = ?", (outcome, message_id))
 
 
 class TelegramPoll:

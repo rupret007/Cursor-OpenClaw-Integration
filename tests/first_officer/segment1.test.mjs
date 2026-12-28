@@ -813,3 +813,24 @@ test('isolated private replies use only the local service credential and the pin
   await assert.rejects(send({}));
   assert.deepEqual([reads, calls, closes], [1, 1, 2]);
 });
+
+test('private email asks for body prose only and refuses thread history or tools', async () => {
+  const { renderPrivateText } = await import('../../first-officer/segment1/model-router.mjs');
+  const calls = [];
+  const output = { provider: 'openai', model: 'gpt-6-astra', text: 'Does Friday work?', stopReason: 'stop' };
+  const runtime = { llm: { complete: async request => { calls.push(request); return output; } } };
+  const task = { mode: 'email', history: [], previous: '', instruction: 'Subject: Rehearsal\nAsk if Friday works.' };
+  const signal = new AbortController().signal;
+  assert.equal(await renderPrivateText(runtime, task, signal), output.text);
+  assert.equal(calls[0].tools, undefined);
+  assert.match(calls[0].systemPrompt, /email body/);
+  assert.doesNotMatch(calls[0].systemPrompt, /iMessage/);
+  assert.deepEqual(JSON.parse(calls[0].messages[0].content), task.instruction);
+  await assert.rejects(renderPrivateText(runtime, { ...task, previous: 'private' }, signal));
+  await assert.rejects(renderPrivateText(runtime, { ...task, history: [
+    { author: 'Pat', text: 'private', timestamp: 'now' },
+  ] }, signal));
+  assert.equal(calls.length, 1);
+  output.stopReason = 'tool_calls';
+  await assert.rejects(renderPrivateText(runtime, task, signal));
+});

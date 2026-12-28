@@ -21,7 +21,7 @@ from standby import private_directory
 from standby_telegram import BotAPI, TelegramInbox, positive_id
 from text_approvals import TTL, TextApprovals, cycle
 from text_bridge import ReadBridge, TextBridge, require
-from text_turns import SelfSummaryTurns, TextTurns
+from text_turns import EmailReviewTurns, SelfSummaryTurns, TextTurns
 
 
 class Gateway:
@@ -29,6 +29,7 @@ class Gateway:
 
     def __init__(self, turns, api):
         turns.approvals.retire_pending()
+        turns.current = turns.prepared = turns.choices = None
         self.turns = turns
         self.inbox = turns.inbox
         self.prepare = self.inbox.reply_adapter(api.send_message, on_receipt=turns.receipt)
@@ -66,6 +67,7 @@ class Gateway:
                     with approvals.transaction() as db:
                         watermark = db.execute("SELECT watermark FROM inbox").fetchone()[0]
                     if mid <= watermark or not 0 <= int(approvals.clock()) - head["date"] < TTL:
+                        self.turns.current = self.turns.prepared = None
                         self.inbox.complete(mid, "unconfirmed")
                         return {"handled": True}
                 output, prose = Future(), Future()
@@ -334,7 +336,9 @@ class Request(BaseHTTPRequestHandler):
 
 def build_turns(inbox, approvals, env):
     mode = env.get("ANDREA_SELF_READ_ONLY", "0")
-    require(mode in ("0", "1"))
+    email = env.get("ANDREA_EMAIL_DRAFTS", "0")
+    require(mode in ("0", "1") and email in ("0", "1"))
+    require(email == "0" or (mode == "1" and env.get("ANDREA_BRIDGE_SEND") == "0"))
     if "CREDENTIALS_DIRECTORY" in env or "ANDREA_READER_CREDENTIAL" in env:
         from andrea_read_probe import reader_credential
         require(env.get("ANDREA_READER_CREDENTIAL") == "1" and mode == "1"
@@ -357,6 +361,8 @@ def build_turns(inbox, approvals, env):
                 and re.fullmatch(r"iMessage;-;[^,;\s/\\]+", env.get("ANDREA_BRIDGE_CHATS", "")))
         bridge = ReadBridge({k: v for k, v in env.items() if k != "ANDREA_TEXT_OWNER"})
         bridge.owner = inbox.owner
+        if email == "1":
+            return EmailReviewTurns(inbox, approvals, bridge)
         return SelfSummaryTurns(inbox, approvals, bridge)
     require(not env.get("ANDREA_SELF_CONTACT"))
     return TextTurns(inbox, approvals, TextBridge(inbox.owner, env))

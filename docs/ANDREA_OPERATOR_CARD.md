@@ -16,6 +16,39 @@ does not send messages because a draft or a summary looked right.
 - `Summarize my texts` — iMessage reader. If that bridge is offline, she says so and does not call the inbox empty
 - `Summarize my messages` — she asks whether you mean Telegram or iMessage
 - `Draft a reply: I’ll be there at 6.` — the reply starts with “Draft only. Nothing was sent.”
+- `Draft a text to Sam Lee: I’ll be there at 6.` — [review the exact wording](#review-a-text-draft) in the private chat
+
+## Review a text draft
+
+The regular private Telegram route supports this flow in the repository.
+It has only been tested offline. Give Andrea the recipient label and exact
+wording. She does not look up a contact or read a thread.
+
+```text
+Draft only. Nothing was sent.
+To: Sam Lee
+
+I’ll be there at 6.
+
+To approve within 15 minutes, reply “Approve draft 73ce890ab924ef16”.
+```
+
+Copy the command from your own card into the same chat. If you use Telegram’s
+Reply feature, the entire original card must be available and match exactly.
+To change the recipient or wording, request a new draft. The old code stops
+working after replacement, another instruction, approval, expiry or restart.
+“Yes” and “send it” cannot approve a draft.
+
+Approval confirms the wording once. It creates no delivery permission and
+contacts no bridge. Even with the optional [iMessage pilot](ANDREA_TEXT_APPROVALS.md)
+configured, the draft command above and its approval stay on the local route.
+The existing First Officer hook includes this handler through `stage.py`.
+No new skill, gateway configuration or tool permission is required.
+
+Run `node --test tests/first_officer/text-drafts.test.mjs` for the offline replay.
+Set `FO_TEST_OPENCLAW_DIR` to an isolated OpenClaw 2026.11.5 package directory
+to also check that its Telegram formatter preserves literal markup in the
+recipient and body. The test needs no bot or running gateway.
 
 ## Transfer one task
 

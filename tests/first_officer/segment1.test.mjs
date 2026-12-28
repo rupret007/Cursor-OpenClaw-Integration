@@ -18,6 +18,7 @@ import './quota-refresh-guardrails.test.mjs';
 import './us-city-weather.test.mjs';
 import './replay-harness.test.mjs';
 import './calendar-tool.test.mjs';
+import './text-drafts.test.mjs';
 import './drive.test.mjs';
 import './grokbot.test.mjs';
 import './andrea-status.test.mjs';

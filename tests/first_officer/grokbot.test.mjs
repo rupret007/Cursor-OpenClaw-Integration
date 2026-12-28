@@ -16,13 +16,14 @@ function fixture(t) {
   const home = mkdtempSync(join(tmpdir(), 'andrea-grokbot-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const env = { HOME: home, FO_GROKBOT_OWNER: owner };
-  const run = (args, data) => execFileSync(process.execPath, [cli, '--test-mode', ...args], {
-    env, input: JSON.stringify(data), encoding: 'utf8', stdio: 'pipe',
+  const runRaw = (args, input) => execFileSync(process.execPath, [cli, '--test-mode', ...args], {
+    env, input, encoding: 'utf8', stdio: 'pipe',
   }).trim();
+  const run = (args, data) => runRaw(args, JSON.stringify(data));
   const issue = (project = 'Example') => run(['issue'], { project, countsOnly: false });
   const reply = (id, status, result) => run(['reply'], { id, status, result });
   const dir = join(home, 'work/setup/jarvis/grokbot-inbox-test', owner);
-  return { home, env, dir, run, issue, reply };
+  return { home, env, dir, run, runRaw, issue, reply };
 }
 
 test('only a confirmed handoff can progress once to a matching result', t => {
@@ -71,6 +72,29 @@ test('unknown, malformed and action-bearing replies create no files', t => {
   ]) assert.throws(() => run(['reply'], data));
   assert.deepEqual(readdirSync(dir), before);
   assert.match(run(['show', id]), /queued/);
+});
+
+test('ambiguous IDs cannot consume a handoff or replace a protected project', async t => {
+  const { home, dir, run, runRaw, issue, reply } = fixture(t);
+  const id = issue();
+  run(['record-send', id, '0']);
+  const before = readdirSync(dir);
+  const unknown = '0'.repeat(20);
+  for (const field of ['"id"', '"\\u0069d"']) {
+    assert.throws(() => runRaw(['reply'],
+      '{"id":"' + unknown + '",' + field + ':"' + id + '","status":"done","result":"Wrong task"}'));
+  }
+  assert.throws(() => runRaw(['issue'], '{"project":"ConsoleIQ","project":"Example","countsOnly":false}'));
+  assert.deepEqual(readdirSync(dir), before);
+  const result = 'Checks: {"id":"test"} passed.';
+  reply(id, 'done', result);
+  const { ask } = privateChat(home);
+  assert.ok((await ask('Grok Bot result ' + id)).text.includes(result));
+
+  const path = join(dir, id + '.1.json');
+  const record = readFileSync(path, 'utf8');
+  writeFileSync(path, '{"id":"' + unknown + '",' + record.slice(1));
+  assert.equal((await ask('Grok Bot result ' + id)).text, 'Grok Bot handoffs are unavailable right now.');
 });
 
 test('protected project or result reveals counts only, including later replies', t => {

@@ -3,7 +3,7 @@
 import { randomBytes } from 'node:crypto';
 import { link, mkdir, open, realpath, unlink } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { checkDirectory, current, inboxPath, issued, protectedText, showHandoffs, validUpdate } from './segment1/grokbot.mjs';
+import { checkDirectory, current, inboxPath, issued, parseRecord, protectedText, showHandoffs, validUpdate } from './segment1/grokbot.mjs';
 
 async function createInbox(dir) {
   const root = dirname(dir);
@@ -43,7 +43,7 @@ async function input() {
     data += chunk;
     if (data.length > 8192) throw Error('Too large');
   }
-  return JSON.parse(data);
+  return parseRecord(data);
 }
 
 async function main(args) {

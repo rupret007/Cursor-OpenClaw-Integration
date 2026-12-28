@@ -72,11 +72,13 @@ video description so the receipt never needs to store the prompt.
 
 ## Setup owner note and read-only evidence
 
-On December 26, 2026, Jeff's 11:08 AM Central reserve was 5% in
-`minimax-pace`. The handoff reported a **10%** floor in `minimax-media`.
-The bobserver copy inspected at 1:39 PM Central already compared against
-**5%**. Check any other deployed copies for the reported mismatch. The
-adapter honors either refusal. No setup file was changed.
+The December 28 handoff still reports that `minimax-media` refuses below
+**10%** while `minimax-pace` uses Jeff's **5%** Andrea reserve from December 26,
+2026 at 11:08 AM Central. The setup owner should verify which copy the skill
+runs. The bobserver copy inspected December 26 at 1:39 PM Central compared
+against **5%**, and the status output below does not establish the numeric
+floor. The adapter honors either refusal without retrying. No setup file was
+changed.
 
 At 3:47 PM Central on December 26, 2026, the read-only command
 `~/work/setup/tools/minimax-media status` on bobserver exited 0 and printed

@@ -1,0 +1,6 @@
+{
+  "at": "2026-12-25T14:33:00-06:00",
+  "question": "What's the status?",
+  "agentReply": "⚠️ Model Fallback: quota exhausted.\nI can't access status right now.",
+  "readerReply": "Lanes · 2:33 PM CT\nBandDuder running · 3 waiting, 1 in progress, 0 released, 2 done, 0 blocked\nBands unavailable\nAndrea idle\nConsoleIQ stopped · 1 waiting, 0 in progress, 0 released, 1 done, 0 blocked"
+}

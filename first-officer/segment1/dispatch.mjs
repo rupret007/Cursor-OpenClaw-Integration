@@ -86,6 +86,25 @@ function progressRequest(ask) {
   return { kind: 'project-progress', period };
 }
 
+function driveRequest(raw) {
+  if (raw.length > 320 || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(raw)) return;
+  const ask = raw.replace(/^@?andrea(?:[,:] *| +)/i, '')
+    .replace(/^(?:(?:can|could|would) you )?(?:please )?/i, '').replace(/[?.!]$/, '');
+  const named = /^find (?:a |the |my )?file (?:in|on) (?:my )?(?:google )?drive (?:named|called) (.+)$/i.exec(ask);
+  const match = named ??
+    /^find (.+) (?:in|on) (?:my )?(?:google )?drive$/i.exec(ask) ??
+    /^search (?:my )?(?:google )?drive for (.+)$/i.exec(ask);
+  if (!match) return;
+  const subject = match[1].trim();
+  if (!named && /^(?:a |the |my )?file$/i.test(subject)) return { kind: 'drive-search' };
+  // Preserve literal titles after "named"/"called" or inside quotes.
+  const literal = named?.[1] ?? /^(?:a |the |my )?file (?:named|called) (.+)$/i.exec(subject)?.[1];
+  const query = (literal ?? subject.replace(/^(?:(?:the|my|a) file |(?:the|my) )/i, '').replace(/ file$/i, ''))
+    .trim().replace(/^["“](.+)["”]$/, '$1').replace(/^['‘](.+)['’]$/, '$1');
+  if (!query || query.length > 200 || /(?:\b(?:and|then)\b|[,;]) +(?:send|share|edit|delete|move|rename|forward)\b/i.test(query)) return;
+  return { kind: 'drive-search', query };
+}
+
 export function captainRequest(raw) {
   const normalized = raw.trim().toLowerCase().replace(/[?.!]+$/, '').replace(/ +/g, ' ');
   const daily = { 'brief me': 'brief', 'what needs me': 'decisions', handoff: 'handoff', 'captain status': 'role' };
@@ -124,6 +143,13 @@ export function classifyRequest(input, { legacyStatus, legacyRequest, isControl,
   const ask = text.replace(/[?.!]+$/, '').replace(/^please +/, '');
   const progress = raw.length <= 240 && !/[\r\n]/.test(raw) && progressRequest(ask.replace(/^@?andrea(?:[,:] *| +)/, '').replace(/^please +/, ''));
   if (progress) return progress;
+  if (raw.length <= 120 && !/[\r\n]/.test(raw)) {
+    const query = ask.replace(/^@?andrea(?:[,:] *| +)/, '').replace(/^(?:please )?(?:(?:show|check|list)(?: me)? )?(?:my )?/, '');
+    const grok = /^grok ?bot (?:handoffs|(?:status|result|handoff) ([a-f0-9]{20}))$/.exec(query);
+    if (grok) return { kind: 'grokbot-status', id: grok[1] };
+  }
+  const drive = driveRequest(raw);
+  if (drive) return drive;
   const andrea = andreaAddress.exec(text);
   if (andrea) {
     const operation = ask.slice(andrea[0].length).replace(/^please +/, '');

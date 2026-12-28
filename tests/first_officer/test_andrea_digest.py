@@ -61,6 +61,9 @@ def test_summer_pending_checks_are_not_a_pass(digest):
     _, text = digest.render("evening", status)
     assert "Jul 1, 2026 · 9:59 PM CT" in text
     assert "CI pending" in text and "passed" not in text
+    with pytest.raises(ValueError, match="before noon CT"):
+        digest.render("morning", status)
+    status["observed"] -= 12 * 3600  # Same pending checks at 9:59 AM CT.
     assert "Wait for CI" in digest.render("morning", status)[1]
 
 
@@ -69,8 +72,11 @@ def test_refresh_cannot_claim_success(digest, ci):
     status = sample("evening")
     status["recommended"] = None
     status["projects"][0].update(ci=ci, action="refresh")
-    assert "Refresh the commit" in digest.render("morning", status)[1]
     assert "passed" not in digest.render("evening", status)[1]
+    with pytest.raises(ValueError, match="before noon CT"):
+        digest.render("morning", status)
+    status["observed"] = sample("morning")["observed"]
+    assert "Refresh the commit" in digest.render("morning", status)[1]
 
 
 def invoke(digest, directory, kind="morning", *, dry=False, at="2026-12-26T14:00+00:00", source=None):
@@ -92,6 +98,39 @@ def test_morning_receipt_cannot_take_the_evening_file(digest, tmp_path, capsys):
 
     assert invoke(digest, directory, "evening") == 0
     assert (directory / f"evening-{HEAD}.txt").read_text() == TEXT["evening"]
+
+
+def test_evening_pass_cannot_hide_next_mornings_failure(digest, tmp_path, capsys):
+    directory = tmp_path / "digests"
+    source = tmp_path / "reading.json"
+    night = sample("evening")
+    night.update(date="2026-12-14",
+                 observed=int(datetime.fromisoformat("2026-12-15T02:40+00:00").timestamp()))
+    source.write_text(json.dumps(night))
+    for dry in (True, False):
+        assert invoke(digest, directory, "morning", source=source, dry=dry) == 1
+        out, err = capsys.readouterr()
+        assert not out and "before noon CT" in err
+        assert not directory.exists()
+
+    morning = sample("morning")
+    morning.update(date="2026-12-15",
+                   observed=int(datetime.fromisoformat("2026-12-15T13:10+00:00").timestamp()))
+    source.write_text(json.dumps(morning))
+    assert invoke(digest, directory, "morning", source=source) == 0
+    saved = (directory / f"morning-{HEAD}.txt").read_text()
+    assert "Dec 15, 2026 · 7:10 AM CT" in saved
+    assert "CI failed" in saved and "Start with the failing checks" in saved
+
+
+@pytest.mark.parametrize("noon", ["2026-12-26T18:00+00:00", "2026-07-01T17:00+00:00"])
+def test_morning_ends_at_central_noon(digest, noon):
+    status = sample("morning")
+    status.update(date=noon[:10], observed=int(datetime.fromisoformat(noon).timestamp()) - 1)
+    assert "11:59 AM CT" in digest.render("morning", status)[1]
+    status["observed"] += 1
+    with pytest.raises(ValueError):
+        digest.render("morning", status)
 
 
 @pytest.mark.parametrize("date,cutoff,next_date", [

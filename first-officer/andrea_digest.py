@@ -21,16 +21,22 @@ validate_snapshot = runpy.run_path(
 )["validate_project_snapshot"]
 
 
+class ObservationTimeError(ValueError):
+    """A fixed, user-facing explanation for a mismatched observation."""
+
+
 def render(kind, receipt):
     """Return the full deduplication SHA and a short, evidence-only text."""
     if not isinstance(receipt, dict) or type(receipt.get("observed")) is not int:
         raise ValueError("Missing observation time")
     observed = datetime.fromtimestamp(receipt["observed"], CENTRAL)
     if receipt.get("date") != observed.date().isoformat():
-        raise ValueError("Observation date does not match Central time")
+        raise ObservationTimeError("Observation date does not match Central time.")
+    if kind == "morning" and observed.hour >= 12:
+        raise ObservationTimeError("Morning plans need a reading from before noon CT.")
     # Match the start of the overnight window in segment1/project-brief.mjs.
     if kind == "evening" and observed.hour < 18:
-        raise ValueError("Evening proof needs an observation from 6 PM CT or later")
+        raise ObservationTimeError("Evening proof needs a reading from 6 PM CT or later.")
     projects, _ = validate_snapshot({
         "projects": receipt.get("projects"), "recommended": receipt.get("recommended"),
     })
@@ -82,11 +88,11 @@ def main(argv=None, *, now=None):
     try:
         receipt = json.loads(args.status.read_text(encoding="utf-8"))
         head, text = render(args.kind, receipt)
+    except ObservationTimeError as error:
+        print(error, file=sys.stderr)
+        return 1
     except (OSError, ValueError, TypeError, OverflowError, RecursionError):
-        message = "Need a valid recorded Integration status with commit and CI evidence."
-        if args.kind == "evening":
-            message += " Use a reading from 6 PM CT or later on the recorded date."
-        print(message, file=sys.stderr)
+        print("Need a valid recorded Integration status with commit and CI evidence.", file=sys.stderr)
         return 1
 
     target = args.out_dir / f"{args.kind}-{head}.txt"

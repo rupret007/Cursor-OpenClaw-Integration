@@ -5,6 +5,7 @@
 [The optional tool factory](../first-officer/andrea-calendar.mjs) takes a verified OpenClaw context and a separate host. No shipping plugin registers it. Only the disconnected SDK test creates a package and enables its synthetic reader. Neither the existing project evidence profile nor the production conductor gets a new permission.
 
 A question like “What’s on tomorrow afternoon?” maps to day `tomorrow` and period `afternoon`. For “Can I tell them my morning is open?” a missing date produces a request for a complete day and period. A new self-contained turn like “today morning” can then be checked. Preserve known reminders and any coverage warning. There is no ability to contact anyone or change a calendar.
+The exact skill text and config diff for the live gateway are prepared and unapplied in [first-officer/calendar-wiring](../first-officer/calendar-wiring/SKILL-andrea-calendar.md) and [openclaw.json.diff](../first-officer/calendar-wiring/openclaw.json.diff); the diff alone does not register the tool, because the private host package does not exist yet.
 
 ## Required host behavior
 

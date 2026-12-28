@@ -96,12 +96,12 @@ def assignments(job, leases, units, now):
     for line in leases.splitlines():
         match = re.fullmatch(r"(\S+) (\S+) (\S+) held until (\S+) \| "
                              r"(?:working on it|MiniMax M4 building it|going on after a usage cut|repairing .+)", line)
-        if not match or match[1] != job or match[3] not in LANES or not safe_id(match[2]):
+        if not match or match[1] != job or match[3] not in LANES:
             continue
         unit, label = LANES[match[3]]
         until = timestamp(match[4])
         if until and until > now and unit + ".service" in units:
-            yield unit, f"{label} · {match[2]}"
+            yield unit, label, match[2]
 
 
 def idle_workers(report, running, busy, now):
@@ -148,9 +148,9 @@ def lanes(status, snap, now, units, leases, report):
     for project, name in PROJECTS.items():
         work = []
         if project in JOBS and units is not None and leases[project] is not None:
-            for unit, item in assignments(JOBS[project], leases[project], running, now):
+            for unit, label, item in assignments(JOBS[project], leases[project], running, now):
                 busy.add(unit)
-                work.append(item)
+                work.append(f"{label} · {item}" if safe_id(item) else label)
         if project == "andrea-nano":
             if units is None or leases[project] is None:
                 rows.append("Andrea unavailable")

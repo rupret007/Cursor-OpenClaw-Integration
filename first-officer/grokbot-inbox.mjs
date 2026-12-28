@@ -70,6 +70,12 @@ async function main(args) {
   }
   await checkDirectory(dir);
   if (command === 'record-send' && args.length === 3) {
+    // grokbot-send also exits 0 for a held duplicate after a failed attempt.
+    // Bind its actual success receipt to the ID in the reviewed outbox plan.
+    if (process.stdin.isTTY) throw Error('Missing sender receipt');
+    const receipt = await input();
+    if (receipt.id !== id || receipt.status !== 'sent' || !Number.isInteger(receipt.http) ||
+        receipt.http < 200 || receipt.http >= 300) throw Error('Unconfirmed send');
     const original = await issued(dir, id);
     await publish(dir, 'queued', { id, status: 'queued', countsOnly: original.countsOnly });
     return 'Recorded.';

@@ -20,6 +20,16 @@ export async function checkDirectory(dir) {
   }
 }
 
+export function parseRecord(text) {
+  const row = JSON.parse(text);
+  if (!row || typeof row !== 'object' || Array.isArray(row)) throw Error('Expected a record');
+  // All inbox records are flat. JSON.parse silently keeps the last duplicate,
+  // so count field separators outside strings before trusting any ID or scope.
+  const fields = text.replace(/"(?:[^"\\]|\\.)*"/g, '').split(':').length - 1;
+  if (fields !== Object.keys(row).length) throw Error('Ambiguous record');
+  return row;
+}
+
 export function validUpdate({ status, result }) {
   return ['working', 'done', 'blocked'].includes(status) &&
     ((status === 'working' && result === undefined) ||
@@ -39,7 +49,7 @@ async function read(dir, id, slot) {
     const info = await file.stat();
     if (!info.isFile() || info.uid !== process.getuid() || info.nlink !== 1 ||
         (info.mode & 0o777) !== 0o600 || info.size > 8192) throw Error('Unsafe record');
-    const row = JSON.parse(await file.readFile('utf8'));
+    const row = parseRecord(await file.readFile('utf8'));
     const fields = ['id', 'status', 'countsOnly'];
     if (slot === 1 || slot === 2) fields.push('result');
     if (row.id !== id || typeof row.countsOnly !== 'boolean' ||

@@ -3,7 +3,7 @@
 import { randomBytes } from 'node:crypto';
 import { link, mkdir, open, realpath, unlink } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { checkDirectory, current, inboxPath, issued, protectedText, showHandoffs, validUpdate } from './segment1/grokbot.mjs';
+import { checkDirectory, current, inboxPath, issued, parseRecord, protectedText, showHandoffs, validUpdate } from './segment1/grokbot.mjs';
 
 async function createInbox(dir) {
   const root = dirname(dir);
@@ -43,7 +43,7 @@ async function input() {
     data += chunk;
     if (data.length > 8192) throw Error('Too large');
   }
-  return JSON.parse(data);
+  return parseRecord(data);
 }
 
 async function main(args) {
@@ -70,6 +70,12 @@ async function main(args) {
   }
   await checkDirectory(dir);
   if (command === 'record-send' && args.length === 3) {
+    // grokbot-send also exits 0 for a held duplicate after a failed attempt.
+    // Bind its actual success receipt to the ID in the reviewed outbox plan.
+    if (process.stdin.isTTY) throw Error('Missing sender receipt');
+    const receipt = await input();
+    if (receipt.id !== id || receipt.status !== 'sent' || !Number.isInteger(receipt.http) ||
+        receipt.http < 200 || receipt.http >= 300) throw Error('Unconfirmed send');
     const original = await issued(dir, id);
     await publish(dir, 'queued', { id, status: 'queued', countsOnly: original.countsOnly });
     return 'Recorded.';

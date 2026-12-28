@@ -234,3 +234,23 @@ def test_no_status_readings_pause_instead_of_showing_four_empty_blocks(tmp_path,
     turn = json.loads((DATA / "dec25-turn.json").read_text())
     reply = runpy.run_path(str(TOOL))["reply"]
     assert reply("status", datetime.fromisoformat(turn["at"])) == "Status checks are paused right now."
+
+
+def test_workers_started_after_the_idle_report_stay_visible_without_guessing_items(sample):
+    data = json.loads((DATA / "dec28-starts.json").read_text())
+    sample.now = datetime.fromisoformat(data["at"])
+    sample.status = "\n".join(data["status"])
+    report = sample.state.parent / "setup/health-alerts.json"
+    report.write_text(json.dumps(data["watchdog"]))
+    sample.data["leases"]["andrea-nano"] = data["assignment"]
+    sample.data["units"] = "\n".join(
+        f"{unit}.service loaded active running" for unit in data["running"] + ["m4-consoleiq", "codex-unknown"]
+    )
+
+    lanes = sample.ask("lanes")
+    assert "Andrea running · Jeff 1 · an-status-bridge" in lanes.splitlines()
+    assert "Idle (2:33 AM CT) · Candace, MiniMax (BandDuder 1, BandDuder 2, Bands, Andrea)" in lanes.splitlines()
+    assert "Running, item unknown (2:34 AM CT) · Jeff 2, Jeff 3" in lanes.splitlines()
+    assert "Jeff 4" not in lanes and "Travis" not in lanes
+    assert "codex-unknown" not in lanes and "m4-consoleiq" not in lanes
+    assert sample.ask("status").split("\n\n")[0] == lanes

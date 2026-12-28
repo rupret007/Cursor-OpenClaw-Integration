@@ -146,6 +146,31 @@ def test_summer_ct_and_expired_cooldowns_and_readings(sample):
     assert "Grok/Cursor week unavailable" in sample.ask("usage")
 
 
+def test_minimax_capacity_reading_competes_with_pacing_log_by_measurement_time(sample):
+    sample.now = datetime.fromisoformat("2026-12-27T23:44:30-06:00")
+    report = sample.state.parent / "setup/health-alerts.json"
+    report.write_text((DATA / "dec27-capacity.json").read_text())
+    pace = sample.state / "minimax-pace.log"
+    pace.write_text("2026-12-27 16:49:25 builder item after left=5.0 floor=5\n")
+
+    assert sample.ask("usage").splitlines()[2] == "MiniMax 4% left (11:43 PM CT)"
+    sample.now = datetime.fromisoformat("2026-12-27T23:55:00-06:00")
+    assert sample.ask("usage").splitlines()[2] == "MiniMax 4% left (11:43 PM CT, stale)"
+    pace.write_text("2026-12-27 23:54:00 builder item after left=3.5 floor=5\n")
+    assert sample.ask("usage").splitlines()[2] == "MiniMax 3.5% left (11:54 PM CT)"
+
+
+def test_minimax_capacity_ignores_unrelated_or_unmeasured_alerts(sample):
+    report = sample.state.parent / "setup/health-alerts.json"
+    report.write_text(json.dumps({"at": sample.now.isoformat(), "alerts": [
+        {"kind": "capacity", "where": "other", "message": "2.0% left. never-show"},
+        {"kind": "other", "where": "minimax", "message": "3.0% left. never-show"},
+        {"kind": "capacity", "where": "minimax", "message": "reserve unknown"},
+        {"kind": "capacity", "where": "minimax", "message": "101% left. never-show"},
+    ]}))
+    assert sample.ask("usage").splitlines()[2] == "MiniMax unavailable"
+
+
 def test_unknown_command_cannot_launch_any_read(sample):
     with pytest.raises(ValueError):
         sample.ask("status && stop")

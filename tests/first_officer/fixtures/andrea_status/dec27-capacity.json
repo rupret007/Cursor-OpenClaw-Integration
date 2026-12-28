@@ -1,0 +1,11 @@
+{
+  "at": "2026-12-27T23:43:08",
+  "alerts": [
+    {
+      "kind": "capacity",
+      "where": "minimax",
+      "message": "4.0% left. Shared queue remains available to eligible Codex and Claude workers.",
+      "level": "info"
+    }
+  ]
+}

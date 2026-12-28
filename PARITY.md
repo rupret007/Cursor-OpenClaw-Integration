@@ -25,15 +25,39 @@ No grade certifies current live delivery. Evidence paths start at the repository
 | --- | --- | --- | --- | --- |
 | Chat | Ask a quick question and get one direct answer | works | “Hi” returns “Hi.” and the clock answers in Central time without a model. Short explanations use the approved model when quota permits. The model was simulated, so open-ended conversation quality remains unmeasured. | [Greeting and clock](tests/first_officer/continuity.test.mjs), [short answers](tests/first_officer/segment1.test.mjs), [quota replay](tests/first_officer/replay/exhausted-quota-recovery.json) |
 | Reply quality | Get the useful answer first, even when model chat pauses | partial | The Dec 25 reply failed this test. The staged fix covers standalone full-status questions. Some natural questions about individual readings still miss the shortcut. | [Incident fixture](tests/first_officer/fixtures/andrea_status/dec25-turn.json), [private replay](tests/first_officer/andrea-status.test.mjs), [topic matcher](first-officer/segment1/tools.mjs) |
-| Status | Check projects, workers, PRs, health and usage | partial | “What changed overnight?” checks Integration merges. A merge alone cannot prove a release. The newer opt-in reader combines `lanes`, `PRs`, `health` and `usage`, flags stale data and limits ConsoleIQ to counts. Its host installation is unverified. | [Progress replay](tests/first_officer/replay-harness.test.mjs), [reader requirements](docs/ANDREA_STATUS.md), [recorded readings](tests/first_officer/test_andrea_status.py) |
-| Project control | Stop, resume, start or prioritize work | partial | The staged wrapper can set cooperative stop flags and requires exact confirmation for global stop, resume and priority. Starts and priority changes leave pending requests. No planner here carries them out. A request is no proof a worker ran or stopped. | [Controls and planner contract](docs/ANDREA_LANE_CONTROLS.md), [temporary-home tests](tests/first_officer/test_andrea_lane_control.py) |
-| Text drafts with approval | Review the recipient and wording, then approve once | partial | “Draft a text to Pat: Meet at noon.” returns a local card in replay. Its code expires in 15 minutes and replacement invalidates it. Approval accepts wording only. No contact lookup or delivery. The separate iMessage pilot remains unverified. | [Owner card](docs/ANDREA_OPERATOR_CARD.md#review-a-text-draft), [replay](tests/first_officer/text-drafts.test.mjs), [pilot boundary](docs/ANDREA_TEXT_APPROVALS.md) |
+| Status | Check projects, workers, PRs, health and usage | partial | The Dec 23 source already handles `my open PRs and CI`, `quota status` and `fleet status` without a model. “What changed overnight?” checks Integration merges. The separate opt-in `status` reader combines lanes, PR counts, BandDuder health and usage, flags stale readings and limits ConsoleIQ to counts. Live availability is unverified. | [Existing routes](first-officer/segment1/dispatch.mjs), [handlers](first-officer/segment1/register.mjs), [progress replay](tests/first_officer/replay-harness.test.mjs), [staged reader](docs/ANDREA_STATUS.md), [readings](tests/first_officer/test_andrea_status.py) |
+| Project control | Inspect, pause, advance or reprioritize work | partial | Captain already recognizes `captain status`, `brief me`, `what needs me?`, `captain pause epoch N` and `captain this: advance owner/repo #N`. Host setup and current grants limit execution. The separate staged lane wrapper sets cooperative stop flags. Start and priority requests remain pending without a planner. | [Captain commands](CAPTAIN.md#daily-commands), [authority checks](first-officer/segment1/captain-state.py), [Captain tests](tests/first_officer/captain.test.mjs), [lane controls](docs/ANDREA_LANE_CONTROLS.md), [wrapper tests](tests/first_officer/test_andrea_lane_control.py) |
+| Text drafts with approval | Review the recipient and wording, then approve once | partial | `Draft a reply: Meet at noon.` already produces editable prose. The newer `Draft a text to Pat: Meet at noon.` adds a recipient and review card in replay. Its code expires in 15 minutes and replacement invalidates it. Approval accepts wording only. No contact lookup or delivery. The separate iMessage pilot remains unverified. | [Basic draft](first-officer/segment1/continuity.mjs), [owner card](docs/ANDREA_OPERATOR_CARD.md#review-a-text-draft), [replay](tests/first_officer/text-drafts.test.mjs), [pilot boundary](docs/ANDREA_TEXT_APPROVALS.md) |
 | Email drafts with approval | Review the address, subject and body before approval | partial | An optional read-only relay previews a draft and accepts “approve email” only as a reply to the unchanged card once. It is off by default. It creates no mailbox draft and sends nothing. | [Relay prerequisites](docs/ANDREA_EMAIL.md), [approval and replay tests](tests/first_officer/test_andrea_email.py) |
 | Calendar | Ask what’s on tomorrow afternoon | missing | No shipping plugin registers the private calendar tool. The isolated factory can read a granted window and preserve reminders when coverage is unknown. Prepared skill text and a config diff still need a host. | [Host contract](docs/ANDREA_NATIVE_CALENDAR.md), [tool tests](tests/first_officer/calendar-tool.test.mjs), [unapplied skill](first-officer/calendar-wiring/SKILL-andrea-calendar.md) |
 | Drive | Find a file and use its contents | partial | “Find Budget in Drive” can return up to five names and links from approved folders with an owner grant. Protected or uncertain matches get counts only. The staged reader searches metadata and cannot open file contents. | [Drive access](docs/ANDREA_DRIVE.md), [fixture searches](tests/first_officer/drive.test.mjs) |
 | Media | Request and view an image, short video or spoken clip | partial | The staged skill returns a local path and description. It never attaches a file to Telegram. Submitted videos also require a host reader to retrieve the result. Only fake generation and retrieval were exercised. | [Media contract](docs/ANDREA_MEDIA.md), [preview tests](tests/first_officer/test_andrea_media.py) |
 | Memory | Save a preference and use it later | partial | Explicit remember and recall commands exist. A seeded wiki replay retrieved a synthetic fact and denied another account. The lookup used a stand-in. Automatic recall on a later private turn remains unverified. Grok’s private memory stays separate. | [Command handling](first-officer/segment1/register.mjs), [owner replay](tests/first_officer/memory-phase2.test.mjs), [Phase 2 limits](docs/ANDREA_PARITY_ROADMAP.md#phase-2--owner-memory) |
-| Proactive digests | Receive a morning plan and evening proof without asking | missing | The local command renders Integration previews and can save each kind once per commit. It needs separate evening evidence. Quiet hours suppress a preview hint. There is no digest timer, queue or Telegram delivery. | [Digest command](first-officer/andrea_digest.py), [operator notes](docs/ANDREA_OPERATOR_CARD.md#local-morning-plan-and-evening-proof), [fixtures](tests/first_officer/test_andrea_digest.py) |
+| Proactive digests | Receive a morning plan and evening proof without asking | missing | Captain can save a daily snapshot for `brief me` in its pilot. The local digest command renders Integration previews and can save each kind once per commit. It needs separate evening evidence. Quiet hours suppress a preview hint. There is no digest timer, queue or Telegram delivery. | [Daily pilot](CAPTAIN.md#daily-read-only-project-briefing), [digest command](first-officer/andrea_digest.py), [operator notes](docs/ANDREA_OPERATOR_CARD.md#local-morning-plan-and-evening-proof), [fixtures](tests/first_officer/test_andrea_digest.py) |
+
+## What Jeff can ask without the new status reader
+
+I replayed the same requests against the [Dec 23 release source](docs/ANDREA_PRO_GATEWAY.md#december-23-telegram-rollout)
+and this checkout with fake readings and Captain state. Both recognized these
+requests. The active host, grants, data freshness and owner receipts were not checked.
+
+- **Specific readings.** `my open PRs and CI` ties checks to the visible PR head.
+  `quota status` requests account usage. `fleet status` requests machine load
+  and tracked jobs. Missing evidence can still produce an unavailable answer.
+  These [individual handlers](tests/first_officer/segment1.test.mjs) are
+  independent of the new four-part summary.
+- **Captain decisions.** With [Captain](first-officer/segment1/captain.mjs)
+  configured, `captain status` shows who holds authority, its current version
+  (epoch) and scope. `brief me` combines fleet, gate, PR and quota evidence.
+  `what needs me?` surfaces decisions, blockers and unconfirmed deliveries.
+- **Control limits.** `captain pause epoch N` pauses new scoped review submissions
+  only with the current grant and epoch. A stale epoch was refused. Work in
+  flight can finish. `captain this: advance owner/repo #N` reached the approval
+  check in the simulation. It needs a configured project worker and an exact
+  issue, base commit and epoch grant. The [state script](first-officer/segment1/captain-state.py)
+  handles local project dispatch on standalone hosts. The regular bobserver
+  command alone proves no launch. The [lane wrapper](docs/ANDREA_LANE_CONTROLS.md)
+  separately requires exact confirmation for global stop, resume and priority.
 
 ## What happened on Dec 25
 
@@ -96,9 +120,10 @@ existing approval checks, tool denials and ConsoleIQ counts-only handling.
    owner grant, retains incomplete-coverage warnings and disappears for a
    different owner or expired grant. Leave the live diff unapplied.
 4. **`an-lane-request-status` · Show whether a request took effect.** Given
-   one local priority request, show “pending” until a planner receipt matches
-   its ID, scope and rank. Test missing and mismatched receipts. Never launch a
-   worker or clear a hold from a status question.
+   one local priority request, show “pending” in the existing `what needs me?`
+   response until a planner receipt matches its ID, scope and rank. A Captain
+   review receipt must never satisfy that match. Test missing and mismatched
+   receipts without launching a worker or clearing a hold.
 5. **`an-digest-evening-evidence` · Check the evening result independently.**
    Feed the existing preview an evening observation for the same commit as
    the morning plan. Reject a reused morning reading or wrong local date.

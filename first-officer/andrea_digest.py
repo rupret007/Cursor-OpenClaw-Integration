@@ -98,7 +98,11 @@ def main(argv=None, *, now=None):
             if (not stat.S_ISREG(info.st_mode) or not info.st_size
                     or info.st_uid != os.getuid() or info.st_mode & 0o077):
                 raise OSError("Unexpected digest file")
-            print("Already saved for this commit. Nothing sent.")
+            if args.dry_run:
+                print(text, end="")
+                print("Preview only. Saved file unchanged for this commit. Nothing sent.")
+            else:
+                print("Already saved for this commit. Nothing sent.")
             return 0
     except OSError:
         print("Could not save the local digest.", file=sys.stderr)

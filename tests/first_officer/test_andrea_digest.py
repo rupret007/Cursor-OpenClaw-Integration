@@ -138,6 +138,27 @@ def test_preview_then_write_each_kind_once_per_full_sha(digest, tmp_path, capsys
     assert len(list(directory.iterdir())) == 3
 
 
+@pytest.mark.parametrize("kind", ["morning", "evening"])
+def test_saved_sha_still_previews_input_without_rewriting_or_push_hint(digest, tmp_path, capsys, kind):
+    directory = tmp_path / "digests"
+    assert invoke(digest, directory, kind) == 0
+    capsys.readouterr()
+    path = directory / f"{kind}-{HEAD}.txt"
+    before = (path.stat().st_ino, path.stat().st_mtime_ns, directory.stat().st_mtime_ns)
+
+    # A new reading can change while the full SHA stays the same.
+    status = sample(kind)
+    status["observed"] += 60
+    source = tmp_path / "later.json"
+    source.write_text(json.dumps(status))
+    assert invoke(digest, directory, kind, dry=True, source=source) == 0
+    output = capsys.readouterr().out
+    assert digest.render(kind, status)[1] in output
+    assert "unchanged" in output and "Would push" not in output
+    assert path.read_text() == TEXT[kind]
+    assert (path.stat().st_ino, path.stat().st_mtime_ns, directory.stat().st_mtime_ns) == before
+
+
 @pytest.mark.parametrize("at,eligible", [
     ("2026-12-27T03:59:59+00:00", True),   # 21:59:59 CST
     ("2026-12-27T04:00:00+00:00", False),  # 22:00 CST

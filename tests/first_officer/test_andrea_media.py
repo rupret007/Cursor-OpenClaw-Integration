@@ -61,6 +61,7 @@ def test_saved_preview_is_text_only(media, tool, tmp_path, kind, quality, model,
 
 @pytest.mark.parametrize("kind,text", [
     ("image", "The Golden Gate Bridge in San Francisco at sunset"),
+    ("image", "A banner for SanFranciscoBay"),
     ("speech", "The music is cool"),
     ("video", "An intact rack of plates"),
 ])
@@ -79,6 +80,7 @@ def test_ordinary_words_reach_the_tool_unchanged(media, tool, kind, text):
     ("text", "ConsoleIQ2 logo"), ("project", "myCiscoProject"),
     ("project", "console-iq2"), ("text", "A flyer for the Console IQ2 launch"),
     ("project", "mycisco"), ("text", "A banner for mycisco.com"),
+    ("project", "franCisco"), ("text", "A Cisco event in San Francisco"),
 ])
 def test_protected_work_stops_before_tool(media, tool, field, topic):
     request = {"kind": "image", "text": "dawn", field: topic + " details"}

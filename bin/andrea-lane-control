@@ -28,6 +28,14 @@ LANES = {
     # These workers pick up different projects. The planner must check the assignment.
     "codex-jeff": None, "codex-jeff-2": None, "codex-jeff-3": None, "codex-jeff-4": None,
 }
+# Short labels from Andrea's status reply need an explicit scope. "MiniMax"
+# alone can refer to several workers, so require a worker ID for those lanes.
+STATUS_NAMES = {
+    "travis": "codex-travis", "candace": "codex-candace",
+    "jeff 1": "codex-jeff", "jeff 2": "codex-jeff-2",
+    "jeff 3": "codex-jeff-3", "jeff 4": "codex-jeff-4",
+    "andrea": "andrea-nano",
+}
 GLOBAL = Path("work/state/JARVIS_STOP")
 REQUESTS = Path("work/state/andrea-lane-control/requests")
 
@@ -61,10 +69,16 @@ def parse(text):
     if match:
         return Control(match[1], "all lanes")
     match = re.fullmatch(r"(start|stop|pause|resume|prioritize|make) (?:the )?"
-                         r"(andrea nano|[a-z0-9-]+)(?: (lane|project))?(?: ([1-5]|first))?", words)
+                         r"(?:(lane|project) )?(andrea nano|jeff [1-4]|[a-z0-9-]+)"
+                         r"(?: (lane|project))?(?: ([1-5]|first))?", words)
     if not match:
         raise Refused("Name one supported lane or project and one action.")
-    action, target, kind, rank = match.groups()
+    action, prefix, target, suffix, rank = match.groups()
+    if prefix and suffix:
+        raise Refused("Specify the scope only once.")
+    kind = prefix or suffix
+    if kind:
+        target = STATUS_NAMES.get(target, target)
     target = target.replace(" ", "-")
     if target not in JOBS and target not in LANES:
         raise Refused("Unknown or unavailable target.")

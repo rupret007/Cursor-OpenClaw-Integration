@@ -414,3 +414,65 @@ def test_skill_scoped_project_round_trip_preserves_other_holds(home):
     path = check_request(home, "resume", "andrea-nano", confirmed="resume andrea-nano")
     assert contents(home) == {**before, REQUESTS.parent: None, REQUESTS: None,
                               path: (home / path).read_bytes()}
+
+
+def test_supervisor_handover_warns_on_preview_stop_and_repeat(home):
+    flag = home / DUDER / "STOP"
+    flag.write_text("HANDOVER\n")
+    before = contents(home)
+    preview = ask(home, "--dry-run", "stop bandduder")
+    assert contents(home) == before
+    assert f"Would create {home / DUDER / 'm4/STOP'}" in preview
+    first = ask(home, "stop bandduder")
+    repeat = ask(home, "stop bandduder")
+    for reply in [preview, first, repeat]:
+        assert str(flag) in reply and "HANDOVER" in reply
+        assert "temporary" in reply and "restart" in reply
+        assert "No changes needed" not in reply
+    assert contents(home) == {**before, DUDER / "m4/STOP": b""}
+
+
+def test_phone_capitalization_keeps_the_same_confirmation_action(home):
+    before = contents(home)
+    ask(home, "stop all", "--confirm", "Stop all lanes")
+    assert contents(home) == {**before, GLOBAL: b""}
+    ask(home, "--stdin", data='{"request":"resume all","confirm":"Resume all lanes"}')
+    assert contents(home) == before
+    ask(home, "--stdin", data='{"request":"Make Bands first","confirm":"Prioritize Bands 1"}')
+    check_request(home, "prioritize", "bands", 1, "prioritize bands 1")
+
+
+@pytest.mark.parametrize("wrong", [
+    "Stop all projects", "Stop  all lanes", "Stop all lanes!", "Stop all lanes ",
+    "Stop all laneſ", "Resume all lanes",
+])
+def test_capitalization_does_not_allow_other_confirmation_edits(home, wrong):
+    before = contents(home)
+    error = ask(home, "--stdin", data=json.dumps({"request": "Stop all", "confirm": wrong}), code=2)
+    assert "Reply" not in error and contents(home) == before
+
+
+@pytest.mark.parametrize("words,canonical", [
+    ("stop bands please", "stop bands"), ("Stop bands!", "stop bands"),
+    ("stop all projects", "stop all lanes"), ("stop all the lanes", "stop all lanes"),
+    ("make bands priority 2", "prioritize bands 2"), ("put bands first", "prioritize bands 1"),
+])
+def test_plain_phrasings_preview_the_identical_control(home, timed_control, capsys, words, canonical):
+    before = contents(home)
+    assert timed_control([canonical, "--dry-run"]) == 0
+    expected = capsys.readouterr().out
+    assert timed_control([words, "--dry-run"]) == 0
+    assert capsys.readouterr().out == expected
+    assert contents(home) == before
+
+
+@pytest.mark.parametrize("words,help_text", [
+    ("pause the bands lane", ("project bands", "lane m4-bands")),
+    ("Stop BandDuder lane", ("project bandduder", "lane m4-bandduder")),
+    ("prioritize bands", ("rank", "1 to 5", "make bands priority 2")),
+])
+def test_explain_ambiguous_scope_or_missing_rank_without_guessing(home, words, help_text):
+    before = contents(home)
+    reply = ask(home, "--stdin", data=json.dumps({"request": words}), code=2)
+    assert all(part in reply for part in help_text)
+    assert contents(home) == before

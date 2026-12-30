@@ -461,3 +461,28 @@ def test_resume_ignores_linked_or_shared_receipts(media, tool, tmp_path):
     receipt.chmod(0o666)
     assert set(media.preview(request, video_get=unexpected)) == {"error"}
     assert not tool.calls
+
+
+def test_video_preview_shows_requested_duration(media, tool, tmp_path):
+    path = tmp_path / "work/setup/jarvis/media/clip.mp4"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"fixture")
+    tool.reply = {"status": "ok", "model": "MiniMax-H3", "file": str(path)}
+    request = {"kind": "video", "text": "A canoe glides across a lake at dawn", "duration": 8}
+    result = media.preview(request)
+    assert set(result) == {"path", "description"}
+    assert result["path"] == str(path)
+    assert "8 seconds" in result["description"] and "canoe" in result["description"]
+    assert len(result["description"]) <= 140
+    assert tool.calls == [["video", "--project=general", "--model=MiniMax-H3", "--",
+                           "A canoe glides across a lake at dawn"]]
+
+
+@pytest.mark.parametrize("fields", [
+    {"kind": "image", "duration": 8}, {"kind": "video", "duration": 0},
+    {"kind": "video", "duration": "8"}, {"kind": "video", "duration": True},
+    {"kind": "video", "duration": 600.5},
+])
+def test_invalid_duration_stays_local(media, tool, fields):
+    result = media.preview({"text": "A canoe at dawn", **fields})
+    assert set(result) == {"error"} and tool.calls == []

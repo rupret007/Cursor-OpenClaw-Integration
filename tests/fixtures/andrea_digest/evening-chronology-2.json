@@ -1,0 +1,53 @@
+{
+  "date": "2026-12-26",
+  "epoch": 2,
+  "observed": 1798331400,
+  "projects": [
+    {
+      "repository": "rupret007/cursor-openclaw-integration",
+      "issue": 40,
+      "head": "abcd1234567890abcdef1234567890abcdef1234",
+      "ci": "passing",
+      "action": "verify"
+    }
+  ],
+  "recommended": {
+    "repository": "rupret007/cursor-openclaw-integration",
+    "issue": 40,
+    "head": "abcd1234567890abcdef1234567890abcdef1234",
+    "ci": "passing",
+    "action": "verify"
+  },
+  "completions": [
+    {
+      "repository": "example/consoleiq",
+      "issue": 913,
+      "summary": "Verified release notes",
+      "completed": 1798330200
+    },
+    {
+      "repository": "rupret007/cursor-openclaw-integration",
+      "issue": 42,
+      "summary": "Updated operator card",
+      "completed": 1798330500
+    },
+    {
+      "repository": "rupret007/cursor-openclaw-integration",
+      "issue": 41,
+      "summary": "Added offline proof",
+      "completed": 1798331100
+    },
+    {
+      "repository": "rupret007/cursor-openclaw-integration",
+      "issue": 40,
+      "summary": "Fixed digest grouping",
+      "completed": 1798329900
+    },
+    {
+      "repository": "example/consoleiq",
+      "issue": 914,
+      "summary": "Patched calendar sync",
+      "completed": 1798330800
+    }
+  ]
+}

@@ -242,3 +242,20 @@ def test_directory_collision_is_not_a_saved_digest(digest, tmp_path, capsys):
     target.mkdir()
     assert invoke(digest, tmp_path) == 1
     assert target.is_dir() and not capsys.readouterr().out
+
+
+@pytest.mark.parametrize("case", [1, 2, 3])
+def test_shuffled_completions_render_chronologically_within_each_project(digest, case):
+    status = json.loads((SAMPLES / f"evening-chronology-{case}.json").read_text())
+    _, text = digest.render("evening", status)
+    lines = text.splitlines()
+    for repository in {record["repository"] for record in status["completions"]}:
+        heading = lines.index(f"Completed · {repository}")
+        expected = sorted((r for r in status["completions"] if r["repository"] == repository),
+                          key=lambda r: r["completed"])
+        times = [datetime.fromtimestamp(r["completed"], digest.CENTRAL).strftime("%-I:%M %p CT")
+                 for r in expected]
+        assert times == sorted(times, key=lambda t: datetime.strptime(t, "%I:%M %p CT"))
+        for line, record, time in zip(lines[heading + 1:], expected, times):
+            assert line.startswith(f"- {time} · ")
+            assert record["summary"] in line

@@ -324,3 +324,23 @@ def test_workers_started_after_the_idle_report_stay_visible_without_guessing_ite
     assert "Jeff 4" not in lanes and "Travis" not in lanes
     assert "codex-unknown" not in lanes and "m4-consoleiq" not in lanes
     assert sample.ask("status").split("\n\n")[0] == lanes
+
+
+def test_blocked_project_explains_recorded_blocker_once_without_active_work(sample):
+    data = json.loads((DATA / "blocked-task.json").read_text())
+    sample.now = datetime.fromisoformat(data["at"])
+    sample.status = "\n".join(data["status"])
+    snapshot = sample.state.parents[1] / ".openclaw/workspace/MEMORY.md"
+    snapshot.write_text("\n".join(data["snapshot"]) + "\n")
+    board = sample.state.parents[1] / "work/bandduder-1224"
+    board.mkdir(parents=True)
+    (board / "items.json").write_text(json.dumps(data["board"]))
+    sample.data["leases"]["bandduder-1224"] = ""
+
+    lanes = sample.ask("lanes")
+    reason = "Waiting for review on the PR."
+    assert lanes.count(reason) == 1
+    assert "BandDuder blocked · " + reason in lanes.splitlines()
+    assert "BandDuder idle · 2 waiting, 0 in progress, 1 released, 2 done, 1 blocked" in lanes.splitlines()
+    assert "BandDuder running" not in lanes and "old-task" not in lanes
+    assert "previous work" not in lanes

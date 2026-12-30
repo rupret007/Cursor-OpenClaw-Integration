@@ -1,10 +1,11 @@
 """Replay synthetic Captain receipts with network and external commands blocked."""
 
-from datetime import datetime
+from datetime import datetime, timedelta
 import importlib
 import json
 import os
 from pathlib import Path
+import runpy
 import socket
 import subprocess
 
@@ -14,6 +15,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 SAMPLES = ROOT / "tests/fixtures/andrea_digest"
 HEAD = "abcd1234567890abcdef1234567890abcdef1234"
+APRIL_HEAD = "1" * 40
+MAY_HEAD = "2" * 40
 TEXT = {
     "morning": (
         "Morning plan · Dec 26, 2026 · 7:15 AM CT\n"
@@ -235,6 +238,50 @@ def test_invalid_or_unrelated_evidence_creates_nothing(digest, tmp_path, capsys,
     out, err = capsys.readouterr()
     assert not out and "private" not in err and "consoleiq" not in err
     assert not directory.exists()
+
+
+def test_month_boundary_keeps_each_completion_on_its_own_central_day(digest, tmp_path, capsys):
+    """Two completions one second apart across the April 30 / May 1 Central midnight."""
+    directory = tmp_path / "digests"
+    april = SAMPLES / "month-boundary-april-30.json"   # 2026-04-30 11:59:59 PM CDT
+    may = SAMPLES / "month-boundary-may-1.json"       # 2026-05-01 12:00:00 AM CDT
+    at = "2026-05-01T14:00+00:00"
+    assert invoke(digest, directory, "evening", at=at, source=april) == 0
+    assert invoke(digest, directory, "morning", at=at, source=may) == 0
+    capsys.readouterr()
+
+    april_file, may_file = f"evening-{APRIL_HEAD}.txt", f"morning-{MAY_HEAD}.txt"
+    saved = {path.name: path.read_text(encoding="utf-8") for path in directory.iterdir()}
+    assert set(saved) == {april_file, may_file}
+    assert "Evening proof · Apr 30, 2026 · 11:59 PM CT" in saved[april_file]
+    assert f"Integration #41 · {APRIL_HEAD[:8]}" in saved[april_file]
+    assert "May" not in saved[april_file]
+    assert "Morning plan · May 1, 2026 · 12:00 AM CT" in saved[may_file]
+    assert f"Integration #42 · {MAY_HEAD[:8]}" in saved[may_file]
+    assert "Apr" not in saved[may_file]
+
+    # Neither completion can be filed under the neighbouring day.
+    for kind, source, observed in (("evening", april, 1777611600), ("morning", may, 1777611599)):
+        status = json.loads(source.read_text(encoding="utf-8"))
+        status["observed"] = observed
+        shifted = tmp_path / f"shifted-{kind}.json"
+        shifted.write_text(json.dumps(status))
+        assert invoke(digest, directory, kind, at=at, source=shifted) == 1
+        out, err = capsys.readouterr()
+        assert not out and "Central time" in err
+        assert len(list(directory.iterdir())) == 2
+
+    # The daily summary date itself flips at Central midnight, never a day early or late.
+    daily_date = runpy.run_path(
+        str(ROOT / "first-officer/segment1/captain-state.py"))["project_daily_date"]
+    profile = tmp_path / "state"
+    profile.mkdir()
+    (profile / "project-daily.json").write_text('{"enabled": true}', encoding="utf-8")
+    (profile / "project-daily.json").chmod(0o600)
+    midnight = datetime.fromisoformat("2026-05-01T05:00:00+00:00")  # 12:00 AM CDT
+    assert daily_date(profile, midnight - timedelta(seconds=1)) == "2026-04-30"
+    assert daily_date(profile, midnight) is None  # 12:00 AM CT, not the 7 AM opening
+    assert daily_date(profile, midnight + timedelta(hours=7)) == "2026-05-01"
 
 
 def test_directory_collision_is_not_a_saved_digest(digest, tmp_path, capsys):

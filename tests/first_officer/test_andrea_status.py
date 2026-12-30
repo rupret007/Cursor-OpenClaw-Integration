@@ -248,6 +248,21 @@ def test_blank_successful_commands_are_not_an_idle_reading(tmp_path, monkeypatch
     assert reply("status", datetime.fromisoformat(turn["at"])) == "Status checks are paused right now."
 
 
+def test_named_project_lanes_ignores_extra_spaces_around_project(sample):
+    outputs = [sample.ask(topic) for topic in ("lanes:bandduder", "  lanes: bandduder  ")]
+    assert len(set(outputs)) == 1
+    text = outputs[0]
+    assert text.startswith("Lanes · ")
+    assert "BandDuder running · " in text and "Jeff 4 · progress-events" in text
+    for absent in ("Bands", "ConsoleIQ", "Andrea", "Idle"):
+        assert absent not in text
+    calls = len(sample.calls)
+    for bad in ("lanes:nope", "lanes:andrea"):
+        with pytest.raises(ValueError):
+            sample.ask(bad)
+    assert len(sample.calls) == calls
+
+
 def test_workers_started_after_the_idle_report_stay_visible_without_guessing_items(sample):
     data = json.loads((DATA / "dec28-starts.json").read_text())
     sample.now = datetime.fromisoformat(data["at"])

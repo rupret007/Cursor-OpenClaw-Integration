@@ -477,3 +477,6 @@ def test_common_dimension_separators_give_identical_preview_dimensions(media, to
     assert all(description.endswith(" (1080x1920)") for description in suffixes)
     assert {description.rsplit(" (", 1)[1] for description in suffixes} == {"1080x1920)"}
     assert media.preview_dimensions("A canoe at dawn") is None
+    # Single digits are ordinary words such as "4x4", not a frame size.
+    assert media.preview_dimensions("A 4x4 truck at dawn") is None
+    assert not media.preview({"kind": "video", "text": "A 4x4 truck at dawn"})["description"].endswith(")")

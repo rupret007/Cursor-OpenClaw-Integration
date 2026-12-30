@@ -153,9 +153,10 @@ def lanes(status, snap, now, units, leases, report, project_filter=None):
     observed = False
     running = {line.split()[0] for line in (units or "").splitlines() if line.strip()}
     busy = set()
-    for project, name in PROJECTS.items():
-        if project_filter is not None and project not in project_filter:
-            continue
+    # Named lookups follow the order in which projects were requested.
+    order = project_filter if project_filter is not None else PROJECTS
+    for project in order:
+        name = PROJECTS[project]
         work = []
         if project in JOBS and units is not None and leases[project] is not None:
             for unit, label, item in assignments(JOBS[project], leases[project], running, now):
@@ -305,7 +306,7 @@ def reply(topic, now):
         unique = list(dict.fromkeys(projects))
         if not 1 <= len(unique) <= 2:
             raise ValueError("Unknown status command")
-        project = set(unique)
+        project = unique
         topic = "lanes"
     if topic not in (*TOPICS, "status"):
         raise ValueError("Unknown status command")

@@ -236,6 +236,21 @@ test('a status question naming two projects reads only those two', async () => {
   }
 });
 
+test('a status question naming two projects keeps the requested order', async () => {
+  const forward = "What's the status of BandDuder and ConsoleIQ?";
+  const reverse = "What's the status of ConsoleIQ and BandDuder?";
+  assert.equal(andreaStatusTopic(forward), 'lanes:bandduder,consoleiq');
+  assert.equal(andreaStatusTopic(reverse), 'lanes:consoleiq,bandduder');
+  const first = fixture();
+  const firstReply = await first.ask(forward);
+  assert.deepEqual(firstReply, { handled: true, text: 'Read lanes:bandduder,consoleiq' });
+  const second = fixture();
+  const secondReply = await second.ask(reverse);
+  assert.deepEqual(secondReply, { handled: true, text: 'Read lanes:consoleiq,bandduder' });
+  assert.deepEqual(first.calls, ['lanes:bandduder,consoleiq']);
+  assert.deepEqual(second.calls, ['lanes:consoleiq,bandduder']);
+});
+
 test('a status question repeating a project name returns it only once', async () => {
   for (const [question, topic] of [
     ["What's the status of BandDuder and BandDuder?", 'lanes:bandduder'],

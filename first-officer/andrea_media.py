@@ -213,18 +213,23 @@ def preview(request, *, video_get=None, video_submits_only=False):
         if not callable(video_get):
             return {"error": NO_READER}
         return finish_video(video_get, code=request["resume"])
-    if not isinstance(request, dict) or request.keys() - {"kind", "text", "project", "quality"}:
+    if not isinstance(request, dict) or request.keys() - {"kind", "text", "project", "quality", "caption"}:
         return {"error": "I can only make a local preview. I can't send or upload it."}
     kind, text = request.get("kind"), request.get("text")
+    caption = request.get("caption")
     project = request.get("project", "general")
-    if not all(isinstance(s, str) and s.strip() and "\0" not in s for s in (kind, text, project)):
+    required = [kind, project] + ([caption] if "caption" in request else [text])
+    if not all(isinstance(s, str) and s.strip() and "\0" not in s for s in required):
         return {"error": "Please give me a media type and a description or the words to speak."}
-    if protected(project) or protected(text):
+    if protected(project) or protected(text or "") or protected(caption or ""):
         return {"error": PROTECTED}
     quality = request.get("quality", "hd")
     if (kind not in MODELS or quality not in ("hd", "turbo")
             or ("quality" in request and kind != "speech")):
         return {"error": "Choose image, video or speech. Only speech takes hd or turbo."}
+    if "caption" in request:
+        # Local review returns the caption untouched, including accents and emoji.
+        return {"kind": kind, "caption": caption}
     if kind == "video" and video_submits_only and not callable(video_get):
         return {"error": NO_READER}
     model = "speech-2.8-turbo" if quality == "turbo" else MODELS[kind]

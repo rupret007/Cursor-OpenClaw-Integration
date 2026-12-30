@@ -354,6 +354,21 @@ def test_summary_cannot_instruct_openclaw_to_attach_media(media, tool, tmp_path)
         assert not any(token in result["description"] for token in ("MEDIA:", "[[", "https://"))
 
 
+def test_caption_round_trips_accented_and_emoji_text(media, tool):
+    caption = "Café 🎸"
+    result = media.preview({"kind": "video", "caption": caption})
+    assert result == {"kind": "video", "caption": caption}
+    assert tool.calls == []
+
+
+def test_installed_skill_round_trips_accented_emoji_caption(tmp_path, installed_skill):
+    _, ask = installed_skill
+    caption = "Café 🎸"
+    result = ask("video", caption=caption)
+    assert result == {"kind": "video", "caption": caption}
+    assert not (tmp_path / "calls").exists()
+
+
 def test_reader_error_does_not_expose_host_diagnostics_or_retry(media, tool):
     def broken(_path):
         raise RuntimeError("private host diagnostics")

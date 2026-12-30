@@ -154,7 +154,7 @@ def lanes(status, snap, now, units, leases, report, project_filter=None):
     running = {line.split()[0] for line in (units or "").splitlines() if line.strip()}
     busy = set()
     for project, name in PROJECTS.items():
-        if project_filter is not None and project != project_filter:
+        if project_filter is not None and project not in project_filter:
             continue
         work = []
         if project in JOBS and units is not None and leases[project] is not None:
@@ -299,9 +299,11 @@ def reply(topic, now):
     topic = topic.strip().lower()
     project = None
     if topic.startswith("lanes:"):
-        project = topic.split(":", 1)[1]
-        if project not in PROJECTS:
+        projects = topic.split(":", 1)[1].split(",")
+        if (not 1 <= len(projects) <= 2 or len(set(projects)) != len(projects)
+                or any(project not in PROJECTS for project in projects)):
             raise ValueError("Unknown status command")
+        project = set(projects)
         topic = "lanes"
     if topic not in (*TOPICS, "status"):
         raise ValueError("Unknown status command")

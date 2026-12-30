@@ -26,7 +26,7 @@ name never hides the requested statuses.
 | --- | --- |
 | `lanes` | Project counts, current items by worker and a timestamped list of idle workers when available. ConsoleIQ shows only counts and running or stopped. |
 | `lanes:<project>` | One named project only: its counts and current work, with no idle-worker lines. Canonical project keys are `bandduder`, `bands`, `andrea-nano` and `consoleiq`. |
-| `lanes:<project>,<project>` | Up to two distinct named projects, in canonical order, with no idle-worker lines. A repeated project appears once. |
+| `lanes:<project>,<project>` | Up to two distinct named projects, in the order requested, with no idle-worker lines. A repeated project appears once. |
 | `PRs` | Open PR counts including drafts for StoryBoard, RadDadSite, StalemateSite, Cursor-OpenClaw-Integration and ConsoleIQ. |
 | `health` | BandDuder's live health and release SHA from its [health endpoint](https://bandduder.com/api/health). |
 | `usage` | Grok/Cursor weekly percentage used, MiniMax weekly percentage left and the latest active Claude cooldown. |
@@ -97,8 +97,8 @@ checks the 2:34 AM CT starts after the 2:33 AM CT report. Jeff 1 has a
 confirmed item. Jeff 2 and Jeff 3 are running with no confirmed item.
 The [three-project replay](../tests/first_officer/fixtures/andrea_status/three-projects.json)
 checks each named-project lookup returns only the requested project, and
-two-name lookups return only those two projects. A repeated project name
-returns one status entry.
+two-name lookups return only those two projects in the order requested. A
+repeated project name returns one status entry.
 
 ```sh
 python3 -B -m pytest -q -p no:cacheprovider tests/first_officer/test_andrea_status.py

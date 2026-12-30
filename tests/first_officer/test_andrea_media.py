@@ -555,3 +555,21 @@ def test_malformed_clock_fixture_cli_clarifies_without_generating(tmp_path, inst
     assert set(result) == {"error"}
     assert "duration" in result["error"].lower() and "?" in result["error"]
     assert not (tmp_path / "calls").exists()
+
+
+def test_fractional_seconds_preview_keeps_2_5_precision(media, tool, tmp_path):
+    path = tmp_path / "work/setup/jarvis/media/clip.mp4"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"fixture")
+    tool.reply = {"status": "ok", "model": "MiniMax-H3", "file": str(path)}
+    results = [
+        media.preview({"kind": "video", "text": "A canoe at dawn", "duration": "2.5 seconds"}),
+        media.preview({"kind": "video", "text": "A canoe at dawn", "duration": 2.5}),
+        media.preview({"kind": "video", "text": "A canoe at dawn, 2.5 seconds"}),
+    ]
+    for result in results:
+        assert result["path"] == str(path)
+        assert result["description"].endswith("(2.5 seconds)")
+        assert "(2 seconds)" not in result["description"]
+        assert len(result["description"]) <= 140
+    assert len(tool.calls) == 3

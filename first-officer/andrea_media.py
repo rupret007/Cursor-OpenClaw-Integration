@@ -77,24 +77,24 @@ def duration_mentions(value):
 
 
 def parse_duration(value):
-    """Normalize a duration request to whole seconds from 1 to 600."""
+    """Normalize a duration request to seconds from 1 to 600, keeping fractions."""
     if isinstance(value, bool):
         raise ValueError("Invalid duration")
-    if isinstance(value, int):
-        raw = [Decimal(value)]
+    if isinstance(value, (int, float)):
+        raw = [Decimal(str(value))]
     elif isinstance(value, str):
         raw = duration_mentions(value)
-        if not raw and re.fullmatch(r"\s*\d+\s*", value):
+        if not raw and re.fullmatch(r"\s*\d+(?:\.\d+)?\s*", value):
             raw = [Decimal(value.strip())]
         if not raw:
             raise ValueError("Invalid duration")
     elif isinstance(value, list) and value:
         raw = []
         for item in value:
-            if isinstance(item, int) and not isinstance(item, bool):
-                raw.append(Decimal(item))
+            if isinstance(item, (int, float)) and not isinstance(item, bool):
+                raw.append(Decimal(str(item)))
             elif isinstance(item, str):
-                if re.fullmatch(r"\s*\d+\s*", item):
+                if re.fullmatch(r"\s*\d+(?:\.\d+)?\s*", item):
                     raw.append(Decimal(item.strip()))
                 else:
                     hits = duration_mentions(item)
@@ -108,13 +108,18 @@ def parse_duration(value):
     result = []
     for seconds in raw:
         try:
-            whole = seconds == seconds.to_integral_value() and 1 <= seconds <= 600
+            valid = seconds.is_finite() and 1 <= seconds <= 600
         except InvalidOperation:
-            whole = False
-        if not whole:
+            valid = False
+        if not valid:
             raise ValueError("Invalid duration")
-        result.append(int(seconds))
+        result.append(seconds)
     return result
+
+
+def format_seconds(value):
+    """Render a duration without losing fractional precision."""
+    return format(Decimal(value).normalize(), "f")
 
 
 def malformed_clock(value):
@@ -244,7 +249,7 @@ def video_url(task_id, get):
 
 def preview_result(kind, model, text, path, duration=None):
     summary = " ".join(text.split())
-    suffix = f" ({duration} seconds)" if duration else ""
+    suffix = f" ({format_seconds(duration)} seconds)" if duration else ""
     # OpenClaw can treat text as an attachment directive, even inside a quote.
     if not summary or re.search(r"media\s*:|\[\[|://", summary, re.I):
         return {"path": str(path), "description": f"Local {kind} preview from {model}{suffix}"}
@@ -345,8 +350,8 @@ def preview(request, *, video_get=None, video_submits_only=False):
             return {"error": duration_conflict(sorted(requested))}
         if durations:
             duration = durations[0]
-        elif mentions and all(value == value.to_integral_value() for value in mentions):
-            duration = int(next(iter(mentions)))
+        elif mentions:
+            duration = next(iter(mentions))
     if kind == "video" and video_submits_only and not callable(video_get):
         return {"error": NO_READER}
     model = "speech-2.8-turbo" if quality == "turbo" else MODELS[kind]

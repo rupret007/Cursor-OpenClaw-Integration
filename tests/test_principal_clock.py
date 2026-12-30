@@ -218,3 +218,40 @@ def test_preference_store_outage_preserves_other_answers():
     assert "synthetic" not in reply
     assert "UTC" in answer(prefs, "What time is it in UTC?")
     prefs.assert_called_once_with("first")
+
+
+@pytest.mark.parametrize("stamp,clock,request_time,label,due", [
+    ("2027-01-01T05:59:59.999Z", "2026-12-31 11:59 PM CST", "in 1 minute",
+     "tomorrow at 12:00 AM", "2027-01-01T06:00:59.999Z"),
+    ("2027-01-01T06:00:00.001Z", "2027-01-01 12:00 AM CST", "in 1 minute",
+     "today at 12:01 AM", "2027-01-01T06:01:00.001Z"),
+    ("2026-07-01T04:59:59.999Z", "2026-06-30 11:59 PM CDT", "tomorrow morning",
+     "tomorrow at 9:00 AM", "2026-07-01T14:00Z"),
+    ("2026-07-01T05:00:00.001Z", "2026-07-01 12:00 AM CDT", "tomorrow morning",
+     "tomorrow at 9:00 AM", "2026-07-02T14:00Z"),
+    ("2026-11-01T04:59:59.999Z", "2026-10-31 11:59 PM CDT", "in 3 hours",
+     "tomorrow at 1:59 AM", "2026-11-01T07:59:59.999Z"),
+])
+def test_reminder_labels_follow_central_midnight(stamp, clock, request_time, label, due):
+    instant = dt.datetime.fromisoformat(stamp)
+
+    class Frozen(dt.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return instant.astimezone(tz) if tz else instant.astimezone().replace(tzinfo=None)
+
+    sync = object.__new__(server.SyncServer)
+    sync._principal_preferences = lambda _: {"timezone": "America/Chicago"}
+    sync._latest_user_message_payload = lambda _: {"text": f"Remind me {request_time} to stretch"}
+    sync._load_pending_outbound_draft = lambda _: {}
+    sync._resolve_runtime_skill = lambda *args, **kwargs: {}
+    sync.with_lock = lambda run: run(None)
+    with patch.object(server.dt, "datetime", Frozen), patch.object(
+        server, "handle_command", return_value={"ok": True}
+    ) as save:
+        question = server.classify_intent_envelope("What time is it?")
+        assert clock in sync._direct_intent_bundle_reply("first", question)
+        reply, reason = sync._maybe_handle_structured_assistant_action("first")
+    assert reason == "reminder_created"
+    assert f"reminder for {label}:" in reply
+    assert save.call_args.args[1]["payload"]["due_at"] == dt.datetime.fromisoformat(due).timestamp()

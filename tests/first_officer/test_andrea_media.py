@@ -461,3 +461,10 @@ def test_resume_ignores_linked_or_shared_receipts(media, tool, tmp_path):
     receipt.chmod(0o666)
     assert set(media.preview(request, video_get=unexpected)) == {"error"}
     assert not tool.calls
+
+
+def test_caption_numbers_do_not_set_duration(media, tool):
+    result = media.preview({"kind": "video", "caption": "Wait 30 seconds"})
+    assert result == {"kind": "video", "caption": "Wait 30 seconds"}
+    assert "duration" not in result
+    assert tool.calls == []

@@ -213,8 +213,19 @@ def preview(request, *, video_get=None, video_submits_only=False):
         if not callable(video_get):
             return {"error": NO_READER}
         return finish_video(video_get, code=request["resume"])
-    if not isinstance(request, dict) or request.keys() - {"kind", "text", "project", "quality"}:
+    if not isinstance(request, dict) or request.keys() - {"kind", "text", "project", "quality", "caption"}:
         return {"error": "I can only make a local preview. I can't send or upload it."}
+    if "caption" in request:
+        # A caption is reviewed locally and verbatim. Numbers in it never set a duration.
+        kind, caption = request["kind"], request["caption"]
+        project = request.get("project", "general")
+        if not all(isinstance(s, str) and s.strip() and "\0" not in s for s in (kind, caption, project)):
+            return {"error": "Please give me a media type and a description or the words to speak."}
+        if kind not in MODELS or "text" in request or "quality" in request:
+            return {"error": "Choose image, video or speech. Only speech takes hd or turbo."}
+        if protected(project) or protected(caption):
+            return {"error": PROTECTED}
+        return {"kind": kind, "caption": caption}
     kind, text = request.get("kind"), request.get("text")
     project = request.get("project", "general")
     if not all(isinstance(s, str) and s.strip() and "\0" not in s for s in (kind, text, project)):

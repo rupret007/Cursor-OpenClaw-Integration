@@ -204,6 +204,12 @@ Both use the receipt's Central date. A reading outside the requested window
 fails before preview or save, leaving the SHA available for a valid reading.
 The daily pilot saves only one observation per day, so it cannot supply both.
 
+An evening receipt may include an optional `completions` list. Each entry
+needs a `repository`, a single-line bounded `summary`, and an integer
+`completed` epoch time; `issue` is optional. Entries render under
+`Completed · <repository>` headings in a stable order (time, repository,
+issue, summary), so reversing equal-time records produces the same summary.
+
 Each mode-0600 file is named `morning-<full SHA>.txt` or `evening-<full SHA>.txt`.
 Keep the files in place to suppress repeats across restarts and dates.
 After a save, `--dry-run` still shows the supplied reading, even if CI has

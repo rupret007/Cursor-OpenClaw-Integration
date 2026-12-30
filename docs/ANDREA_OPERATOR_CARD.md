@@ -204,6 +204,14 @@ Both use the receipt's Central date. A reading outside the requested window
 fails before preview or save, leaving the SHA available for a valid reading.
 The daily pilot saves only one observation per day, so it cannot supply both.
 
+A receipt may carry an optional `completions` list (`repository`, optional
+`issue`, single-line `summary`, and `completed` in Unix seconds). Evening proof
+lists only the completions finished on its own Central calendar day, grouped by
+repository and ordered by completion time, so a task closed at 11:59 PM Sunday
+and one closed at 12:01 AM Monday land in separate daily summaries. Morning
+plans ignore the list. `week-boundary-sunday.json` and
+`week-boundary-monday.json` are synthetic receipts that straddle that midnight.
+
 Each mode-0600 file is named `morning-<full SHA>.txt` or `evening-<full SHA>.txt`.
 Keep the files in place to suppress repeats across restarts and dates.
 After a save, `--dry-run` still shows the supplied reading, even if CI has

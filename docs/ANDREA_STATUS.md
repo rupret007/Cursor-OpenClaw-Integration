@@ -10,6 +10,10 @@ If a full status check has no readings or the reader fails, the entire reply
 is “Status checks are paused right now.” Partial results keep their Central
 times and mark missing readings as unavailable.
 
+An unfamiliar project name in a status question gets a short clarification
+request instead of a summary. The private dispatcher answers locally without
+calling the reader or a model, and no project readings are shown.
+
 | Command | What Jeff sees |
 | --- | --- |
 | `lanes` | Project counts, current items by worker and a timestamped list of idle workers when available. ConsoleIQ shows only counts and running or stopped. |

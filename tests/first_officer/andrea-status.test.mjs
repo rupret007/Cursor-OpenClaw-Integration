@@ -152,6 +152,27 @@ for (const question of ['whats the status', "Hey Andrea, what's the status?", 'H
   });
 }
 
+test('replay: a fictional project gets a short clarification with no project summary', async () => {
+  for (const question of ['What’s the status of Project Zephyr?', 'Zephyr status?',
+    'How is Project Zephyr doing?', 'Status for Project Zephyr', 'lanes Zephyr',
+    'What’s Zephyr’s status?']) {
+    const { ask, calls, services } = fixture();
+    services.readAndreaStatus = async (topic) => {
+      calls.push(topic);
+      return dec25.readerReply;
+    };
+    const reply = await ask(question);
+    assert.equal(andreaStatusTopic(question), 'unknown-project', question);
+    assert.deepEqual(reply, { handled: true,
+      text: 'I don’t recognize that project. Which project do you mean?' }, question);
+    assert.deepEqual(calls, [], question);
+    assert.doesNotMatch(reply.text, /Lanes|BandDuder|ConsoleIQ|Open PRs|running|waiting|unavailable/i, question);
+  }
+  for (const name of ['BandDuder', 'Bands', 'Andrea', 'ConsoleIQ']) {
+    assert.notEqual(andreaStatusTopic(`What is the status of ${name}?`), 'unknown-project', name);
+  }
+});
+
 test('status questions keep the private, standalone, opt-in boundary', async () => {
   const { ask, config, calls } = fixture();
   await ask(dec25.question, { senderId: '8' });

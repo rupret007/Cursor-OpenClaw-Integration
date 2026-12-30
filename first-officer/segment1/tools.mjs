@@ -23,6 +23,46 @@ const validLoads = (loads) => loads.length === 3 && loads.every((value) => Numbe
 const formatLoad = (loads) => loads.map((value) => value.toFixed(2)).join(' / ');
 
 const statusTopics = new Set(['status', 'lanes', 'prs', 'health', 'usage']);
+// Known project aliases are handled by the named-project route. Anything else
+// that clearly names a project gets a local clarification instead of a summary.
+const knownStatusProjects = new Set([
+  'bandduder', 'bands', 'andrea', 'andrea nano', 'andrea-nano', 'consoleiq', 'console iq',
+]);
+const genericProjectWords = new Set([
+  'a', 'all', 'an', 'and', 'anything', 'build', 'builds', 'calendar', 'captain', 'check', 'checks',
+  'ci', 'cluster', 'current', 'dashboard', 'drive', 'everything', 'fleet', 'for', 'fullgate', 'gate',
+  'gates', 'github', 'give', 'health', 'inbox', 'it', 'lanes', 'latest', 'list', 'load', 'machine',
+  'machines', 'me', 'memory', 'messages', 'my', 'node', 'nodes', 'now', 'of', 'on', 'one', 'or',
+  'order', 'orders', 'our', 'overall', 'please', 'pls', 'prs', 'project', 'projects', 'quota',
+  'quotas', 'repo', 'repos', 'repository', 'repositories', 'report', 'reports', 'right', 'schedule',
+  'send', 'show', 'status', 'statuses', 'tasks', 'tell', 'texts', 'that', 'the', 'then', 'this',
+  'today', 'update', 'updates', 'usage', 'weather', 'work', 'your',
+]);
+const projectStatusPatterns = [
+  /^(?:(?:the|our|your|my) )?(?:current |latest |overall )?(?:status|lanes)(?: update| report| check)? (?:of|for|on) (.+)$/,
+  /^(?:(?:the|our|your|my) )?(?:current |latest |overall )?(?:status|lanes)(?: update| report| check)?[ ,:]+(.+)$/,
+  /^(.+?)'s (?:current |latest )?status(?: update| report| check)?$/,
+  /^(.+?) (?:current |latest )?status(?: update| report| check)?$/,
+  /^how(?:'s| is) (.+?) (?:doing|going)$/,
+];
+
+function unknownStatusProject(ask) {
+  for (const pattern of projectStatusPatterns) {
+    const match = pattern.exec(ask);
+    if (!match) continue;
+    const name = match[1].trim()
+      .replace(/ (?:right now|today|for me|please|pls)$/, '')
+      .replace(/^(?:the|our|your|my) /, '');
+    if (!name || name.length > 60) continue;
+    const words = name.split(' ');
+    if (words.length > 3 || !words.every((word) => /^[a-z0-9][a-z0-9._-]{0,23}$/.test(word))) continue;
+    if (knownStatusProjects.has(name)) continue;
+    if (words.length === 1 ? genericProjectWords.has(words[0])
+        : words.some((word) => word !== 'project' && genericProjectWords.has(word))) continue;
+    return true;
+  }
+  return false;
+}
 
 export function andreaStatusTopic(text) {
   const topic = text.trim().toLowerCase();
@@ -46,6 +86,7 @@ export function andreaStatusTopic(text) {
     .replace(/^(?:current|latest|overall) /, '');
   if (/^(?:project )?status(?: update| report| check)?$/.test(subject) ||
       /^any (?:project )?status updates?$/.test(subject)) return 'status';
+  if (unknownStatusProject(ask)) return 'unknown-project';
 }
 
 // Fixed owner-installed reader. No chat text, model tool, shell or gateway secrets.

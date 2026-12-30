@@ -242,3 +242,18 @@ def test_directory_collision_is_not_a_saved_digest(digest, tmp_path, capsys):
     target.mkdir()
     assert invoke(digest, tmp_path) == 1
     assert target.is_dir() and not capsys.readouterr().out
+
+
+def test_evening_completion_count_matches_finished_tasks(digest):
+    status = json.loads((SAMPLES / "evening-tasks.json").read_text(encoding="utf-8"))
+    _, text = digest.render("evening", status)
+    listed = [line[2:] for line in text.splitlines() if line.startswith("- ")]
+    assert listed == [
+        "Fix the failing Integration check",
+        "Update the operator card",
+        "Add the completion count test",
+    ]
+    assert "3 completions:" in text
+    assert len(listed) == 3
+    assert "Review the evening digest wording" not in text
+    assert "Ask Jeff about the rollout" not in text

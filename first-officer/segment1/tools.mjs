@@ -35,9 +35,8 @@ export function validStatusTopic(topic) {
   if (statusTopics.has(topic)) return true;
   const match = /^lanes:([a-z]+(?:-[a-z]+)?(?:,[a-z]+(?:-[a-z]+)?)?)$/.exec(topic);
   if (!match) return false;
-  const keys = match[1].split(',');
-  return keys.length <= 2 && new Set(keys).size === keys.length &&
-    keys.every((key) => statusProjects.get(key) === key);
+  const keys = [...new Set(match[1].split(','))];
+  return keys.length <= 2 && keys.every((key) => statusProjects.get(key) === key);
 }
 
 export function andreaStatusTopic(text) {
@@ -56,17 +55,18 @@ export function andreaStatusTopic(text) {
   const projectName = (value) => statusProjects.get(value.trim()
     .replace(/^(?:the|our|your|my) /, '')
     .replace(/ (?:right now|today)$/, ''));
-  // One or two explicitly named projects only. Anything else leaves the
-  // request off the project route instead of guessing.
+  // One or two distinct explicitly named projects only. A repeated name is
+  // read once. Anything else leaves the request off the project route.
   const projectTopic = (value) => {
     const parts = value.split(/\s*(?:,|\band\b)\s*/).filter(Boolean);
-    if (parts.length < 1 || parts.length > 2) return;
+    if (!parts.length) return;
     const keys = [];
     for (const part of parts) {
       const key = projectName(part);
-      if (!key || keys.includes(key)) return;
-      keys.push(key);
+      if (!key) return;
+      if (!keys.includes(key)) keys.push(key);
     }
+    if (keys.length > 2) return;
     return 'lanes:' + keys.join(',');
   };
   const projectPatterns = [

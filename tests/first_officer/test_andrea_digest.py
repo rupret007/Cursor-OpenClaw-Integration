@@ -178,6 +178,29 @@ def test_preview_then_write_each_kind_once_per_full_sha(digest, tmp_path, capsys
 
 
 @pytest.mark.parametrize("kind", ["morning", "evening"])
+def test_cancelled_tasks_stay_out_of_completed_work(digest, tmp_path, capsys, kind):
+    status = (json.loads((SAMPLES / "evening-tasks-mixed.json").read_text(encoding="utf-8"))
+              if kind == "evening" else sample("morning"))
+    if kind == "morning":
+        status["tasks"] = [
+            {"title": "Add cancelled-task filter", "status": "cancelled"},
+            {"title": "Write digest replay test", "status": "completed"},
+        ]
+    source = tmp_path / "mixed.json"
+    source.write_text(json.dumps(status))
+    directory = tmp_path / "digests"
+    assert invoke(digest, directory, kind, dry=True, source=source) == 0
+    output = capsys.readouterr().out
+    if kind == "evening":
+        assert "Completed:\n- Write digest replay test\n" in output
+        assert "Add cancelled-task filter" not in output
+    else:
+        assert "Completed:" not in output
+        assert "Write digest replay test" not in output
+        assert "Add cancelled-task filter" not in output
+
+
+@pytest.mark.parametrize("kind", ["morning", "evening"])
 def test_saved_sha_still_previews_input_without_rewriting_or_push_hint(digest, tmp_path, capsys, kind):
     directory = tmp_path / "digests"
     assert invoke(digest, directory, kind) == 0

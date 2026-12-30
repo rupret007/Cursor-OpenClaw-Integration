@@ -13,6 +13,7 @@ The private dispatcher answers directly without a model or approval.
   Keep “Running, item unknown” when the worker is running without a confirmed item.
 - A status question about one or two fixed projects (BandDuder, Bands,
   Andrea or ConsoleIQ) returns only those projects' lanes and current work.
+  Repeating a project name returns its status only once.
 - `PRs` counts open pull requests by repository.
 - `health` shows BandDuder's live health and release SHA.
 - `usage` shows the shared Grok/Cursor week, MiniMax left and Claude cooldown.

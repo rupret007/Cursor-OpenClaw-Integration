@@ -7,8 +7,9 @@ and its quota check. Each of the four blocks can also be requested separately.
 Letter case doesn't matter. A question naming one or two projects, such as
 “What’s the status of BandDuder?” or “What’s the status of BandDuder and
 Bands?”, returns only those projects' lanes and current work. Only the fixed
-project names BandDuder, Bands, Andrea and ConsoleIQ are accepted; more than
-two names, other names and extra instructions stay on their existing routes.
+project names BandDuder, Bands, Andrea and ConsoleIQ are accepted; repeating a
+name returns that project once. More than two distinct names, other names and
+extra instructions stay on their existing routes.
 
 If a full status check has no readings or the reader fails, the entire reply
 is “Status checks are paused right now.” Partial results keep their Central
@@ -18,7 +19,7 @@ times and mark missing readings as unavailable.
 | --- | --- |
 | `lanes` | Project counts, current items by worker and a timestamped list of idle workers when available. ConsoleIQ shows only counts and running or stopped. |
 | `lanes:<project>` | One named project only: its counts and current work, with no idle-worker lines. Canonical project keys are `bandduder`, `bands`, `andrea-nano` and `consoleiq`. |
-| `lanes:<project>,<project>` | Up to two named projects, in canonical order, with no idle-worker lines. |
+| `lanes:<project>,<project>` | Up to two distinct named projects, in canonical order, with no idle-worker lines. A repeated project appears once. |
 | `PRs` | Open PR counts including drafts for StoryBoard, RadDadSite, StalemateSite, Cursor-OpenClaw-Integration and ConsoleIQ. |
 | `health` | BandDuder's live health and release SHA from its [health endpoint](https://bandduder.com/api/health). |
 | `usage` | Grok/Cursor weekly percentage used, MiniMax weekly percentage left and the latest active Claude cooldown. |
@@ -89,7 +90,8 @@ checks the 2:34 AM CT starts after the 2:33 AM CT report. Jeff 1 has a
 confirmed item. Jeff 2 and Jeff 3 are running with no confirmed item.
 The [three-project replay](../tests/first_officer/fixtures/andrea_status/three-projects.json)
 checks each named-project lookup returns only the requested project, and
-two-name lookups return only those two projects.
+two-name lookups return only those two projects. A repeated project name
+returns one status entry.
 
 ```sh
 python3 -B -m pytest -q -p no:cacheprovider tests/first_officer/test_andrea_status.py

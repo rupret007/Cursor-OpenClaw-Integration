@@ -54,6 +54,31 @@ def test_recorded_project_status_in_central_time(digest, kind):
     assert digest.render(kind, status) == (HEAD, TEXT[kind])
 
 
+def test_interleaved_completions_stay_under_their_project_heading(digest):
+    status = json.loads((SAMPLES / "evening-grouped.json").read_text(encoding="utf-8"))
+    _, text = digest.render("evening", status)
+    assert text == (
+        "Evening proof · Dec 26, 2026 · 6:30 PM CT\n"
+        "Integration #40 · abcd1234 · CI passed.\n"
+        "Merge and deployment are unverified.\n"
+        "Completed · rupret007/cursor-openclaw-integration\n"
+        "- #40 · Fix digest timestamp\n"
+        "- #41 · Add retry coverage\n"
+        "Completed · example/consoleiq\n"
+        "- #913 · Fix digest timestamp\n"
+        "- #914 · Document release steps\n"
+    )
+    sections = text.split("Completed · ")[1:]
+    assert len(sections) == 2
+    integration, consoleiq = sections
+    assert integration.startswith("rupret007/cursor-openclaw-integration\n")
+    assert consoleiq.startswith("example/consoleiq\n")
+    assert "#41 · Add retry coverage" in integration and "#41" not in consoleiq
+    assert "#914 · Document release steps" in consoleiq and "#914" not in integration
+    assert integration.count("Fix digest timestamp") == 1
+    assert consoleiq.count("Fix digest timestamp") == 1
+
+
 def test_summer_pending_checks_are_not_a_pass(digest):
     status = sample("evening")
     status.update(date="2026-07-01", observed=1782961140, recommended=None)

@@ -461,3 +461,21 @@ def test_resume_ignores_linked_or_shared_receipts(media, tool, tmp_path):
     receipt.chmod(0o666)
     assert set(media.preview(request, video_get=unexpected)) == {"error"}
     assert not tool.calls
+
+
+@pytest.mark.parametrize("prompt,dimensions,expected", [
+    ("A portrait video of a canoe, 1080x1920", "1080x1920", "portrait"),
+    ("A landscape video of a canoe, 1920x1080", "1920x1080", "landscape"),
+])
+def test_explicit_video_dimensions_determine_orientation(media, tool, tmp_path, prompt, dimensions, expected):
+    path = tmp_path / "work/setup/jarvis/media/sample.mp4"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"fixture")
+    tool.reply = {"status": "ok", "model": "MiniMax-H3", "file": str(path)}
+    result = media.preview({"kind": "video", "text": prompt})
+    assert result["path"] == str(path)
+    assert result["description"].endswith(f"({expected})")
+    assert tool.calls[-1][-1] == prompt
+    field_result = media.preview({"kind": "video", "text": "A canoe at dawn", "dimensions": dimensions})
+    assert field_result["description"].endswith(f"({expected})")
+    assert len(result["description"]) <= 140

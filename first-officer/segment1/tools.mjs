@@ -30,6 +30,24 @@ const statusProjects = new Map([
   ['andrea', 'andrea-nano'], ['andrea nano', 'andrea-nano'], ['andrea-nano', 'andrea-nano'],
   ['consoleiq', 'consoleiq'], ['console iq', 'consoleiq'],
 ]);
+const knownStatusProjects = new Set(statusProjects.keys());
+const genericProjectWords = new Set([
+  'a', 'all', 'an', 'and', 'anything', 'build', 'builds', 'calendar', 'captain', 'check', 'checks',
+  'ci', 'cluster', 'current', 'dashboard', 'drive', 'everything', 'fleet', 'for', 'fullgate', 'gate',
+  'gates', 'github', 'give', 'health', 'inbox', 'it', 'lanes', 'latest', 'list', 'load', 'machine',
+  'machines', 'me', 'memory', 'messages', 'my', 'node', 'nodes', 'now', 'of', 'on', 'one', 'or',
+  'order', 'orders', 'our', 'overall', 'please', 'pls', 'prs', 'project', 'projects', 'quota',
+  'quotas', 'repo', 'repos', 'repository', 'repositories', 'report', 'reports', 'right', 'schedule',
+  'send', 'show', 'status', 'statuses', 'tasks', 'tell', 'texts', 'that', 'the', 'then', 'this',
+  'today', 'update', 'updates', 'usage', 'weather', 'work', 'your',
+]);
+const projectStatusPatterns = [
+  /^(?:(?:the|our|your|my) )?(?:current |latest |overall )?(?:status|lanes)(?: update| report| check)? (?:of|for|on) (.+)$/,
+  /^(?:(?:the|our|your|my) )?(?:current |latest |overall )?(?:status|lanes)(?: update| report| check)?[ ,:]+(.+)$/,
+  /^(.+?)'s (?:current |latest )?status(?: update| report| check)?$/,
+  /^(.+?) (?:current |latest )?status(?: update| report| check)?$/,
+  /^how(?:'s| is) (.+?) (?:doing|going)$/,
+];
 
 export function validStatusTopic(topic) {
   if (statusTopics.has(topic)) return true;
@@ -37,6 +55,39 @@ export function validStatusTopic(topic) {
   if (!match) return false;
   const keys = [...new Set(match[1].split(','))];
   return keys.length <= 2 && keys.every((key) => statusProjects.get(key) === key);
+}
+
+// A mixed lookup names known project(s) plus an unfamiliar one. The lookup
+// reads the known projects and keeps the clarification for the unknown name.
+export function mixedStatusTopic(topic) {
+  if (typeof topic !== 'string') return;
+  const match = /^lanes:([a-z]+(?:-[a-z]+)?(?:,[a-z]+(?:-[a-z]+)?)?)\+unknown$/.exec(topic);
+  if (!match) return;
+  const keys = [...new Set(match[1].split(','))];
+  return keys.every((key) => statusProjects.get(key) === key) ? 'lanes:' + keys.join(',') : undefined;
+}
+
+// Known project aliases are handled by the named-project route. Anything else
+// that clearly names a project gets a local clarification instead of a summary.
+function unknownProjectName(value) {
+  const name = value.trim()
+    .replace(/ (?:right now|today|for me|please|pls)$/, '')
+    .replace(/^(?:the|our|your|my) /, '');
+  if (!name || name.length > 60) return false;
+  const words = name.split(' ');
+  if (words.length > 3 || !words.every((word) => /^[a-z0-9][a-z0-9._-]{0,23}$/.test(word))) return false;
+  if (knownStatusProjects.has(name)) return false;
+  if (words.length === 1 ? genericProjectWords.has(words[0])
+      : words.some((word) => word !== 'project' && genericProjectWords.has(word))) return false;
+  return true;
+}
+
+function unknownStatusProject(ask) {
+  for (const pattern of projectStatusPatterns) {
+    const match = pattern.exec(ask);
+    if (match && unknownProjectName(match[1])) return true;
+  }
+  return false;
 }
 
 export function andreaStatusTopic(text) {
@@ -61,13 +112,19 @@ export function andreaStatusTopic(text) {
     const parts = value.split(/\s*(?:,|\band\b)\s*/).filter(Boolean);
     if (!parts.length) return;
     const keys = [];
+    let unknown = false;
     for (const part of parts) {
       const key = projectName(part);
-      if (!key) return;
-      if (!keys.includes(key)) keys.push(key);
+      if (key) {
+        if (!keys.includes(key)) keys.push(key);
+      } else if (unknownProjectName(part)) {
+        unknown = true;
+      } else {
+        return;
+      }
     }
-    if (keys.length > 2) return;
-    return 'lanes:' + keys.join(',');
+    if (!keys.length || keys.length > 2) return;
+    return 'lanes:' + keys.join(',') + (unknown ? '+unknown' : '');
   };
   const projectPatterns = [
     /^(?:(?:the|our|your|my) )?(?:current |latest |overall )?(?:status|lanes)(?: update| report| check)? (?:of|for|on) (.+)$/,
@@ -92,6 +149,7 @@ export function andreaStatusTopic(text) {
     .replace(/^(?:current|latest|overall) /, '');
   if (/^(?:project )?status(?: update| report| check)?$/.test(subject) ||
       /^any (?:project )?status updates?$/.test(subject)) return 'status';
+  if (unknownStatusProject(ask)) return 'unknown-project';
 }
 
 // Fixed owner-installed reader. No chat text, model tool, shell or gateway secrets.

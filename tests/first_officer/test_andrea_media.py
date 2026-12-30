@@ -461,3 +461,33 @@ def test_resume_ignores_linked_or_shared_receipts(media, tool, tmp_path):
     receipt.chmod(0o666)
     assert set(media.preview(request, video_get=unexpected)) == {"error"}
     assert not tool.calls
+
+
+@pytest.mark.parametrize("orientation,label", [
+    ("portrait", "(portrait)"),
+    ("landscape", "(landscape)"),
+])
+def test_video_preview_states_requested_orientation(media, tool, tmp_path, orientation, label):
+    path = tmp_path / "work/setup/jarvis/media/sample.mp4"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"fixture")
+    tool.reply = {"status": "ok", "model": "MiniMax-H3", "file": str(path)}
+    prompt = "A canoe glides across a lake at dawn " * 6
+    result = media.preview({"kind": "video", "text": prompt, "orientation": orientation})
+    assert result["path"] == str(path)
+    assert result["description"].endswith(label)
+    assert "canoe" in result["description"]
+    assert len(result["description"]) <= 140
+    assert tool.calls == [["video", "--project=general", "--model=MiniMax-H3", "--", prompt]]
+
+
+@pytest.mark.parametrize("request_fields", [
+    {"kind": "image", "text": "A bluejay", "orientation": "portrait"},
+    {"kind": "speech", "text": "Hello", "orientation": "landscape"},
+    {"kind": "video", "text": "A canoe", "orientation": "square"},
+    {"kind": "video", "text": "A canoe", "orientation": None},
+])
+def test_orientation_is_only_portrait_or_landscape_video(media, tool, request_fields):
+    result = media.preview(request_fields)
+    assert set(result) == {"error"}
+    assert not tool.calls

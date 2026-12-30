@@ -50,9 +50,22 @@ export function andreaStatusTopic(text) {
     .replace(/^(?:please|pls) /, '')
     .replace(/^(?:what(?:'?s| is) |check |(?:(?:give|show|tell) me|can i get) (?:a )?)/, '');
 
-  const projectName = (value) => statusProjects.get(value.trim()
-    .replace(/^(?:the|our|your|my) /, '')
-    .replace(/ (?:right now|today)$/, ''));
+  // Exact aliases win. A shorter shorthand may resolve to one project, but a
+  // shorthand matching more than one project must not pick either of them.
+  const projectTopic = (value) => {
+    const name = value.trim()
+      .replace(/^(?:the|our|your|my) /, '')
+      .replace(/ (?:right now|today)$/, '');
+    const exact = statusProjects.get(name);
+    if (exact) return 'lanes:' + exact;
+    if (name.length < 2 || name.length > 24 || !/^[a-z0-9][a-z0-9 -]*$/.test(name)) return;
+    const matches = new Set();
+    for (const [alias, key] of statusProjects) {
+      if (alias.startsWith(name)) matches.add(key);
+    }
+    if (matches.size === 1) return 'lanes:' + [...matches][0];
+    if (matches.size > 1) return 'ambiguous-project';
+  };
   const projectPatterns = [
     /^(?:(?:the|our|your|my) )?(?:current |latest |overall )?(?:status|lanes)(?: update| report| check)? (?:of|for|on) (.+)$/,
     /^(?:(?:the|our|your|my) )?(?:current |latest |overall )?(?:status|lanes)(?: update| report| check)?[ ,:]+(.+)$/,
@@ -66,8 +79,8 @@ export function andreaStatusTopic(text) {
     for (const pattern of projectPatterns) {
       const match = pattern.exec(candidate);
       if (!match) continue;
-      const key = projectName(match[1]);
-      if (key) return 'lanes:' + key;
+      const topic = projectTopic(match[1]);
+      if (topic) return topic;
     }
   }
 

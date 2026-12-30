@@ -207,6 +207,30 @@ test('a named project status question reads only that project', async () => {
   }
 });
 
+test('replay: a shorthand matching two fixture projects asks which one without selecting either', async () => {
+  const three = JSON.parse(readFileSync(
+    new URL('./fixtures/andrea_status/three-projects.json', import.meta.url)));
+  const names = three.status.map(line => /^- ([a-z0-9-]+):/.exec(line)?.[1]).filter(Boolean);
+  assert.deepEqual(names.filter(name => name.startsWith('band')), ['bandduder', 'bands']);
+
+  const { ask, calls, services } = fixture();
+  services.readAndreaStatus = async topic => {
+    calls.push(topic);
+    return 'Read ' + topic;
+  };
+  const questions = ["What's the status of band?", 'band status?', 'How is band doing?'];
+  for (const question of questions) {
+    assert.equal(andreaStatusTopic(question), 'ambiguous-project', question);
+    const reply = await ask(question);
+    assert.deepEqual(reply, { handled: true,
+      text: 'That project name matches more than one project. Which project do you mean?' }, question);
+    assert.doesNotMatch(reply.text, /BandDuder|Bands|Lanes|running|waiting|Read /i, question);
+  }
+  assert.deepEqual(calls, []);
+  assert.equal(andreaStatusTopic('status of bandd'), 'lanes:bandduder');
+  assert.equal(andreaStatusTopic('status of console'), 'lanes:consoleiq');
+});
+
 test('definitions and specific status lookups stay on their existing routes', () => {
   for (const question of ['What is a status update?', 'What is the gate status?', 'Quota status',
     'Captain status', 'Repo status', 'What is the status of my order?', 'Any status updates on my order?',

@@ -8,6 +8,9 @@ Letter case doesn't matter. A question naming one project, such as “What’s t
 status of BandDuder?”, returns only that project's lane and current work.
 Only the fixed project names BandDuder, Bands, Andrea and ConsoleIQ are
 accepted; other names and extra instructions stay on their existing routes.
+A unique project shorthand, such as “bandd”, selects that project. A shorthand
+that matches more than one project, such as “band”, prompts a clarification
+without calling the reader or selecting a project.
 
 If a full status check has no readings or the reader fails, the entire reply
 is “Status checks are paused right now.” Partial results keep their Central

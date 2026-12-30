@@ -2,7 +2,7 @@
 import json
 import runpy
 import subprocess
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -144,6 +144,21 @@ def test_summer_ct_and_expired_cooldowns_and_readings(sample):
     )
     sample.now = datetime.fromisoformat("2027-07-04T13:50:00-05:00")
     assert "Grok/Cursor week unavailable" in sample.ask("usage")
+
+
+@pytest.mark.parametrize("utc, offset, rendered", [
+    ("2026-03-08T07:59:00+00:00", -6, "1:59 AM CT"),
+    ("2026-03-08T08:00:00+00:00", -5, "3:00 AM CT"),
+    ("2026-11-01T06:30:00+00:00", -5, "1:30 AM CT"),
+    ("2026-11-01T07:30:00+00:00", -6, "1:30 AM CT"),
+])
+def test_displayed_central_times_follow_2026_daylight_saving_transitions(utc, offset, rendered):
+    status = runpy.run_path(str(TOOL))
+    at = status["timestamp"](utc)
+    assert at.utcoffset() == timedelta(hours=offset)
+    now = status["timestamp"](at.date().isoformat() + "T18:00:00+00:00")
+    assert now.date() == at.date()
+    assert status["clock"](at, now) == rendered
 
 
 def test_idle_workers_need_a_report_and_a_running_service_and_yield_to_new_work(sample):

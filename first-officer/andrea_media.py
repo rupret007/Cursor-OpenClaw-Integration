@@ -213,18 +213,34 @@ def preview(request, *, video_get=None, video_submits_only=False):
         if not callable(video_get):
             return {"error": NO_READER}
         return finish_video(video_get, code=request["resume"])
-    if not isinstance(request, dict) or request.keys() - {"kind", "text", "project", "quality"}:
+    if not isinstance(request, dict) or request.keys() - {
+            "kind", "text", "caption", "orientation", "project", "quality"}:
         return {"error": "I can only make a local preview. I can't send or upload it."}
-    kind, text = request.get("kind"), request.get("text")
+    kind = request.get("kind")
     project = request.get("project", "general")
-    if not all(isinstance(s, str) and s.strip() and "\0" not in s for s in (kind, text, project)):
+    content = [request[key] for key in ("text", "caption") if key in request]
+    if not content or not all(isinstance(s, str) and s.strip() and "\0" not in s
+                              for s in (kind, project, *content)):
         return {"error": "Please give me a media type and a description or the words to speak."}
-    if protected(project) or protected(text):
+    if protected(project) or any(protected(value) for value in content):
         return {"error": PROTECTED}
     quality = request.get("quality", "hd")
     if (kind not in MODELS or quality not in ("hd", "turbo")
             or ("quality" in request and kind != "speech")):
         return {"error": "Choose image, video or speech. Only speech takes hd or turbo."}
+    if "caption" in request:
+        # Caption review is offline and verbatim. Aspect ratios or orientation
+        # words inside the caption never change the requested video format.
+        result = {"kind": kind, "caption": request["caption"]}
+        if "orientation" in request:
+            orientation = request["orientation"]
+            if kind != "video" or orientation not in ("portrait", "landscape", "square"):
+                return {"error": "Only a video caption can name portrait, landscape or square orientation."}
+            result["orientation"] = orientation
+        return result
+    if "orientation" in request:
+        return {"error": "Only a video caption can name portrait, landscape or square orientation."}
+    text = request["text"]
     if kind == "video" and video_submits_only and not callable(video_get):
         return {"error": NO_READER}
     model = "speech-2.8-turbo" if quality == "turbo" else MODELS[kind]

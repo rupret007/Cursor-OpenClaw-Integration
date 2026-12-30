@@ -461,3 +461,24 @@ def test_resume_ignores_linked_or_shared_receipts(media, tool, tmp_path):
     receipt.chmod(0o666)
     assert set(media.preview(request, video_get=unexpected)) == {"error"}
     assert not tool.calls
+
+
+@pytest.mark.parametrize("caption", [
+    "Try 16:9",
+    'He said "Try 16:9"',
+    "“Try 16:9”",
+], ids=["proof", "straight-quotes", "curly-quotes"])
+def test_caption_aspect_ratio_does_not_change_portrait_video(media, tool, caption):
+    result = media.preview({"kind": "video", "orientation": "portrait", "caption": caption})
+    assert result == {"kind": "video", "caption": caption, "orientation": "portrait"}
+    assert "aspect_ratio" not in result and "dimensions" not in result
+    assert tool.calls == []
+
+
+def test_installed_skill_reviews_portrait_caption_with_aspect_ratio_offline(tmp_path, installed_skill):
+    skill, ask = installed_skill
+    (skill / "minimax_video_reader.py").write_text('raise SystemExit("unexpected reader import")')
+    result = ask("video", caption="Try 16:9", orientation="portrait")
+    assert result == {"kind": "video", "caption": "Try 16:9", "orientation": "portrait"}
+    assert not (tmp_path / "calls").exists()
+    assert not (tmp_path / "work/setup/jarvis/media").exists()

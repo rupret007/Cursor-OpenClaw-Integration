@@ -242,3 +242,21 @@ def test_directory_collision_is_not_a_saved_digest(digest, tmp_path, capsys):
     target.mkdir()
     assert invoke(digest, tmp_path) == 1
     assert target.is_dir() and not capsys.readouterr().out
+
+
+def test_week_boundary_keeps_sunday_and_monday_completions_apart(digest, tmp_path):
+    directory = tmp_path / "digests"
+    tasks = {}
+    for day, head in (("sunday", "1" * 40), ("monday", "2" * 40)):
+        assert invoke(digest, directory, "evening", source=SAMPLES / f"week-boundary-{day}.json") == 0
+        saved = (directory / f"evening-{head}.txt").read_text(encoding="utf-8")
+        # One task per daily summary: the one finished on that Central calendar day.
+        tasks[day] = [line for line in saved.splitlines() if line.startswith("- ")]
+    assert tasks == {
+        "sunday": ["- 11:59 PM CT · #71 · Closed the Sunday checklist"],
+        "monday": ["- 12:01 AM CT · #72 · Closed the Monday checklist"],
+    }
+    sunday = (directory / f"evening-{'1' * 40}.txt").read_text(encoding="utf-8")
+    monday = (directory / f"evening-{'2' * 40}.txt").read_text(encoding="utf-8")
+    assert "Dec 27, 2026 · 9:00 PM CT" in sunday and "Monday" not in sunday
+    assert "Dec 28, 2026 · 9:00 PM CT" in monday and "Sunday" not in monday

@@ -5,6 +5,7 @@ from datetime import datetime
 import json
 import os
 from pathlib import Path
+import re
 import runpy
 import stat
 import sys
@@ -23,6 +24,46 @@ validate_snapshot = runpy.run_path(
 
 class ObservationTimeError(ValueError):
     """A fixed, user-facing explanation for a mismatched observation."""
+
+
+def completion_section(records):
+    """Return completed work in a stable order, including equal timestamps."""
+    if not isinstance(records, list):
+        raise ValueError("Invalid completions")
+    rows = []
+    for record in records:
+        if not isinstance(record, dict):
+            raise ValueError("Invalid completion")
+        repository = record.get("repository")
+        if (not isinstance(repository, str)
+                or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}/"
+                                    r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}", repository)):
+            raise ValueError("Invalid completion repository")
+        issue = record.get("issue")
+        if issue is not None and (type(issue) is not int or issue <= 0):
+            raise ValueError("Invalid completion issue")
+        summary = record.get("summary")
+        if not isinstance(summary, str):
+            raise ValueError("Invalid completion summary")
+        summary = " ".join(summary.split())
+        if not summary or len(summary) > 200:
+            raise ValueError("Invalid completion summary")
+        completed = record.get("completed")
+        if type(completed) is not int or completed < 0:
+            raise ValueError("Invalid completion time")
+        rows.append((completed, repository, issue or 0, summary))
+    rows.sort()
+    grouped = {}
+    for completed, repository, issue, summary in rows:
+        grouped.setdefault(repository, []).append((completed, issue, summary))
+    lines = []
+    for repository in sorted(grouped):
+        lines.append(f"Completed · {repository}")
+        for completed, issue, summary in grouped[repository]:
+            stamp = datetime.fromtimestamp(completed, CENTRAL).strftime("%-I:%M %p CT")
+            ref = f"#{issue} · " if issue else ""
+            lines.append(f"- {stamp} · {ref}{summary}")
+    return "\n".join(lines) + ("\n" if lines else "")
 
 
 def render(kind, receipt):
@@ -59,9 +100,12 @@ def render(kind, receipt):
 
     stamp = observed.strftime("%b %-d, %Y · %-I:%M %p CT")
     detail = plan if kind == "morning" else "Merge and deployment are unverified."
-    return head, (f"{TITLES[kind]} · {stamp}\n"
-                  f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
-                  f"{detail}\n")
+    text = (f"{TITLES[kind]} · {stamp}\n"
+            f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
+            f"{detail}\n")
+    if kind == "evening" and receipt.get("completions") is not None:
+        text += completion_section(receipt["completions"])
+    return head, text
 
 
 def save_once(target, text):

@@ -242,3 +242,20 @@ def test_directory_collision_is_not_a_saved_digest(digest, tmp_path, capsys):
     target.mkdir()
     assert invoke(digest, tmp_path) == 1
     assert target.is_dir() and not capsys.readouterr().out
+
+
+def test_reversed_equal_time_completions_render_the_same_summary(digest):
+    first = json.loads((SAMPLES / "evening-equal-time-a.json").read_text(encoding="utf-8"))
+    second = json.loads((SAMPLES / "evening-equal-time-b.json").read_text(encoding="utf-8"))
+    assert first["completions"] == list(reversed(second["completions"]))
+
+    first_head, first_text = digest.render("evening", first)
+    second_head, second_text = digest.render("evening", second)
+    assert first_head == second_head == HEAD
+    assert first_text == second_text
+    assert first_text.endswith(
+        "Completed · example/consoleiq\n"
+        "- 6:15 PM CT · #913 · Stabilize queue retry\n"
+        "Completed · rupret007/cursor-openclaw-integration\n"
+        "- 6:15 PM CT · #40 · Refresh checks after CI fix\n"
+    )

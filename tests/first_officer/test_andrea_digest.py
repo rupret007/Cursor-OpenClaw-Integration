@@ -242,3 +242,21 @@ def test_directory_collision_is_not_a_saved_digest(digest, tmp_path, capsys):
     target.mkdir()
     assert invoke(digest, tmp_path) == 1
     assert target.is_dir() and not capsys.readouterr().out
+
+
+def test_invalid_completion_timestamp_does_not_suppress_valid_items(digest):
+    status = sample("evening")
+    valid_one = int(datetime.fromisoformat("2026-12-26T18:15:00+00:00").timestamp())
+    valid_two = int(datetime.fromisoformat("2026-12-26T19:00:00+00:00").timestamp())
+    status["completions"] = [
+        {"repository": "rupret007/cursor-openclaw-integration", "issue": 40,
+         "summary": "First valid completion", "completed": valid_one},
+        {"repository": "rupret007/cursor-openclaw-integration", "issue": 41,
+         "summary": "Malformed timestamp", "completed": "not-a-timestamp"},
+        {"repository": "example/consoleiq", "issue": 7,
+         "summary": "Second valid completion", "completed": valid_two},
+    ]
+    _, text = digest.render("evening", status)
+    assert "2 completions on 2026-12-26" in text
+    assert "First valid completion" in text and "Second valid completion" in text
+    assert "Malformed timestamp" not in text

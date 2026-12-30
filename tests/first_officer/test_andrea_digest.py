@@ -177,6 +177,18 @@ def test_preview_then_write_each_kind_once_per_full_sha(digest, tmp_path, capsys
     assert len(list(directory.iterdir())) == 3
 
 
+def test_evening_completions_stay_on_their_central_calendar_day(digest):
+    receipt = json.loads((SAMPLES / "evening-midnight.json").read_text())
+    day_one = digest.render("evening", receipt)[1]
+    assert "- 11:59 PM CT · #40 · Finished before midnight" in day_one
+    assert "Finished after midnight" not in day_one
+
+    next_day = dict(receipt, date="2026-12-27", observed=receipt["observed"] + 86400)
+    day_two = digest.render("evening", next_day)[1]
+    assert "- 12:01 AM CT · #40 · Finished after midnight" in day_two
+    assert "Finished before midnight" not in day_two
+
+
 @pytest.mark.parametrize("kind", ["morning", "evening"])
 def test_saved_sha_still_previews_input_without_rewriting_or_push_hint(digest, tmp_path, capsys, kind):
     directory = tmp_path / "digests"

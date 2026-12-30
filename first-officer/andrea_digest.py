@@ -82,9 +82,9 @@ def completions_section(records):
         if not isinstance(task_id, str):
             raise ValueError("Invalid completion id")
         task_id = " ".join(task_id.split())
-        if not task_id or len(task_id) > 64 or task_id in seen:
-            if not task_id or len(task_id) > 64:
-                raise ValueError("Invalid completion id")
+        if not task_id or len(task_id) > 64:
+            raise ValueError("Invalid completion id")
+        if task_id in seen:
             continue
         if title is None:
             title = ""

@@ -253,3 +253,14 @@ def test_completed_task_with_blank_title_gets_readable_fallback(digest):
     entries = [line for line in lines[start:] if line.startswith("- ")]
     assert entries == ["- task-9 · Untitled task"]
     assert "Completed:" in text and entries[0].endswith("Untitled task")
+
+
+@pytest.mark.parametrize("title", ["   ", None])
+def test_whitespace_or_missing_title_also_gets_fallback(digest, title):
+    status = json.loads((SAMPLES / "evening-untitled.json").read_text(encoding="utf-8"))
+    status["completions"][0]["title"] = title
+    _, text = digest.render("evening", status)
+    assert "- task-9 · Untitled task" in text.splitlines()
+    morning = sample("morning")
+    morning["completions"] = status["completions"]
+    assert "- task-9 · Untitled task" not in digest.render("morning", morning)[1]

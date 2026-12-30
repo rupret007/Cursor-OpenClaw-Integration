@@ -451,6 +451,12 @@ def test_caption_orientation_words_do_not_change_video_format(media, tool):
     assert tool.calls == []
 
 
+def test_caption_without_orientation_does_not_infer_video_format(media, tool):
+    result = media.preview({"kind": "video", "caption": "Landscape views"})
+    assert result == {"kind": "video", "caption": "Landscape views"}
+    assert tool.calls == []
+
+
 def test_resume_ignores_linked_or_shared_receipts(media, tool, tmp_path):
     def unexpected(_path):
         pytest.fail("untrusted receipt reached setup")

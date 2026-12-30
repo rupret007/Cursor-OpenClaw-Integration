@@ -11,6 +11,7 @@ The private dispatcher answers directly without a model or approval.
 - `status` and standalone status questions return the four blocks below.
 - `lanes` shows project counts, current items by worker and verified idle workers.
   Keep “Running, item unknown” when the worker is running without a confirmed item.
+  A blank project filter prompts for a project name.
 - A status question about one fixed project (BandDuder, Bands, Andrea or
   ConsoleIQ) returns only that project's lane and current work. A shorthand
   matching several projects gets only a short clarification; never select one.

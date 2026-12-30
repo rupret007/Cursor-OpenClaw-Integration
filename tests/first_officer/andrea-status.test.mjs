@@ -249,6 +249,27 @@ test('an exact project name wins over a longer project sharing its prefix', () =
   assert.equal(validStatusTopic('lanes:atlas-blue', projects), true);
 });
 
+test('replay: a whitespace-only project filter asks for a project name', async () => {
+  const { ask, calls, services } = fixture();
+  services.readAndreaStatus = async topic => {
+    calls.push(topic);
+    return 'Read ' + topic;
+  };
+  for (const question of ['lanes:   ', "What's the status of   ?", 'status for   ', '   status on  ',
+    'lanes:']) {
+    assert.equal(andreaStatusTopic(question), 'empty-project', question);
+    const reply = await ask(question);
+    assert.deepEqual(reply, { handled: true,
+      text: 'Which project do you want the status for? Please name a project.' }, question);
+    assert.doesNotMatch(reply.text, /Lanes|BandDuder|ConsoleIQ|running|waiting|Read /i, question);
+  }
+  assert.deepEqual(calls, []);
+  assert.equal(andreaStatusTopic('lanes'), 'lanes');
+  assert.equal(andreaStatusTopic('status'), 'status');
+  assert.equal(andreaStatusTopic('status of BandDuder'), 'lanes:bandduder');
+  assert.equal(andreaStatusTopic('Could you check status for me?'), 'status');
+});
+
 test('definitions and specific status lookups stay on their existing routes', () => {
   for (const question of ['What is a status update?', 'What is the gate status?', 'Quota status',
     'Captain status', 'Repo status', 'What is the status of my order?', 'Any status updates on my order?',

@@ -12,7 +12,11 @@ A unique project shorthand, such as “bandd”, selects that project. A shortha
 that matches more than one project, such as “band”, prompts a clarification
 without calling the reader or selecting a project. An exact project name always
 wins over longer project names sharing its prefix, so “Atlas” selects only
-Atlas even when Atlas Blue also exists.
+Atlas even when Atlas Blue also exists. A status or lanes filter with no
+project after it, such as “lanes:   ” or “What’s the status of   ?”, prompts
+for a project name without calling the reader.
+
+
 
 If a full status check has no readings or the reader fails, the entire reply
 is “Status checks are paused right now.” Partial results keep their Central

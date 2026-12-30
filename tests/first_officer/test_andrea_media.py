@@ -502,3 +502,18 @@ def test_consistent_video_duration_reaches_the_tool(media, tool, tmp_path):
                    {"kind": "video", "duration": 0}, {"kind": "video", "duration": "10 hours"}):
         assert set(media.preview({"text": "A canoe", **fields})) == {"error"}
     assert len(tool.calls) == 2
+
+
+def test_equivalent_repeated_text_duration_needs_no_clarification(media, tool, tmp_path):
+    path = tmp_path / "work/setup/jarvis/media/clip.mp4"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"fixture")
+    tool.reply = {"status": "ok", "model": "MiniMax-H3", "file": str(path)}
+    result = media.preview({"kind": "video", "text": "A canoe at dawn, 1 minute, 60 seconds"})
+    assert result["path"] == str(path)
+    assert "60 seconds" in result["description"] and "?" not in result["description"]
+    assert "which duration" not in result["description"].lower()
+    assert tool.calls == [[
+        "video", "--project=general", "--model=MiniMax-H3", "--",
+        "A canoe at dawn, 1 minute, 60 seconds",
+    ]]

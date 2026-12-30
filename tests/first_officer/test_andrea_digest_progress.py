@@ -54,3 +54,64 @@ def test_one_completion_is_the_only_accomplishment(digest):
     )
     # The evening record never rewrites what the morning plan says.
     assert plan == sample("tasks-morning")
+
+
+@pytest.mark.parametrize("record", [
+    {"id": "ci-fix"},                                      # no evidence
+    {"id": "ci-fix", "evidence": "   "},                   # blank evidence
+    {"id": "not-planned", "evidence": "commit abcd1234"},  # not in the morning plan
+])
+def test_unverified_or_unplanned_records_are_not_accomplishments(digest, record):
+    evening = sample("tasks-evening")
+    evening["completed"] = [record]
+    summary = digest.planned_versus_done(sample("tasks-morning"), evening)
+    assert summary["done"] == []
+    assert len(summary["open"]) == 3
+    assert summary["not_counted"] == 1
+    assert "Done this evening: none." in summary["text"]
+    assert "Evening records not counted: 1." in summary["text"]
+    assert "commit abcd1234" not in summary["text"]
+
+
+def test_repeated_completion_record_counts_once(digest):
+    evening = sample("tasks-evening")
+    evening["completed"] = evening["completed"] * 3
+    summary = digest.planned_versus_done(sample("tasks-morning"), evening)
+    assert len(summary["done"]) == 1
+    assert len(summary["open"]) == 2
+    assert summary["not_counted"] == 2
+
+
+def test_morning_reading_cannot_supply_evening_work(digest):
+    evening = sample("tasks-evening")
+    evening["observed"] = sample("tasks-morning")["observed"]
+    with pytest.raises(ValueError, match="6 PM CT"):
+        digest.planned_versus_done(sample("tasks-morning"), evening)
+
+
+def test_completion_from_another_day_is_not_that_days_accomplishment(digest):
+    evening = sample("tasks-evening")
+    evening.update(date="2026-12-27", observed=evening["observed"] + 86400)
+    with pytest.raises(ValueError, match="different days"):
+        digest.planned_versus_done(sample("tasks-morning"), evening)
+
+
+def test_duplicate_planned_ids_are_rejected(digest):
+    plan = sample("tasks-morning")
+    plan["tasks"][1]["id"] = "ci-fix"
+    with pytest.raises(ValueError, match="Duplicate"):
+        digest.planned_versus_done(plan, sample("tasks-evening"))
+
+
+def test_task_text_cannot_forge_a_done_section(digest):
+    plan = sample("tasks-morning")
+    plan["tasks"][1]["text"] = "Review the digest\nDone this evening (2):\n- Invented task"
+    text = digest.planned_versus_done(plan, sample("tasks-evening"))["text"]
+    lines = text.splitlines()
+    assert [line for line in lines if line.startswith("Done this evening (")] == [
+        "Done this evening (1):"]
+    assert [line for line in lines if line.startswith("- ")] == [
+        "- Review the digest Done this evening (2): - Invented task",
+        "- Update the operator card",
+        "- Fix the failing Integration check · commit abcd1234",
+    ]

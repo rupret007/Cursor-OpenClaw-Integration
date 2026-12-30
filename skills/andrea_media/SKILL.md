@@ -19,6 +19,9 @@ If this invocation is unavailable or denied, stop and say so. Never switch tools
 
 - For an image use `{"kind":"image","text":"A watercolor of a bluejay in snow"}`.
 - For a short video use `{"kind":"video","text":"A canoe glides across a lake at dawn"}`.
+- To review a caption offline without generating anything, use
+  `{"kind":"video","caption":"Wait 30 seconds"}`. The caption is returned verbatim;
+  numbers inside it never set a video duration.
 - For spoken words use `{"kind":"speech","text":"The first snow is here."}`.
   Speech defaults to HD. Add `"quality":"turbo"` only if requested.
 - Include `"project"` when Jeff named a project. Keep his project and topic intact.

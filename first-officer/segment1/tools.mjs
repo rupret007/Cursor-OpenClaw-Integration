@@ -31,13 +31,13 @@ const statusProjects = new Map([
   ['consoleiq', 'consoleiq'], ['console iq', 'consoleiq'],
 ]);
 
-export function validStatusTopic(topic) {
+export function validStatusTopic(topic, projects = statusProjects) {
   if (statusTopics.has(topic)) return true;
   const match = /^lanes:([a-z]+(?:-[a-z]+)?)$/.exec(topic);
-  return Boolean(match && statusProjects.get(match[1]) === match[1]);
+  return Boolean(match && projects.get(match[1]) === match[1]);
 }
 
-export function andreaStatusTopic(text) {
+export function andreaStatusTopic(text, projects = statusProjects) {
   const topic = text.trim().toLowerCase();
   if (statusTopics.has(topic)) return topic;
   // Match the whole question. Never pass chat text or additional instructions to the reader.
@@ -56,11 +56,11 @@ export function andreaStatusTopic(text) {
     const name = value.trim()
       .replace(/^(?:the|our|your|my) /, '')
       .replace(/ (?:right now|today)$/, '');
-    const exact = statusProjects.get(name);
+    const exact = projects.get(name);
     if (exact) return 'lanes:' + exact;
     if (name.length < 2 || name.length > 24 || !/^[a-z0-9][a-z0-9 -]*$/.test(name)) return;
     const matches = new Set();
-    for (const [alias, key] of statusProjects) {
+    for (const [alias, key] of projects) {
       if (alias.startsWith(name)) matches.add(key);
     }
     if (matches.size === 1) return 'lanes:' + [...matches][0];

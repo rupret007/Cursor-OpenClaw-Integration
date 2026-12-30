@@ -59,6 +59,7 @@ def sample(tmp_path, monkeypatch):
 
     monkeypatch.setattr(subprocess, "run", offline)
     reply = runpy.run_path(str(TOOL))["reply"]
+    s.reply = reply
     s.ask = lambda topic: reply(topic, s.now)
     return s
 
@@ -273,6 +274,26 @@ def test_named_project_status_returns_only_that_project(sample):
         with pytest.raises(ValueError):
             sample.ask(bad)
     assert len(sample.calls) == calls
+
+
+def test_exact_project_name_returns_only_its_own_fixture(sample):
+    data = json.loads((DATA / "atlas-projects.json").read_text())
+    sample.now = datetime.fromisoformat(data["at"])
+    sample.status = "\n".join(data["status"])
+    sample.reply.__globals__["PROJECTS"] = data["projects"]
+    sample.reply.__globals__["JOBS"] = {}
+    labels = ("Atlas", "Atlas Blue")
+
+    atlas = sample.ask("lanes:atlas")
+    assert atlas.startswith("Lanes · ")
+    assert "Atlas running · 3 waiting, 0 in progress, 0 released, 1 done, 0 blocked" in atlas
+    assert [name for name in labels if name in atlas] == ["Atlas"]
+    assert "7 waiting" not in atlas
+
+    blue = sample.ask("lanes:atlas-blue")
+    assert blue.startswith("Lanes · ")
+    assert "Atlas Blue running · 7 waiting, 0 in progress, 0 released, 2 done, 0 blocked" in blue
+    assert "3 waiting" not in blue
 
 
 def test_workers_started_after_the_idle_report_stay_visible_without_guessing_items(sample):

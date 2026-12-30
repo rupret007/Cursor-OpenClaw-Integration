@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { andreaStatusTopic, readAndreaStatus } from '../../first-officer/segment1/tools.mjs';
+import { andreaStatusTopic, readAndreaStatus, validStatusTopic } from '../../first-officer/segment1/tools.mjs';
 import { registerSegmentOne } from '../../first-officer/segment1/register.mjs';
 
 function fixture() {
@@ -229,6 +229,24 @@ test('replay: a shorthand matching two fixture projects asks which one without s
   assert.deepEqual(calls, []);
   assert.equal(andreaStatusTopic('status of bandd'), 'lanes:bandduder');
   assert.equal(andreaStatusTopic('status of console'), 'lanes:consoleiq');
+});
+
+test('an exact project name wins over a longer project sharing its prefix', () => {
+  const atlas = JSON.parse(readFileSync(
+    new URL('./fixtures/andrea_status/atlas-projects.json', import.meta.url)));
+  const projects = new Map(atlas.aliases);
+  for (const [question, topic] of [
+    ["What's the status of Atlas?", 'lanes:atlas'],
+    ['Atlas status?', 'lanes:atlas'],
+    ["What's the status of Atlas Blue?", 'lanes:atlas-blue'],
+    ['status for atlas blue', 'lanes:atlas-blue'],
+    ['status of atl', 'ambiguous-project'],
+    ['status of atlas b', 'lanes:atlas-blue'],
+  ]) {
+    assert.equal(andreaStatusTopic(question, projects), topic, question);
+  }
+  assert.equal(validStatusTopic('lanes:atlas', projects), true);
+  assert.equal(validStatusTopic('lanes:atlas-blue', projects), true);
 });
 
 test('definitions and specific status lookups stay on their existing routes', () => {

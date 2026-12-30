@@ -204,6 +204,14 @@ Both use the receipt's Central date. A reading outside the requested window
 fails before preview or save, leaving the SHA available for a valid reading.
 The daily pilot saves only one observation per day, so it cannot supply both.
 
+Each digest belongs to the receipt's Central day, so two completions on either
+side of Central midnight stay on separate days, including at a month end such
+as April 30 and May 1. The offline replay in
+`tests/first_officer/test_andrea_digest.py` uses the
+`month-boundary-april-30.json` and `month-boundary-may-1.json` fixtures for
+that boundary. A receipt whose `date` is the neighbouring day is rejected
+before anything is written.
+
 Each mode-0600 file is named `morning-<full SHA>.txt` or `evening-<full SHA>.txt`.
 Keep the files in place to suppress repeats across restarts and dates.
 After a save, `--dry-run` still shows the supplied reading, even if CI has

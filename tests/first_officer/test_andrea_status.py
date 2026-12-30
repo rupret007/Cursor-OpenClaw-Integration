@@ -372,6 +372,31 @@ def test_hyphenated_project_name_resolves_one_project_without_splitting_it(sampl
     assert sorted((name for name in labels if name in two), key=two.index) == ["Andrea", "Bands"]
 
 
+def test_partial_snapshot_leaves_the_available_project_status_readable(sample):
+    data = json.loads((DATA / "partial-snapshot.json").read_text())
+    sample.now = datetime.fromisoformat(data["at"])
+    sample.status = None
+    snapshot = sample.state.parents[1] / ".openclaw/workspace/MEMORY.md"
+    snapshot.write_text("\n".join(data["snapshot"]) + "\n")
+    sample.data["units"] = "\n".join(data["units"])
+    sample.data["leases"] = data["leases"]
+    labels = ("BandDuder", "Bands", "ConsoleIQ", "Andrea")
+    expected = [
+        "Lanes · 11:42 PM CT",
+        "BandDuder running · 27 waiting, 0 in progress, 10 released, 14 done, 4 blocked",
+        "Jeff 4 · progress-events",
+        "Bands unavailable",
+    ]
+    assert sample.ask("lanes:bandduder,bands").splitlines() == expected
+    reverse = sample.ask("lanes:bands,bandduder").splitlines()
+    assert reverse[1] == "Bands unavailable"
+    assert reverse[2:] == expected[1:-1]
+    for text in ("\n".join(expected), "\n".join(reverse)):
+        assert text.count("unavailable") == 1
+        assert sorted((name for name in labels if name in text), key=text.index) in (
+            ["BandDuder", "Bands"], ["Bands", "BandDuder"])
+
+
 def test_workers_started_after_the_idle_report_stay_visible_without_guessing_items(sample):
     data = json.loads((DATA / "dec28-starts.json").read_text())
     sample.now = datetime.fromisoformat(data["at"])

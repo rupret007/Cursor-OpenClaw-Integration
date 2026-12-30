@@ -54,6 +54,25 @@ def test_recorded_project_status_in_central_time(digest, kind):
     assert digest.render(kind, status) == (HEAD, TEXT[kind])
 
 
+def test_blank_project_label_leaves_named_group_totals_intact(digest):
+    status = json.loads((SAMPLES / "evening-blank-project.json").read_text(encoding="utf-8"))
+    _, text = digest.render("evening", status)
+    sections = text.split("Completed · ")[1:]
+    assert len(sections) == 3
+    assert sections[0] == (
+        "rupret007/cursor-openclaw-integration · 2 completions\n"
+        "- #40 · Fix digest timestamp\n"
+        "- #41 · Add retry coverage\n"
+    )
+    assert sections[1] == "Unlabeled · 1 completion\n- Ship without project label\n"
+    assert sections[2] == (
+        "example/consoleiq · 3 completions\n"
+        "- #913 · List idle lanes\n"
+        "- #914 · Document release steps\n"
+        "- #915 · Trim status wording\n"
+    )
+
+
 def test_summer_pending_checks_are_not_a_pass(digest):
     status = sample("evening")
     status.update(date="2026-07-01", observed=1782961140, recommended=None)

@@ -5,6 +5,7 @@ from datetime import datetime
 import json
 import os
 from pathlib import Path
+import re
 import runpy
 import stat
 import sys
@@ -15,6 +16,7 @@ from zoneinfo import ZoneInfo
 CENTRAL = ZoneInfo("America/Chicago")
 INTEGRATION = "rupret007/cursor-openclaw-integration"
 TITLES = {"morning": "Morning plan", "evening": "Evening proof"}
+COMPLETION_REPOSITORY = re.compile(r"[a-z0-9][a-z0-9_.-]{0,99}/[a-z0-9_-][a-z0-9_.-]{0,99}")
 # Use the same snapshot validator as the broker, without opening Captain state.
 validate_snapshot = runpy.run_path(
     str(Path(__file__).resolve().parent / "segment1/captain-state.py")
@@ -23,6 +25,43 @@ validate_snapshot = runpy.run_path(
 
 class ObservationTimeError(ValueError):
     """A fixed, user-facing explanation for a mismatched observation."""
+
+
+def completed_sections(records):
+    """Group validated completion records by repository with per-project counts."""
+    if records is None:
+        return []
+    if not isinstance(records, list) or len(records) > 100:
+        raise ValueError("Invalid completion records")
+    groups = {}
+    for record in records:
+        if (not isinstance(record, dict)
+                or not isinstance(record.get("summary"), str)):
+            raise ValueError("Invalid completion record")
+        issue = record.get("issue")
+        if issue is not None and (type(issue) is not int
+                                  or not 1 <= issue <= 99_999_999):
+            raise ValueError("Invalid completion record")
+        summary = " ".join(record["summary"].split())
+        if not 1 <= len(summary) <= 200:
+            raise ValueError("Invalid completion summary")
+        repository = record.get("repository")
+        if repository is None:
+            repository = "Unlabeled"
+        elif isinstance(repository, str):
+            repository = repository.strip() or "Unlabeled"
+            if repository != "Unlabeled" and not COMPLETION_REPOSITORY.fullmatch(repository):
+                raise ValueError("Invalid completion record")
+        else:
+            raise ValueError("Invalid completion record")
+        item = f"#{issue} · " if issue is not None else ""
+        groups.setdefault(repository, []).append(item + summary)
+    sections = []
+    for repository, items in groups.items():
+        noun = "completion" if len(items) == 1 else "completions"
+        sections.append(f"Completed · {repository} · {len(items)} {noun}\n"
+                        + "".join(f"- {item}\n" for item in items))
+    return sections
 
 
 def render(kind, receipt):
@@ -59,9 +98,11 @@ def render(kind, receipt):
 
     stamp = observed.strftime("%b %-d, %Y · %-I:%M %p CT")
     detail = plan if kind == "morning" else "Merge and deployment are unverified."
+    completed = "".join(completed_sections(receipt.get("completions"))) if kind == "evening" else ""
     return head, (f"{TITLES[kind]} · {stamp}\n"
                   f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
-                  f"{detail}\n")
+                  f"{detail}\n"
+                  f"{completed}")
 
 
 def save_once(target, text):

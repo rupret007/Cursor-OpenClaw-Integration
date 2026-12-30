@@ -319,3 +319,31 @@ test('a status question naming a known and an unknown project keeps both outcome
   assert.match(reply.text, /I don’t recognize that project\. Which project do you mean\?/);
   assert.deepEqual(calls, ['lanes:bandduder']);
 });
+
+
+test('a project name inside another word does not match a known project', async () => {
+  const data = JSON.parse(readFileSync(new URL('./fixtures/andrea_status/bands-only.json', import.meta.url)));
+  const bandsRow = data.status.find(line => line.startsWith('- bands:'));
+  assert.ok(bandsRow);
+  for (const question of ["What's the status of headbands?", 'headbands status?',
+    'How is headbands doing?', 'status for headbands', 'lanes headbands']) {
+    assert.equal(andreaStatusTopic(question), 'unknown-project', question);
+  }
+  assert.equal(validStatusTopic('lanes:headbands'), false);
+  assert.equal(validStatusTopic('lanes:headbands,bands'), false);
+  assert.equal(validStatusTopic('lanes:bands'), true);
+  const { ask, calls, services } = fixture();
+  services.readAndreaStatus = async (topic) => {
+    calls.push(topic);
+    if (topic !== 'lanes:bands') throw Error('unexpected topic');
+    return 'Lanes · 11:42 PM CT\n' + bandsRow.slice(2);
+  };
+  assert.deepEqual(await ask("What's the status of headbands?"), {
+    handled: true, text: 'I don’t recognize that project. Which project do you mean?',
+  });
+  assert.deepEqual(calls, []);
+  const matched = await ask('status for bands');
+  assert.equal(matched.handled, true);
+  assert.match(matched.text, /^Lanes · 11:42 PM CT\nbands: running/);
+  assert.deepEqual(calls, ['lanes:bands']);
+});

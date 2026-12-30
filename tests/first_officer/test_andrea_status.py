@@ -415,3 +415,22 @@ def test_workers_started_after_the_idle_report_stay_visible_without_guessing_ite
     assert "Jeff 4" not in lanes and "Travis" not in lanes
     assert "codex-unknown" not in lanes and "m4-consoleiq" not in lanes
     assert sample.ask("status").split("\n\n")[0] == lanes
+
+
+def test_project_name_inside_another_word_does_not_match_a_known_project(sample):
+    data = json.loads((DATA / "bands-only.json").read_text())
+    sample.now = datetime.fromisoformat(data["at"])
+    sample.status = "\n".join(data["status"])
+    sample.data["units"] = "\n".join(data["units"])
+    sample.data["leases"] = data["leases"]
+    text = sample.ask("lanes:bands")
+    assert text == (
+        "Lanes · 11:42 PM CT\n"
+        "Bands running · 4 waiting, 0 in progress, 1 released, 5 done, 2 blocked\n"
+        "MiniMax · fan-and-booker"
+    )
+    calls = len(sample.calls)
+    for bad in ("lanes:headbands", "lanes:headbands,bands", "lanes:bands,headbands"):
+        with pytest.raises(ValueError):
+            sample.ask(bad)
+    assert len(sample.calls) == calls

@@ -355,6 +355,23 @@ def test_repeated_project_name_returns_its_status_once(sample):
     assert len(sample.calls) == calls
 
 
+def test_hyphenated_project_name_resolves_one_project_without_splitting_it(sample):
+    data = json.loads((DATA / "three-projects.json").read_text())
+    sample.now = datetime.fromisoformat(data["at"])
+    sample.status = "\n".join(data["status"])
+    sample.data["units"] = "\n".join([*data["units"], "codex-jeff-nuc.service"])
+    sample.data["leases"] = {**data["leases"], "andrea-nano": (
+        "andrea-nano an-status-bridge codex-jeff held until 2026-12-27T01:32:15 | working on it"
+    )}
+    labels = ("BandDuder", "Bands", "ConsoleIQ", "Andrea")
+    text = sample.ask("lanes:andrea-nano")
+    assert text == "Lanes · 11:42 PM CT\nAndrea running · Jeff 1 · an-status-bridge"
+    assert [name for name in labels if name in text] == ["Andrea"]
+    assert "Idle" not in text
+    two = sample.ask("lanes:andrea-nano,bands")
+    assert sorted((name for name in labels if name in two), key=two.index) == ["Andrea", "Bands"]
+
+
 def test_workers_started_after_the_idle_report_stay_visible_without_guessing_items(sample):
     data = json.loads((DATA / "dec28-starts.json").read_text())
     sample.now = datetime.fromisoformat(data["at"])

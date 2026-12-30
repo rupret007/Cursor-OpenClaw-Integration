@@ -51,7 +51,7 @@ const projectStatusPatterns = [
 
 export function validStatusTopic(topic) {
   if (statusTopics.has(topic)) return true;
-  const match = /^lanes:([a-z]+(?:-[a-z]+)?(?:,[a-z]+(?:-[a-z]+)?)?)$/.exec(topic);
+  const match = /^lanes:([a-z]+(?:-[a-z]+)*(?:,[a-z]+(?:-[a-z]+)*)?)$/.exec(topic);
   if (!match) return false;
   const keys = [...new Set(match[1].split(','))];
   return keys.length <= 2 && keys.every((key) => statusProjects.get(key) === key);
@@ -61,7 +61,7 @@ export function validStatusTopic(topic) {
 // reads the known projects and keeps the clarification for the unknown name.
 export function mixedStatusTopic(topic) {
   if (typeof topic !== 'string') return;
-  const match = /^lanes:([a-z]+(?:-[a-z]+)?(?:,[a-z]+(?:-[a-z]+)?)?)\+unknown$/.exec(topic);
+  const match = /^lanes:([a-z]+(?:-[a-z]+)*(?:,[a-z]+(?:-[a-z]+)*)?)\+unknown$/.exec(topic);
   if (!match) return;
   const keys = [...new Set(match[1].split(','))];
   return keys.every((key) => statusProjects.get(key) === key) ? 'lanes:' + keys.join(',') : undefined;
@@ -109,7 +109,7 @@ export function andreaStatusTopic(text) {
   // One or two distinct explicitly named projects only. A repeated name is
   // read once. Anything else leaves the request off the project route.
   const projectTopic = (value) => {
-    const parts = value.split(/\s*(?:,|\band\b)\s*/).filter(Boolean);
+    const parts = value.split(/\s*,\s*|\s+and\s+/).filter(Boolean);
     if (!parts.length) return;
     const keys = [];
     let unknown = false;

@@ -343,6 +343,18 @@ def test_cli_with_installed_skill_and_fake_executable(tmp_path, installed_skill)
     ]
 
 
+def test_caption_linebreaks_survive_preview_verbatim(media, tool):
+    fixture = json.loads(
+        (Path(__file__).resolve().parents[1] / "fixtures/andrea_media/caption-three-lines.json").read_text()
+    )
+    caption = fixture["request"]["caption"]
+    assert caption.count("\n") == 2
+    result = media.preview(fixture["request"])
+    assert result == fixture["expected"]
+    assert result["caption"] == caption
+    assert tool.calls == []
+
+
 def test_summary_cannot_instruct_openclaw_to_attach_media(media, tool, tmp_path):
     path = tmp_path / "work/setup/jarvis/media/hello.mp3"
     path.parent.mkdir(parents=True)

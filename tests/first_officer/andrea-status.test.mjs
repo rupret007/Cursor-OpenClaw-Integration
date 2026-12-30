@@ -279,6 +279,28 @@ test('definitions and specific status lookups stay on their existing routes', ()
   }
 });
 
+test('a hyphenated project name stays intact as one project in status lookups', async () => {
+  for (const [question, topic] of [
+    ['status of andrea-nano', 'lanes:andrea-nano'],
+    ['andrea-nano status?', 'lanes:andrea-nano'],
+    ['How is andrea-nano doing?', 'lanes:andrea-nano'],
+    ["What's the status of Andrea-Nano and Bands?", 'lanes:andrea-nano,bands'],
+  ]) {
+    assert.equal(andreaStatusTopic(question), topic, question);
+  }
+  assert.equal(validStatusTopic('lanes:andrea-nano'), true);
+  assert.equal(validStatusTopic('lanes:andrea-nano,bands'), true);
+  assert.equal(mixedStatusTopic('lanes:andrea-nano+unknown'), 'lanes:andrea-nano');
+  const { ask, calls, services } = fixture();
+  services.readAndreaStatus = async (topic) => {
+    calls.push(topic);
+    return 'Read ' + topic;
+  };
+  assert.deepEqual(await ask('status of andrea-nano'),
+    { handled: true, text: 'Read lanes:andrea-nano' });
+  assert.deepEqual(calls, ['lanes:andrea-nano']);
+});
+
 test('a status question naming a known and an unknown project keeps both outcomes', async () => {
   for (const [question, topic] of [
     ["What's the status of BandDuder and Zephyr?", 'lanes:bandduder+unknown'],

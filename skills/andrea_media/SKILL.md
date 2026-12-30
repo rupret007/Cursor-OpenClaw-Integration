@@ -25,6 +25,8 @@ If this invocation is unavailable or denied, stop and say so. Never switch tools
 - Include `"project"` when Jeff named a project. Keep his project and topic intact.
 - If a video request names two different lengths, ask Jeff which duration he wants
   before generating. Never choose one yourself.
+- Video duration must be positive. If Jeff asks for zero seconds, ask him for a
+  positive length from 1 to 600 seconds before generating.
 
 If a video is pending, give Jeff the plain explanation including its local reference.
 Only when Jeff explicitly asks to check that video, use the same approved command

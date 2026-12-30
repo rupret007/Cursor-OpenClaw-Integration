@@ -33,6 +33,7 @@ PROTECTED = "I can't use MiniMax for ConsoleIQ, Cisco, AdoptIQ or TACTrack work.
 UNAVAILABLE = "I couldn't verify a saved preview. Please have setup check before resubmitting."
 NO_READER = "Video previews are unavailable until setup connects the result reader."
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
+POSITIVE_DURATION = "A video duration must be a positive number of seconds. How long should the video be, from 1 to 600 seconds?"
 DURATION_UNITS = {"": 1, "s": 1, "sec": 1, "secs": 1, "second": 1, "seconds": 1,
                   "m": 60, "min": 60, "mins": 60, "minute": 60, "minutes": 60}
 DURATION_MENTION = re.compile(
@@ -48,6 +49,10 @@ def protected(value):
     # Allow SanFranciscoBay without hiding a separate camel-case segment (franCisco).
     identifiers = re.sub("Francisco|francisco|FRANCISCO", " ", words)
     return bool(BLOCKED_IDENTIFIER.search(identifiers) or BLOCKED_NAME.search(words.casefold()))
+
+
+class DurationNotPositive(ValueError):
+    """The requested video duration is zero or negative."""
 
 
 def duration_mentions(value):
@@ -93,6 +98,8 @@ def parse_duration(value):
     result = []
     for seconds in raw:
         try:
+            if seconds <= 0:
+                raise DurationNotPositive
             whole = seconds == seconds.to_integral_value() and 1 <= seconds <= 600
         except InvalidOperation:
             whole = False
@@ -304,10 +311,15 @@ def preview(request, *, video_get=None, video_submits_only=False):
             return {"error": "Only video takes a duration."}
         try:
             durations = parse_duration(request["duration"])
+        except DurationNotPositive:
+            return {"error": POSITIVE_DURATION}
         except ValueError:
             return {"error": "Video duration takes 1 to 600 seconds, for example 90 seconds or 1.5 minutes."}
     if kind == "video":
-        requested = {Decimal(value) for value in durations} | set(duration_mentions(text))
+        mentions = set(duration_mentions(text))
+        if any(value <= 0 for value in mentions):
+            return {"error": POSITIVE_DURATION}
+        requested = {Decimal(value) for value in durations} | mentions
         if len(requested) > 1:
             return {"error": duration_conflict(sorted(requested))}
         if durations:

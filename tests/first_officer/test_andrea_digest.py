@@ -242,3 +242,12 @@ def test_directory_collision_is_not_a_saved_digest(digest, tmp_path, capsys):
     target.mkdir()
     assert invoke(digest, tmp_path) == 1
     assert target.is_dir() and not capsys.readouterr().out
+
+
+@pytest.mark.parametrize("fixture", ["offset-utc", "offset-central"])
+def test_equivalent_utc_and_central_offsets_share_dec_29(digest, fixture):
+    status = json.loads((SAMPLES / f"{fixture}.json").read_text(encoding="utf-8"))
+    text = digest.render("evening", status)[1]
+    assert "1 completion on 2026-12-29" in text
+    assert "- 11:30 PM CT · #41 · Equivalent offset completion" in text
+    assert "2026-12-30" not in text

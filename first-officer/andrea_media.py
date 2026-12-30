@@ -37,12 +37,17 @@ QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
 DIMENSION = re.compile(r"(?<![\w])(\d{2,5})\s*[x\u00d7]\s*(\d{2,5})(?![\w])", re.I)
 
 
-def conflicting_dimensions(text):
+def pixel_sizes(text):
     sizes = []
     for width, height in DIMENSION.findall(text):
         size = f"{int(width)}x{int(height)}"
         if size not in sizes:
             sizes.append(size)
+    return sizes
+
+
+def conflicting_dimensions(text):
+    sizes = pixel_sizes(text)
     return sizes if len(sizes) > 1 else []
 
 

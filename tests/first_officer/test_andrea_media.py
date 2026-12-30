@@ -476,3 +476,17 @@ def test_repeated_same_pixel_dimensions_reach_the_tool(media, tool):
     media.preview({"kind": "image", "text": "A 1920 x 1080 banner, 16:9, 1920X1080"})
     assert tool.calls == [["image", "--project=general", "--model=MiniMax-H3-Image", "--",
                            "A 1920 x 1080 banner, 16:9, 1920X1080"]]
+
+
+def test_repeated_1280x720_parses_to_one_size_without_clarification(media, tool, tmp_path):
+    text = "A lake at 1280x720 and again at 1280 x 720"
+    assert media.pixel_sizes(text) == ["1280x720"]
+    assert media.conflicting_dimensions(text) == []
+    path = tmp_path / "work/setup/jarvis/media" / "lake.mp4"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"fixture")
+    tool.reply = {"status": "ok", "model": "MiniMax-H3", "file": str(path)}
+    result = media.preview({"kind": "video", "text": text})
+    assert set(result) == {"path", "description"}
+    assert "clarify" not in result["description"].lower()
+    assert tool.calls == [["video", "--project=general", "--model=MiniMax-H3", "--", text]]

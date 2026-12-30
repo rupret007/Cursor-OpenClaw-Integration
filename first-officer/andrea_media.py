@@ -310,8 +310,10 @@ def preview(request, *, video_get=None, video_submits_only=False):
         requested = {Decimal(value) for value in durations} | set(duration_mentions(text))
         if len(requested) > 1:
             return {"error": duration_conflict(sorted(requested))}
-        if durations:
-            duration = durations[0]
+        if len(requested) == 1:
+            value = next(iter(requested))
+            if value == value.to_integral_value() and 1 <= value <= 600:
+                duration = int(value)
     if kind == "video" and video_submits_only and not callable(video_get):
         return {"error": NO_READER}
     model = "speech-2.8-turbo" if quality == "turbo" else MODELS[kind]

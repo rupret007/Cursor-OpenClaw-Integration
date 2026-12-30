@@ -519,3 +519,17 @@ def test_zero_video_duration_prompts_for_positive_duration(media, tool, tmp_path
     assert "positive" in error.lower() and error.endswith("?")
     assert tool.calls == []
     assert not (tmp_path / "work/setup/jarvis/media").exists()
+
+
+@pytest.mark.parametrize("fields", [
+    {"kind": "video", "text": "A canoe glides across a lake at dawn", "duration": -5},
+    {"kind": "video", "text": "A canoe glides across a lake at dawn, -5 seconds"},
+    {"kind": "video", "text": "A canoe glides across a lake at dawn for minus five seconds"},
+    {"kind": "video", "text": "A canoe glides across a lake at dawn", "duration": "-5 seconds"},
+    {"kind": "video", "text": "A canoe glides across a lake at dawn for negative 5 seconds"},
+])
+def test_negative_video_duration_prompts_for_a_positive_value(media, tool, fields):
+    result = media.preview(fields)
+    assert set(result) == {"error"}
+    assert "positive" in result["error"].lower() and "1 to 600" in result["error"]
+    assert tool.calls == []

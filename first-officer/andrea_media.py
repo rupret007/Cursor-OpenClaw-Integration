@@ -37,8 +37,20 @@ POSITIVE_DURATION = "A video duration must be a positive number of seconds. How 
 DURATION_UNITS = {"": 1, "s": 1, "sec": 1, "secs": 1, "second": 1, "seconds": 1,
                   "m": 60, "min": 60, "mins": 60, "minute": 60, "minutes": 60}
 DURATION_MENTION = re.compile(
-    r"(?<![\w.])(?:(?P<first>\d+(?:\.\d+)?)\s*(?:[-–]|\band\b|\bor\b|\bto\b)\s*)?"
+    r"(?<![\w.])(?P<sign>[-−])?"
+    r"(?:(?P<first>\d+(?:\.\d+)?)\s*(?:[-–]|\band\b|\bor\b|\bto\b)\s*)?"
     r"(?P<amount>\d+(?:\.\d+)?)[\s-]*(?P<unit>seconds?|secs?|s|minutes?|mins?)\b",
+    re.I,
+)
+DURATION_WORDS = {"zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
+                  "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
+                  "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14,
+                  "fifteen": 15, "sixteen": 16, "seventeen": 17, "eighteen": 18,
+                  "nineteen": 19, "twenty": 20,
+                  "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60}
+NEGATIVE_DURATION_MENTION = re.compile(
+    r"(?<![\w.])(?:minus|negative)[\s-]+(?P<amount>\d+(?:\.\d+)?|"
+    + "|".join(DURATION_WORDS) + r")[\s-]*(?P<unit>seconds?|secs?|s|minutes?|mins?)\b",
     re.I,
 )
 
@@ -60,9 +72,15 @@ def duration_mentions(value):
     found = []
     for match in DURATION_MENTION.finditer(value):
         scale = DURATION_UNITS[match.group("unit").lower()]
-        for part in (match.group("first"), match.group("amount")):
-            if part is not None:
-                found.append(Decimal(part) * scale)
+        if match.group("first") is not None:
+            found.append(Decimal(match.group("first")) * scale)
+        sign = (match.group("sign") or "").replace("−", "-")
+        found.append(Decimal(sign + match.group("amount")) * scale)
+    for match in NEGATIVE_DURATION_MENTION.finditer(value):
+        scale = DURATION_UNITS[match.group("unit").lower()]
+        amount = match.group("amount").lower()
+        number = DURATION_WORDS.get(amount)
+        found.append(Decimal(str(-number) if number is not None else "-" + amount) * scale)
     return found
 
 
@@ -74,7 +92,7 @@ def parse_duration(value):
         raw = [Decimal(value)]
     elif isinstance(value, str):
         raw = duration_mentions(value)
-        if not raw and re.fullmatch(r"\s*\d+\s*", value):
+        if not raw and re.fullmatch(r"\s*[-+]?\d+\s*", value):
             raw = [Decimal(value.strip())]
         if not raw:
             raise ValueError("Invalid duration")
@@ -84,7 +102,7 @@ def parse_duration(value):
             if isinstance(item, int) and not isinstance(item, bool):
                 raw.append(Decimal(item))
             elif isinstance(item, str):
-                if re.fullmatch(r"\s*\d+\s*", item):
+                if re.fullmatch(r"\s*[-+]?\d+\s*", item):
                     raw.append(Decimal(item.strip()))
                 else:
                     hits = duration_mentions(item)

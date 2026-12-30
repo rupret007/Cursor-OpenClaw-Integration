@@ -299,8 +299,35 @@ def test_two_named_projects_status_returns_only_those_projects(sample):
             assert "fan-and-booker" not in text
         assert "Idle" not in text
     calls = len(sample.calls)
-    for bad in ("lanes:bandduder,bands,consoleiq", "lanes:bandduder,bandduder",
+    for bad in ("lanes:bandduder,bands,consoleiq",
                 "lanes:bandduder,nope", "lanes:bandduder,"):
+        with pytest.raises(ValueError):
+            sample.ask(bad)
+    assert len(sample.calls) == calls
+
+
+def test_repeated_project_name_returns_its_status_once(sample):
+    data = json.loads((DATA / "three-projects.json").read_text())
+    sample.now = datetime.fromisoformat(data["at"])
+    sample.status = "\n".join(data["status"])
+    sample.data["units"] = "\n".join(data["units"])
+    sample.data["leases"] = data["leases"]
+    labels = ("BandDuder", "Bands", "ConsoleIQ", "Andrea")
+    repeats = {
+        "lanes:bandduder,bandduder": ("BandDuder", None),
+        "lanes:bandduder,bands,bandduder": ("BandDuder", "Bands"),
+        "lanes:consoleiq,consoleiq": ("ConsoleIQ", None),
+    }
+    for topic, present in repeats.items():
+        text = sample.ask(topic)
+        assert text.startswith("Lanes · ")
+        expected = [name for name in present if name]
+        assert [name for name in labels if name in text] == expected
+        for name in expected:
+            assert text.count(name) == 1
+    calls = len(sample.calls)
+    for bad in ("lanes:bandduder,bandduder,bands,bands,consoleiq",
+                "lanes:bandduder,bandduder,nope", "lanes:bandduder,"):
         with pytest.raises(ValueError):
             sample.ask(bad)
     assert len(sample.calls) == calls

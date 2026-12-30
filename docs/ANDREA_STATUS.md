@@ -8,7 +8,9 @@ Letter case doesn't matter. A question naming one or two projects, such as
 “What’s the status of BandDuder?” or “What’s the status of BandDuder and
 Bands?”, returns only those projects' lanes and current work. Only the fixed
 project names BandDuder, Bands, Andrea and ConsoleIQ are accepted; repeating a
-name returns that project once. More than two distinct names, other names and
+name returns that project once. A project key may contain digits and is
+always matched in full, so a numeric name is never shortened to a
+neighbouring name. More than two distinct names, other names and
 extra instructions stay on their existing routes.
 
 If a full status check has no readings or the reader fails, the entire reply

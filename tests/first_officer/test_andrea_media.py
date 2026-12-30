@@ -461,3 +461,44 @@ def test_resume_ignores_linked_or_shared_receipts(media, tool, tmp_path):
     receipt.chmod(0o666)
     assert set(media.preview(request, video_get=unexpected)) == {"error"}
     assert not tool.calls
+
+
+@pytest.mark.parametrize("ratio,word,expected", [
+    ("9:16", "portrait", "portrait"),
+    ("16:9", "landscape", "landscape"),
+])
+def test_explicit_aspect_ratio_matches_orientation_word(media, tool, tmp_path, ratio, word, expected):
+    path = tmp_path / "work/setup/jarvis/media/sample.mp4"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"fixture")
+    tool.reply = {"status": "ok", "model": "MiniMax-H3", "file": str(path)}
+    ratio_result = media.preview({"kind": "video", "text": f"A canoe at dawn, {ratio}"})
+    ratio_call = tool.calls[-1]
+    word_result = media.preview({"kind": "video", "text": f"A canoe at dawn, {word}"})
+    assert ratio_result["description"].endswith(f"({expected})")
+    assert word_result["description"].endswith(f"({expected})")
+    assert tool.calls[-1][:-1] == ratio_call[:-1] and len(tool.calls) == 2
+    assert len(ratio_result["description"]) <= 140
+    field_result = media.preview({"kind": "video", "text": "A canoe at dawn", "orientation": ratio})
+    word_field_result = media.preview({"kind": "video", "text": "A canoe at dawn", "orientation": word})
+    assert field_result == word_field_result
+    assert field_result["description"].endswith(f"({expected})")
+    assert tool.calls[-1] == tool.calls[-2] and len(tool.calls) == 4
+
+
+@pytest.mark.parametrize("request_fields", [
+    {"kind": "image", "text": "A portrait bluejay", "orientation": "portrait"},
+    {"kind": "video", "text": "A canoe", "orientation": "wide"},
+    {"kind": "video", "text": "A canoe", "orientation": None},
+])
+def test_orientation_field_only_accepts_video_aspects(media, tool, request_fields):
+    assert set(media.preview(request_fields)) == {"error"}
+    assert not tool.calls
+
+
+def test_conflicting_aspect_ratio_and_orientation_ask(media, tool):
+    for prompt in ("A 9:16 landscape video of a canoe", "A portrait 16:9 video of a canoe"):
+        result = media.preview({"kind": "video", "text": prompt})
+        assert set(result) == {"error"} and "orientation" in result["error"]
+        assert result["error"].endswith("?")
+    assert not tool.calls

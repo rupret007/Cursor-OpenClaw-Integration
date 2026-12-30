@@ -242,3 +242,20 @@ def test_directory_collision_is_not_a_saved_digest(digest, tmp_path, capsys):
     target.mkdir()
     assert invoke(digest, tmp_path) == 1
     assert target.is_dir() and not capsys.readouterr().out
+
+
+def test_undated_open_work_never_inflates_dated_completion_totals(digest):
+    status = sample("evening")
+    status["completions"] = [
+        {"repository": "rupret007/cursor-openclaw-integration", "summary": "Draft release notes",
+         "status": "open"},
+        {"repository": "rupret007/cursor-openclaw-integration", "summary": "Review pull request",
+         "status": "open"},
+        {"repository": "rupret007/cursor-openclaw-integration", "issue": 40,
+         "summary": "Fix digest completion totals", "completed": 1798331400},
+    ]
+    _, text = digest.render("evening", status)
+    assert "1 completion on 2026-12-26" in text
+    assert "2 completions" not in text
+    assert "6:30 PM CT · #40 · Fix digest completion totals" in text
+    assert "Draft release notes" not in text and "Review pull request" not in text

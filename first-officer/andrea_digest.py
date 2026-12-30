@@ -25,6 +25,53 @@ class ObservationTimeError(ValueError):
     """A fixed, user-facing explanation for a mismatched observation."""
 
 
+def _bounded_text(value, limit):
+    if type(value) is not str:
+        raise ValueError("Invalid text")
+    text = " ".join(value.split())
+    if not text or len(text) > limit:
+        raise ValueError("Invalid text")
+    return text
+
+
+def completed_sections(records, day):
+    """Count only completions with a timestamp on the recorded Central day."""
+    if records is None:
+        return ""
+    if not isinstance(records, list) or len(records) > 200:
+        raise ValueError("Invalid completions")
+    dated = []
+    for record in records:
+        if not isinstance(record, dict):
+            raise ValueError("Invalid completion")
+        repository = _bounded_text(record.get("repository"), 100)
+        summary = _bounded_text(record.get("summary"), 140)
+        issue = record.get("issue")
+        if issue is not None and (type(issue) is not int or issue < 1):
+            raise ValueError("Invalid issue")
+        completed = record.get("completed")
+        if completed is None:
+            continue  # Undated open work is never a dated completion.
+        if type(completed) is not int or completed < 0:
+            raise ValueError("Invalid completion time")
+        when = datetime.fromtimestamp(completed, CENTRAL)
+        if when.date().isoformat() != day:
+            continue
+        dated.append((completed, repository, issue, summary, when))
+    if not dated:
+        return ""
+    dated.sort(key=lambda entry: entry[0])
+    lines = [f"{len(dated)} completion{'s' if len(dated) != 1 else ''} on {day}"]
+    for repository in dict.fromkeys(entry[1] for entry in dated):
+        lines.append(f"Completed · {repository}")
+        for _, repo, issue, summary, when in dated:
+            if repo != repository:
+                continue
+            ref = f"#{issue} · " if issue is not None else ""
+            lines.append(f"- {when.strftime('%-I:%M %p CT')} · {ref}{summary}")
+    return "\n".join(lines) + "\n"
+
+
 def render(kind, receipt):
     """Return the full deduplication SHA and a short, evidence-only text."""
     if not isinstance(receipt, dict) or type(receipt.get("observed")) is not int:
@@ -59,9 +106,12 @@ def render(kind, receipt):
 
     stamp = observed.strftime("%b %-d, %Y · %-I:%M %p CT")
     detail = plan if kind == "morning" else "Merge and deployment are unverified."
-    return head, (f"{TITLES[kind]} · {stamp}\n"
-                  f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
-                  f"{detail}\n")
+    text = (f"{TITLES[kind]} · {stamp}\n"
+            f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
+            f"{detail}\n")
+    if kind == "evening":
+        text += completed_sections(receipt.get("completions"), observed.date().isoformat())
+    return head, text
 
 
 def save_once(target, text):

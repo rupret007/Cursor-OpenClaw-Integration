@@ -4,10 +4,11 @@
 `status` or ask “What’s the status?” in a new message. The dispatcher uses
 the same fixed reader for both, even when chat is paused. It skips the model
 and its quota check. Each of the four blocks can also be requested separately.
-Letter case doesn't matter. A question naming one project, such as “What’s the
-status of BandDuder?”, returns only that project's lane and current work.
-Only the fixed project names BandDuder, Bands, Andrea and ConsoleIQ are
-accepted; other names and extra instructions stay on their existing routes.
+Letter case doesn't matter. A question naming one or two projects, such as
+“What’s the status of BandDuder?” or “What’s the status of BandDuder and
+Bands?”, returns only those projects' lanes and current work. Only the fixed
+project names BandDuder, Bands, Andrea and ConsoleIQ are accepted; more than
+two names, other names and extra instructions stay on their existing routes.
 
 If a full status check has no readings or the reader fails, the entire reply
 is “Status checks are paused right now.” Partial results keep their Central
@@ -17,6 +18,7 @@ times and mark missing readings as unavailable.
 | --- | --- |
 | `lanes` | Project counts, current items by worker and a timestamped list of idle workers when available. ConsoleIQ shows only counts and running or stopped. |
 | `lanes:<project>` | One named project only: its counts and current work, with no idle-worker lines. Canonical project keys are `bandduder`, `bands`, `andrea-nano` and `consoleiq`. |
+| `lanes:<project>,<project>` | Up to two named projects, in canonical order, with no idle-worker lines. |
 | `PRs` | Open PR counts including drafts for StoryBoard, RadDadSite, StalemateSite, Cursor-OpenClaw-Integration and ConsoleIQ. |
 | `health` | BandDuder's live health and release SHA from its [health endpoint](https://bandduder.com/api/health). |
 | `usage` | Grok/Cursor weekly percentage used, MiniMax weekly percentage left and the latest active Claude cooldown. |
@@ -86,7 +88,8 @@ The [Dec 28 replay](../tests/first_officer/fixtures/andrea_status/dec28-starts.j
 checks the 2:34 AM CT starts after the 2:33 AM CT report. Jeff 1 has a
 confirmed item. Jeff 2 and Jeff 3 are running with no confirmed item.
 The [three-project replay](../tests/first_officer/fixtures/andrea_status/three-projects.json)
-checks each named-project lookup returns only the requested project.
+checks each named-project lookup returns only the requested project, and
+two-name lookups return only those two projects.
 
 ```sh
 python3 -B -m pytest -q -p no:cacheprovider tests/first_officer/test_andrea_status.py

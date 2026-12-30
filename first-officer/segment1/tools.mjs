@@ -33,8 +33,11 @@ const statusProjects = new Map([
 
 export function validStatusTopic(topic) {
   if (statusTopics.has(topic)) return true;
-  const match = /^lanes:([a-z]+(?:-[a-z]+)?)$/.exec(topic);
-  return Boolean(match && statusProjects.get(match[1]) === match[1]);
+  const match = /^lanes:([a-z]+(?:-[a-z]+)?(?:,[a-z]+(?:-[a-z]+)?)?)$/.exec(topic);
+  if (!match) return false;
+  const keys = match[1].split(',');
+  return keys.length <= 2 && new Set(keys).size === keys.length &&
+    keys.every((key) => statusProjects.get(key) === key);
 }
 
 export function andreaStatusTopic(text) {
@@ -53,6 +56,19 @@ export function andreaStatusTopic(text) {
   const projectName = (value) => statusProjects.get(value.trim()
     .replace(/^(?:the|our|your|my) /, '')
     .replace(/ (?:right now|today)$/, ''));
+  // One or two explicitly named projects only. Anything else leaves the
+  // request off the project route instead of guessing.
+  const projectTopic = (value) => {
+    const parts = value.split(/\s*(?:,|\band\b)\s*/).filter(Boolean);
+    if (parts.length < 1 || parts.length > 2) return;
+    const keys = [];
+    for (const part of parts) {
+      const key = projectName(part);
+      if (!key || keys.includes(key)) return;
+      keys.push(key);
+    }
+    return 'lanes:' + keys.join(',');
+  };
   const projectPatterns = [
     /^(?:(?:the|our|your|my) )?(?:current |latest |overall )?(?:status|lanes)(?: update| report| check)? (?:of|for|on) (.+)$/,
     /^(?:(?:the|our|your|my) )?(?:current |latest |overall )?(?:status|lanes)(?: update| report| check)?[ ,:]+(.+)$/,
@@ -63,8 +79,8 @@ export function andreaStatusTopic(text) {
   for (const pattern of projectPatterns) {
     const match = pattern.exec(ask);
     if (!match) continue;
-    const key = projectName(match[1]);
-    if (key) return 'lanes:' + key;
+    const topic = projectTopic(match[1]);
+    if (topic) return topic;
   }
 
   // Strip only whole-request qualifiers. Named lookups and extra instructions

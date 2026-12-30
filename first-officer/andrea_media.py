@@ -36,8 +36,9 @@ QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
 DURATION_UNITS = {"": 1, "s": 1, "sec": 1, "secs": 1, "second": 1, "seconds": 1,
                   "m": 60, "min": 60, "mins": 60, "minute": 60, "minutes": 60}
 DURATION_MENTION = re.compile(
-    r"(?<![\w.])(?:"
-    r"(?:(?P<minutes>\d+(?:\.\d+)?)\s*(?:minutes?|mins?|m)(?:\s*,\s*|\s+)(?:and\s+)?"
+    r"(?<![\w.:])(?:"
+    r"(?:(?P<hours>\d+):)?(?P<clock_minutes>\d{1,2}):(?P<clock_seconds>[0-5]\d)(?![\w:])"
+    r"|(?:(?P<minutes>\d+(?:\.\d+)?)\s*(?:minutes?|mins?|m)(?:\s*,\s*|\s+)(?:and\s+)?"
     r"(?P<seconds>\d+(?:\.\d+)?)\s*(?:seconds?|secs?|s)\b)"
     r"|(?:(?P<first>\d+(?:\.\d+)?)\s*(?:[-–]|\band\b|\bor\b|\bto\b)\s*)?"
     r"(?P<amount>\d+(?:\.\d+)?)[\s-]*(?P<unit>seconds?|secs?|s|minutes?|mins?)\b)",
@@ -57,6 +58,11 @@ def duration_mentions(value):
     """Every normalized whole-second duration named in a string."""
     found = []
     for match in DURATION_MENTION.finditer(value):
+        if match.group("clock_minutes") is not None:
+            hours = Decimal(match.group("hours") or 0)
+            found.append(hours * 3600 + Decimal(match.group("clock_minutes")) * 60
+                         + Decimal(match.group("clock_seconds")))
+            continue
         if match.group("minutes") is not None:
             found.append(Decimal(match.group("minutes")) * 60 + Decimal(match.group("seconds")))
             continue

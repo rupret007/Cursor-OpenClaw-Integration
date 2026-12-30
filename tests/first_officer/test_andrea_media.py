@@ -518,3 +518,20 @@ def test_compound_minute_second_duration_previews_as_75_seconds(media, tool, tmp
         assert result["description"].endswith("(75 seconds)")
         assert "140" not in result["description"] and len(result["description"]) <= 140
     assert len(tool.calls) == 2
+
+
+def test_clock_duration_01_30_parses_as_90_seconds(media, tool, tmp_path):
+    path = tmp_path / "work/setup/jarvis/media/clip.mp4"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"fixture")
+    tool.reply = {"status": "ok", "model": "MiniMax-H3", "file": str(path)}
+    assert media.parse_duration("01:30") == [90]
+    assert media.duration_mentions("A canoe at dawn, 01:30") == [90]
+    field = media.preview({"kind": "video", "text": "A canoe at dawn", "duration": "01:30"})
+    described = media.preview({"kind": "video", "text": "A canoe at dawn, 01:30"})
+    for result in (field, described):
+        assert result["path"] == str(path)
+        assert result["description"].endswith("(90 seconds)")
+        assert len(result["description"]) <= 140
+    assert len(tool.calls) == 2
+    assert set(media.preview({"kind": "video", "text": "A canoe at dawn", "duration": "10:30"})) == {"error"}

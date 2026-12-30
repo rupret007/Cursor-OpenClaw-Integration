@@ -266,3 +266,37 @@ def test_workers_started_after_the_idle_report_stay_visible_without_guessing_ite
     assert "Jeff 4" not in lanes and "Travis" not in lanes
     assert "codex-unknown" not in lanes and "m4-consoleiq" not in lanes
     assert sample.ask("status").split("\n\n")[0] == lanes
+
+
+def test_newest_project_record_wins_regardless_of_input_order(sample):
+    older_active = (
+        "Jarvis status (2026-12-26 22:00 CT):\n"
+        "- bandduder: running | todo=1 doing=1 released=0 done=0 blocked=0\n"
+        "- bands: running | todo=1 doing=1 released=0 done=0 blocked=0\n"
+        "- consoleiq: running | todo=1 doing=1 released=0 done=0 blocked=0"
+    )
+    newer_completed = (
+        "Jarvis status (2026-12-26 23:00 CT):\n"
+        "- bandduder: stopped | todo=0 doing=0 released=0 done=1 blocked=0\n"
+        "- bands: stopped | todo=0 doing=0 released=0 done=1 blocked=0\n"
+        "- consoleiq: stopped | todo=0 doing=0 released=0 done=1 blocked=0"
+    )
+    snapshot = sample.state.parents[1] / ".openclaw/workspace/MEMORY.md"
+    sample.now = datetime.fromisoformat("2026-12-26T23:02:30-06:00")
+    sample.data["units"] = ""
+    sample.data["leases"] = {"bandduder-1224": "", "bands": "", "andrea-nano": ""}
+
+    # Older active status, newer completed snapshot.
+    sample.status = older_active
+    snapshot.write_text("## Live Jarvis Project Snapshot (test)\n\n" + newer_completed + "\n")
+    first = sample.ask("lanes")
+
+    # Older active snapshot, newer completed status.
+    sample.status = newer_completed
+    snapshot.write_text("## Live Jarvis Project Snapshot (test)\n\n" + older_active + "\n")
+    second = sample.ask("lanes")
+
+    assert first == second
+    for project, state in (("BandDuder", "idle"), ("Bands", "idle"), ("ConsoleIQ", "stopped")):
+        assert f"{project} {state} · 0 waiting, 0 in progress, 0 released, 1 done, 0 blocked" in first.splitlines()
+    assert "1 in progress" not in first

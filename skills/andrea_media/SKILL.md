@@ -19,6 +19,10 @@ If this invocation is unavailable or denied, stop and say so. Never switch tools
 
 - For an image use `{"kind":"image","text":"A watercolor of a bluejay in snow"}`.
 - For a short video use `{"kind":"video","text":"A canoe glides across a lake at dawn"}`.
+  Add `"orientation":"portrait"`, `"orientation":"landscape"` or `"orientation":"square"`
+  when Jeff names an orientation or explicit aspect ratio (`9:16` is portrait, `16:9` is
+  landscape, and equivalent ratios such as `32:18` reduce to the same format). Ratio or
+  orientation words in the description are labeled the same way.
 - For spoken words use `{"kind":"speech","text":"The first snow is here."}`.
   Speech defaults to HD. Add `"quality":"turbo"` only if requested.
 - Include `"project"` when Jeff named a project. Keep his project and topic intact.

@@ -461,3 +461,24 @@ def test_resume_ignores_linked_or_shared_receipts(media, tool, tmp_path):
     receipt.chmod(0o666)
     assert set(media.preview(request, video_get=unexpected)) == {"error"}
     assert not tool.calls
+
+
+def test_video_duration_units_normalize_equally(media, tool, tmp_path):
+    path = tmp_path / "work/setup/jarvis/media/clip.mp4"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"fixture")
+    tool.reply = {"status": "ok", "model": "MiniMax-H3", "file": str(path)}
+    prompt = "A canoe glides across a lake at dawn"
+    seconds = media.preview({"kind": "video", "text": prompt, "duration": "90 seconds"})
+    minutes = media.preview({"kind": "video", "text": prompt, "duration": "1.5 minutes"})
+    assert seconds == minutes
+    assert "90 seconds" in seconds["description"]
+    assert len(seconds["description"]) <= 140
+    assert tool.calls == [["video", "--project=general", "--model=MiniMax-H3", "--", prompt]] * 2
+    for fields in ({"kind": "image", "duration": "90 seconds"},
+                   {"kind": "video", "duration": "1.5 seconds"},
+                   {"kind": "video", "duration": "10 hours"},
+                   {"kind": "video", "duration": True},
+                   {"kind": "video", "duration": 0}):
+        assert set(media.preview({"text": prompt, **fields})) == {"error"}
+    assert len(tool.calls) == 2

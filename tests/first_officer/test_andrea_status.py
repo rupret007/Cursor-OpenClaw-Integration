@@ -275,6 +275,37 @@ def test_named_project_status_returns_only_that_project(sample):
     assert len(sample.calls) == calls
 
 
+def test_two_named_projects_status_returns_only_those_projects(sample):
+    data = json.loads((DATA / "three-projects.json").read_text())
+    sample.now = datetime.fromisoformat(data["at"])
+    sample.status = "\n".join(data["status"])
+    sample.data["units"] = "\n".join(data["units"])
+    sample.data["leases"] = data["leases"]
+    labels = ("BandDuder", "Bands", "ConsoleIQ", "Andrea")
+    expected = {
+        "lanes:bandduder,bands": (("BandDuder", "Bands"), "ConsoleIQ",
+                                  ("progress-events", "fan-and-booker")),
+        "lanes:consoleiq,bandduder": (("BandDuder", "ConsoleIQ"), "Bands",
+                                      ("progress-events",)),
+    }
+    for topic, (present, absent, items) in expected.items():
+        text = sample.ask(topic)
+        assert text.startswith("Lanes · ")
+        assert [name for name in labels if name in text] == list(present)
+        assert absent not in text
+        for item in items:
+            assert item in text
+        if topic == "lanes:consoleiq,bandduder":
+            assert "fan-and-booker" not in text
+        assert "Idle" not in text
+    calls = len(sample.calls)
+    for bad in ("lanes:bandduder,bands,consoleiq", "lanes:bandduder,bandduder",
+                "lanes:bandduder,nope", "lanes:bandduder,"):
+        with pytest.raises(ValueError):
+            sample.ask(bad)
+    assert len(sample.calls) == calls
+
+
 def test_workers_started_after_the_idle_report_stay_visible_without_guessing_items(sample):
     data = json.loads((DATA / "dec28-starts.json").read_text())
     sample.now = datetime.fromisoformat(data["at"])

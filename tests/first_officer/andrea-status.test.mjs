@@ -191,6 +191,30 @@ test('a named project status question reads only that project', async () => {
   }
 });
 
+test('a status question naming two projects reads only those two', async () => {
+  for (const [question, topic] of [
+    ["What's the status of BandDuder and Bands?", 'lanes:bandduder,bands'],
+    ['BandDuder and ConsoleIQ status?', 'lanes:bandduder,consoleiq'],
+    ['status for Bands, ConsoleIQ', 'lanes:bands,consoleiq'],
+    ['lanes Andrea and BandDuder', 'lanes:andrea-nano,bandduder'],
+  ]) {
+    assert.equal(andreaStatusTopic(question), topic, question);
+  }
+  for (const question of ["What's the status of BandDuder, Bands and ConsoleIQ?",
+    'status of BandDuder and Bands and send it', 'status of BandDuder and Bands; stop',
+    'status of BandDuder and nope']) {
+    assert.equal(andreaStatusTopic(question), undefined, question);
+  }
+  const { ask, calls } = fixture();
+  assert.deepEqual(await ask("What's the status of BandDuder and Bands?"),
+    { handled: true, text: 'Read lanes:bandduder,bands' });
+  assert.deepEqual(calls, ['lanes:bandduder,bands']);
+  for (const topic of ['lanes:bandduder,bands,consoleiq', 'lanes:bandduder,bandduder',
+    'lanes:bandduder,nope', 'lanes:bandduder,']) {
+    await assert.rejects(readAndreaStatus(topic), /Invalid status request/);
+  }
+});
+
 test('definitions and specific status lookups stay on their existing routes', () => {
   for (const question of ['What is a status update?', 'What is the gate status?', 'Quota status',
     'Captain status', 'Repo status', 'What is the status of my order?', 'Any status updates on my order?',

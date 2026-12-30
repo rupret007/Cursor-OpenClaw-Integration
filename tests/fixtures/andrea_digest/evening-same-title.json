@@ -1,0 +1,25 @@
+{
+  "date": "2026-12-26",
+  "epoch": 2,
+  "observed": 1798331400,
+  "projects": [
+    {
+      "repository": "rupret007/cursor-openclaw-integration",
+      "issue": 40,
+      "head": "abcd1234567890abcdef1234567890abcdef1234",
+      "ci": "passing",
+      "action": "verify"
+    }
+  ],
+  "recommended": {
+    "repository": "rupret007/cursor-openclaw-integration",
+    "issue": 40,
+    "head": "abcd1234567890abcdef1234567890abcdef1234",
+    "ci": "passing",
+    "action": "verify"
+  },
+  "completions": [
+    {"id": "task-1", "title": "Fix the failing check"},
+    {"id": "task-2", "title": "Fix the failing check"}
+  ]
+}

@@ -461,3 +461,43 @@ def test_resume_ignores_linked_or_shared_receipts(media, tool, tmp_path):
     receipt.chmod(0o666)
     assert set(media.preview(request, video_get=unexpected)) == {"error"}
     assert not tool.calls
+
+
+@pytest.mark.parametrize("prompt", [
+    "A square video of a canoe glides across a lake at dawn",
+    "A 1:1 video of a canoe glides across a lake at dawn",
+])
+def test_square_video_request_produces_square_preview(media, tool, tmp_path, prompt):
+    path = tmp_path / "work/setup/jarvis/media/sample.mp4"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"fixture")
+    tool.reply = {"status": "ok", "model": "MiniMax-H3", "file": str(path)}
+    result = media.preview({"kind": "video", "text": prompt})
+    assert result["path"] == str(path)
+    assert result["description"].endswith("(square)")
+    assert "Video requested for" in result["description"]
+    assert len(result["description"]) <= 140
+    assert tool.calls == [["video", "--project=general", "--model=MiniMax-H3", "--", prompt]]
+
+
+@pytest.mark.parametrize("request_fields", [
+    {"kind": "image", "text": "A square bluejay", "orientation": "square"},
+    {"kind": "speech", "text": "Hello", "orientation": "square"},
+    {"kind": "video", "text": "A canoe", "orientation": "wide"},
+    {"kind": "video", "text": "A canoe", "orientation": None},
+])
+def test_square_orientation_is_only_valid_video_field(media, tool, request_fields):
+    result = media.preview(request_fields)
+    assert set(result) == {"error"}
+    assert not tool.calls
+
+
+@pytest.mark.parametrize("prompt", [
+    "A square 16:9 video of a canoe",
+    "A square portrait video of a canoe",
+])
+def test_conflicting_square_and_other_orientation_asks(media, tool, prompt):
+    result = media.preview({"kind": "video", "text": prompt})
+    assert set(result) == {"error"}
+    assert "orientation" in result["error"] and result["error"].endswith("?")
+    assert not tool.calls

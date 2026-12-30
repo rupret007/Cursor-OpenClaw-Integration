@@ -19,9 +19,13 @@ If this invocation is unavailable or denied, stop and say so. Never switch tools
 
 - For an image use `{"kind":"image","text":"A watercolor of a bluejay in snow"}`.
 - For a short video use `{"kind":"video","text":"A canoe glides across a lake at dawn"}`.
+  Add `"orientation":"portrait"`, `"orientation":"landscape"` or `"orientation":"square"`
+  when Jeff names an orientation. A description asking for square or 1:1 is labeled square.
 - For spoken words use `{"kind":"speech","text":"The first snow is here."}`.
   Speech defaults to HD. Add `"quality":"turbo"` only if requested.
 - Include `"project"` when Jeff named a project. Keep his project and topic intact.
+- If a video description asks for more than one orientation, ask Jeff which one he wants
+  before generating. Never choose one yourself.
 
 If a video is pending, give Jeff the plain explanation including its local reference.
 Only when Jeff explicitly asks to check that video, use the same approved command

@@ -17,6 +17,10 @@ The private dispatcher answers directly without a model or approval.
 - `PRs` counts open pull requests by repository.
 - `health` shows BandDuder's live health and release SHA.
 - `usage` shows the shared Grok/Cursor week, MiniMax left and Claude cooldown.
+- A status question naming an unfamiliar project gets only a short clarification
+  question. Never show any project summary for an unknown name.
+- When one request names known projects and an unfamiliar one, show the known
+  projects' readings and append the clarification for the unknown name.
 
 Keep the plain reply intact, including Central times, stale labels and unavailable
 readings. ConsoleIQ is limited to counts and running or stopped. Never look up

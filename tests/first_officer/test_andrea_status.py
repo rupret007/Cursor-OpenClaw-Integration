@@ -248,6 +248,23 @@ def test_blank_successful_commands_are_not_an_idle_reading(tmp_path, monkeypatch
     assert reply("status", datetime.fromisoformat(turn["at"])) == "Status checks are paused right now."
 
 
+def test_idle_project_never_shows_previous_task_as_current_work(sample):
+    data = json.loads((DATA / "idle-previous-task.json").read_text())
+    sample.now = datetime.fromisoformat(data["at"])
+    sample.status = "\n".join(data["status"])
+    snapshot = sample.state.parents[1] / ".openclaw/workspace/MEMORY.md"
+    snapshot.write_text("\n".join(data["snapshot"]))
+    sample.data["units"] = data["units"]
+    sample.data["leases"] = data["leases"]
+
+    lanes = sample.ask("lanes").splitlines()
+    assert "BandDuder idle · 27 waiting, 1 in progress, 11 released, 14 done, 4 blocked" in lanes
+    assert "Bands idle · 4 waiting, 1 in progress, 1 released, 5 done, 2 blocked" in lanes
+    output = "\n".join(lanes)
+    assert "previous-bandduder-task" not in output
+    assert "previous-bands-task" not in output
+
+
 def test_workers_started_after_the_idle_report_stay_visible_without_guessing_items(sample):
     data = json.loads((DATA / "dec28-starts.json").read_text())
     sample.now = datetime.fromisoformat(data["at"])

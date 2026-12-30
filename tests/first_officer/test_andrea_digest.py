@@ -177,6 +177,22 @@ def test_preview_then_write_each_kind_once_per_full_sha(digest, tmp_path, capsys
     assert len(list(directory.iterdir())) == 3
 
 
+def test_evening_completions_show_only_leap_day_on_february_29(digest):
+    receipt = json.loads((SAMPLES / "evening-leap-day.json").read_text())
+    feb29 = digest.render("evening", receipt)[1]
+    assert "Feb 29, 2028 · 6:30 PM CT" in feb29
+    assert "- 12:00 PM CT · #40 · Finished on leap day" in feb29
+    assert "Finished February 28" not in feb29
+    assert "Finished March 1" not in feb29
+
+    for day, observed, present, absent in [
+        ("2028-02-28", 1835397000, "Finished February 28", "Finished on leap day"),
+        ("2028-03-01", 1835569800, "Finished March 1", "Finished on leap day"),
+    ]:
+        other = digest.render("evening", dict(receipt, date=day, observed=observed))[1]
+        assert present in other and absent not in other
+
+
 @pytest.mark.parametrize("kind", ["morning", "evening"])
 def test_saved_sha_still_previews_input_without_rewriting_or_push_hint(digest, tmp_path, capsys, kind):
     directory = tmp_path / "digests"

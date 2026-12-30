@@ -461,3 +461,44 @@ def test_resume_ignores_linked_or_shared_receipts(media, tool, tmp_path):
     receipt.chmod(0o666)
     assert set(media.preview(request, video_get=unexpected)) == {"error"}
     assert not tool.calls
+
+
+@pytest.mark.parametrize("fields", [
+    {"kind": "video", "text": "A canoe at dawn, 15 seconds or 30 seconds"},
+    {"kind": "video", "text": "A canoe at dawn, 15-30 seconds"},
+    {"kind": "video", "text": "A canoe at dawn", "duration": "15 seconds and 30 seconds"},
+    {"kind": "video", "text": "A canoe at dawn", "duration": [15, 30]},
+    {"kind": "video", "text": "A canoe at dawn", "duration": ["15 seconds", "0.5 minutes"]},
+    {"kind": "video", "text": "A canoe at dawn, 15 seconds", "duration": 30},
+])
+def test_conflicting_video_durations_ask_without_selecting(media, tool, fields):
+    result = media.preview(fields)
+    assert set(result) == {"error"}
+    error = result["error"]
+    assert "duration" in error and error.endswith("?")
+    assert "15 seconds" in error and "30 seconds" in error
+    assert not re.search(
+        r"\b(?:using|chose|chosen|choose|pick|picked|selected|made|default)\b", error, re.I
+    )
+    assert tool.calls == []
+
+
+def test_consistent_video_duration_reaches_the_tool(media, tool, tmp_path):
+    path = tmp_path / "work/setup/jarvis/media/clip.mp4"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"fixture")
+    tool.reply = {"status": "ok", "model": "MiniMax-H3", "file": str(path)}
+    prompt = "A canoe at dawn, 15 seconds"
+    result = media.preview({"kind": "video", "text": prompt, "duration": 15})
+    assert result["path"] == str(path) and "15 seconds" in result["description"]
+    same = media.preview({"kind": "video", "text": "A canoe at dawn", "duration": ["1.5 minutes", 90]})
+    assert same["path"] == str(path) and "90 seconds" in same["description"]
+    assert len(same["description"]) <= 140
+    assert tool.calls == [
+        ["video", "--project=general", "--model=MiniMax-H3", "--", prompt],
+        ["video", "--project=general", "--model=MiniMax-H3", "--", "A canoe at dawn"],
+    ]
+    for fields in ({"kind": "image", "duration": 15}, {"kind": "video", "duration": True},
+                   {"kind": "video", "duration": 0}, {"kind": "video", "duration": "10 hours"}):
+        assert set(media.preview({"text": "A canoe", **fields})) == {"error"}
+    assert len(tool.calls) == 2

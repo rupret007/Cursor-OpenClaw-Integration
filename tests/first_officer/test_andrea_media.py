@@ -461,3 +461,23 @@ def test_resume_ignores_linked_or_shared_receipts(media, tool, tmp_path):
     receipt.chmod(0o666)
     assert set(media.preview(request, video_get=unexpected)) == {"error"}
     assert not tool.calls
+
+
+@pytest.mark.parametrize("caption", [
+    "1080x1920 challenge",
+    'He said "1080x1920 challenge"',
+    "“1080x1920 challenge”",
+], ids=["proof", "straight-quotes", "curly-quotes"])
+def test_caption_dimensions_do_not_change_landscape_video(media, tool, caption):
+    result = media.preview({"kind": "video", "orientation": "landscape", "caption": caption})
+    assert result == {"kind": "video", "caption": caption, "orientation": "landscape"}
+    assert tool.calls == []
+
+
+def test_installed_skill_keeps_landscape_caption_with_dimensions_offline(tmp_path, installed_skill):
+    skill, ask = installed_skill
+    (skill / "minimax_video_reader.py").write_text('raise SystemExit("unexpected reader import")')
+    result = ask("video", caption="1080x1920 challenge", orientation="landscape")
+    assert result == {"kind": "video", "caption": "1080x1920 challenge", "orientation": "landscape"}
+    assert not (tmp_path / "calls").exists()
+    assert not (tmp_path / "work/setup/jarvis/media").exists()

@@ -178,6 +178,8 @@ before the clock can refer to either request, so Andrea asks for clarification.
 The morning plan suggests the next check for Integration. The evening proof
 reports the recorded CI result for that commit. Neither verifies a merge or
 deployment. The time on each digest is the observation time in Central time.
+An evening receipt may include a `completions` list; only entries completed on
+that receipt's Central calendar day are shown, grouped by repository in time order.
 
 Run from the checkout with the two synthetic receipts. The first loop previews
 both texts without creating files. The second saves them locally.

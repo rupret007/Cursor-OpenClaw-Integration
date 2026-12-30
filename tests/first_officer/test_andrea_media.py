@@ -461,3 +461,19 @@ def test_resume_ignores_linked_or_shared_receipts(media, tool, tmp_path):
     receipt.chmod(0o666)
     assert set(media.preview(request, video_get=unexpected)) == {"error"}
     assert not tool.calls
+
+
+def test_equivalent_aspect_ratios_produce_the_same_video_preview_format(media, tool, tmp_path):
+    path = tmp_path / "work/setup/jarvis/media/sample.mp4"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"fixture")
+    tool.reply = {"status": "ok", "model": "MiniMax-H3", "file": str(path)}
+    wide = media.preview({"kind": "video", "text": "A canoe at dawn", "orientation": "16:9"})
+    equivalent = media.preview({"kind": "video", "text": "A canoe at dawn", "orientation": "32:18"})
+    assert equivalent == wide
+    assert wide["description"].endswith("(landscape)")
+    text_wide = media.preview({"kind": "video", "text": "A canoe at dawn, 16:9"})
+    text_equivalent = media.preview({"kind": "video", "text": "A canoe at dawn, 32:18"})
+    assert text_wide["description"].endswith("(landscape)")
+    assert text_equivalent["description"].endswith("(landscape)")
+    assert len(text_equivalent["description"]) <= 140

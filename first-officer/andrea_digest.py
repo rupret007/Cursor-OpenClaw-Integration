@@ -5,6 +5,7 @@ from datetime import datetime
 import json
 import os
 from pathlib import Path
+import re
 import runpy
 import stat
 import sys
@@ -15,6 +16,7 @@ from zoneinfo import ZoneInfo
 CENTRAL = ZoneInfo("America/Chicago")
 INTEGRATION = "rupret007/cursor-openclaw-integration"
 TITLES = {"morning": "Morning plan", "evening": "Evening proof"}
+TASK_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}")
 # Use the same snapshot validator as the broker, without opening Captain state.
 validate_snapshot = runpy.run_path(
     str(Path(__file__).resolve().parent / "segment1/captain-state.py")
@@ -23,6 +25,49 @@ validate_snapshot = runpy.run_path(
 
 class ObservationTimeError(ValueError):
     """A fixed, user-facing explanation for a mismatched observation."""
+
+
+def finished_tasks(records):
+    """Return only tasks whose latest recorded event is still a completion.
+
+    Events are replayed in time order; a task reopened after its completion has
+    zero finished entries, even if the completion remains in the record.
+    """
+    if records is None:
+        return []
+    if not isinstance(records, list) or len(records) > 200:
+        raise ValueError("Invalid task events")
+    latest = {}
+    for record in records:
+        if (not isinstance(record, dict)
+                or not {"task", "state", "at"} <= record.keys()
+                or not record.keys() <= {"task", "state", "at", "summary"}
+                or not isinstance(record["task"], str)
+                or not TASK_ID.fullmatch(record["task"])
+                or record["state"] not in ("completed", "reopened")
+                or type(record["at"]) is not int):
+            raise ValueError("Invalid task event")
+        try:
+            datetime.fromtimestamp(record["at"], CENTRAL)
+        except (OSError, OverflowError, ValueError):
+            raise ValueError("Invalid task event time") from None
+        summary = None
+        if record["state"] == "completed":
+            if not isinstance(record.get("summary"), str):
+                raise ValueError("Invalid task event")
+            summary = " ".join(record["summary"].split())
+            if not 1 <= len(summary) <= 200:
+                raise ValueError("Invalid task event")
+        elif "summary" in record and not isinstance(record["summary"], str):
+            raise ValueError("Invalid task event")
+        task = record["task"]
+        # Equal timestamps keep the later position in the replay.
+        if task not in latest or record["at"] >= latest[task][0]:
+            latest[task] = (record["at"], task, record["state"], summary)
+    done = sorted((event for event in latest.values() if event[2] == "completed"),
+                  key=lambda event: (event[0], event[1]))
+    return [f"{datetime.fromtimestamp(at, CENTRAL).strftime('%-I:%M %p CT')} · {task} · {summary}"
+            for at, task, _, summary in done]
 
 
 def render(kind, receipt):
@@ -59,9 +104,13 @@ def render(kind, receipt):
 
     stamp = observed.strftime("%b %-d, %Y · %-I:%M %p CT")
     detail = plan if kind == "morning" else "Merge and deployment are unverified."
-    return head, (f"{TITLES[kind]} · {stamp}\n"
-                  f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
-                  f"{detail}\n")
+    finished = finished_tasks(receipt.get("events")) if kind == "evening" else []
+    text = (f"{TITLES[kind]} · {stamp}\n"
+            f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
+            f"{detail}\n")
+    if finished:
+        text += "Finished:\n" + "".join(f"- {line}\n" for line in finished)
+    return head, text
 
 
 def save_once(target, text):

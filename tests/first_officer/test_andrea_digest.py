@@ -242,3 +242,27 @@ def test_directory_collision_is_not_a_saved_digest(digest, tmp_path, capsys):
     target.mkdir()
     assert invoke(digest, tmp_path) == 1
     assert target.is_dir() and not capsys.readouterr().out
+
+
+def test_reopened_task_has_zero_finished_entries_in_evening_summary(digest):
+    status = sample("evening")
+    observed = status["observed"]
+    status["events"] = [
+        {"task": "task-7", "state": "completed", "at": observed - 900,
+         "summary": "Sent the invoice"},
+        {"task": "task-7", "state": "reopened", "at": observed - 600},
+        {"task": "task-8", "state": "completed", "at": observed - 300,
+         "summary": "Confirmed the appointment"},
+    ]
+    head, text = digest.render("evening", status)
+    assert head == HEAD
+    finished = text.split("Finished:\n", 1)[1].splitlines()
+    assert len(finished) == 1
+    assert finished == ["- 6:25 PM CT · task-8 · Confirmed the appointment"]
+    assert sum("task-7" in line for line in finished) == 0
+    assert "Sent the invoice" not in text
+
+    # Without the reopen, the same completion is still listed.
+    status["events"] = [status["events"][0]]
+    _, text = digest.render("evening", status)
+    assert "- 6:15 PM CT · task-7 · Sent the invoice" in text.splitlines()

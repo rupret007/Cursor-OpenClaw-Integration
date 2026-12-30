@@ -32,6 +32,8 @@ PROTECTED = "I can't use MiniMax for ConsoleIQ, Cisco, AdoptIQ or TACTrack work.
 UNAVAILABLE = "I couldn't verify a saved preview. Please have setup check before resubmitting."
 NO_READER = "Video previews are unavailable until setup connects the result reader."
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
+# Width-by-height pairs. A lowercase x, an uppercase X and the multiplication sign all separate the same way.
+DIMENSIONS = re.compile(r"(?<![\d.])(\d{1,5})\s*[x×]\s*(\d{1,5})(?![\d.])", re.I)
 
 
 def protected(value):
@@ -40,6 +42,17 @@ def protected(value):
     # Allow SanFranciscoBay without hiding a separate camel-case segment (franCisco).
     identifiers = re.sub("Francisco|francisco|FRANCISCO", " ", words)
     return bool(BLOCKED_IDENTIFIER.search(identifiers) or BLOCKED_NAME.search(words.casefold()))
+
+
+def preview_dimensions(value):
+    """The requested width-by-height in one canonical form, whatever separator was typed."""
+    if not isinstance(value, str):
+        return None
+    found = DIMENSIONS.search(value)
+    if not found or not all(int(number) for number in found.groups()):
+        return None
+    width, height = (int(number) for number in found.groups())
+    return f"{width}x{height}"
 
 
 def media_directory():
@@ -147,12 +160,16 @@ def video_url(task_id, get):
 
 def preview_result(kind, model, text, path):
     summary = " ".join(text.split())
+    dimensions = preview_dimensions(text) if kind == "video" else None
+    suffix = f" ({dimensions})" if dimensions else ""
     # OpenClaw can treat text as an attachment directive, even inside a quote.
     if not summary or re.search(r"media\s*:|\[\[|://", summary, re.I):
-        return {"path": str(path), "description": f"Local {kind} preview from {model}"}
-    if len(summary) > 110:
-        summary = summary[:109].rstrip() + "…"
-    return {"path": str(path), "description": f"{kind.capitalize()} requested for “{summary}”"}
+        return {"path": str(path), "description": f"Local {kind} preview from {model}{suffix}"}
+    opening, closing = f"{kind.capitalize()} requested for “", "”"
+    limit = min(110, 140 - len(opening) - len(closing) - len(suffix))
+    if len(summary) > limit:
+        summary = summary[:limit - 1].rstrip() + "…"
+    return {"path": str(path), "description": f"{opening}{summary}{closing}{suffix}"}
 
 
 def read_pending_task(receipt):

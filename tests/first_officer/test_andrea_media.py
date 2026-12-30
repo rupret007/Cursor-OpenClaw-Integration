@@ -461,3 +461,19 @@ def test_resume_ignores_linked_or_shared_receipts(media, tool, tmp_path):
     receipt.chmod(0o666)
     assert set(media.preview(request, video_get=unexpected)) == {"error"}
     assert not tool.calls
+
+
+def test_common_dimension_separators_give_identical_preview_dimensions(media, tool, tmp_path):
+    path = tmp_path / "work/setup/jarvis/media" / "clip.mp4"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"fixture")
+    tool.reply = {"status": "ok", "model": "MiniMax-H3", "file": str(path)}
+    texts = ["A canoe at dawn, 1080x1920", "A canoe at dawn, 1080X1920", "A canoe at dawn, 1080×1920"]
+
+    parsed = [media.preview_dimensions(text) for text in texts]
+    suffixes = [media.preview({"kind": "video", "text": text})["description"] for text in texts]
+
+    assert parsed == ["1080x1920"] * 3
+    assert all(description.endswith(" (1080x1920)") for description in suffixes)
+    assert {description.rsplit(" (", 1)[1] for description in suffixes} == {"1080x1920)"}
+    assert media.preview_dimensions("A canoe at dawn") is None

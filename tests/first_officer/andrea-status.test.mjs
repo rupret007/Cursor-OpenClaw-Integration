@@ -191,6 +191,18 @@ test('a named project status question reads only that project', async () => {
   }
 });
 
+test('trailing punctuation leaves a project status lookup unchanged', async () => {
+  for (const question of ['status bands', 'status bands?', 'status bands.', 'status bands!']) {
+    assert.equal(andreaStatusTopic(question), 'lanes:bands', question);
+  }
+  const { ask, calls } = fixture();
+  const plain = await ask('status bands');
+  const punctuated = await ask('status bands?');
+  assert.deepEqual(punctuated, plain);
+  assert.deepEqual(plain, { handled: true, text: 'Read lanes:bands' });
+  assert.deepEqual(calls, ['lanes:bands', 'lanes:bands']);
+});
+
 test('definitions and specific status lookups stay on their existing routes', () => {
   for (const question of ['What is a status update?', 'What is the gate status?', 'Quota status',
     'Captain status', 'Repo status', 'What is the status of my order?', 'Any status updates on my order?',

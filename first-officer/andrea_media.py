@@ -36,8 +36,11 @@ QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
 DURATION_UNITS = {"": 1, "s": 1, "sec": 1, "secs": 1, "second": 1, "seconds": 1,
                   "m": 60, "min": 60, "mins": 60, "minute": 60, "minutes": 60}
 DURATION_MENTION = re.compile(
-    r"(?<![\w.])(?:(?P<first>\d+(?:\.\d+)?)\s*(?:[-–]|\band\b|\bor\b|\bto\b)\s*)?"
-    r"(?P<amount>\d+(?:\.\d+)?)[\s-]*(?P<unit>seconds?|secs?|s|minutes?|mins?)\b",
+    r"(?<![\w.])(?:"
+    r"(?:(?P<minutes>\d+(?:\.\d+)?)\s*(?:minutes?|mins?|m)(?:\s*,\s*|\s+)(?:and\s+)?"
+    r"(?P<seconds>\d+(?:\.\d+)?)\s*(?:seconds?|secs?|s)\b)"
+    r"|(?:(?P<first>\d+(?:\.\d+)?)\s*(?:[-–]|\band\b|\bor\b|\bto\b)\s*)?"
+    r"(?P<amount>\d+(?:\.\d+)?)[\s-]*(?P<unit>seconds?|secs?|s|minutes?|mins?)\b)",
     re.I,
 )
 
@@ -54,6 +57,9 @@ def duration_mentions(value):
     """Every normalized whole-second duration named in a string."""
     found = []
     for match in DURATION_MENTION.finditer(value):
+        if match.group("minutes") is not None:
+            found.append(Decimal(match.group("minutes")) * 60 + Decimal(match.group("seconds")))
+            continue
         scale = DURATION_UNITS[match.group("unit").lower()]
         for part in (match.group("first"), match.group("amount")):
             if part is not None:
@@ -307,11 +313,14 @@ def preview(request, *, video_get=None, video_submits_only=False):
         except ValueError:
             return {"error": "Video duration takes 1 to 600 seconds, for example 90 seconds or 1.5 minutes."}
     if kind == "video":
-        requested = {Decimal(value) for value in durations} | set(duration_mentions(text))
+        mentions = set(duration_mentions(text))
+        requested = {Decimal(value) for value in durations} | mentions
         if len(requested) > 1:
             return {"error": duration_conflict(sorted(requested))}
         if durations:
             duration = durations[0]
+        elif mentions and all(value == value.to_integral_value() for value in mentions):
+            duration = int(next(iter(mentions)))
     if kind == "video" and video_submits_only and not callable(video_get):
         return {"error": NO_READER}
     model = "speech-2.8-turbo" if quality == "turbo" else MODELS[kind]

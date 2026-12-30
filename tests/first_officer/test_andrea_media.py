@@ -502,3 +502,19 @@ def test_consistent_video_duration_reaches_the_tool(media, tool, tmp_path):
                    {"kind": "video", "duration": 0}, {"kind": "video", "duration": "10 hours"}):
         assert set(media.preview({"text": "A canoe", **fields})) == {"error"}
     assert len(tool.calls) == 2
+
+
+def test_compound_minute_second_duration_previews_as_75_seconds(media, tool, tmp_path):
+    path = tmp_path / "work/setup/jarvis/media/clip.mp4"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"fixture")
+    tool.reply = {"status": "ok", "model": "MiniMax-H3", "file": str(path)}
+    assert media.parse_duration("1 minute 15 seconds") == [75]
+    field = media.preview({"kind": "video", "text": "A canoe at dawn",
+                           "duration": "1 minute 15 seconds"})
+    described = media.preview({"kind": "video", "text": "A canoe at dawn, 1 minute 15 seconds"})
+    for result in (field, described):
+        assert result["path"] == str(path)
+        assert result["description"].endswith("(75 seconds)")
+        assert "140" not in result["description"] and len(result["description"]) <= 140
+    assert len(tool.calls) == 2

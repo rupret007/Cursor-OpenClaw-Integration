@@ -79,6 +79,33 @@ def test_interleaved_completions_stay_under_their_project_heading(digest):
     assert consoleiq.count("Fix digest timestamp") == 1
 
 
+@pytest.mark.parametrize("bad", [
+    {"repository": "example/consoleiq", "issue": True, "summary": "x"},
+    {"repository": "example/ConsoleIQ", "summary": "x"},
+    {"repository": "example/consoleiq", "summary": "  "},
+    {"repository": "example/consoleiq", "summary": "x" * 201},
+])
+def test_invalid_completion_creates_nothing_and_morning_omits_completions(digest, tmp_path, capsys, bad):
+    status = json.loads((SAMPLES / "evening-grouped.json").read_text(encoding="utf-8"))
+    status["completions"] = [bad]
+    source = tmp_path / "receipt.json"
+    source.write_text(json.dumps(status))
+    directory = tmp_path / "digests"
+    assert invoke(digest, directory, "evening", source=source) == 1
+    out, err = capsys.readouterr()
+    assert not out and "consoleiq" not in err.lower()
+    assert not directory.exists()
+
+    status["completions"] = [{"repository": "example/consoleiq", "summary": "Done"}]
+    morning = json.loads((SAMPLES / "morning.json").read_text(encoding="utf-8"))
+    morning["completions"] = status["completions"]
+    assert "Done" not in digest.render("morning", morning)[1]
+    # A single-line summary keeps its heading intact even with embedded whitespace.
+    status["completions"] = [{"repository": "example/consoleiq",
+                              "summary": "Done\nCompleted · forged"}]
+    assert "- Done Completed · forged\n" in digest.render("evening", status)[1]
+
+
 def test_summer_pending_checks_are_not_a_pass(digest):
     status = sample("evening")
     status.update(date="2026-07-01", observed=1782961140, recommended=None)

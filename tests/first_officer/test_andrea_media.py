@@ -502,3 +502,20 @@ def test_consistent_video_duration_reaches_the_tool(media, tool, tmp_path):
                    {"kind": "video", "duration": 0}, {"kind": "video", "duration": "10 hours"}):
         assert set(media.preview({"text": "A canoe", **fields})) == {"error"}
     assert len(tool.calls) == 2
+
+
+@pytest.mark.parametrize("fields", [
+    {"kind": "video", "text": "A canoe at dawn", "duration": 0},
+    {"kind": "video", "text": "A canoe at dawn", "duration": "0 seconds"},
+    {"kind": "video", "text": "A canoe at dawn", "duration": "0"},
+    {"kind": "video", "text": "A canoe at dawn", "duration": [0]},
+    {"kind": "video", "text": "A canoe at dawn", "duration": "0.0 minutes"},
+    {"kind": "video", "text": "A canoe at dawn, 0 seconds"},
+])
+def test_zero_video_duration_prompts_for_positive_duration(media, tool, tmp_path, fields):
+    result = media.preview(fields)
+    assert set(result) == {"error"}
+    error = result["error"]
+    assert "positive" in error.lower() and error.endswith("?")
+    assert tool.calls == []
+    assert not (tmp_path / "work/setup/jarvis/media").exists()

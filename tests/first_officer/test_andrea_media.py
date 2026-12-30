@@ -461,3 +461,18 @@ def test_resume_ignores_linked_or_shared_receipts(media, tool, tmp_path):
     receipt.chmod(0o666)
     assert set(media.preview(request, video_get=unexpected)) == {"error"}
     assert not tool.calls
+
+
+@pytest.mark.parametrize("kind", ["image", "video"])
+def test_conflicting_pixel_dimensions_prompt_for_clarification(media, tool, kind):
+    result = media.preview({"kind": kind, "text": "A poster at 1920x1080, also 1080x1920"})
+    assert set(result) == {"error"}
+    assert "clarify" in result["error"].lower()
+    assert "1920x1080" in result["error"] and "1080x1920" in result["error"]
+    assert tool.calls == []
+
+
+def test_repeated_same_pixel_dimensions_reach_the_tool(media, tool):
+    media.preview({"kind": "image", "text": "A 1920 x 1080 banner, 16:9, 1920X1080"})
+    assert tool.calls == [["image", "--project=general", "--model=MiniMax-H3-Image", "--",
+                           "A 1920 x 1080 banner, 16:9, 1920X1080"]]

@@ -34,6 +34,18 @@ NO_READER = "Video previews are unavailable until setup connects the result read
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
 
 
+DIMENSION = re.compile(r"(?<![\w])(\d{2,5})\s*[x\u00d7]\s*(\d{2,5})(?![\w])", re.I)
+
+
+def conflicting_dimensions(text):
+    sizes = []
+    for width, height in DIMENSION.findall(text):
+        size = f"{int(width)}x{int(height)}"
+        if size not in sizes:
+            sizes.append(size)
+    return sizes if len(sizes) > 1 else []
+
+
 def protected(value):
     normalized = unicodedata.normalize("NFKC", value)
     words = re.sub(r"[\W_]+", " ", normalized)
@@ -225,6 +237,9 @@ def preview(request, *, video_get=None, video_submits_only=False):
     if (kind not in MODELS or quality not in ("hd", "turbo")
             or ("quality" in request and kind != "speech")):
         return {"error": "Choose image, video or speech. Only speech takes hd or turbo."}
+    sizes = conflicting_dimensions(text)
+    if sizes:
+        return {"error": "Please clarify which pixel size you want: " + " or ".join(sizes) + "."}
     if kind == "video" and video_submits_only and not callable(video_get):
         return {"error": NO_READER}
     model = "speech-2.8-turbo" if quality == "turbo" else MODELS[kind]

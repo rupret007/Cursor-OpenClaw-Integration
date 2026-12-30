@@ -1,5 +1,6 @@
 """Offline recordings. No real subprocess, home directory, network or Telegram."""
 import json
+import re
 import runpy
 import subprocess
 from datetime import datetime
@@ -59,6 +60,7 @@ def sample(tmp_path, monkeypatch):
 
     monkeypatch.setattr(subprocess, "run", offline)
     reply = runpy.run_path(str(TOOL))["reply"]
+    s.reply = reply
     s.ask = lambda topic: reply(topic, s.now)
     return s
 
@@ -431,6 +433,32 @@ def test_project_name_inside_another_word_does_not_match_a_known_project(sample)
     )
     calls = len(sample.calls)
     for bad in ("lanes:headbands", "lanes:headbands,bands", "lanes:bands,headbands"):
+        with pytest.raises(ValueError):
+            sample.ask(bad)
+    assert len(sample.calls) == calls
+
+
+def test_numeric_project_names_return_only_the_requested_project(sample):
+    data = json.loads((DATA / "numeric-projects.json").read_text())
+    sample.now = datetime.fromisoformat(data["at"])
+    sample.status = "\n".join(data["status"])
+    sample.reply.__globals__["PROJECTS"] = data["projects"]
+    sample.reply.__globals__["JOBS"] = {}
+    expected = {
+        "lanes:studio2": ("Studio2 running · 3 waiting, 0 in progress, 0 released, 1 done, 0 blocked",
+                          "Studio20", "7 waiting"),
+        "lanes:studio20": ("Studio20 running · 7 waiting, 0 in progress, 0 released, 2 done, 0 blocked",
+                           "Studio2", "3 waiting"),
+    }
+    for topic, (row, other, other_counts) in expected.items():
+        text = sample.ask(topic)
+        assert text == "Lanes · 11:42 PM CT\n" + row
+        assert re.search(rf"\b{other}\b", text) is None
+        assert other_counts not in text
+    both = sample.ask("lanes:studio2,studio20").splitlines()
+    assert both == ["Lanes · 11:42 PM CT", expected["lanes:studio2"][0], expected["lanes:studio20"][0]]
+    calls = len(sample.calls)
+    for bad in ("lanes:studio200", "lanes:studio", "lanes:studio2x"):
         with pytest.raises(ValueError):
             sample.ask(bad)
     assert len(sample.calls) == calls

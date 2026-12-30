@@ -347,3 +347,35 @@ test('a project name inside another word does not match a known project', async 
   assert.match(matched.text, /^Lanes · 11:42 PM CT\nbands: running/);
   assert.deepEqual(calls, ['lanes:bands']);
 });
+
+test('a project name containing digits keeps its full identity in status lookups', () => {
+  const data = JSON.parse(readFileSync(
+    new URL('./fixtures/andrea_status/numeric-projects.json', import.meta.url)));
+  const projects = new Map(data.aliases);
+  for (const [question, topic] of [
+    ["What's the status of Studio2?", 'lanes:studio2'],
+    ['Studio2 status?', 'lanes:studio2'],
+    ['status for studio2', 'lanes:studio2'],
+    ['How is Studio2 doing?', 'lanes:studio2'],
+    ["What's the status of Studio20?", 'lanes:studio20'],
+    ['Studio20 status?', 'lanes:studio20'],
+    ['status for studio20', 'lanes:studio20'],
+    ['How is Studio20 doing?', 'lanes:studio20'],
+    ["What's the status of Studio2 and Studio20?", 'lanes:studio2,studio20'],
+  ]) {
+    assert.equal(andreaStatusTopic(question, projects), topic, question);
+  }
+  // A longer numeric name is never shortened to a shorter known project.
+  for (const name of ['studio200', 'studio', 'studio2x']) {
+    assert.equal(andreaStatusTopic(`status of ${name}`, projects), 'unknown-project', name);
+    assert.equal(validStatusTopic(`lanes:${name}`, projects), false, name);
+  }
+  assert.equal(validStatusTopic('lanes:studio2', projects), true);
+  assert.equal(validStatusTopic('lanes:studio20', projects), true);
+  assert.equal(validStatusTopic('lanes:studio2,studio20', projects), true);
+  assert.equal(mixedStatusTopic('lanes:studio20+unknown', projects), 'lanes:studio20');
+  assert.equal(mixedStatusTopic('lanes:studio200+unknown', projects), undefined);
+  // The fixed production aliases are unchanged: no numeric key is accepted.
+  assert.equal(validStatusTopic('lanes:studio2'), false);
+  assert.equal(andreaStatusTopic("What's the status of Studio2?"), 'unknown-project');
+});

@@ -147,8 +147,13 @@ def snapshot_items(snap, project, doing):
 
 
 def lanes(status, snap, now, units, leases, report):
-    source = status if status_time(status) else snap
-    at, snap_at = status_time(source), status_time(snap)
+    status_at, snap_at = status_time(status), status_time(snap)
+    # Use the newest record; source order must not let a stale reading win.
+    if status_at and snap_at:
+        source = status if status_at >= snap_at else snap
+    else:
+        source = status if status_at else snap
+    at = status_time(source)
     rows = ["Lanes · " + reading(at or now, now, 5)]
     observed = False
     running = {line.split()[0] for line in (units or "").splitlines() if line.strip()}

@@ -59,9 +59,37 @@ def render(kind, receipt):
 
     stamp = observed.strftime("%b %-d, %Y · %-I:%M %p CT")
     detail = plan if kind == "morning" else "Merge and deployment are unverified."
-    return head, (f"{TITLES[kind]} · {stamp}\n"
-                  f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
-                  f"{detail}\n")
+    text = (f"{TITLES[kind]} · {stamp}\n"
+            f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
+            f"{detail}\n")
+    if kind == "evening":
+        finished = finished_task_titles(receipt.get("tasks"))
+        if finished:
+            count = len(finished)
+            text += f"{count} {'completion' if count == 1 else 'completions'}:\n"
+            text += "".join(f"- {title}\n" for title in finished)
+    return head, text
+
+
+def finished_task_titles(tasks):
+    """Return one-line titles of finished tasks, leaving active work out."""
+    if tasks is None:
+        return []
+    if not isinstance(tasks, list):
+        raise ValueError("Invalid task list")
+    finished = []
+    for task in tasks:
+        if not isinstance(task, dict) or task.get("status") not in ("active", "finished"):
+            raise ValueError("Invalid task record")
+        title = task.get("title")
+        if not isinstance(title, str):
+            raise ValueError("Invalid task title")
+        title = " ".join(title.split())
+        if not title or len(title) > 120:
+            raise ValueError("Invalid task title")
+        if task["status"] == "finished":
+            finished.append(title)
+    return finished
 
 
 def save_once(target, text):

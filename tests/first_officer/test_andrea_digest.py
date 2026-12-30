@@ -242,3 +242,17 @@ def test_directory_collision_is_not_a_saved_digest(digest, tmp_path, capsys):
     target.mkdir()
     assert invoke(digest, tmp_path) == 1
     assert target.is_dir() and not capsys.readouterr().out
+
+
+def test_open_work_stays_out_of_completed_section(digest, tmp_path, capsys):
+    status = json.loads((SAMPLES / "evening-tasks-open-work.json").read_text(encoding="utf-8"))
+    source = tmp_path / "tasks.json"
+    source.write_text(json.dumps(status))
+    directory = tmp_path / "digests"
+    assert invoke(digest, directory, "evening", source=source) == 0
+    saved = (directory / f"evening-{HEAD}.txt").read_text(encoding="utf-8")
+    assert "1 completion:\n- Finish the digest section\n" in saved
+    assert "Write release notes" not in saved
+    assert "completions" not in saved
+    _, morning = digest.render("morning", dict(status, observed=sample("morning")["observed"]))
+    assert "completion" not in morning and "Finish the digest section" not in morning

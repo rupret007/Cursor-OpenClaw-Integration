@@ -215,6 +215,25 @@ def test_tool_timeout_warns_generation_may_have_run(media, monkeypatch):
     run.assert_called_once()
 
 
+def test_video_preview_without_duration_claims_no_length(media, tool, tmp_path):
+    path = tmp_path / "work/setup/jarvis/media/sample.mp4"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"fixture")
+    tool.reply = {"status": "ok", "model": "MiniMax-H3", "file": str(path)}
+    result = media.preview({"kind": "video", "text": "A canoe glides across a lake at dawn"})
+    assert set(result) == {"path", "description"}
+    assert result["path"] == str(path)
+    assert not re.search(
+        r"\b\d+\s*(?:s|sec|secs|second|seconds|min|mins|minute|minutes)\b",
+        result["description"], re.I,
+    )
+    assert not re.search(r"\b(?:duration|length)\b", result["description"], re.I)
+    assert tool.calls == [[
+        "video", "--project=general", "--model=MiniMax-H3", "--",
+        "A canoe glides across a lake at dawn",
+    ]]
+
+
 def test_submitted_video_is_not_a_file_or_a_second_request(media, tool):
     tool.reply = {"status": "submitted", "task_id": "12345", "model": "MiniMax-H3",
                   "base_resp": {"status_code": 0}}

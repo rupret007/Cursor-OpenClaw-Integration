@@ -285,13 +285,13 @@ def test_two_named_projects_status_returns_only_those_projects(sample):
     expected = {
         "lanes:bandduder,bands": (("BandDuder", "Bands"), "ConsoleIQ",
                                   ("progress-events", "fan-and-booker")),
-        "lanes:consoleiq,bandduder": (("BandDuder", "ConsoleIQ"), "Bands",
+        "lanes:consoleiq,bandduder": (("ConsoleIQ", "BandDuder"), "Bands",
                                       ("progress-events",)),
     }
     for topic, (present, absent, items) in expected.items():
         text = sample.ask(topic)
         assert text.startswith("Lanes · ")
-        assert [name for name in labels if name in text] == list(present)
+        assert sorted((name for name in labels if name in text), key=text.index) == list(present)
         assert absent not in text
         for item in items:
             assert item in text
@@ -304,6 +304,28 @@ def test_two_named_projects_status_returns_only_those_projects(sample):
         with pytest.raises(ValueError):
             sample.ask(bad)
     assert len(sample.calls) == calls
+
+
+def test_two_named_projects_follow_request_order(sample):
+    data = json.loads((DATA / "three-projects.json").read_text())
+    sample.now = datetime.fromisoformat(data["at"])
+    sample.status = "\n".join(data["status"])
+    sample.data["units"] = "\n".join(data["units"])
+    sample.data["leases"] = data["leases"]
+    labels = ("BandDuder", "Bands", "ConsoleIQ", "Andrea")
+    orders = {
+        "lanes:bandduder,consoleiq": ["BandDuder", "ConsoleIQ"],
+        "lanes:consoleiq,bandduder": ["ConsoleIQ", "BandDuder"],
+        "lanes:bands,bandduder": ["Bands", "BandDuder"],
+        "lanes:bandduder,bands": ["BandDuder", "Bands"],
+    }
+    for topic, expected in orders.items():
+        text = sample.ask(topic)
+        assert sorted((name for name in labels if name in text), key=text.index) == expected, topic
+    forward = sample.ask("lanes:bandduder,consoleiq")
+    reverse = sample.ask("lanes:consoleiq,bandduder")
+    assert (sorted((name for name in labels if name in reverse), key=reverse.index)
+            == list(reversed(sorted((name for name in labels if name in forward), key=forward.index))))
 
 
 def test_repeated_project_name_returns_its_status_once(sample):

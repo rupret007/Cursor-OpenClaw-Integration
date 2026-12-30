@@ -1,0 +1,9 @@
+{
+  "date": "2026-12-26",
+  "observed": 1798290900,
+  "tasks": [
+    {"id": "ci-fix", "text": "Fix the failing Integration check"},
+    {"id": "digest-review", "text": "Review the evening digest wording"},
+    {"id": "operator-card", "text": "Update the operator card"}
+  ]
+}

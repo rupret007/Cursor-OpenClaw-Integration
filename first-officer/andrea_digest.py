@@ -64,6 +64,89 @@ def render(kind, receipt):
                   f"{detail}\n")
 
 
+def _central_reading(kind, record):
+    """Return the Central observation time of a record taken in its own window."""
+    if not isinstance(record, dict) or type(record.get("observed")) is not int:
+        raise ValueError("Missing observation time")
+    observed = datetime.fromtimestamp(record["observed"], CENTRAL)
+    if record.get("date") != observed.date().isoformat():
+        raise ObservationTimeError("Observation date does not match Central time.")
+    if kind == "morning" and observed.hour >= 12:
+        raise ObservationTimeError("Morning plans need a reading from before noon CT.")
+    # Match the start of the overnight window in segment1/project-brief.mjs.
+    if kind == "evening" and observed.hour < 18:
+        raise ObservationTimeError("Evening proof needs a reading from 6 PM CT or later.")
+    return observed
+
+
+def _one_line(value, what):
+    """Return a single bounded line, so no task can forge a digest section."""
+    if not isinstance(value, str) or not value.split():
+        raise ValueError(f"Missing {what}")
+    text = " ".join(value.split())
+    return text if len(text) <= 200 else text[:199] + "…"
+
+
+def planned_versus_done(plan, evening):
+    """Split one morning's plan into work still open and work finished that evening.
+
+    A completion counts only when it names a task from that morning's plan and
+    carries its own evidence. The plan's wording is never replaced by the
+    evening record, and each planned task appears in exactly one section.
+    """
+    planned_at = _central_reading("morning", plan)
+    finished_at = _central_reading("evening", evening)
+    if planned_at.date() != finished_at.date():
+        raise ObservationTimeError("Morning plan and evening record are for different days.")
+
+    tasks = plan.get("tasks")
+    if not isinstance(tasks, list):
+        raise ValueError("Missing planned tasks")
+    ordered = {}
+    for task in tasks:
+        if not isinstance(task, dict) or not isinstance(task.get("id"), str) or not task["id"]:
+            raise ValueError("Every planned task needs an id")
+        if task["id"] in ordered:
+            raise ValueError("Duplicate planned task id")
+        ordered[task["id"]] = _one_line(task.get("text"), "planned task text")
+
+    records = evening.get("completed")
+    if not isinstance(records, list):
+        raise ValueError("Missing completion records")
+    evidence = {}
+    not_counted = 0
+    for record in records:
+        if not isinstance(record, dict):
+            raise ValueError("Every completion record must be an object")
+        ident = record.get("id")
+        proof = record.get("evidence")
+        if (isinstance(ident, str) and ident in ordered and ident not in evidence
+                and isinstance(proof, str) and proof.split()):
+            evidence[ident] = _one_line(proof, "completion evidence")
+        else:
+            not_counted += 1
+
+    done = [(text, evidence[ident]) for ident, text in ordered.items() if ident in evidence]
+    still_open = [text for ident, text in ordered.items() if ident not in evidence]
+    lines = [f"Planned vs done · {planned_at.strftime('%b %-d, %Y')}",
+             f"Planned this morning: {len(ordered)}",
+             f"Done this evening: {len(done)}"]
+    if still_open:
+        lines.append(f"Still open from this morning ({len(still_open)}):")
+        lines.extend(f"- {text}" for text in still_open)
+    else:
+        lines.append("Still open from this morning: none.")
+    if done:
+        lines.append(f"Done this evening ({len(done)}):")
+        lines.extend(f"- {text} · {proof}" for text, proof in done)
+    else:
+        lines.append("Done this evening: none.")
+    if not_counted:
+        lines.append(f"Evening records not counted: {not_counted}.")
+    return {"planned": len(ordered), "done": done, "open": still_open,
+            "not_counted": not_counted, "text": "\n".join(lines) + "\n"}
+
+
 def save_once(target, text):
     """Publish a complete owner-only file without replacing a concurrent writer."""
     target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)

@@ -519,3 +519,20 @@ def test_zero_video_duration_prompts_for_positive_duration(media, tool, tmp_path
     assert "positive" in error.lower() and error.endswith("?")
     assert tool.calls == []
     assert not (tmp_path / "work/setup/jarvis/media").exists()
+
+
+def test_fractional_minutes_preview_states_whole_seconds(media, tool, tmp_path):
+    path = tmp_path / "work/setup/jarvis/media/clip.mp4"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"fixture")
+    tool.reply = {"status": "ok", "model": "MiniMax-H3", "file": str(path)}
+    from_field = media.preview({"kind": "video", "text": "A canoe at dawn", "duration": "1.5 minutes"})
+    assert from_field["path"] == str(path)
+    assert from_field["description"].endswith("(90 seconds)")
+    from_text = media.preview({"kind": "video", "text": "A canoe at dawn, 1.5 minutes"})
+    assert from_text["path"] == str(path)
+    assert from_text["description"].endswith("(90 seconds)")
+    assert tool.calls == [
+        ["video", "--project=general", "--model=MiniMax-H3", "--", "A canoe at dawn"],
+        ["video", "--project=general", "--model=MiniMax-H3", "--", "A canoe at dawn, 1.5 minutes"],
+    ]

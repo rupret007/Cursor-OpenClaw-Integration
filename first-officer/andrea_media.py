@@ -324,6 +324,8 @@ def preview(request, *, video_get=None, video_submits_only=False):
             return {"error": duration_conflict(sorted(requested))}
         if durations:
             duration = durations[0]
+        elif mentions:
+            duration = int(next(iter(mentions)))
     if kind == "video" and video_submits_only and not callable(video_get):
         return {"error": NO_READER}
     model = "speech-2.8-turbo" if quality == "turbo" else MODELS[kind]

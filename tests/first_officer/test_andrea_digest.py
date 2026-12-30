@@ -242,3 +242,14 @@ def test_directory_collision_is_not_a_saved_digest(digest, tmp_path, capsys):
     target.mkdir()
     assert invoke(digest, tmp_path) == 1
     assert target.is_dir() and not capsys.readouterr().out
+
+
+def test_completed_task_with_blank_title_gets_readable_fallback(digest):
+    status = json.loads((SAMPLES / "evening-untitled.json").read_text(encoding="utf-8"))
+    _, text = digest.render("evening", status)
+    lines = text.splitlines()
+    assert "Completed:" in lines
+    start = lines.index("Completed:") + 1
+    entries = [line for line in lines[start:] if line.startswith("- ")]
+    assert entries == ["- task-9 · Untitled task"]
+    assert "Completed:" in text and entries[0].endswith("Untitled task")

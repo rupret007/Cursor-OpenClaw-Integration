@@ -59,9 +59,45 @@ def render(kind, receipt):
 
     stamp = observed.strftime("%b %-d, %Y · %-I:%M %p CT")
     detail = plan if kind == "morning" else "Merge and deployment are unverified."
-    return head, (f"{TITLES[kind]} · {stamp}\n"
-                  f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
-                  f"{detail}\n")
+    text = (f"{TITLES[kind]} · {stamp}\n"
+            f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
+            f"{detail}\n")
+    if kind == "evening":
+        text += completions_section(receipt.get("completions"))
+    return head, text
+
+
+def completions_section(records):
+    """List completed tasks, labeling blank titles with a readable fallback."""
+    if records is None:
+        return ""
+    if not isinstance(records, list):
+        raise ValueError("Invalid completions")
+    entries, seen = [], set()
+    for record in records:
+        if not isinstance(record, dict):
+            raise ValueError("Invalid completion")
+        task_id = record.get("id")
+        title = record.get("title")
+        if not isinstance(task_id, str):
+            raise ValueError("Invalid completion id")
+        task_id = " ".join(task_id.split())
+        if not task_id or len(task_id) > 64 or task_id in seen:
+            if not task_id or len(task_id) > 64:
+                raise ValueError("Invalid completion id")
+            continue
+        if title is None:
+            title = ""
+        if not isinstance(title, str):
+            raise ValueError("Invalid completion title")
+        title = " ".join(title.split())
+        if len(title) > 200:
+            raise ValueError("Invalid completion title")
+        seen.add(task_id)
+        entries.append(f"- {task_id} · {title or 'Untitled task'}")
+    if not entries:
+        return ""
+    return "Completed:\n" + "\n".join(entries) + "\n"
 
 
 def save_once(target, text):

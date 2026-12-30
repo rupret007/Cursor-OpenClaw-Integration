@@ -32,6 +32,15 @@ PROTECTED = "I can't use MiniMax for ConsoleIQ, Cisco, AdoptIQ or TACTrack work.
 UNAVAILABLE = "I couldn't verify a saved preview. Please have setup check before resubmitting."
 NO_READER = "Video previews are unavailable until setup connects the result reader."
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
+# Text cues for each frame orientation. Ratios count even without the words.
+ORIENTATION = {
+    "portrait": re.compile(r"\b(?:portrait|vertical|upright)\b|\b(?:9:16|4:5|2:3|3:4|3:5)\b", re.I),
+    "landscape": re.compile(r"\b(?:landscape|horizontal|widescreen)\b|\b(?:16:9|4:3|3:2|5:3)\b", re.I),
+}
+ORIENTATION_CONFLICT = (
+    "Your request asks for both a portrait and a landscape orientation. "
+    "Which orientation should I use?"
+)
 
 
 def protected(value):
@@ -40,6 +49,10 @@ def protected(value):
     # Allow SanFranciscoBay without hiding a separate camel-case segment (franCisco).
     identifiers = re.sub("Francisco|francisco|FRANCISCO", " ", words)
     return bool(BLOCKED_IDENTIFIER.search(identifiers) or BLOCKED_NAME.search(words.casefold()))
+
+
+def conflicting_orientation(text):
+    return all(cue.search(text) for cue in ORIENTATION.values())
 
 
 def media_directory():
@@ -225,6 +238,8 @@ def preview(request, *, video_get=None, video_submits_only=False):
     if (kind not in MODELS or quality not in ("hd", "turbo")
             or ("quality" in request and kind != "speech")):
         return {"error": "Choose image, video or speech. Only speech takes hd or turbo."}
+    if kind in ("image", "video") and conflicting_orientation(text):
+        return {"error": ORIENTATION_CONFLICT}
     if kind == "video" and video_submits_only and not callable(video_get):
         return {"error": NO_READER}
     model = "speech-2.8-turbo" if quality == "turbo" else MODELS[kind]

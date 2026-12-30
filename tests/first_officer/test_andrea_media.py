@@ -100,6 +100,33 @@ def test_reserve_is_plain_and_never_retried(media, tool, reason):
     assert len(tool.calls) == 1
 
 
+@pytest.mark.parametrize("kind,text", [
+    ("image", "A portrait poster that is also landscape"),
+    ("video", "Cliffs at dawn, stay vertical but widescreen"),
+    ("image", "A 9:16 vertical flyer laid out in 16:9"),
+])
+def test_conflicting_orientations_ask_without_choosing(media, tool, kind, text):
+    result = media.preview({"kind": kind, "text": text})
+    assert set(result) == {"error"}
+    error = result["error"]
+    assert "orientation" in error and error.endswith("?")
+    assert "portrait" in error and "landscape" in error
+    assert not re.search(r"\b(?:using|chose|choose|pick|picked|selected|made)\b", error, re.I)
+    assert tool.calls == []
+
+
+@pytest.mark.parametrize("kind,text", [
+    ("image", "A portrait of a lighthouse"),
+    ("video", "A widescreen landscape at dawn"),
+    ("speech", "Portrait and landscape both appear in this sentence"),
+])
+def test_unambiguous_orientation_reaches_the_tool(media, tool, kind, text):
+    tool.reply = {"status": "ok", "model": media.MODELS[kind],
+                  "base_resp": {"status_code": 0}}
+    media.preview({"kind": kind, "text": text})
+    assert tool.calls == [[kind, "--project=general", "--model=" + media.MODELS[kind], "--", text]]
+
+
 def test_no_delivery_or_model_options(media, tool):
     for key in ("send", "upload", "recipient", "model", "url", "file", "voice"):
         assert "error" in media.preview({"kind": "video", "text": "a canoe", key: "anything"})

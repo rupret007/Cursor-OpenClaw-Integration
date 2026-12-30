@@ -215,6 +215,26 @@ digest but omits the “Would push” line. That line is only a preview on
 standard output. No timer is installed, no message is queued and there is
 no send option. Scheduling and delivery remain off pending Jeff's approval.
 
+## Planned versus done
+
+[Andrea's progress preview](../first-officer/andrea_progress.py) compares one
+morning's task plan with that evening's completion record. It prints the
+unfinished morning tasks in their own section and the completed work in
+another. A completion counts only when it names a planned task and carries
+evidence. Unverified, unplanned, repeated and other-day records are not
+counted. The morning plan must be a reading from before noon CT and the
+evening record one from 6 PM CT or later, both on the same Central date.
+
+```sh
+samples=tests/fixtures/andrea_digest
+python3 -IB first-officer/andrea_progress.py "$samples/tasks-morning.json" "$samples/tasks-evening.json"
+```
+
+The plan is a JSON object with `date`, `observed` and `tasks`, where each task
+has an `id` and `text`. The evening record has `date`, `observed` and
+`completed`, where each record has an `id` and `evidence`. The command is a
+preview: it saves no file, queues nothing and has no send option.
+
 ## Overnight progress
 
 The optional [OpenClaw project tool](ANDREA_OPENCLAW_EVIDENCE.md) gives the agent a way

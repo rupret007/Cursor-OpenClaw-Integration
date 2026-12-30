@@ -16,7 +16,7 @@ Exit 3 means media is on hold for the chat reserve. Do not retry or fall back.
 | Request | Model | Receipt |
 | --- | --- | --- |
 | Image | `MiniMax-H3-Image` | Save the single [image result](https://platform.minimax.io/docs/api-reference/image-generation-t2i) from `data.image_urls` locally. |
-| Short video | `MiniMax-H3` | A submitted task needs the setup reader below before it can yield an MP4. |
+| Short video | `MiniMax-H3` | Optional `orientation` of `portrait`, `landscape` or `square`, or an explicit aspect ratio such as `9:16` or `16:9`, is normalized to the same orientation and stated in the preview description. Ratios or orientation words in the request text label the preview too. Conflicting orientations are refused before the tool runs. A submitted task needs the setup reader below before it can yield an MP4. |
 | Spoken clip | `speech-2.8-hd` by default, `speech-2.8-turbo` on request | Verify the MP3 under the tool's media directory. |
 
 An `ok` receipt with a matching model and a nonempty regular `file` under
@@ -36,7 +36,7 @@ passes only `{"kind":"video","resume":"<reference>"}`. This checks the
 existing job without running the generation tool. A missing or invalid
 reference cannot trigger generation. The adapter removes the receipt on
 a verified save or a confirmed job failure. Resumed previews use a generic
-video description so the receipt never needs to store the prompt.
+video description so the receipt never needs to store the prompt or orientation.
 
 ## Unapplied wiring
 

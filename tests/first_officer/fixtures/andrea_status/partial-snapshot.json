@@ -1,0 +1,21 @@
+{
+  "at": "2026-12-26T23:42:30-06:00",
+  "snapshot": [
+    "## Live Jarvis Project Snapshot (auto-refreshed every 2 min by systemd)",
+    "Updated: 2026-12-26 23:42 CT",
+    "",
+    "Jarvis status (2026-12-26 23:42 CT):",
+    "- Shared Grok/Cursor week: ALLOW: 51.2% is within today's line 55.0% (read 2026-12-26T18:55:37-06:00)",
+    "- bandduder: running | todo=27 doing=0 released=10 done=14 blocked=4",
+    "",
+    "### Lane restart alarm"
+  ],
+  "units": [
+    "codex-jeff-nuc-4.service"
+  ],
+  "leases": {
+    "bandduder-1224": "bandduder-1224 progress-events codex-jeff-4 held until 2026-12-27T01:28:17 | working on it",
+    "bands": "",
+    "andrea-nano": ""
+  }
+}

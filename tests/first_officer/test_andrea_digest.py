@@ -150,6 +150,17 @@ def test_evening_evidence_uses_recorded_central_date_and_hour(digest, date, cuto
         digest.render("evening", status)
 
 
+def test_exact_midnight_completion_belongs_only_to_the_new_day(digest):
+    status = json.loads((SAMPLES / "evening-midnight-exact.json").read_text(encoding="utf-8"))
+    new_day = digest.render("evening", status)[1]
+    status.update(date="2026-12-26", observed=1798331400)
+    old_day = digest.render("evening", status)[1]
+    line = "- 12:00 AM CT · #41 · Ship midnight rollover check\n"
+    assert new_day.count(line) == 1
+    assert "Completed · rupret007/cursor-openclaw-integration\n" in new_day
+    assert line not in old_day and "Completed ·" not in old_day
+
+
 def test_preview_then_write_each_kind_once_per_full_sha(digest, tmp_path, capsys):
     directory = tmp_path / "digests"
     for kind in TEXT:

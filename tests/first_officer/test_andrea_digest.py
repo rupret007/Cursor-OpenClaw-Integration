@@ -242,3 +242,27 @@ def test_directory_collision_is_not_a_saved_digest(digest, tmp_path, capsys):
     target.mkdir()
     assert invoke(digest, tmp_path) == 1
     assert target.is_dir() and not capsys.readouterr().out
+
+
+def test_noon_preview_omits_completions_after_the_preview_time(digest, tmp_path, capsys):
+    status = sample("evening")
+    noon = datetime.fromisoformat("2026-12-26T18:00:00+00:00")  # Noon CST.
+    status["completions"] = [
+        {"repository": "rupret007/cursor-openclaw-integration", "issue": 41,
+         "summary": "Afternoon fix",
+         "completed": int(datetime.fromisoformat("2026-12-26T20:00:00+00:00").timestamp())},
+        {"repository": "rupret007/cursor-openclaw-integration", "issue": 40,
+         "summary": "Morning fix",
+         "completed": int(datetime.fromisoformat("2026-12-26T17:00:00+00:00").timestamp())},
+    ]
+    source = tmp_path / "reading.json"
+    source.write_text(json.dumps(status))
+    directory = tmp_path / "digests"
+    assert invoke(digest, directory, "evening", dry=True, at=noon.isoformat(), source=source) == 0
+    out = capsys.readouterr().out
+    assert "11:00 AM CT · #40 · Morning fix" in out
+    assert "Afternoon fix" not in out and "2:00 PM CT" not in out
+    assert invoke(digest, directory, "evening", at=noon.isoformat(), source=source) == 0
+    saved = (directory / f"evening-{HEAD}.txt").read_text(encoding="utf-8")
+    assert "11:00 AM CT · #40 · Morning fix" in saved
+    assert "Afternoon fix" not in saved

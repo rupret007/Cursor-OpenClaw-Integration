@@ -7,6 +7,11 @@ upload, recipient, message, callback URL or automatic retry.
 
 ## Host contract
 
+A request may carry a `caption` field instead of `text`. That is a local review only:
+the adapter returns `{"kind": kind, "caption": caption}` verbatim without calling
+the tool, so punctuation, embedded numbers and line breaks survive character for
+character.
+
 The [adapter](../first-officer/andrea_media.py) invokes only
 `~/work/setup/tools/minimax-media` for generation. It checks the project
 and prompt locally before calling the tool. It passes an explicit model and

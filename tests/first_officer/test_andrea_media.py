@@ -461,3 +461,20 @@ def test_resume_ignores_linked_or_shared_receipts(media, tool, tmp_path):
     receipt.chmod(0o666)
     assert set(media.preview(request, video_get=unexpected)) == {"error"}
     assert not tool.calls
+
+
+def test_video_preview_without_orientation_claims_no_portrait_or_landscape(media, tool, tmp_path):
+    path = tmp_path / "work/setup/jarvis/media/sample.mp4"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"fixture")
+    tool.reply = {"status": "ok", "model": "MiniMax-H3", "file": str(path)}
+    prompt = "A canoe glides across a lake at dawn"
+    result = media.preview({"kind": "video", "text": prompt})
+    assert set(result) == {"path", "description"}
+    assert result["path"] == str(path)
+    assert "canoe" in result["description"]
+    description = result["description"].casefold()
+    assert not any(word in description for word in (
+        "portrait", "landscape", "vertical", "horizontal", "16:9", "9:16", "orientation"
+    ))
+    assert tool.calls == [["video", "--project=general", "--model=MiniMax-H3", "--", prompt]]

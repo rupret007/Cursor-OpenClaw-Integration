@@ -535,3 +535,23 @@ def test_clock_duration_01_30_parses_as_90_seconds(media, tool, tmp_path):
         assert len(result["description"]) <= 140
     assert len(tool.calls) == 2
     assert set(media.preview({"kind": "video", "text": "A canoe at dawn", "duration": "10:30"})) == {"error"}
+
+
+def test_malformed_clock_duration_prompts_for_clarification(media, tool):
+    for request in (
+        {"kind": "video", "text": "A canoe at dawn", "duration": "01:75"},
+        {"kind": "video", "text": "A canoe at dawn, 01:75"},
+        {"kind": "video", "text": "A canoe at dawn", "duration": ["01:60"]},
+    ):
+        result = media.preview(request)
+        assert set(result) == {"error"}
+        assert "duration" in result["error"].lower() and "?" in result["error"]
+    assert tool.calls == []
+
+
+def test_malformed_clock_fixture_cli_clarifies_without_generating(tmp_path, installed_skill):
+    _, ask = installed_skill
+    result = ask("video", "A canoe at dawn", duration="01:75")
+    assert set(result) == {"error"}
+    assert "duration" in result["error"].lower() and "?" in result["error"]
+    assert not (tmp_path / "calls").exists()

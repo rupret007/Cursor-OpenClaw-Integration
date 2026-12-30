@@ -44,6 +44,9 @@ DURATION_MENTION = re.compile(
     r"(?P<amount>\d+(?:\.\d+)?)[\s-]*(?P<unit>seconds?|secs?|s|minutes?|mins?)\b)",
     re.I,
 )
+CLOCK_CANDIDATE = re.compile(r"(?<![\w.:])(?:(\d+):)?(\d{1,2}):(\d+)(?![\w:])")
+CLARIFY_CLOCK = ("That video duration isn't a valid clock time. Which duration did you mean? "
+                 "Use minutes:seconds with seconds from 00 to 59, such as 01:15.")
 
 
 def protected(value):
@@ -112,6 +115,19 @@ def parse_duration(value):
             raise ValueError("Invalid duration")
         result.append(int(seconds))
     return result
+
+
+def malformed_clock(value):
+    """True when a clock-shaped token has seconds outside 00-59."""
+    items = [value] if isinstance(value, str) else value if isinstance(value, list) else []
+    for item in items:
+        if not isinstance(item, str):
+            continue
+        for match in CLOCK_CANDIDATE.finditer(item):
+            seconds = match.group(3)
+            if len(seconds) != 2 or int(seconds) > 59:
+                return True
+    return False
 
 
 def duration_conflict(values):
@@ -314,11 +330,15 @@ def preview(request, *, video_get=None, video_submits_only=False):
     if "duration" in request:
         if kind != "video":
             return {"error": "Only video takes a duration."}
+        if malformed_clock(request["duration"]):
+            return {"error": CLARIFY_CLOCK}
         try:
             durations = parse_duration(request["duration"])
         except ValueError:
             return {"error": "Video duration takes 1 to 600 seconds, for example 90 seconds or 1.5 minutes."}
     if kind == "video":
+        if malformed_clock(text):
+            return {"error": CLARIFY_CLOCK}
         mentions = set(duration_mentions(text))
         requested = {Decimal(value) for value in durations} | mentions
         if len(requested) > 1:

@@ -444,6 +444,13 @@ def test_resume_never_accepts_raw_ids_paths_or_new_requests(media, tool):
     assert not tool.calls
 
 
+def test_caption_orientation_words_do_not_change_video_format(media, tool):
+    result = media.preview({"kind": "video", "orientation": "portrait",
+                            "caption": "Landscape views"})
+    assert result == {"kind": "video", "caption": "Landscape views", "orientation": "portrait"}
+    assert tool.calls == []
+
+
 def test_resume_ignores_linked_or_shared_receipts(media, tool, tmp_path):
     def unexpected(_path):
         pytest.fail("untrusted receipt reached setup")

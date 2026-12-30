@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { andreaStatusTopic } from '../../first-officer/segment1/tools.mjs';
+import { andreaStatusTopic, readAndreaStatus } from '../../first-officer/segment1/tools.mjs';
 import { registerSegmentOne } from '../../first-officer/segment1/register.mjs';
 
 function fixture() {
@@ -166,6 +166,28 @@ test('status questions keep the private, standalone, opt-in boundary', async () 
   await ask(dec25.question);
   assert.deepEqual(calls, []);
 });
+
+test('project status questions match mixed-case project names identically', async () => {
+  const variants = [
+    "What's the status of BandDuder?",
+    "What's the status of bandduder?",
+    "What's the status of BANDDUDER?",
+  ];
+  const answers = [];
+  for (const question of variants) {
+    const { ask, calls } = fixture();
+    answers.push(await ask(question));
+    assert.deepEqual(calls, ['lanes:bandduder'], question);
+  }
+  assert.deepEqual(answers, Array(3).fill({ handled: true, text: 'Read lanes:bandduder' }));
+  for (const question of ['BandDuder status?', 'BANDDUDER status?', "ConsoleIQ's status?", 'CONSOLEIQ status?']) {
+    assert.equal(andreaStatusTopic(question), question.toLowerCase().startsWith('console') ? 'lanes:consoleiq' : 'lanes:bandduder', question);
+  }
+  for (const topic of ['lanes:nope', 'lanes:andrea', 'lanes:bandduder;stop']) {
+    await assert.rejects(readAndreaStatus(topic), /Invalid status request/);
+  }
+});
+
 
 test('definitions and specific status lookups stay on their existing routes', () => {
   for (const question of ['What is a status update?', 'What is the gate status?', 'Quota status',

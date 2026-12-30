@@ -242,3 +242,14 @@ def test_directory_collision_is_not_a_saved_digest(digest, tmp_path, capsys):
     target.mkdir()
     assert invoke(digest, tmp_path) == 1
     assert target.is_dir() and not capsys.readouterr().out
+
+
+def test_repeated_completion_records_appear_once_in_evening_summary(digest):
+    status = json.loads((SAMPLES / "evening-duplicate-completions.json").read_text(encoding="utf-8"))
+    assert status["completions"][0] == status["completions"][1] == status["completions"][2]
+    head, text = digest.render("evening", status)
+    assert head == HEAD
+    assert text.splitlines().count("- rupret007/cursor-openclaw-integration#40: "
+                                   "Evening proof verified for Integration #40.") == 1
+    assert text.count("Evening proof verified for Integration #40.") == 1
+    assert text.count("Completed:") == 1

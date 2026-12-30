@@ -16,13 +16,46 @@ CENTRAL = ZoneInfo("America/Chicago")
 INTEGRATION = "rupret007/cursor-openclaw-integration"
 TITLES = {"morning": "Morning plan", "evening": "Evening proof"}
 # Use the same snapshot validator as the broker, without opening Captain state.
-validate_snapshot = runpy.run_path(
+_captain = runpy.run_path(
     str(Path(__file__).resolve().parent / "segment1/captain-state.py")
-)["validate_project_snapshot"]
+)
+validate_snapshot = _captain["validate_project_snapshot"]
+PROJECT_REPO = _captain["PROJECT_REPO"]
+SHA = _captain["SHA"]
 
 
 class ObservationTimeError(ValueError):
     """A fixed, user-facing explanation for a mismatched observation."""
+
+
+def unique_completions(receipt):
+    """Return validated completion records in first-seen order, repeats dropped."""
+    raw = receipt.get("completions")
+    if raw is None:
+        return []
+    if not isinstance(raw, list) or len(raw) > 50:
+        raise ValueError("Invalid completion records")
+    seen, records = set(), []
+    for row in raw:
+        if not isinstance(row, dict) or not set(row) <= {"repository", "issue", "summary"} \
+                or not isinstance(row.get("summary"), str):
+            raise ValueError("Invalid completion record")
+        summary = " ".join(row["summary"].split())
+        if not 1 <= len(summary) <= 200 or any(ord(c) < 32 or ord(c) == 127 for c in row["summary"]):
+            raise ValueError("Invalid completion summary")
+        repository, issue = row.get("repository"), row.get("issue")
+        if repository is not None and (not isinstance(repository, str)
+                                       or not PROJECT_REPO.fullmatch(repository)):
+            raise ValueError("Invalid completion repository")
+        if issue is not None and (type(issue) is not int or not 1 <= issue <= 99_999_999):
+            raise ValueError("Invalid completion issue")
+        key = (repository, issue, summary)
+        if key in seen:
+            continue
+        seen.add(key)
+        label = repository + (f"#{issue}" if issue is not None else "") if repository else None
+        records.append(f"{label}: {summary}" if label else summary)
+    return records
 
 
 def render(kind, receipt):
@@ -37,6 +70,7 @@ def render(kind, receipt):
     # Match the start of the overnight window in segment1/project-brief.mjs.
     if kind == "evening" and observed.hour < 18:
         raise ObservationTimeError("Evening proof needs a reading from 6 PM CT or later.")
+    completions = unique_completions(receipt)
     projects, _ = validate_snapshot({
         "projects": receipt.get("projects"), "recommended": receipt.get("recommended"),
     })
@@ -59,9 +93,12 @@ def render(kind, receipt):
 
     stamp = observed.strftime("%b %-d, %Y · %-I:%M %p CT")
     detail = plan if kind == "morning" else "Merge and deployment are unverified."
-    return head, (f"{TITLES[kind]} · {stamp}\n"
-                  f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
-                  f"{detail}\n")
+    text = (f"{TITLES[kind]} · {stamp}\n"
+            f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
+            f"{detail}\n")
+    if kind == "evening" and completions:
+        text += "Completed:\n" + "".join(f"- {item}\n" for item in completions)
+    return head, text
 
 
 def save_once(target, text):

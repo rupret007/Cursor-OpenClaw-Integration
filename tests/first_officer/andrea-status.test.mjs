@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { andreaStatusTopic, readAndreaStatus } from '../../first-officer/segment1/tools.mjs';
+import { andreaStatusTopic, readAndreaStatus, validStatusTopic } from '../../first-officer/segment1/tools.mjs';
 import { registerSegmentOne } from '../../first-officer/segment1/register.mjs';
 
 function fixture() {
@@ -209,10 +209,28 @@ test('a status question naming two projects reads only those two', async () => {
   assert.deepEqual(await ask("What's the status of BandDuder and Bands?"),
     { handled: true, text: 'Read lanes:bandduder,bands' });
   assert.deepEqual(calls, ['lanes:bandduder,bands']);
-  for (const topic of ['lanes:bandduder,bands,consoleiq', 'lanes:bandduder,bandduder',
+  for (const topic of ['lanes:bandduder,bands,consoleiq',
     'lanes:bandduder,nope', 'lanes:bandduder,']) {
     await assert.rejects(readAndreaStatus(topic), /Invalid status request/);
   }
+});
+
+test('a status question repeating a project name returns it only once', async () => {
+  for (const [question, topic] of [
+    ["What's the status of BandDuder and BandDuder?", 'lanes:bandduder'],
+    ['BandDuder, BandDuder status?', 'lanes:bandduder'],
+    ["What's the status of Andrea and Andrea Nano?", 'lanes:andrea-nano'],
+    ['status of BandDuder, Bands and BandDuder', 'lanes:bandduder,bands'],
+    ['lanes Bands and Bands', 'lanes:bands'],
+  ]) {
+    assert.equal(andreaStatusTopic(question), topic, question);
+  }
+  assert.equal(andreaStatusTopic("What's the status of BandDuder, Bands and ConsoleIQ?"), undefined);
+  assert.equal(validStatusTopic('lanes:bandduder,bandduder'), true);
+  const { ask, calls } = fixture();
+  assert.deepEqual(await ask("What's the status of BandDuder and BandDuder?"),
+    { handled: true, text: 'Read lanes:bandduder' });
+  assert.deepEqual(calls, ['lanes:bandduder']);
 });
 
 test('definitions and specific status lookups stay on their existing routes', () => {

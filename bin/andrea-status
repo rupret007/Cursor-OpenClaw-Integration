@@ -300,10 +300,12 @@ def reply(topic, now):
     project = None
     if topic.startswith("lanes:"):
         projects = topic.split(":", 1)[1].split(",")
-        if (not 1 <= len(projects) <= 2 or len(set(projects)) != len(projects)
-                or any(project not in PROJECTS for project in projects)):
+        if any(project not in PROJECTS for project in projects):
             raise ValueError("Unknown status command")
-        project = set(projects)
+        unique = list(dict.fromkeys(projects))
+        if not 1 <= len(unique) <= 2:
+            raise ValueError("Unknown status command")
+        project = set(unique)
         topic = "lanes"
     if topic not in (*TOPICS, "status"):
         raise ValueError("Unknown status command")

@@ -326,6 +326,30 @@ print(json.dumps({"status":"ok", "model":"speech-2.8-hd", "file":str(path)}))
     return skill, ask
 
 
+@pytest.mark.parametrize("kind,prompt", [
+    ("image", 'Make a lake poster with caption "Sunrise" and caption "Sunset".'),
+    ("image", "Lake poster. Caption: Sunrise\nCaption: Sunset"),
+    ("video", "A lake with captions “Sunrise” and “Sunset”."),
+    ("image", "Make a lake poster with captions Sunrise and Sunset."),
+])
+def test_conflicting_captions_ask_before_generation(tmp_path, installed_skill, kind, prompt):
+    _, ask = installed_skill
+    result = ask(kind, prompt)
+    assert set(result) == {"error"}
+    assert "choose one caption" in result["error"].lower()
+    assert not (tmp_path / "calls").exists()
+
+
+@pytest.mark.parametrize("kind,prompt", [
+    ("image", 'A poster with caption "Sunrise and Sunset" and a sign saying "Lake".'),
+    ("image", 'Caption: "Sunrise". Repeat the caption "Sunrise".'),
+    ("speech", 'Say caption "Sunrise" and caption "Sunset".'),
+])
+def test_no_caption_conflict_passes_prompt_unchanged(media, tool, kind, prompt):
+    media.preview({"kind": kind, "text": prompt})
+    assert [call[-1] for call in tool.calls] == [prompt]
+
+
 def test_cli_with_installed_skill_and_fake_executable(tmp_path, installed_skill):
     _, ask = installed_skill
     assert "can't" in ask("image", "ConsoleIQ")["error"]

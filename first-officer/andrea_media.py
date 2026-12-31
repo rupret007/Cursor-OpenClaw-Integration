@@ -32,6 +32,15 @@ PROTECTED = "I can't use MiniMax for ConsoleIQ, Cisco, AdoptIQ or TACTrack work.
 UNAVAILABLE = "I couldn't verify a saved preview. Please have setup check before resubmitting."
 NO_READER = "Video previews are unavailable until setup connects the result reader."
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
+FRACTIONAL_DIMENSIONS = "Please give whole-number pixel dimensions, such as 640x480."
+PIXEL_DIMENSION = re.compile(r"(?<![\d.])(\d+(?:\.\d+)?)\s*[xX×]\s*(\d+(?:\.\d+)?)(?![\d.])")
+
+
+def fractional_dimensions(text):
+    for width, height in PIXEL_DIMENSION.findall(text):
+        if any("." in part and part.split(".", 1)[1].rstrip("0") for part in (width, height)):
+            return True
+    return False
 
 
 def protected(value):
@@ -225,6 +234,8 @@ def preview(request, *, video_get=None, video_submits_only=False):
     if (kind not in MODELS or quality not in ("hd", "turbo")
             or ("quality" in request and kind != "speech")):
         return {"error": "Choose image, video or speech. Only speech takes hd or turbo."}
+    if fractional_dimensions(text):
+        return {"error": FRACTIONAL_DIMENSIONS}
     if kind == "video" and video_submits_only and not callable(video_get):
         return {"error": NO_READER}
     model = "speech-2.8-turbo" if quality == "turbo" else MODELS[kind]

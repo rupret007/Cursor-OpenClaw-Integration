@@ -461,3 +461,12 @@ def test_resume_ignores_linked_or_shared_receipts(media, tool, tmp_path):
     receipt.chmod(0o666)
     assert set(media.preview(request, video_get=unexpected)) == {"error"}
     assert not tool.calls
+
+
+def test_fractional_pixel_dimensions_prompt_for_whole_numbers(media, tool):
+    result = media.preview({"kind": "video", "text": "A canoe at 640.5x480"})
+    assert result == {"error": media.FRACTIONAL_DIMENSIONS}
+    assert "whole-number" in result["error"]
+    assert tool.calls == []
+    media.preview({"kind": "video", "text": "A canoe at 640x480"})
+    assert tool.calls == [["video", "--project=general", "--model=MiniMax-H3", "--", "A canoe at 640x480"]]

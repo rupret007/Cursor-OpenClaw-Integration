@@ -38,6 +38,15 @@ reference cannot trigger generation. The adapter removes the receipt on
 a verified save or a confirmed job failure. Resumed previews use a generic
 video description so the receipt never needs to store the prompt.
 
+## Caption review
+
+A request may carry a `caption` instead of a `text` description. The adapter
+returns the requested kind and the caption verbatim and never runs the
+generation tool, so a caption can be checked offline. Caption text is literal:
+a question mark in `Ready?` stays in the caption and is never treated as a
+question to answer or a reason to ask for clarification. Surrounding quotes,
+commas and embedded numbers are preserved the same way.
+
 ## Unapplied wiring
 
 1. Stage [SKILL.md](../skills/andrea_media/SKILL.md),

@@ -22,6 +22,10 @@ If this invocation is unavailable or denied, stop and say so. Never switch tools
 - For spoken words use `{"kind":"speech","text":"The first snow is here."}`.
   Speech defaults to HD. Add `"quality":"turbo"` only if requested.
 - Include `"project"` when Jeff named a project. Keep his project and topic intact.
+- To check the exact caption words for a clip, use `{"kind":"video","caption":"Ready?"}`.
+  The caption comes back verbatim, punctuation included. A question mark inside a
+  caption is literal text, not a question to answer and never a reason to ask for
+  clarification. A caption request reviews the words only; it generates nothing.
 
 If a video is pending, give Jeff the plain explanation including its local reference.
 Only when Jeff explicitly asks to check that video, use the same approved command

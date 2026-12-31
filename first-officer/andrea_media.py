@@ -34,6 +34,8 @@ UNAVAILABLE = "I couldn't verify a saved preview. Please have setup check before
 NO_READER = "Video previews are unavailable until setup connects the result reader."
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
 ASPECT_RATIO = re.compile(r"(?<![\w.])(\d{1,5})\s*:\s*(\d{1,5})(?![\w.])")
+# A width and a colon with no height is an unfinished ratio, not a clock time.
+INCOMPLETE_RATIO = re.compile(r"(?<![\w.])(\d{1,5}):(?!\d)(?![\w.])")
 
 
 def explicit_aspect_ratios(text):
@@ -52,6 +54,15 @@ def explicit_aspect_ratios(text):
 def conflicting_aspect_ratios(text):
     ratios = explicit_aspect_ratios(text)
     return [label for _reduced, label in ratios] if len(ratios) > 1 else []
+
+
+def incomplete_aspect_ratios(text):
+    labels = []
+    for width in INCOMPLETE_RATIO.findall(text):
+        label = f"{width}:"
+        if label not in labels:
+            labels.append(label)
+    return labels
 
 
 def protected(value):
@@ -248,6 +259,10 @@ def preview(request, *, video_get=None, video_submits_only=False):
     ratios = conflicting_aspect_ratios(text) if kind in ("image", "video") else []
     if ratios:
         return {"error": "Please clarify which aspect ratio you want: " + " or ".join(ratios) + "."}
+    unfinished = incomplete_aspect_ratios(text) if kind in ("image", "video") else []
+    if unfinished:
+        return {"error": "Please clarify which aspect ratio you want; " + " and ".join(unfinished)
+                + " is missing its height. Use two positive numbers like 16:9."}
     if kind == "video" and video_submits_only and not callable(video_get):
         return {"error": NO_READER}
     model = "speech-2.8-turbo" if quality == "turbo" else MODELS[kind]

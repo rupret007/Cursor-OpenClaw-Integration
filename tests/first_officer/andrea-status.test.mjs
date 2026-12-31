@@ -155,7 +155,8 @@ for (const question of ['whats the status', "Hey Andrea, what's the status?", 'H
 test('replay: a fictional project gets a short clarification with no project summary', async () => {
   for (const question of ['What’s the status of Project Zephyr?', 'Zephyr status?',
     'How is Project Zephyr doing?', 'Status for Project Zephyr', 'lanes Zephyr',
-    'What’s Zephyr’s status?', 'status of nope']) {
+    'What’s Zephyr’s status?', 'status of nope', 'status of Zephyr and Orion',
+    'Zephyr, Orion status?']) {
     const { ask, calls, services } = fixture();
     services.readAndreaStatus = async (topic) => {
       calls.push(topic);

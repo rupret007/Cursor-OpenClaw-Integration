@@ -1,0 +1,10 @@
+{
+  "request": {
+    "kind": "image",
+    "caption": "Compare alpha\\beta exactly"
+  },
+  "expected": {
+    "kind": "image",
+    "caption": "Compare alpha\\beta exactly"
+  }
+}

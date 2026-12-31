@@ -461,3 +461,23 @@ def test_resume_ignores_linked_or_shared_receipts(media, tool, tmp_path):
     receipt.chmod(0o666)
     assert set(media.preview(request, video_get=unexpected)) == {"error"}
     assert not tool.calls
+
+
+@pytest.mark.parametrize("requested,seconds", [
+    ("008 seconds", 8),
+    ("010 seconds", 10),
+    ("008", 8),
+])
+def test_leading_zero_duration_keeps_its_decimal_value(media, tool, tmp_path, requested, seconds):
+    path = tmp_path / "work/setup/jarvis/media/clip.mp4"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"fixture")
+    tool.reply = {"status": "ok", "model": "MiniMax-H3", "file": str(path)}
+    text = "A canoe glides across a lake at dawn"
+    result = media.preview({"kind": "video", "text": text, "duration": requested})
+    assert set(result) == {"path", "description"}
+    assert result["path"] == str(path)
+    assert result["description"].endswith(f"({seconds} seconds)")
+    assert requested not in result["description"]
+    assert len(result["description"]) <= 140
+    assert tool.calls == [["video", "--project=general", "--model=MiniMax-H3", "--", text]]

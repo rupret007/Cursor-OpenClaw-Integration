@@ -19,6 +19,8 @@ If this invocation is unavailable or denied, stop and say so. Never switch tools
 
 - For an image use `{"kind":"image","text":"A watercolor of a bluejay in snow"}`.
 - For a short video use `{"kind":"video","text":"A canoe glides across a lake at dawn"}`.
+  Add `"duration":"8 seconds"` with the length Jeff requested. Leading zeros keep their
+  decimal value, so `"008 seconds"` is eight seconds.
 - For spoken words use `{"kind":"speech","text":"The first snow is here."}`.
   Speech defaults to HD. Add `"quality":"turbo"` only if requested.
 - Include `"project"` when Jeff named a project. Keep his project and topic intact.

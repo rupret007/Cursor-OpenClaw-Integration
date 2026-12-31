@@ -38,6 +38,16 @@ reference cannot trigger generation. The adapter removes the receipt on
 a verified save or a confirmed job failure. Resumed previews use a generic
 video description so the receipt never needs to store the prompt.
 
+## Pixel sizes
+
+A pixel size is a width and a height, written `1920x1080` (`x`, `X` and `×` all
+read the same). The adapter reads the sizes named in the request text. A size
+that names a third number, such as `1920x1080x720`, is not a width-by-height
+size, so the adapter asks Jeff which width and height he wants and returns no
+preview. It never keeps the first two numbers of a three-number size, and it
+asks before the generation tool runs so no quota is spent on the question. A
+spoken clip has no size.
+
 ## Unapplied wiring
 
 1. Stage [SKILL.md](../skills/andrea_media/SKILL.md),

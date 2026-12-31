@@ -22,6 +22,9 @@ If this invocation is unavailable or denied, stop and say so. Never switch tools
 - For spoken words use `{"kind":"speech","text":"The first snow is here."}`.
   Speech defaults to HD. Add `"quality":"turbo"` only if requested.
 - Include `"project"` when Jeff named a project. Keep his project and topic intact.
+- A pixel size is a width and a height, such as `1920x1080`. If the request names a third
+  number, such as `1920x1080x720`, ask which width and height he wants. Never pick two of
+  the numbers for him.
 
 If a video is pending, give Jeff the plain explanation including its local reference.
 Only when Jeff explicitly asks to check that video, use the same approved command

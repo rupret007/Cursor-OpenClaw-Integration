@@ -106,6 +106,23 @@ def test_no_delivery_or_model_options(media, tool):
     assert tool.calls == []
 
 
+@pytest.mark.parametrize("kind", ["image", "video"])
+def test_portrait_request_with_landscape_dimensions_asks_for_clarification(media, tool, kind):
+    result = media.preview({"kind": kind, "text": "A portrait lighthouse at 1280x720"})
+    assert set(result) == {"error"}
+    assert "clarify" in result["error"]
+    assert "portrait" in result["error"] and "landscape" in result["error"]
+    assert "1280x720" in result["error"]
+    assert "Which should I use" in result["error"]
+    assert tool.calls == []
+
+
+def test_consistent_orientation_and_dimensions_reach_the_tool(media, tool):
+    text = "A portrait lighthouse at 720x1280"
+    media.preview({"kind": "video", "text": text})
+    assert tool.calls == [["video", "--project=general", "--model=" + media.MODELS["video"], "--", text]]
+
+
 def test_no_unverified_path_or_diagnostics(media, tool, tmp_path):
     outside = tmp_path / "elsewhere.mp3"
     outside.write_bytes(b"fixture")

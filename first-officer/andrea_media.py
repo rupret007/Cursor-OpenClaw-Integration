@@ -32,6 +32,27 @@ PROTECTED = "I can't use MiniMax for ConsoleIQ, Cisco, AdoptIQ or TACTrack work.
 UNAVAILABLE = "I couldn't verify a saved preview. Please have setup check before resubmitting."
 NO_READER = "Video previews are unavailable until setup connects the result reader."
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
+PIXEL_SIZE = re.compile(r"(?<![\w.])(\d{2,5})\s*[xX\u00d7]\s*(\d{2,5})(?![\w.])")
+ORIENTATION_WORDS = {
+    "portrait": "portrait", "vertical": "portrait", "upright": "portrait",
+    "landscape": "landscape", "horizontal": "landscape", "widescreen": "landscape",
+    "square": "square",
+}
+
+
+def size_orientation_conflict(text):
+    """Return the pixel size and requested orientations when they disagree."""
+    sizes = [(int(width), int(height)) for width, height in PIXEL_SIZE.findall(text)]
+    requested = {ORIENTATION_WORDS[word.casefold()]
+                 for word in re.findall(r"\b(?:" + "|".join(ORIENTATION_WORDS) + r")\b", text, re.I)}
+    if not sizes or not requested:
+        return None
+    width, height = sizes[0]
+    shape = ("landscape" if width > height else "portrait" if width < height else "square")
+    if len(requested) > 1 or shape not in requested:
+        wanted = ", ".join(sorted(requested))
+        return f"the {wanted} request conflicts with the {shape} pixel size {width}x{height}"
+    return None
 
 
 def protected(value):
@@ -225,6 +246,9 @@ def preview(request, *, video_get=None, video_submits_only=False):
     if (kind not in MODELS or quality not in ("hd", "turbo")
             or ("quality" in request and kind != "speech")):
         return {"error": "Choose image, video or speech. Only speech takes hd or turbo."}
+    conflict = size_orientation_conflict(text) if kind in ("image", "video") else None
+    if conflict:
+        return {"error": f"Please clarify the {kind} format: {conflict}. Which should I use?"}
     if kind == "video" and video_submits_only and not callable(video_get):
         return {"error": NO_READER}
     model = "speech-2.8-turbo" if quality == "turbo" else MODELS[kind]

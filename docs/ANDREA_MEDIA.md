@@ -45,15 +45,17 @@ missing file is never shown as a saved preview. When the tool times out or a
 successful generation cannot be saved, warn Jeff that quota may already
 have been used. Never return or retain an image download URL for a retry.
 
-For a submitted video the adapter saves just the decimal task ID in an
-owner-only `.video-<reference>.pending` file in the media directory. If the
-bounded checks run out or retrieval fails, the reply gives Jeff a random
+For a submitted video the adapter saves the decimal task ID and, when
+requested, the normalized orientation in an owner-only
+`.video-<reference>.pending` file in the media directory. If the bounded
+checks run out or retrieval fails, the reply gives Jeff a random
 12-letter local reference. On his explicit follow-up, the [skill](../skills/andrea_media/SKILL.md)
 passes only `{"kind":"video","resume":"<reference>"}`. This checks the
 existing job without running the generation tool. A missing or invalid
 reference cannot trigger generation. The adapter removes the receipt on
-a verified save or a confirmed job failure. Resumed previews use a generic
-video description so the receipt never needs to store the prompt.
+a verified save or a confirmed job failure. Resumed previews include the
+saved orientation in a generic video description. The receipt never stores
+the prompt. Older receipts with just a task ID still work.
 
 ## Unapplied wiring
 

@@ -518,3 +518,32 @@ def test_conflicting_video_orientation_stops_before_tool(media, tool, orientatio
 def test_matching_video_ratios_share_one_orientation(installed_video):
     result = installed_video("video", "A canoe, 16:9", orientation="32:18")
     assert result["description"] == "Video requested for “A canoe, 16:9” (landscape)"
+
+
+@pytest.mark.parametrize("fields,expected", [
+    ({"text": "A canoe", "orientation": "32:18"}, "landscape"),
+    ({"text": "A canoe", "orientation": "16:9"}, "landscape"),
+    ({"text": "A canoe, 18:32"}, "portrait"),
+])
+def test_resumed_video_keeps_normalized_orientation(tmp_path, installed_video, fields, expected):
+    (tmp_path / "slow").touch()
+    pending = installed_video("video", **fields)
+    code = re.search(r"check video ([a-z]{12})\b", pending["error"]).group(1)
+    receipt = tmp_path / "work/setup/jarvis/media" / f".video-{code}.pending"
+    assert receipt.read_text() == f"42\n{expected}"
+
+    result = installed_video("video", resume=code)
+    assert result["description"] == f"Local video preview from MiniMax-H3 ({expected})"
+    assert not receipt.exists()
+    assert len((tmp_path / "calls").read_text().splitlines()) == 1
+
+
+@pytest.mark.parametrize("contents", ["42\nvertical", "42\nlandscape\nextra", "1" * 40 + "\nlandscape!"])
+def test_resume_rejects_invalid_orientation_receipts(media, tool, contents):
+    receipt = media.prepare_directory() / ".video-abcdefghijkl.pending"
+    receipt.write_text(contents)
+    receipt.chmod(0o600)
+    result = media.preview({"kind": "video", "resume": "abcdefghijkl"},
+                           video_get=lambda _: pytest.fail("invalid receipt reached setup"))
+    assert set(result) == {"error"}
+    assert not tool.calls

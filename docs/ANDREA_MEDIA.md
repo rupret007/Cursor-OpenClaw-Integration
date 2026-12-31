@@ -38,6 +38,17 @@ reference cannot trigger generation. The adapter removes the receipt on
 a verified save or a confirmed job failure. Resumed previews use a generic
 video description so the receipt never needs to store the prompt.
 
+## Caption review
+
+A request may carry `"caption"` for a local review. The adapter runs no
+generation tool and sends nothing, so the caption is returned verbatim as
+`{"kind": kind, "caption": caption}`. The caption is literal text: a project
+name inside a quoted caption stays exactly as written, with its quotes and
+punctuation intact. A blank caption, an unknown kind, an unknown field or a
+protected name on the prompt or project is still refused locally before
+anything runs. The generation path is unchanged and still refuses a protected
+name in the prompt or project.
+
 ## Unapplied wiring
 
 1. Stage [SKILL.md](../skills/andrea_media/SKILL.md),

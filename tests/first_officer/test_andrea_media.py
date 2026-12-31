@@ -433,13 +433,14 @@ def test_installed_video_reader_fetches_the_preview(tmp_path, installed_video):
     ]
 
 
-def test_installed_video_fractional_minutes_reach_generation_and_preview(tmp_path, installed_video):
-    result = installed_video("video", "A canoe at dawn", duration="1.5 minutes")
+@pytest.mark.parametrize("length,seconds", [("1.5 minutes", 90), (".5 minutes", 30)])
+def test_installed_video_fractional_minutes_reach_generation_and_preview(tmp_path, installed_video, length, seconds):
+    result = installed_video("video", "A canoe at dawn", duration=length)
     assert Path(result["path"]).read_bytes() == b"\x00\x00\x00\x18ftypmp42fixture"
-    assert result["description"] == "Video requested for “A canoe at dawn” (90 seconds)"
+    assert result["description"] == f"Video requested for “A canoe at dawn” ({seconds} seconds)"
     assert [json.loads(line) for line in (tmp_path / "calls").read_text().splitlines()] == [
         ["video", "--project=general", "--model=MiniMax-H3", "--",
-         "A canoe at dawn\nMake the video 90 seconds long."],
+         f"A canoe at dawn\nMake the video {seconds} seconds long."],
     ]
 
 
@@ -563,6 +564,7 @@ def test_zero_video_duration_prompts_for_positive_duration(media, tool, tmp_path
     {"duration": "-15"},
     {"text": "A canoe at dawn, -15 seconds"},
     {"text": "A canoe at dawn, −1.5 minutes"},
+    {"text": "A canoe at dawn, -.5 minutes"},
     {"text": "A canoe at dawn, -15 to 30 seconds"},
 ])
 def test_negative_video_duration_prompts_before_generation(media, tool, fields):
@@ -572,7 +574,7 @@ def test_negative_video_duration_prompts_before_generation(media, tool, fields):
 
 
 @pytest.mark.parametrize("length", [
-    "601 seconds", "1.5 seconds", "0.01 minutes",
+    "601 seconds", "1.5 seconds", ".5 seconds", "0.01 minutes",
     "1.50000000000000000000000000001 minutes", "600.00000000000000000000000000001 seconds",
 ])
 def test_invalid_description_duration_stops_before_generation(media, tool, length):

@@ -36,9 +36,10 @@ QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
 POSITIVE_DURATION = "A video duration must be a positive number of seconds. How long should the video be, from 1 to 600 seconds?"
 DURATION_UNITS = {"": 1, "s": 1, "sec": 1, "secs": 1, "second": 1, "seconds": 1,
                   "m": 60, "min": 60, "mins": 60, "minute": 60, "minutes": 60}
+DURATION_NUMBER = r"-?(?:\d+(?:\.\d+)?|\.\d+)"
 DURATION_MENTION = re.compile(
-    r"(?<![\w.])(?:(?P<first>-?\d+(?:\.\d+)?)\s*(?:[-–]|\band\b|\bor\b|\bto\b)\s*)?"
-    r"(?P<amount>-?\d+(?:\.\d+)?)[\s-]*(?P<unit>seconds?|secs?|s|minutes?|mins?)\b",
+    rf"(?<![\w.])(?:(?P<first>{DURATION_NUMBER})\s*(?:[-–]|\band\b|\bor\b|\bto\b)\s*)?"
+    rf"(?P<amount>{DURATION_NUMBER})[\s-]*(?P<unit>seconds?|secs?|s|minutes?|mins?)\b",
     re.I,
 )
 

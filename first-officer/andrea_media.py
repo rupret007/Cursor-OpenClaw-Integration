@@ -28,6 +28,8 @@ BLOCKED = ("consoleiq", "adoptiq", "tactrack", "cisco")
 BLOCKED_NAME = re.compile(r"\b(?:" + "|".join(" ?".join(name) for name in BLOCKED) + r")(?=\b|\d)")
 # Project slugs and domains can lose both spaces and capitalization.
 BLOCKED_IDENTIFIER = re.compile("|".join(BLOCKED), re.I)
+RATIO_SIDE = r"((?:0|[1-9][0-9]{0,3})(?:\.[0-9]{1,4})?)"
+ASPECT_RATIO = re.compile(rf"\b{RATIO_SIDE}\s*:\s*{RATIO_SIDE}\b")
 PROTECTED = "I can't use MiniMax for ConsoleIQ, Cisco, AdoptIQ or TACTrack work."
 UNAVAILABLE = "I couldn't verify a saved preview. Please have setup check before resubmitting."
 NO_READER = "Video previews are unavailable until setup connects the result reader."
@@ -225,6 +227,10 @@ def preview(request, *, video_get=None, video_submits_only=False):
     if (kind not in MODELS or quality not in ("hd", "turbo")
             or ("quality" in request and kind != "speech")):
         return {"error": "Choose image, video or speech. Only speech takes hd or turbo."}
+    if kind in ("image", "video") and re.search(r"\bportrait\b", text, re.I):
+        for width, height in ASPECT_RATIO.findall(text):
+            if 0 < float(height) < float(width):
+                return {"error": f"Do you want portrait orientation or the landscape ratio {width}:{height}?"}
     if kind == "video" and video_submits_only and not callable(video_get):
         return {"error": NO_READER}
     model = "speech-2.8-turbo" if quality == "turbo" else MODELS[kind]

@@ -62,6 +62,9 @@ def test_saved_preview_is_text_only(media, tool, tmp_path, kind, quality, model,
 @pytest.mark.parametrize("kind,text", [
     ("image", "The Golden Gate Bridge in San Francisco at sunset"),
     ("image", "A banner for SanFranciscoBay"),
+    ("image", "A portrait image of a bluejay, 9:16"),
+    ("video", "A 16:9 landscape video of a lake"),
+    ("speech", "Portrait and 16:9 are different formats."),
     ("speech", "The music is cool"),
     ("video", "An intact rack of plates"),
 ])
@@ -324,6 +327,21 @@ print(json.dumps({"status":"ok", "model":"speech-2.8-hd", "file":str(path)}))
         return json.loads(result.stdout)
 
     return skill, ask
+
+
+@pytest.mark.parametrize("kind,prompt,ratio", [
+    ("image", "Make a portrait image of a bluejay in snow, 16:9.", "16:9"),
+    ("video", "Film a lake in 4 : 3, Portrait orientation.", "4:3"),
+    ("image", "A portrait poster, 1.85:1", "1.85:1"),
+])
+def test_portrait_with_landscape_ratio_asks_before_generation(tmp_path, installed_skill, kind, prompt, ratio):
+    _, ask = installed_skill
+    result = ask(kind, prompt)
+    assert set(result) == {"error"}
+    question = result["error"].lower()
+    assert "portrait" in question and "landscape" in question and ratio in question
+    assert question.endswith("?")
+    assert not (tmp_path / "calls").exists()
 
 
 def test_cli_with_installed_skill_and_fake_executable(tmp_path, installed_skill):

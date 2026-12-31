@@ -5,7 +5,7 @@ import re
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -29,6 +29,8 @@ LANES = {
     **{unit: (unit, "MiniMax 2" if unit == "m4-bandduder-2" else "MiniMax") for unit in MINIMAX_WORKERS},
 }
 TOPICS = ("lanes", "prs", "health", "usage")
+# A record stamped later than the current time is not a reading of the present.
+FUTURE_SKEW = timedelta(seconds=60)
 
 
 def run(*args):
@@ -85,6 +87,19 @@ def snapshot():
 def status_time(text):
     match = re.search(r"^Jarvis status \(([0-9-]+ [0-9:]+) CT\):$", text, re.M)
     return timestamp(match[1]) if match else None
+
+
+def current_record(text, now):
+    """Return the time of a record that can still describe the present state.
+
+    A record stamped after the current time cannot describe the project yet,
+    so it never replaces the state an earlier valid record already shows.
+    One minute of clock skew between the writer and this reader is tolerated.
+    """
+    at = status_time(text)
+    if at is None or at > now + FUTURE_SKEW:
+        return None
+    return at
 
 
 def safe_id(item):
@@ -147,8 +162,10 @@ def snapshot_items(snap, project, doing):
 
 
 def lanes(status, snap, now, units, leases, report):
-    source = status if status_time(status) else snap
-    at, snap_at = status_time(source), status_time(snap)
+    # A record dated in the future cannot replace the current project state.
+    status_at, snap_at = current_record(status, now), current_record(snap, now)
+    source = status if status_at else snap
+    at = status_at or snap_at
     rows = ["Lanes · " + reading(at or now, now, 5)]
     observed = False
     running = {line.split()[0] for line in (units or "").splitlines() if line.strip()}

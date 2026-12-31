@@ -259,3 +259,17 @@ The task needs an identified principal and valid saved time zone. For a weekday 
 The calendar adapter filters tagged rows by principal. The local macOS adapter and untagged data, including empty lists, require a matching deployment binding in `ANDREA_CALENDAR_OWNER_PRINCIPAL_ID`. An unbound source stays unavailable. Check the binding and feed validity if only reminders appear. Missing coverage leaves availability unknown. Never use a shared default identity to suppress that warning.
 
 This change does not provision calendars or activate a gateway. Rehearse on Linux with synthetic fixtures using `python -m pytest tests/test_calendar_unavailable.py tests/test_schedule_and_control_routing.py tests/test_principal_clock.py`. To roll back the source, revert the calendar squash through CI as a unit including its server fence. Preserve deployment configuration and reminder data.
+
+## Digest completions and moved tasks
+
+An evening digest may carry a `completions` list on the recorded receipt.
+Each record names the project (`repository`), a one-line `summary`, and can
+name the task (`id`, `issue`). A record with `moved_from` states that the
+task left that project. The moved task is listed once, under its
+destination project, and never under the project it left. Work that did
+not move stays in its own project. The digest ends with the number of
+listed completions.
+
+The source project is matched first, so a move never pulls an unrelated
+task out of another project. Morning plans ignore completions. A receipt
+with an invalid completion record is refused before anything is written.

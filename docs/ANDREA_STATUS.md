@@ -27,10 +27,11 @@ to stdout. It has no send path or mutation commands.
 
 ## How to read the reply
 
-- The five project counts come from `jarvis-ctl status`. The generated
-  Jarvis snapshot in `~/.openclaw/workspace/MEMORY.md` supplies in-progress
-  IDs and a fallback if that command fails. The reader never runs the snapshot
-  writer. It marks project evidence over five minutes old stale.
+- The five project counts come from the newest record in `jarvis-ctl status`
+  or the Jarvis snapshot in `~/.openclaw/workspace/MEMORY.md`. A higher
+  revision breaks a timestamp tie. The snapshot also supplies in-progress
+  IDs. The reader never runs the snapshot writer. It marks project evidence
+  over five minutes old stale.
 - An active Codex or MiniMax assignment can precede a change to the project
   counts. The reader checks unexpired building or repair assignments against
   running services. Completed work awaiting review is excluded. Andrea has
@@ -40,14 +41,14 @@ to stdout. It has no send path or mutation commands.
   The reader excludes stopped workers and anyone with a live assignment.
   It marks the line stale after five minutes and omits it if it cannot
   verify the assignments.
+  A worker can start between reports. If its service
+  is running but neither an assignment nor an idle reading is confirmed,
+  “Running, item unknown” shows the time of the live service check.
 - BandDuder and Bands can show one blocker sentence of up to 120 characters,
   including punctuation. The reader skips items marked counts-only or
   mentioning protected work anywhere in the record. It never reads a
   ConsoleIQ board. When the latest record shows zero blocked items, the
   earlier reason disappears even if the board still lists it.
-  A worker can start between reports. If its service
-  is running but neither an assignment nor an idle reading is confirmed,
-  “Running, item unknown” shows the time of the live service check.
 - Each GitHub lookup uses a fixed repository and a GET search count.
   An incomplete search is unavailable. The release comes from the live
   service, never from GitHub's most recent merge.
@@ -93,6 +94,8 @@ checks the 2:34 AM CT starts after the 2:33 AM CT report. Jeff 1 has a
 confirmed item. Jeff 2 and Jeff 3 are running with no confirmed item.
 The [three-project replay](../tests/first_officer/fixtures/andrea_status/three-projects.json)
 checks each named-project lookup returns only the requested project.
+The blocked-to-running replay keeps the old board note in place and checks
+that the reason disappears when the newer record reports zero blocked items.
 
 ```sh
 python3 -B -m pytest -q -p no:cacheprovider tests/first_officer/test_andrea_status.py

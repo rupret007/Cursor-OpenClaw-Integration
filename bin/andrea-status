@@ -1,9 +1,10 @@
 #!/usr/bin/python3 -I
-"""Read-only bobserver status. Only fixed labels, counts, times and public item IDs leave here."""
+"""Read-only bobserver status. ConsoleIQ is limited to counts and running or stopped."""
 import json
 import re
 import subprocess
 import sys
+import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
@@ -102,9 +103,19 @@ def status_record(text):
     return best
 
 
+def protected(value):
+    if isinstance(value, dict):
+        return bool(value.get("countsOnly")) or any(protected(field) for field in value.values())
+    if isinstance(value, list):
+        return any(protected(field) for field in value)
+    if not isinstance(value, str):
+        return False
+    folded = unicodedata.normalize("NFKC", value).casefold()
+    return bool(re.search("consoleiq|cisco|adoptiq|tactrack", re.sub("[^a-z]", "", folded)))
+
+
 def safe_id(item):
-    return (re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,60}", item) and
-            not re.search("consoleiq|cisco|adoptiq|tactrack", re.sub("[-_]", "", item), re.I))
+    return re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,60}", item) and not protected(item)
 
 
 def assignments(job, leases, units, now):
@@ -172,6 +183,10 @@ def blocker(project):
     reasons = []
     for item in items:
         if not isinstance(item, dict) or item.get("status") != "blocked":
+            continue
+        # A public board can mention protected work. Check all text fields
+        # before shortening the note, even when only a later sentence names it.
+        if protected(item):
             continue
         note = item.get("blocker") or item.get("blocked_reason") or item.get("note")
         if isinstance(note, str):

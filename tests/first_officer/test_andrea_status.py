@@ -446,3 +446,22 @@ def test_blocker_sentence_including_punctuation_fits_status_reply(sample, note):
     assert len(reason) <= 120
     assert reason.endswith("...")
     assert len((reply + "\n").encode()) <= 8192
+
+
+@pytest.mark.parametrize("fields", [
+    {"note": "ConsoleIQ customer Northwind needs ticket 1234 closed."},
+    {"blocker": "Northwind needs ticket 1234 closed. See Ｃｏｎｓｏｌｅ-ＩＱ."},
+    {"id": "console_iq-1234", "blocked_reason": "Waiting on Northwind."},
+    {"project": "Console IQ", "note": "Northwind needs ticket 1234 closed."},
+    {"labels": ["ConsoleIQ"], "note": "Waiting on Northwind."},
+    {"countsOnly": True, "note": "Waiting on Northwind."},
+], ids=["board-note", "second-sentence", "item-id", "project", "labels", "counts-only"])
+def test_protected_blocker_on_bands_board_keeps_counts_only(sample, fields):
+    expected = sample.ask("lanes:bands")
+    assert "Bands running" in expected and "2 blocked" in expected
+    board = sample.state.parent / "bands-1224/day"
+    board.mkdir(parents=True)
+    (board / "items.json").write_text(json.dumps({"items": [{"status": "blocked", **fields}]}))
+
+    assert sample.ask("lanes:bands") == expected
+    assert "Bands blocked ·" not in sample.ask("status")

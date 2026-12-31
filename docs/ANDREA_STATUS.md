@@ -38,6 +38,10 @@ to stdout. It has no send path or mutation commands.
   verify the assignments. A worker can start between reports. If its service
   is running but neither an assignment nor an idle reading is confirmed,
   “Running, item unknown” shows the time of the live service check.
+- A project with blocked items and a recorded note gets one short blocker
+  sentence from its own board; ConsoleIQ boards are never read. A blocked item
+  whose reason is blank still leaves the project named and blocked, and the
+  reason reads “no reason recorded” rather than an empty label.
 - Each GitHub lookup uses a fixed repository and a GET search count.
   An incomplete search is unavailable. The release comes from the live
   service, never from GitHub's most recent merge.
@@ -81,6 +85,8 @@ superseded the 5% pacing sample from 4:49 PM CT.
 The [Dec 28 replay](../tests/first_officer/fixtures/andrea_status/dec28-starts.json)
 checks the 2:34 AM CT starts after the 2:33 AM CT report. Jeff 1 has a
 confirmed item. Jeff 2 and Jeff 3 are running with no confirmed item.
+The [blank blocker replay](../tests/first_officer/fixtures/andrea_status/blank-blocker.json)
+checks a blocked project whose recorded reason is whitespace only.
 
 ```sh
 python3 -B -m pytest -q -p no:cacheprovider tests/first_officer/test_andrea_status.py

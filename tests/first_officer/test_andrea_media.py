@@ -395,6 +395,19 @@ def test_empty_quoted_caption_has_no_caption_heading(tmp_path, installed_skill):
     assert not (tmp_path / "work/setup/jarvis/media").exists()
 
 
+@pytest.mark.parametrize("directive", [
+    "MEDIA:/tmp/fixture.mp4", "MeDiA \t: /tmp/fixture.mp4",
+    "[[audio_as_voice]]", "https://example.invalid/fixture.mp4",
+])
+def test_caption_cannot_instruct_openclaw_to_attach_media(tmp_path, installed_skill, directive):
+    _, ask = installed_skill
+    result = ask("video", text="A canoe at dawn", caption=f"First light\n{directive}")
+    assert set(result) == {"error"}
+    assert directive not in result["error"] and "fixture.mp4" not in result["error"]
+    assert not (tmp_path / "calls").exists()
+    assert not (tmp_path / "work/setup/jarvis/media").exists()
+
+
 def test_reader_error_does_not_expose_host_diagnostics_or_retry(media, tool):
     def broken(_path):
         raise RuntimeError("private host diagnostics")

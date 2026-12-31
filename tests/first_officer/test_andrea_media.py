@@ -311,13 +311,18 @@ print(json.dumps({"status":"ok", "model":"speech-2.8-hd", "file":str(path)}))
 ''')
     executable.chmod(0o700)
 
-    def ask(kind, text=None, **fields):
+    def ask(kind, text=None, *, ascii_stdio=False, **fields):
         if text is not None:
             fields["text"] = text
+        env = {"HOME": str(tmp_path), "PATH": os.defpath}
+        command = [sys.executable, "-E", "-s", "-B"]
+        if ascii_stdio:
+            # Reproduce a non-UTF-8 host without requiring extra system locales.
+            env["LC_ALL"] = "C"
+            command.extend(["-X", "utf8=0"])
         result = subprocess.run(
-            [sys.executable, "-E", "-s", "-B", str(skill / "preview.py")],
-            env={"HOME": str(tmp_path), "PATH": os.defpath}, cwd=tmp_path,
-            input=json.dumps({"kind": kind, **fields}), text=True,
+            [*command, str(skill / "preview.py")], env=env, cwd=tmp_path,
+            input=json.dumps({"kind": kind, **fields}), encoding="utf-8",
             capture_output=True, check=True, timeout=10,
         )
         assert not result.stderr
@@ -386,10 +391,11 @@ def test_caption_round_trips_accented_and_emoji_text(media, tool):
     assert tool.calls == []
 
 
-def test_installed_skill_round_trips_accented_emoji_caption(tmp_path, installed_skill):
+@pytest.mark.parametrize("ascii_stdio", [False, True], ids=["default", "ascii"])
+def test_installed_skill_round_trips_accented_emoji_caption(tmp_path, installed_skill, ascii_stdio):
     _, ask = installed_skill
     caption = "Café 🎸"
-    result = ask("video", caption=caption)
+    result = ask("video", caption=caption, ascii_stdio=ascii_stdio)
     assert result == {"kind": "video", "caption": caption}
     assert not (tmp_path / "calls").exists()
 

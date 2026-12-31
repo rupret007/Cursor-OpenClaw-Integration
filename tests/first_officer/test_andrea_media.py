@@ -517,3 +517,20 @@ def test_equivalent_repeated_text_duration_needs_no_clarification(media, tool, t
         "video", "--project=general", "--model=MiniMax-H3", "--",
         "A canoe at dawn, 1 minute, 60 seconds",
     ]]
+
+
+def test_equivalent_duration_units_agree_on_120_seconds(media, tool, tmp_path):
+    path = tmp_path / "work/setup/jarvis/media/clip.mp4"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"fixture")
+    tool.reply = {"status": "ok", "model": "MiniMax-H3", "file": str(path)}
+    request = {"kind": "video", "text": "A canoe at dawn, 2 minutes and 120 seconds"}
+    assert media.parse_duration("2 minutes and 120 seconds") == [120, 120]
+    result = media.preview(request)
+    assert result["path"] == str(path)
+    assert result["description"].endswith("(120 seconds)")
+    assert "240 seconds" not in result["description"]
+    assert tool.calls == [[
+        "video", "--project=general", "--model=MiniMax-H3", "--",
+        "A canoe at dawn, 2 minutes and 120 seconds",
+    ]]

@@ -36,7 +36,14 @@ QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
 
 CAPTION_LABEL = re.compile(r"\b(captions?|captioned)\b(?:[ \t]+it\b)?[ \t]*([:=])?[ \t]*", re.I)
 QUOTED_CAPTION = re.compile(r'''"[^"\n]+"|'[^'\n]+'|“[^”\n]+”|‘[^’\n]+’''')
-CAPTION_SEPARATOR = re.compile(r"\s*(?:,|/|&|\band\b|\bor\b)\s*", re.I)
+LIST_DELIMITER = r"[,/&]|\b(?:and|or)\b"
+CAPTION_SEPARATOR = re.compile(rf"\s*({LIST_DELIMITER})\s*", re.I)
+CAPTION_END = r"[.;\n]|\bcaptions?\b(?=[ \t]*[:=])"
+LIST_END = re.compile(rf"{CAPTION_END}|{LIST_DELIMITER}", re.I)
+# A singular title can contain "and" unless a quote or a new label follows.
+TITLE_END = re.compile(
+    CAPTION_END + r"""|[,/]|\bor\b|(?:\band\b|&)(?=\s*(?:captions?\b|["'“‘]))""", re.I
+)
 
 
 def conflicting_captions(text):
@@ -44,26 +51,37 @@ def conflicting_captions(text):
     pos = 0
     while label := CAPTION_LABEL.search(text, pos):
         pos = label.end()
-        # Consume whole quoted values so words inside them can't start another label.
-        quoted = QUOTED_CAPTION.match(text, pos)
-        if quoted:
-            while quoted:
-                captions.add(quoted.group()[1:-1].strip())
+        plural = label[1].lower() == "captions"
+        # Ignore styling instructions like "captions in white and a border".
+        if (plural and not label[2] and not text[pos:pos + 1].isupper()
+                and not QUOTED_CAPTION.match(text, pos)):
+            continue
+
+        while pos < len(text):
+            # Read each alternative separately so a quoted title can contain separators.
+            if quoted := QUOTED_CAPTION.match(text, pos):
+                value = quoted.group()[1:-1].strip()
                 pos = quoted.end()
-                separator = CAPTION_SEPARATOR.match(text, pos)
-                quoted = separator and QUOTED_CAPTION.match(text, separator.end())
-        else:
-            # Bare lists need a marker or a title, to avoid treating styling
-            # instructions like "captions in white and a border" as alternatives.
-            plural = label[1].lower() == "captions"
-            if plural and not label[2] and not text[pos:pos + 1].isupper():
-                continue
-            value = re.split(r"[.;\n]|\b(?:and|or)\s+(?=captions?\b)", text[pos:],
-                             maxsplit=1, flags=re.I)[0]
-            values = CAPTION_SEPARATOR.split(value) if plural else [value.split(",", 1)[0]]
-            captions.update(v.strip() for v in values if v.strip())
-        if len(captions) > 1:
-            return True
+            else:
+                end = (LIST_END if plural else TITLE_END).search(text, pos)
+                stop = end.start() if end else len(text)
+                value = text[pos:stop].strip()
+                pos = stop
+            if value:
+                captions.add(value)
+                if len(captions) > 1:
+                    return True
+
+            separator = CAPTION_SEPARATOR.match(text, pos)
+            if not separator:
+                break
+            pos = separator.end()
+            if CAPTION_LABEL.match(text, pos):
+                break
+            # After a singular caption, "and a sign" can describe the picture.
+            if (not plural and separator[1].lower() not in ("or", "/")
+                    and not QUOTED_CAPTION.match(text, pos)):
+                break
     return False
 
 

@@ -175,9 +175,26 @@ for (const question of ['Andrea status?', 'Andrea Nano status?', 'Andrea Nano’
   });
 }
 
+test('qualified status questions keep the named project through private dispatch', async () => {
+  for (const [question, project] of [
+    ['Andrea Nano status today?', 'andrea-nano'],
+    ['Andrea overall status right now?', 'andrea-nano'],
+    ['Andrea Nano project status?', 'andrea-nano'],
+    ['BandDuder status for me?', 'bandduder'],
+    ['What’s the project status for Bands?', 'bands'],
+    ['What’s the status of the Bands project?', 'bands'],
+    ['ConsoleIQ’s current status right now?', 'consoleiq'],
+  ]) {
+    const { ask, calls } = fixture();
+    const topic = 'lanes:' + project;
+    assert.deepEqual(await ask(question), { handled: true, text: 'Read ' + topic }, question);
+    assert.deepEqual(calls, [topic], question);
+  }
+});
+
 test('explicit Andrea greetings leave the status request intact', () => {
   for (const question of ['Andrea, status?', 'Andrea Nano: status?', 'Hey Andrea status?',
-    '@Andrea Nano status?', 'Andrea what’s the status?']) {
+    '@Andrea Nano status?', 'Andrea what’s the status?', 'Andrea Nano, status today?']) {
     assert.equal(andreaStatusTopic(question), 'status', question);
   }
   assert.equal(andreaStatusTopic('Andrea, BandDuder status?'), 'lanes:bandduder');

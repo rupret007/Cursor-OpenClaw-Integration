@@ -43,7 +43,9 @@ export function andreaStatusTopic(text) {
   // Match the whole question. Never pass chat text or additional instructions to the reader.
   if (topic.length > 160 || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(topic)) return;
   const question = topic.replace(/’/g, "'").replace(/ +/g, ' ').replace(/[?!.]+$/, '')
-    .replace(/,? (?:please|pls)$/, '');
+    .replace(/,? (?:please|pls)$/, '')
+    .replace(/ for me$/, '')
+    .replace(/ (?:right now|today)$/, '');
   const ask = question.replace(/^(?:hey|hi|hello),? /, '')
     .replace(/^@?andrea(?: nano)?(?:[,:] *| )/, '')
     .replace(/^(?:can|could|would) you /, '')
@@ -52,12 +54,10 @@ export function andreaStatusTopic(text) {
 
   const projectName = (value) => statusProjects.get(value.trim()
     .replace(/^(?:the|our|your|my) /, '')
-    .replace(/ (?:right now|today)$/, ''));
+    .replace(/ project$/, ''));
   const projectPatterns = [
-    /^(?:(?:the|our|your|my) )?(?:current |latest |overall )?(?:status|lanes)(?: update| report| check)? (?:of|for|on) (.+)$/,
-    /^(?:(?:the|our|your|my) )?(?:current |latest |overall )?(?:status|lanes)(?: update| report| check)?[ ,:]+(.+)$/,
-    /^(.+?)'s (?:current |latest )?status(?: update| report| check)?$/,
-    /^(.+?) (?:current |latest )?status(?: update| report| check)?$/,
+    /^(?:(?:the|our|your|my) )?(?:current |latest |overall )?(?:project status|status|lanes)(?: update| report| check)?(?: (?:of|for|on) |[ ,:]+)(.+)$/,
+    /^(.+?)(?:'s)? (?:current |latest |overall )?(?:project )?status(?: update| report| check)?$/,
     /^how(?:'s| is) (.+?) (?:doing|going)$/,
   ];
   // Try the whole question first: “Andrea status?” names the project,
@@ -73,9 +73,7 @@ export function andreaStatusTopic(text) {
 
   // Strip only whole-request qualifiers. Named lookups and extra instructions
   // must leave words behind so they cannot match the general status request.
-  const subject = ask.replace(/ for me$/, '')
-    .replace(/ (?:right now|today)$/, '')
-    .replace(/ (?:of|on) (?:everything|(?:our|my|the) projects)$/, '')
+  const subject = ask.replace(/ (?:of|on) (?:everything|(?:our|my|the) projects)$/, '')
     .replace(/^(?:the|our|your|my) /, '')
     .replace(/^(?:current|latest|overall) /, '');
   if (/^(?:project )?status(?: update| report| check)?$/.test(subject) ||

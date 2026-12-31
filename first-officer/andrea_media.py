@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """One approved MiniMax request in, one local preview or plain explanation out."""
 
+from fractions import Fraction
 from http.client import HTTPException
 from ipaddress import ip_address
 import json
@@ -44,7 +45,8 @@ RATIO_FORMAT = {
     (3, 4): "portrait", (3, 5): "portrait",
     (16, 9): "landscape", (4, 3): "landscape", (3, 2): "landscape", (5, 3): "landscape",
 }
-RATIO_TOKEN = re.compile(r"(?<![\d:])(\d+):(\d+)(?![\d:])")
+RATIO_TOKEN = re.compile(
+    r"(?<![\d:])(?<![\d]\.)(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)(?![\d:])")
 FORMAT_WORDS_RE = re.compile(
     r"\b(?:" + "|".join(sorted(FORMAT_WORDS, key=len, reverse=True)) + r")\b", re.I)
 ORIENTATION_CONFLICT = (
@@ -61,12 +63,40 @@ def protected(value):
     return bool(BLOCKED_IDENTIFIER.search(identifiers) or BLOCKED_NAME.search(words.casefold()))
 
 
-def ratio_format(width, height):
-    from math import gcd
-    if width <= 0 or height <= 0:
+def ratio_component(value):
+    """Exact positive component of a ratio; None when it is not one."""
+    try:
+        component = Fraction(str(value))
+    except (ValueError, ZeroDivisionError):
         return None
-    divisor = gcd(width, height)
-    return RATIO_FORMAT.get((width // divisor, height // divisor))
+    return component if component > 0 else None
+
+
+def reduced_ratio(width, height):
+    """Exact reduced ratio pair; None when a component is not a positive number."""
+    left, right = ratio_component(width), ratio_component(height)
+    if left is None or right is None:
+        return None
+    exact = left / right
+    return exact.numerator, exact.denominator
+
+
+def ratio_format(width, height):
+    """Frame shape for an exact ratio; None when the shape is unknown."""
+    reduced = reduced_ratio(width, height)
+    return RATIO_FORMAT.get(reduced) if reduced else None
+
+
+def normalize_ratio(value):
+    """Exact reduced ratio text for a requested ratio; None when it is not a ratio."""
+    if not isinstance(value, str):
+        return None
+    compact = "".join(value.split()).casefold()
+    match = re.fullmatch(r"(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)", compact)
+    if not match:
+        return None
+    reduced = reduced_ratio(match.group(1), match.group(2))
+    return f"{reduced[0]}:{reduced[1]}" if reduced else None
 
 
 def normalize_orientation(value):
@@ -75,9 +105,9 @@ def normalize_orientation(value):
     compact = "".join(value.split()).casefold()
     if compact in FORMAT_WORDS:
         return FORMAT_WORDS[compact]
-    match = re.fullmatch(r"(\d+):(\d+)", compact)
+    match = re.fullmatch(r"(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)", compact)
     if match:
-        return ratio_format(int(match.group(1)), int(match.group(2)))
+        return ratio_format(match.group(1), match.group(2))
     return None
 
 
@@ -86,7 +116,7 @@ def text_orientation(text):
         FORMAT_WORDS[word.casefold()] for word in FORMAT_WORDS_RE.findall(text)
     }
     for match in RATIO_TOKEN.finditer(text):
-        format_name = ratio_format(int(match.group(1)), int(match.group(2)))
+        format_name = ratio_format(match.group(1), match.group(2))
         if format_name:
             formats.add(format_name)
     if len(formats) > 1:

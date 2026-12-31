@@ -477,3 +477,17 @@ def test_equivalent_aspect_ratios_produce_the_same_video_preview_format(media, t
     assert text_wide["description"].endswith("(landscape)")
     assert text_equivalent["description"].endswith("(landscape)")
     assert len(text_equivalent["description"]) <= 140
+
+
+def test_decimal_aspect_ratio_keeps_its_exact_proportions(media, tool, tmp_path):
+    assert media.normalize_ratio("1.5:1") == "3:2"
+    path = tmp_path / "work/setup/jarvis/media/sample.mp4"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"fixture")
+    tool.reply = {"status": "ok", "model": "MiniMax-H3", "file": str(path)}
+    decimal = media.preview({"kind": "video", "text": "A canoe at dawn", "orientation": "1.5:1"})
+    exact = media.preview({"kind": "video", "text": "A canoe at dawn", "orientation": "3:2"})
+    assert decimal == exact
+    assert decimal["description"].endswith("(landscape)")
+    described = media.preview({"kind": "video", "text": "A canoe at dawn, 1.5:1"})
+    assert described["description"].endswith("(landscape)")

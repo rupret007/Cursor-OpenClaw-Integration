@@ -1,16 +1,28 @@
 # Andrea Nano local media previews
 
-**Staged only.** Jeff can ask for one image, short video or spoken clip. The
-[skill](../skills/andrea_media/SKILL.md) returns a local path and a short
-description of the request. The path is on bobserver. There is no attachment,
-upload, recipient, message, callback URL or automatic retry.
+**Staged only.** Jeff can review a caption or request one image, short video
+or spoken clip. The [skill](../skills/andrea_media/SKILL.md) accepts no recipient
+or callback URL and never attaches, uploads, sends or automatically retries media.
 
-## Host contract
+## Review a caption offline
 
-A request may carry a `caption` field instead of `text`. That is a local review only:
-the adapter returns `{"kind": kind, "caption": caption}` verbatim without calling
-the tool, so punctuation, embedded numbers and line breaks survive character for
-character.
+From the repository root, pass one JSON request on standard input.
+
+```sh
+printf '%s\n' '{"kind":"video","text":"A canoe at dawn","caption":"First light  🛶"}' |
+  PYTHONPATH=first-officer python3 -s -B skills/andrea_media/preview.py
+```
+
+The result is `{"kind":"video","caption":"First light  🛶"}`. Use `image`,
+`speech` or `video` for `kind`. A supplied `caption` selects review only.
+The preview preserves the full caption, including whitespace and line breaks.
+A separate prompt or script in `text` is optional. The usual project and topic
+checks apply. Review runs without MiniMax, a video reader or a saved file.
+
+## Host contract for generation
+
+For a generation request with `text` and no `caption`, a successful preview
+returns a local path on bobserver and a short description of the request.
 
 The [adapter](../first-officer/andrea_media.py) invokes only
 `~/work/setup/tools/minimax-media` for generation. It checks the project

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One approved MiniMax request in, one local preview or plain explanation out."""
+"""Review a caption locally or make one approved MiniMax preview."""
 
 from http.client import HTTPException
 from ipaddress import ip_address
@@ -219,16 +219,17 @@ def preview(request, *, video_get=None, video_submits_only=False):
     project = request.get("project", "general")
     content = [request[key] for key in ("text", "caption") if key in request]
     if not content or not all(isinstance(s, str) and s.strip() and "\0" not in s for s in (kind, project, *content)):
-        return {"error": "Please give me a media type and a caption, description or the words to speak."}
+        return {"error": "Please give me a media type and a caption, description or words to speak."}
     if protected(project) or any(protected(value) for value in content):
         return {"error": PROTECTED}
     quality = request.get("quality", "hd")
     if (kind not in MODELS or quality not in ("hd", "turbo")
             or ("quality" in request and kind != "speech")):
         return {"error": "Choose image, video or speech. Only speech takes hd or turbo."}
-    # A caption review is local and verbatim; line breaks are never collapsed.
+    # A caption asks for a request review only, even when a prompt is present.
     if "caption" in request:
         return {"kind": kind, "caption": request["caption"]}
+
     text = request["text"]
     if kind == "video" and video_submits_only and not callable(video_get):
         return {"error": NO_READER}

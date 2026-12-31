@@ -286,3 +286,24 @@ def test_empty_day_evening_summary_claims_no_accomplishments(digest, tmp_path, c
     assert saved.stat().st_mode & 0o777 == 0o600
     assert invoke(digest, directory, "evening", source=source) == 0
     assert "Already saved" in capsys.readouterr().out
+
+
+def test_evening_consoleiq_completions_show_only_the_central_day_count(digest, tmp_path, capsys):
+    status = sample("week-boundary-monday")
+    sunday, monday = status["completions"]
+    head, ordinary = digest.render("evening", status)
+    status["completions"].extend([
+        dict(sunday, repository="example/consoleiq", issue=901, summary="Sunday details"),
+        dict(monday, repository="example/consoleiq", issue=902, summary="Private change"),
+        dict(monday, repository="other/console-iq", issue=903, summary="Private follow-up"),
+        dict(monday, issue=904, summary="Console IQ handoff"),
+    ])
+    source = tmp_path / "mixed.json"
+    source.write_text(json.dumps(status))
+    directory = tmp_path / "digests"
+    expected = ordinary + "ConsoleIQ · 3 completed\n"
+
+    assert invoke(digest, directory, "evening", source=source, dry=True) == 0
+    assert capsys.readouterr().out == expected + "Would push only with Jeff’s approval. Preview only.\n"
+    assert invoke(digest, directory, "evening", source=source) == 0
+    assert (directory / f"evening-{head}.txt").read_text(encoding="utf-8") == expected

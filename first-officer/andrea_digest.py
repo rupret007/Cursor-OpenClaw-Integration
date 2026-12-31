@@ -10,6 +10,7 @@ import runpy
 import stat
 import sys
 import tempfile
+import unicodedata
 from zoneinfo import ZoneInfo
 
 
@@ -27,6 +28,11 @@ class ObservationTimeError(ValueError):
     """A fixed, user-facing explanation for a mismatched observation."""
 
 
+def mentions_consoleiq(text):
+    words = unicodedata.normalize("NFKC", text).casefold()
+    return "consoleiq" in re.sub(r"[\W_]+", "", words)
+
+
 def completed_sections(records, day):
     """Group this Central day's completions by repository, ordered by time."""
     if records is None:
@@ -34,6 +40,7 @@ def completed_sections(records, day):
     if not isinstance(records, list) or len(records) > 100:
         raise ValueError("Invalid completion records")
     groups = {}
+    consoleiq_count = 0
     for record in records:
         if (not isinstance(record, dict)
                 or not {"repository", "summary", "completed"} <= record.keys()
@@ -54,12 +61,18 @@ def completed_sections(records, day):
             raise ValueError("Invalid completion time") from None
         if finished.date().isoformat() != day:
             continue
+        if mentions_consoleiq(record["repository"]) or mentions_consoleiq(summary):
+            consoleiq_count += 1
+            continue
         issue = f"#{record['issue']} · " if "issue" in record else ""
         groups.setdefault(record["repository"], []).append(
             (record["completed"], f"{finished.strftime('%-I:%M %p CT')} · {issue}{summary}"))
-    return [f"Completed · {repository}\n"
-            + "".join(f"- {line}\n" for _, line in sorted(items, key=lambda item: item[0]))
-            for repository, items in groups.items()]
+    sections = [f"Completed · {repository}\n"
+                + "".join(f"- {line}\n" for _, line in sorted(items, key=lambda item: item[0]))
+                for repository, items in groups.items()]
+    if consoleiq_count:
+        sections.append(f"ConsoleIQ · {consoleiq_count} completed\n")
+    return sections
 
 
 def render(kind, receipt):

@@ -237,6 +237,16 @@ def test_invalid_or_unrelated_evidence_creates_nothing(digest, tmp_path, capsys,
     assert not directory.exists()
 
 
+def test_padded_project_name_stays_in_one_digest_group(digest):
+    status = json.loads((SAMPLES / "evening-padded-project.json").read_text(encoding="utf-8"))
+    _, text = digest.render("evening", status)
+    headings = [line for line in text.splitlines() if line.startswith("Completed · ")]
+    assert headings == ["Completed · Alpha"]
+    body = text.split("Completed · Alpha\n", 1)[1]
+    assert "- Ship the digest preview" in body
+    assert "- Close the release note" in body
+
+
 def test_directory_collision_is_not_a_saved_digest(digest, tmp_path, capsys):
     target = tmp_path / f"morning-{HEAD}.txt"
     target.mkdir()

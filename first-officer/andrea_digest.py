@@ -25,6 +25,30 @@ class ObservationTimeError(ValueError):
     """A fixed, user-facing explanation for a mismatched observation."""
 
 
+def completed_sections(records):
+    """Group validated completion records by project, ignoring padding around a name."""
+    if records is None:
+        return []
+    if not isinstance(records, list) or len(records) > 100:
+        raise ValueError("Invalid completion records")
+    groups = {}
+    for record in records:
+        if (not isinstance(record, dict)
+                or record.keys() != {"project", "title"}
+                or not isinstance(record["project"], str)
+                or not isinstance(record["title"], str)):
+            raise ValueError("Invalid completion record")
+        # Padding around a project name must not split its group.
+        project = " ".join(record["project"].split())
+        title = " ".join(record["title"].split())
+        if not 1 <= len(project) <= 100 or not 1 <= len(title) <= 200:
+            raise ValueError("Invalid completion record")
+        groups.setdefault(project, []).append(title)
+    return [f"Completed · {project}\n"
+            + "".join(f"- {title}\n" for title in titles)
+            for project, titles in groups.items()]
+
+
 def render(kind, receipt):
     """Return the full deduplication SHA and a short, evidence-only text."""
     if not isinstance(receipt, dict) or type(receipt.get("observed")) is not int:
@@ -59,9 +83,11 @@ def render(kind, receipt):
 
     stamp = observed.strftime("%b %-d, %Y · %-I:%M %p CT")
     detail = plan if kind == "morning" else "Merge and deployment are unverified."
+    completed = "".join(completed_sections(receipt.get("completions"))) if kind == "evening" else ""
     return head, (f"{TITLES[kind]} · {stamp}\n"
                   f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
-                  f"{detail}\n")
+                  f"{detail}\n"
+                  f"{completed}")
 
 
 def save_once(target, text):

@@ -266,6 +266,48 @@ def test_task_state_follows_event_time_for_every_permutation(digest):
         assert digest.render("evening", base) == expected
 
 
+@pytest.mark.parametrize("marker", [
+    {"project": "ConsoleIQ"},
+    {"repository": "example/console-iq"},
+    {"countsOnly": True},
+    {"task": "private-ConSoLe_IQ-7"},
+    {"summary": "x" * 201 + " Ｃｏｎｓｏｌｅ IQ"},
+])
+def test_consoleiq_task_only_contributes_to_count_in_every_order(digest, marker):
+    import itertools
+
+    status = sample("evening")
+    opened = {"task": "private-7", "state": "open", "at": 1798321500, **marker}
+    events = [
+        opened,
+        {"task": opened["task"], "state": "reopen", "at": 1798322100, "summary": "private update"},
+        {"task": "task-8", "state": "complete", "at": 1798322400, "summary": "Merged fix"},
+    ]
+    for order in itertools.permutations(events):
+        status["events"] = list(order)
+        assert digest.render("evening", status) == (
+            HEAD, TEXT["evening"] + "Tasks: 2 tracked\n- task-8 · completed · Merged fix\n"
+        )
+
+
+def test_mixed_receipt_keeps_unscoped_tasks_counts_only(digest, tmp_path, capsys):
+    status = sample("morning")
+    status["projects"].append({"repository": "example/consoleiq", "issue": 913, "action": "verify"})
+    status["events"] = [
+        {"task": "private-7", "state": "complete", "at": 1798290000, "summary": "private update"},
+        {"task": "task-8", "state": "open", "at": 1798290600,
+         "repository": status["projects"][0]["repository"]},
+    ]
+    source = tmp_path / "mixed.json"
+    source.write_text(json.dumps(status))
+    expected = TEXT["morning"] + "Tasks: 2 tracked\n- task-8 · open\n"
+    assert invoke(digest, tmp_path, source=source, dry=True) == 0
+    out, err = capsys.readouterr()
+    assert out == expected + "Would push only with Jeff’s approval. Preview only.\n" and not err
+    assert invoke(digest, tmp_path, source=source) == 0
+    assert (tmp_path / f"morning-{HEAD}.txt").read_text() == expected
+
+
 def test_empty_day_evening_summary_claims_no_accomplishments(digest, tmp_path, capsys):
     status = sample("evening")
     status.update(projects=[], recommended=None)

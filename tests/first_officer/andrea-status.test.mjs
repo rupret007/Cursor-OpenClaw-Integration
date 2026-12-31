@@ -353,3 +353,16 @@ test('a serial comma keeps both known readings and clarifies the unknown project
   assert.equal(andreaStatusTopic('status of Zephyr, Bands, and BandDuder?'), 'lanes:bands,bandduder+unknown');
   assert.equal(andreaStatusTopic('status of BandDuder, Bands, and ConsoleIQ?'), undefined);
 });
+
+test('extra instructions in a project list stay off the status route', async () => {
+  const { ask, calls } = fixture();
+  for (const question of [
+    'status of BandDuder and restart gateway',
+    'status of BandDuder, Bands, and reload service',
+    'status of Bands and stop',
+  ]) {
+    assert.equal(andreaStatusTopic(question), undefined, question);
+    await ask(question);
+  }
+  assert.deepEqual(calls, []);
+});

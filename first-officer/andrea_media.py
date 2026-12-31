@@ -32,7 +32,7 @@ PROTECTED = "I can't use MiniMax for ConsoleIQ, Cisco, AdoptIQ or TACTrack work.
 UNAVAILABLE = "I couldn't verify a saved preview. Please have setup check before resubmitting."
 NO_READER = "Video previews are unavailable until setup connects the result reader."
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
-DIMENSIONS = re.compile(r"(?<![\d.])(\d+)\s*[x×]\s*(\d+)(?![\d.])", re.I)
+DIMENSIONS = re.compile(r"(?<![\d.])(\d+)\s*[x×]\s*(\d+)(?!\d|\.\d)", re.I)
 INVALID_DIMENSIONS = "Please give valid video dimensions with a width and height greater than zero."
 
 

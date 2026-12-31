@@ -488,7 +488,7 @@ def test_resume_ignores_linked_or_shared_receipts(media, tool, tmp_path):
     assert not tool.calls
 
 
-@pytest.mark.parametrize("size", ["0x1080", "1920x0"])
+@pytest.mark.parametrize("size", ["0x1080", "1920x0", "0x1080.", "1920x0."])
 def test_zero_dimension_video_prompts_for_valid_dimensions(media, tool, size):
     result = media.preview({"kind": "video", "text": f"A canoe glides across a lake in {size}"})
     assert result == {"error": media.INVALID_DIMENSIONS}

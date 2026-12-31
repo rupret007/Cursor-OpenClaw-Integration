@@ -379,3 +379,28 @@ test('a project name containing digits keeps its full identity in status lookups
   assert.equal(validStatusTopic('lanes:studio2'), false);
   assert.equal(andreaStatusTopic("What's the status of Studio2?"), 'unknown-project');
 });
+
+test('a multiword project name resolves as one project in status lookups', () => {
+  const data = JSON.parse(readFileSync(
+    new URL('./fixtures/andrea_status/multiword-projects.json', import.meta.url)));
+  const projects = new Map(data.aliases);
+  for (const [question, topic] of [
+    ["What's the status of Game Night?", 'lanes:game-night'],
+    ['Game Night status?', 'lanes:game-night'],
+    ['status for Game Night', 'lanes:game-night'],
+    ['How is Game Night doing?', 'lanes:game-night'],
+    ["What's the status of Game?", 'lanes:game'],
+    ['Game status?', 'lanes:game'],
+    ["What's the status of Game Night and Game?", 'lanes:game-night,game'],
+    ['Game and Game Night status?', 'lanes:game,game-night'],
+  ]) {
+    assert.equal(andreaStatusTopic(question, projects), topic, question);
+  }
+  assert.equal(validStatusTopic('lanes:game-night', projects), true);
+  assert.equal(validStatusTopic('lanes:game', projects), true);
+  assert.equal(validStatusTopic('lanes:game-night,game', projects), true);
+  assert.equal(mixedStatusTopic('lanes:game-night+unknown', projects), 'lanes:game-night');
+  // The fixed production aliases stay closed: Game Night is not a live project.
+  assert.equal(validStatusTopic('lanes:game-night'), false);
+  assert.equal(andreaStatusTopic("What's the status of Game Night?"), 'unknown-project');
+});

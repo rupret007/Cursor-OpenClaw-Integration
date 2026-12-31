@@ -462,3 +462,29 @@ def test_numeric_project_names_return_only_the_requested_project(sample):
         with pytest.raises(ValueError):
             sample.ask(bad)
     assert len(sample.calls) == calls
+
+
+def test_multiword_project_name_returns_only_that_project(sample):
+    data = json.loads((DATA / "multiword-projects.json").read_text())
+    sample.now = datetime.fromisoformat(data["at"])
+    sample.status = "\n".join(data["status"])
+    sample.reply.__globals__["PROJECTS"] = data["projects"]
+    sample.reply.__globals__["JOBS"] = {}
+    expected = {
+        "lanes:game-night": ("Game Night running · 2 waiting, 0 in progress, 0 released, 1 done, 0 blocked",
+                             "Game running", "5 waiting"),
+        "lanes:game": ("Game running · 5 waiting, 0 in progress, 0 released, 3 done, 0 blocked",
+                       "Game Night", "2 waiting"),
+    }
+    for topic, (row, other, other_counts) in expected.items():
+        text = sample.ask(topic)
+        assert text == "Lanes · 11:42 PM CT\n" + row
+        assert other not in text
+        assert other_counts not in text
+    both = sample.ask("lanes:game-night,game").splitlines()
+    assert both == ["Lanes · 11:42 PM CT", expected["lanes:game-night"][0], expected["lanes:game"][0]]
+    calls = len(sample.calls)
+    for bad in ("lanes:game-nightly", "lanes:game night", "lanes:night"):
+        with pytest.raises(ValueError):
+            sample.ask(bad)
+    assert len(sample.calls) == calls

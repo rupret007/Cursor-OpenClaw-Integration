@@ -242,3 +242,21 @@ def test_directory_collision_is_not_a_saved_digest(digest, tmp_path, capsys):
     target.mkdir()
     assert invoke(digest, tmp_path) == 1
     assert target.is_dir() and not capsys.readouterr().out
+
+
+def test_recompleted_task_after_reopen_counts_once_for_the_day(digest):
+    status = sample("evening")
+    at = status["observed"]
+    status["events"] = [
+        {"task": "task-7", "state": "completed", "at": at - 7200,
+         "summary": "First finish of the digest"},
+        {"task": "task-7", "state": "reopened", "at": at - 3600},
+        {"task": "task-7", "state": "completed", "at": at - 900,
+         "summary": "Second finish of the digest"},
+    ]
+    _, text = digest.render("evening", status)
+    entries = [line for line in text.splitlines() if line.startswith("- ")]
+    assert entries == ["- 6:15 PM CT · task-7 · Second finish of the digest"]
+    assert "Completed: 1" in text
+    assert text.count("task-7") == 1
+    assert "First finish" not in text

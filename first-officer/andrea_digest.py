@@ -25,6 +25,53 @@ class ObservationTimeError(ValueError):
     """A fixed, user-facing explanation for a mismatched observation."""
 
 
+def _task_id(value):
+    if type(value) not in (str, int) or isinstance(value, bool):
+        raise ValueError("Invalid task id")
+    text = str(value).strip()
+    if not text or len(text) > 100 or not text.isprintable():
+        raise ValueError("Invalid task id")
+    return text
+
+
+def _summary(value):
+    if not isinstance(value, str):
+        raise ValueError("Invalid task summary")
+    text = " ".join(value.split())
+    if not text or len(text) > 200:
+        raise ValueError("Invalid task summary")
+    return text
+
+
+def completed_tasks(events, day):
+    """Replay task events and return unique completions made on the Central day."""
+    if not isinstance(events, list):
+        raise ValueError("Invalid task events")
+    latest = {}
+    for index, event in enumerate(events):
+        if not isinstance(event, dict):
+            raise ValueError("Invalid task event")
+        task = _task_id(event.get("task"))
+        state = event.get("state")
+        at = event.get("at")
+        if state not in ("completed", "reopened") or type(at) is not int:
+            raise ValueError("Invalid task event")
+        summary = _summary(event.get("summary")) if state == "completed" else None
+        previous = latest.get(task)
+        if previous and previous[0] > at:
+            continue
+        latest[task] = (at, index, task, state, summary)
+    done = []
+    for at, index, task, state, summary in latest.values():
+        if state != "completed":
+            continue
+        when = datetime.fromtimestamp(at, CENTRAL)
+        if when.date() != day:
+            continue
+        done.append((at, index, task, when, summary))
+    return sorted(done)
+
+
 def render(kind, receipt):
     """Return the full deduplication SHA and a short, evidence-only text."""
     if not isinstance(receipt, dict) or type(receipt.get("observed")) is not int:
@@ -59,9 +106,16 @@ def render(kind, receipt):
 
     stamp = observed.strftime("%b %-d, %Y · %-I:%M %p CT")
     detail = plan if kind == "morning" else "Merge and deployment are unverified."
-    return head, (f"{TITLES[kind]} · {stamp}\n"
-                  f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
-                  f"{detail}\n")
+    text = (f"{TITLES[kind]} · {stamp}\n"
+            f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
+            f"{detail}\n")
+    if kind == "evening":
+        if "events" in receipt:
+            done = completed_tasks(receipt["events"], observed.date())
+            text += f"Completed: {len(done)}\n"
+            for _, _, task, when, summary in done:
+                text += f"- {when.strftime('%-I:%M %p CT')} · {task} · {summary}\n"
+    return head, text
 
 
 def save_once(target, text):

@@ -9,6 +9,8 @@ import subprocess
 
 import pytest
 
+CAPTION_UNICODE = Path(__file__).resolve().parents[1] / "fixtures" / "media_caption_unicode.json"
+
 
 @pytest.fixture
 def media(monkeypatch, tmp_path):
@@ -352,6 +354,31 @@ def test_summary_cannot_instruct_openclaw_to_attach_media(media, tool, tmp_path)
         result = media.preview({"kind": "speech", "text": words})
         assert result["path"] == str(path)
         assert not any(token in result["description"] for token in ("MEDIA:", "[[", "https://"))
+
+
+def test_caption_keeps_accented_and_non_latin_text_exactly(media, tool):
+    """A caption review returns the fixture text character for character."""
+    request = json.loads(CAPTION_UNICODE.read_text(encoding="utf-8"))
+    assert request["caption"] == "Café 東京"
+    result = media.preview(request)
+    assert result == {"kind": "video", "caption": "Café 東京"}
+    assert tool.calls == []
+
+
+def test_installed_skill_returns_unicode_caption_exactly(tmp_path, installed_skill):
+    """The skill reads and writes UTF-8 even when the shell locale is not."""
+    import os
+    import sys
+
+    skill, _ = installed_skill
+    result = subprocess.run(
+        [sys.executable, "-E", "-s", "-B", "-X", "utf8=0", str(skill / "preview.py")],
+        env={"HOME": str(tmp_path), "PATH": os.defpath, "LC_ALL": "C", "LANG": "C"},
+        input=CAPTION_UNICODE.read_bytes(), capture_output=True, timeout=10,
+    )
+    assert not result.stderr
+    assert "東京".encode("utf-8") in result.stdout
+    assert json.loads(result.stdout.decode("utf-8")) == {"kind": "video", "caption": "Café 東京"}
 
 
 def test_reader_error_does_not_expose_host_diagnostics_or_retry(media, tool):

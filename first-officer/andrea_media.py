@@ -213,18 +213,23 @@ def preview(request, *, video_get=None, video_submits_only=False):
         if not callable(video_get):
             return {"error": NO_READER}
         return finish_video(video_get, code=request["resume"])
-    if not isinstance(request, dict) or request.keys() - {"kind", "text", "project", "quality"}:
+    if not isinstance(request, dict) or request.keys() - {"kind", "text", "project", "quality", "caption"}:
         return {"error": "I can only make a local preview. I can't send or upload it."}
     kind, text = request.get("kind"), request.get("text")
+    caption = request.get("caption")
     project = request.get("project", "general")
-    if not all(isinstance(s, str) and s.strip() and "\0" not in s for s in (kind, text, project)):
+    required = [kind, project] + ([caption] if "caption" in request else [text])
+    if not all(isinstance(s, str) and s.strip() and "\0" not in s for s in required):
         return {"error": "Please give me a media type and a description or the words to speak."}
-    if protected(project) or protected(text):
+    if protected(project) or protected(text or "") or protected(caption or ""):
         return {"error": PROTECTED}
     quality = request.get("quality", "hd")
     if (kind not in MODELS or quality not in ("hd", "turbo")
             or ("quality" in request and kind != "speech")):
         return {"error": "Choose image, video or speech. Only speech takes hd or turbo."}
+    if "caption" in request:
+        # A caption review returns the text exactly as written, accents and non-Latin included.
+        return {"kind": kind, "caption": caption}
     if kind == "video" and video_submits_only and not callable(video_get):
         return {"error": NO_READER}
     model = "speech-2.8-turbo" if quality == "turbo" else MODELS[kind]
@@ -232,7 +237,7 @@ def preview(request, *, video_get=None, video_submits_only=False):
     try:
         result = subprocess.run(
             [str(tool), kind, "--project=" + project, "--model=" + model, "--", text],
-            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=90, umask=0o077,
+            stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", timeout=90, umask=0o077,
         )
         if result.returncode == 3:
             return {"error": "MiniMax paused media to protect Andrea's chat reserve. Please try later."}

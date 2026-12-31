@@ -28,6 +28,9 @@ BLOCKED = ("consoleiq", "adoptiq", "tactrack", "cisco")
 BLOCKED_NAME = re.compile(r"\b(?:" + "|".join(" ?".join(name) for name in BLOCKED) + r")(?=\b|\d)")
 # Project slugs and domains can lose both spaces and capitalization.
 BLOCKED_IDENTIFIER = re.compile("|".join(BLOCKED), re.I)
+# A pixel size: two to five digits per side, with optional spaces around x, X or ×.
+# The guards keep a fractional side (640.5x480) from reading as a whole-number size.
+DIMENSIONS = re.compile(r"(?<!\d)(?<!\d\.)(\d{2,5})[ \t]*[x×][ \t]*(\d{2,5})(?!\d)(?!\.\d)", re.I)
 PROTECTED = "I can't use MiniMax for ConsoleIQ, Cisco, AdoptIQ or TACTrack work."
 UNAVAILABLE = "I couldn't verify a saved preview. Please have setup check before resubmitting."
 NO_READER = "Video previews are unavailable until setup connects the result reader."
@@ -145,8 +148,15 @@ def video_url(task_id, get):
     return None
 
 
+def canonical_size(match):
+    """One spelling for a requested pixel size, so spaces around the separator don't change it."""
+    if not int(match[1]) or not int(match[2]):
+        return match[0]
+    return f"{match[1]}x{match[2]}"
+
+
 def preview_result(kind, model, text, path):
-    summary = " ".join(text.split())
+    summary = DIMENSIONS.sub(canonical_size, " ".join(text.split()))
     # OpenClaw can treat text as an attachment directive, even inside a quote.
     if not summary or re.search(r"media\s*:|\[\[|://", summary, re.I):
         return {"path": str(path), "description": f"Local {kind} preview from {model}"}

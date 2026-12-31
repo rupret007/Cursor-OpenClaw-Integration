@@ -517,12 +517,13 @@ def test_square_orientation_is_only_valid_video_field(media, tool, request_field
     assert not tool.calls
 
 
+@pytest.mark.parametrize("fields", [{}, {"orientation": "square"}], ids=["implicit", "explicit"])
 @pytest.mark.parametrize("prompt", [
     "A square 16:9 video of a canoe",
     "A square portrait video of a canoe",
 ])
-def test_conflicting_square_and_other_orientation_asks(media, tool, prompt):
-    result = media.preview({"kind": "video", "text": prompt})
+def test_conflicting_square_and_other_orientation_asks(media, tool, prompt, fields):
+    result = media.preview({"kind": "video", "text": prompt, **fields})
+    assert not tool.calls
     assert set(result) == {"error"}
     assert "orientation" in result["error"] and result["error"].endswith("?")
-    assert not tool.calls

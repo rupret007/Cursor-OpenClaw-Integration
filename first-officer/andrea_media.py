@@ -251,10 +251,11 @@ def preview(request, *, video_get=None, video_submits_only=False):
         return {"kind": kind, "caption": request["caption"]}
 
     text = request["text"]
-    if "orientation" not in request and kind == "video":
+    if kind == "video":
         if conflicting_orientation(text):
             return {"error": ORIENTATION_CONFLICT}
-        orientation = next((name for name, cue in ORIENTATION.items() if cue.search(text)), None)
+        if orientation is None:
+            orientation = next((name for name, cue in ORIENTATION.items() if cue.search(text)), None)
     if kind == "video" and video_submits_only and not callable(video_get):
         return {"error": NO_READER}
     model = "speech-2.8-turbo" if quality == "turbo" else MODELS[kind]

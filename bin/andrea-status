@@ -185,10 +185,10 @@ def blocker(project):
     match = re.match(r"(.+?[.!?])(?:\s|$)", reason)
     if match:
         reason = match[1]
-    elif len(reason) > 120:
-        reason = reason[:117].rstrip() + "..."
     elif reason[-1] not in ".!?":
         reason += "."
+    if len(reason) > 120:
+        return reason[:117].rstrip() + "..."
     return reason
 
 

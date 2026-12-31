@@ -429,3 +429,20 @@ def test_resumed_project_omits_previous_blocker_when_running_record_wins(sample)
     sample.status = running
     snapshot.write_text("## Live Jarvis Project Snapshot (test)\n\n" + blocked.replace("10:15", "10:31") + "\n")
     assert "BandDuder blocked · " + reason in sample.ask("lanes")
+
+
+@pytest.mark.parametrize("note", [
+    "Waiting for " + "a" * 9000 + ". More details.",
+    "a" * 120,
+], ids=["oversized-first-sentence", "period-at-limit"])
+def test_blocker_sentence_including_punctuation_fits_status_reply(sample, note):
+    board = sample.state.parent / "bands-1224/day"
+    board.mkdir(parents=True)
+    (board / "items.json").write_text(json.dumps({"items": [{"status": "blocked", "note": note}]}))
+
+    reply = sample.ask("status")
+    reason = next(line.removeprefix("Bands blocked · ") for line in reply.splitlines()
+                  if line.startswith("Bands blocked · "))
+    assert len(reason) <= 120
+    assert reason.endswith("...")
+    assert len((reply + "\n").encode()) <= 8192

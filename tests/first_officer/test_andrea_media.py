@@ -573,3 +573,22 @@ def test_fractional_seconds_preview_keeps_2_5_precision(media, tool, tmp_path):
         assert "(2 seconds)" not in result["description"]
         assert len(result["description"]) <= 140
     assert len(tool.calls) == 3
+
+
+def test_quoted_caption_colon_leaves_twelve_second_duration(media, tool, tmp_path):
+    result = media.preview({"kind": "video", "caption": "Meet at 01:30", "duration": 12})
+    assert result == {"kind": "video", "caption": "Meet at 01:30", "duration": 12}
+    assert tool.calls == []
+
+    path = tmp_path / "work/setup/jarvis/media/clip.mp4"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"fixture")
+    tool.reply = {"status": "ok", "model": "MiniMax-H3", "file": str(path)}
+    caption = "Meet at 01:30"
+    for text in (f'Captioned "{caption}"', f"Captioned “{caption}”", f"Captioned '{caption}'"):
+        described = media.preview({"kind": "video", "text": text, "duration": 12})
+        assert described["path"] == str(path)
+        assert described["description"].endswith("(12 seconds)")
+        assert caption in described["description"]
+        assert "90 seconds" not in described["description"]
+    assert len(tool.calls) == 3

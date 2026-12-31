@@ -45,6 +45,10 @@ DURATION_MENTION = re.compile(
     re.I,
 )
 CLOCK_CANDIDATE = re.compile(r"(?<![\w.:])(?:(\d+):)?(\d{1,2}):(\d+)(?![\w:])")
+# Quoted caption text is user content, never a duration or format instruction.
+QUOTED_TEXT = re.compile(
+    r'"[^"]*"|“[^”]*”|(?<![\w])\'[^\']*\'(?![\w])|‘[^’]*’'
+)
 CLARIFY_CLOCK = ("That video duration isn't a valid clock time. Which duration did you mean? "
                  "Use minutes:seconds with seconds from 00 to 59, such as 01:15.")
 
@@ -74,6 +78,11 @@ def duration_mentions(value):
             if part is not None:
                 found.append(Decimal(part) * scale)
     return found
+
+
+def outside_quotes(value):
+    """Blank quoted caption spans so clock text inside them is not a duration."""
+    return QUOTED_TEXT.sub(" ", value)
 
 
 def parse_duration(value):
@@ -318,13 +327,16 @@ def preview(request, *, video_get=None, video_submits_only=False):
         if not callable(video_get):
             return {"error": NO_READER}
         return finish_video(video_get, code=request["resume"])
-    if not isinstance(request, dict) or request.keys() - {"kind", "text", "project", "quality", "duration"}:
+    if not isinstance(request, dict) or request.keys() - {
+            "kind", "text", "caption", "project", "quality", "duration"}:
         return {"error": "I can only make a local preview. I can't send or upload it."}
-    kind, text = request.get("kind"), request.get("text")
+    kind = request.get("kind")
     project = request.get("project", "general")
-    if not all(isinstance(s, str) and s.strip() and "\0" not in s for s in (kind, text, project)):
+    content = [request[key] for key in ("text", "caption") if key in request]
+    if not content or not all(isinstance(s, str) and s.strip() and "\0" not in s
+                              for s in (kind, project, *content)):
         return {"error": "Please give me a media type and a description or the words to speak."}
-    if protected(project) or protected(text):
+    if protected(project) or any(protected(value) for value in content):
         return {"error": PROTECTED}
     quality = request.get("quality", "hd")
     if (kind not in MODELS or quality not in ("hd", "turbo")
@@ -341,10 +353,21 @@ def preview(request, *, video_get=None, video_submits_only=False):
             durations = parse_duration(request["duration"])
         except ValueError:
             return {"error": "Video duration takes 1 to 600 seconds, for example 90 seconds or 1.5 minutes."}
+        duration = durations[0]
+    # A caption is reviewed locally and verbatim. Quoted caption text never
+    # adds a duration or conflicts with the requested duration.
+    if "caption" in request:
+        result = {"kind": kind, "caption": request["caption"]}
+        if duration is not None:
+            result["duration"] = (int(duration) if duration == duration.to_integral_value()
+                                  else float(duration))
+        return result
+    text = request["text"]
     if kind == "video":
-        if malformed_clock(text):
+        unquoted = outside_quotes(text)
+        if malformed_clock(unquoted):
             return {"error": CLARIFY_CLOCK}
-        mentions = set(duration_mentions(text))
+        mentions = set(duration_mentions(unquoted))
         requested = {Decimal(value) for value in durations} | mentions
         if len(requested) > 1:
             return {"error": duration_conflict(sorted(requested))}

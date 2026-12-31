@@ -40,6 +40,12 @@ description, the adapter asks which duration Jeff meant before running the tool
 and chooses neither. Other kinds and invalid values are refused before the tool
 runs.
 
+A caption review request carries `"caption"` and may add a video `"duration"`.
+It returns the caption verbatim and the requested duration in seconds without
+running the tool. Clock text such as `"Meet at 01:30"` inside a quoted caption
+does not change or conflict with the requested duration, and quoted caption
+text in a description is not parsed as a duration either.
+
 For a submitted video the adapter saves just the decimal task ID in an
 owner-only `.video-<reference>.pending` file in the media directory. If the
 bounded checks run out or retrieval fails, the reply gives Jeff a random

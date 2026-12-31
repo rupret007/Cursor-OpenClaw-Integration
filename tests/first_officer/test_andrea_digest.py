@@ -255,6 +255,23 @@ def test_rescheduled_work_lists_only_on_its_completion_day(digest):
     assert "Completed · rupret007/cursor-openclaw-integration" in tuesday_text
     assert "9:00 AM CT · #41 · Reschedule release checklist" in tuesday_text
 
+
+def test_consoleiq_completions_show_only_the_days_count(digest):
+    status = sample("evening-rescheduled-tuesday")
+    _, public_text = digest.render("evening", status)
+    task = status["completions"][0]
+    restricted = dict(task, repository="example/consoleiq", issue=913, summary="Private checklist")
+    status["completions"].extend([
+        restricted,
+        dict(restricted, repository="other/console-iq", issue=914, completed=task["completed"] + 60),
+        dict(task, issue=915, summary="Private Console IQ update"),
+        dict(restricted, issue=916, completed=task["completed"] - 86400),  # Monday
+    ])
+
+    _, text = digest.render("evening", status)
+    assert text == public_text + "Completed · ConsoleIQ · 3\n"
+
+
 def test_empty_day_evening_summary_claims_no_accomplishments(digest, tmp_path, capsys):
     status = sample("evening")
     status.update(projects=[], recommended=None)

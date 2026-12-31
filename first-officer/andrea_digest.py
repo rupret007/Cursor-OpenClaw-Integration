@@ -25,6 +25,42 @@ class ObservationTimeError(ValueError):
     """A fixed, user-facing explanation for a mismatched observation."""
 
 
+TASK_STATES = {
+    "open": "open", "complete": "completed", "completed": "completed",
+    "reopen": "reopened", "reopened": "reopened",
+}
+
+
+def task_states(events):
+    """Replay task events in event-time order; input list order is irrelevant."""
+    if not isinstance(events, list) or len(events) > 1000:
+        raise ValueError("Events must be a bounded list")
+    latest = {}
+    ordered = []
+    for event in events:
+        if not isinstance(event, dict):
+            raise ValueError("Each event must be an object")
+        task, state, at = event.get("task"), event.get("state"), event.get("at")
+        if (not isinstance(task, str) or not task.strip() or len(task) > 80
+                or "\n" in task or "\r" in task):
+            raise ValueError("Each event needs a bounded task id")
+        if state not in TASK_STATES or type(at) is not int:
+            raise ValueError("Each event needs a known state and integer time")
+        summary = event.get("summary")
+        if summary is not None:
+            if not isinstance(summary, str):
+                raise ValueError("Event summary must be text")
+            summary = " ".join(summary.split())[:200]
+        ordered.append((at, TASK_STATES[state], task, summary or ""))
+    # Event time decides; identical timestamps break ties by content, never list order.
+    for at, state, task, summary in sorted(ordered):
+        latest[task] = (at, state, summary)
+    return {
+        task: (state, summary)
+        for task, (_, state, summary) in sorted(latest.items())
+    }
+
+
 def render(kind, receipt):
     """Return the full deduplication SHA and a short, evidence-only text."""
     if not isinstance(receipt, dict) or type(receipt.get("observed")) is not int:
@@ -59,9 +95,16 @@ def render(kind, receipt):
 
     stamp = observed.strftime("%b %-d, %Y · %-I:%M %p CT")
     detail = plan if kind == "morning" else "Merge and deployment are unverified."
-    return head, (f"{TITLES[kind]} · {stamp}\n"
-                  f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
-                  f"{detail}\n")
+    text = (f"{TITLES[kind]} · {stamp}\n"
+            f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
+            f"{detail}\n")
+    if "events" in receipt:
+        states = task_states(receipt["events"])
+        text += f"Tasks: {len(states)} tracked\n"
+        for task, (state, summary) in states.items():
+            line = f"- {task} · {state}"
+            text += f"{line} · {summary}\n" if summary else f"{line}\n"
+    return head, text
 
 
 def save_once(target, text):

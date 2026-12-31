@@ -266,3 +266,37 @@ def test_workers_started_after_the_idle_report_stay_visible_without_guessing_ite
     assert "Jeff 4" not in lanes and "Travis" not in lanes
     assert "codex-unknown" not in lanes and "m4-consoleiq" not in lanes
     assert sample.ask("status").split("\n\n")[0] == lanes
+
+
+def test_invalid_timestamp_record_cannot_displace_valid_active_status(sample):
+    data = json.loads((DATA / "mixed-invalid-timestamp.json").read_text())
+    invalid = "\n".join(data["invalid_record"])
+    active = "\n".join(data["active_record"])
+    snapshot = sample.state.parents[1] / ".openclaw/workspace/MEMORY.md"
+    sample.now = datetime.fromisoformat(data["at"])
+    sample.data["units"] = ""
+    sample.data["leases"] = {"bandduder-1224": "", "bands": "", "andrea-nano": ""}
+
+    def lanes_for(status_text, snapshot_text):
+        sample.status = status_text
+        snapshot.write_text(snapshot_text)
+        return sample.ask("lanes").splitlines()
+
+    active_row = "BandDuder running · 1 waiting, 1 in progress, 0 released, 0 done, 0 blocked"
+    bands_row = "Bands running · 1 waiting, 1 in progress, 0 released, 0 done, 0 blocked"
+    empty = "## Live Jarvis Project Snapshot (test)\n"
+
+    # One text holds both records. The malformed one cannot hide the valid one.
+    for mixed in (active + "\n" + invalid, invalid + "\n" + active):
+        lines = lanes_for(mixed, empty)
+        assert active_row in lines
+        assert bands_row in lines
+        assert not any("idle" in line for line in lines)
+
+    # A malformed snapshot record cannot displace the valid status record.
+    lines = lanes_for(active, empty + "\n" + invalid + "\n")
+    assert active_row in lines
+
+    # A malformed status record cannot displace the valid snapshot record.
+    lines = lanes_for(invalid, empty + "\n" + active + "\n")
+    assert active_row in lines

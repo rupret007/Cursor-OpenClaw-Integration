@@ -27,6 +27,10 @@ to stdout. It has no send path or mutation commands.
   Jarvis snapshot in `~/.openclaw/workspace/MEMORY.md` supplies in-progress
   IDs and a fallback if that command fails. The reader never runs the snapshot
   writer. It marks project evidence over five minutes old stale.
+- A status record whose timestamp cannot be read is not a reading of the
+  project. The reader skips it, so a malformed timestamp can never displace a
+  validly dated record. Only the counts that belong to the chosen record are
+  reported.
 - An active Codex or MiniMax assignment can precede a change to the project
   counts. The reader checks unexpired building or repair assignments against
   running services. Completed work awaiting review is excluded. Andrea has

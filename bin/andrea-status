@@ -82,9 +82,23 @@ def snapshot():
     return ""
 
 
-def status_time(text):
-    match = re.search(r"^Jarvis status \(([0-9-]+ [0-9:]+) CT\):$", text, re.M)
-    return timestamp(match[1]) if match else None
+def status_reading(text):
+    """Return the first usable status record in a text as (time, body).
+
+    A record whose timestamp cannot be read is not a reading of the project.
+    It is skipped, so a malformed timestamp can never displace a validly dated
+    record, and only the body of the chosen record supplies project counts.
+    """
+    at, body = None, []
+    for line in (text or "").splitlines():
+        match = re.fullmatch(r"Jarvis status \(([0-9-]+ [0-9:]+) CT\):", line)
+        if match:
+            if at is not None:
+                return at, "\n".join(body)
+            at, body = timestamp(match[1]), []
+        elif at is not None:
+            body.append(line)
+    return (at, "\n".join(body)) if at is not None else (None, "")
 
 
 def safe_id(item):
@@ -147,8 +161,14 @@ def snapshot_items(snap, project, doing):
 
 
 def lanes(status, snap, now, units, leases, report):
-    source = status if status_time(status) else snap
-    at, snap_at = status_time(source), status_time(snap)
+    status_at, status_body = status_reading(status)
+    snap_at, snap_body = status_reading(snap)
+    # A record with a malformed timestamp is not a reading, so it never
+    # displaces a validly dated record.
+    if status_at is not None:
+        at, source = status_at, status_body
+    else:
+        at, source = snap_at, snap_body
     rows = ["Lanes · " + reading(at or now, now, 5)]
     observed = False
     running = {line.split()[0] for line in (units or "").splitlines() if line.strip()}

@@ -38,6 +38,12 @@ reference cannot trigger generation. The adapter removes the receipt on
 a verified save or a confirmed job failure. Resumed previews use a generic
 video description so the receipt never needs to store the prompt.
 
+An image or video request that names a pixel width but never its height,
+such as `1920x`, gets a plain question for the missing height instead of a
+preview. The media tool never runs for a half-written size, so no quota is
+spent on it. A finished size (`1920x1080`, `1920 x 1080`) and a size inside
+a quoted caption are left alone.
+
 ## Unapplied wiring
 
 1. Stage [SKILL.md](../skills/andrea_media/SKILL.md),

@@ -242,3 +242,23 @@ def test_directory_collision_is_not_a_saved_digest(digest, tmp_path, capsys):
     target.mkdir()
     assert invoke(digest, tmp_path) == 1
     assert target.is_dir() and not capsys.readouterr().out
+
+
+def test_task_started_yesterday_and_finished_today_counts_today(digest):
+    status = json.loads((SAMPLES / "evening-overnight.json").read_text(encoding="utf-8"))
+    record = status["completions"][0]
+    started = datetime.fromtimestamp(record["started"], digest.CENTRAL)
+    finished = datetime.fromtimestamp(record["completed"], digest.CENTRAL)
+    assert (started.date().isoformat(), started.hour) == ("2026-12-26", 23)
+    assert (finished.date().isoformat(), finished.hour) == ("2026-12-27", 1)
+    assert digest.completion_day(record) == "2026-12-27"
+
+    _, text = digest.render("evening", status)
+    assert "Completed · rupret007/cursor-openclaw-integration" in text
+    assert "Shipped the overnight fix" in text
+    assert "1:00 AM CT" in text
+
+    # The same work is not counted on the day it was started.
+    _, text = digest.render("evening", dict(status, date="2026-12-26", observed=1798331400))
+    assert "Shipped the overnight fix" not in text
+    assert "Completed ·" not in text

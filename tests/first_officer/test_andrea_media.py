@@ -461,3 +461,23 @@ def test_resume_ignores_linked_or_shared_receipts(media, tool, tmp_path):
     receipt.chmod(0o666)
     assert set(media.preview(request, video_get=unexpected)) == {"error"}
     assert not tool.calls
+
+
+def test_multiplication_sign_dimensions_match_the_x_separator(media, tool, tmp_path):
+    path = tmp_path / "work/setup/jarvis/media" / "clip.mp4"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"fixture")
+    tool.reply = {"status": "ok", "model": "MiniMax-H3", "file": str(path)}
+    multiplied = "A canoe at dawn, 1080×1920"
+    letter = "A canoe at dawn, 1080x1920"
+
+    assert media.preview_dimensions(multiplied) == "1080x1920"
+    assert media.preview_dimensions(letter) == "1080x1920"
+
+    described = media.preview({"kind": "video", "text": multiplied})["description"]
+    described_letter = media.preview({"kind": "video", "text": letter})["description"]
+    assert described == described_letter
+    assert "1080x1920" in described
+    # The tool still receives Jeff's own words.
+    assert tool.calls == [["video", "--project=general", "--model=MiniMax-H3", "--", multiplied],
+                          ["video", "--project=general", "--model=MiniMax-H3", "--", letter]]

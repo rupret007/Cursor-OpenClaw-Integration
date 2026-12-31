@@ -22,6 +22,8 @@ If this invocation is unavailable or denied, stop and say so. Never switch tools
 - For spoken words use `{"kind":"speech","text":"The first snow is here."}`.
   Speech defaults to HD. Add `"quality":"turbo"` only if requested.
 - Include `"project"` when Jeff named a project. Keep his project and topic intact.
+- A pixel size reads the same however Jeff types it. A lowercase `x`, an uppercase `X` and `×`
+  all separate width by height, and the preview repeats the size as `1080x1920`.
 
 If a video is pending, give Jeff the plain explanation including its local reference.
 Only when Jeff explicitly asks to check that video, use the same approved command

@@ -336,6 +336,23 @@ test('a status question naming a known and an unknown project keeps both outcome
   assert.deepEqual(calls, ['lanes:bandduder']);
 });
 
+test('a serial comma keeps both known readings before the unknown project clarification', async () => {
+  const { ask, calls } = fixture();
+  const question = 'Status of BandDuder, Bands, and Zephyr';
+  assert.deepEqual(await ask(question), {
+    handled: true,
+    text: 'Read lanes:bandduder,bands\n\nI don’t recognize that project. Which project do you mean?',
+  });
+  assert.deepEqual(calls, ['lanes:bandduder,bands']);
+});
+
+test('a restart instruction after a project stays on its existing route', async () => {
+  const { ask, calls } = fixture();
+  const question = 'Status of BandDuder and restart workers';
+  assert.equal(await ask(question), undefined);
+  assert.equal(andreaStatusTopic(question), undefined);
+  assert.deepEqual(calls, []);
+});
 
 test('a project name inside another word does not match a known project', async () => {
   const data = JSON.parse(readFileSync(new URL('./fixtures/andrea_status/bands-only.json', import.meta.url)));

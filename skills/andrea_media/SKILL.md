@@ -19,6 +19,10 @@ If this invocation is unavailable or denied, stop and say so. Never switch tools
 
 - For an image use `{"kind":"image","text":"A watercolor of a bluejay in snow"}`.
 - For a short video use `{"kind":"video","text":"A canoe glides across a lake at dawn"}`.
+  Add `"duration":"15 seconds"` with the length Jeff requested. A duration
+  always names its unit, so `15 seconds`, `1.5 minutes` and `1500 ms` are
+  read in that unit. If Jeff gives a bare number with no unit, ask which unit
+  he meant instead of sending one. A video preview takes 1 to 600 seconds.
 - For spoken words use `{"kind":"speech","text":"The first snow is here."}`.
   Speech defaults to HD. Add `"quality":"turbo"` only if requested.
 - Include `"project"` when Jeff named a project. Keep his project and topic intact.

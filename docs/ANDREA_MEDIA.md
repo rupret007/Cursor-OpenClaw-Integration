@@ -38,6 +38,11 @@ reference cannot trigger generation. The adapter removes the receipt on
 a verified save or a confirmed job failure. Resumed previews use a generic
 video description so the receipt never needs to store the prompt.
 
+A requested ratio is echoed in one canonical spelling. `16 : 9` and `16:9`
+give the same offline preview description, `Image requested for “A lighthouse
+poster 16:9”`. Only the description is canonical; the prompt handed to
+`minimax-media` after `--` is Jeff's own words.
+
 ## Unapplied wiring
 
 1. Stage [SKILL.md](../skills/andrea_media/SKILL.md),

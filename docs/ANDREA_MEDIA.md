@@ -38,6 +38,19 @@ reference cannot trigger generation. The adapter removes the receipt on
 a verified save or a confirmed job failure. Resumed previews use a generic
 video description so the receipt never needs to store the prompt.
 
+## Video orientation
+
+A video request may name the frame shape. Orientation words (`portrait`,
+`landscape`, `square`, and synonyms such as `vertical` or `widescreen`) and
+explicit ratios (`9:16`, `16:9`, `1:1`) name the same shape, and equivalent
+ratios reduce first (`32:18` is `16:9`). The shape may also be sent as the
+`orientation` field of a video request. Repeating the same orientation, in any
+case or format, still makes one preview: the description carries one
+`(portrait)`, `(landscape)` or `(square)` tag and nothing is generated twice.
+Two different orientations in one request ask Jeff which one to use before
+anything runs. The prompt passed to the setup tool is unchanged and no
+provider flag is added.
+
 ## Unapplied wiring
 
 1. Stage [SKILL.md](../skills/andrea_media/SKILL.md),

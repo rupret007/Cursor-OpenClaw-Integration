@@ -22,6 +22,10 @@ If this invocation is unavailable or denied, stop and say so. Never switch tools
 - For spoken words use `{"kind":"speech","text":"The first snow is here."}`.
   Speech defaults to HD. Add `"quality":"turbo"` only if requested.
 - Include `"project"` when Jeff named a project. Keep his project and topic intact.
+- For a video, Jeff may name the orientation (`portrait`, `landscape`, `square`)
+  or an aspect ratio such as `9:16`. Repeating the same orientation still makes
+  one preview. If he names two different orientations, ask which one to use
+  instead of guessing.
 
 If a video is pending, give Jeff the plain explanation including its local reference.
 Only when Jeff explicitly asks to check that video, use the same approved command

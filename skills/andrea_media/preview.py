@@ -26,4 +26,6 @@ def main():
 
 
 if __name__ == "__main__":
-    print(json.dumps(main(), ensure_ascii=False))
+    # Read UTF-8 JSON even on ASCII streams. Escape unrepresentable line breaks on output.
+    sys.stdin.reconfigure(encoding="utf-8")
+    print(json.dumps(main(), ensure_ascii=sys.stdout.encoding != "utf-8"))

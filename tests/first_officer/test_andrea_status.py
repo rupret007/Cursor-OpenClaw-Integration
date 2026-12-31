@@ -354,3 +354,51 @@ def test_blocked_project_explains_recorded_blocker_once_without_active_work(samp
     assert "BandDuder idle · 2 waiting, 0 in progress, 1 released, 2 done, 1 blocked" in lanes.splitlines()
     assert "BandDuder running" not in lanes and "old-task" not in lanes
     assert "previous work" not in lanes
+
+
+def test_resumed_project_omits_previous_blocker_when_running_record_wins(sample):
+    sample.now = datetime.fromisoformat("2026-12-29T10:32:00-06:00")
+    board = sample.state.parents[1] / "work/bandduder-1224"
+    board.mkdir(parents=True)
+    (board / "items.json").write_text(json.dumps({"items": [
+        {"id": "blocked-task", "status": "blocked", "note": "Waiting for review on the PR."},
+    ]}))
+    blocked = (
+        "Jarvis status (2026-12-29 10:15 CT):\n"
+        "- bandduder: stopped | todo=2 doing=0 released=1 done=2 blocked=1\n"
+        "- bands: stopped | todo=1 doing=0 released=0 done=1 blocked=0\n"
+        "- consoleiq: stopped | todo=0 doing=0 released=0 done=2 blocked=0"
+    )
+    running = (
+        "Jarvis status (2026-12-29 10:30 CT):\n"
+        "- bandduder: running | todo=1 doing=1 released=1 done=2 blocked=0\n"
+        "- bands: running | todo=1 doing=0 released=0 done=1 blocked=0\n"
+        "- consoleiq: running | todo=0 doing=0 released=0 done=2 blocked=0"
+    )
+    snapshot = sample.state.parents[1] / ".openclaw/workspace/MEMORY.md"
+    sample.data["units"] = ""
+    sample.data["leases"] = {key: "" for key in sample.data["leases"]}
+    reason = "Waiting for review on the PR."
+
+    # The blocked record precedes the resumed running record in the snapshot.
+    sample.status = blocked
+    snapshot.write_text("## Live Jarvis Project Snapshot (test)\n\n" + running + "\n")
+    forward = sample.ask("lanes")
+    assert "BandDuder running · 1 waiting, 1 in progress, 1 released, 2 done, 0 blocked" in forward.splitlines()
+    assert reason not in forward
+
+    # The same resumption with the newer running record in the status command.
+    sample.status = running
+    snapshot.write_text("## Live Jarvis Project Snapshot (test)\n\n" + blocked + "\n")
+    assert reason not in sample.ask("lanes")
+
+    # One source may contain both records in order; the later running record wins.
+    sample.status = blocked + "\n" + running
+    snapshot.write_text("")
+    together = sample.ask("lanes")
+    assert "BandDuder running" in together and reason not in together
+
+    # A newer blocked record still explains its reason, so the omission is not vacuous.
+    sample.status = running
+    snapshot.write_text("## Live Jarvis Project Snapshot (test)\n\n" + blocked.replace("10:15", "10:31") + "\n")
+    assert "BandDuder blocked · " + reason in sample.ask("lanes")

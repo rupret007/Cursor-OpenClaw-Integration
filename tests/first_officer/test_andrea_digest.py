@@ -275,10 +275,10 @@ def test_matching_task_ids_in_two_projects_stay_separate_entries(digest, tmp_pat
     status["completions"] = [
         {"repository": "rupret007/cursor-openclaw-integration", "issue": 7,
          "summary": "Ship the digest", "completed": 1798332900},      # 6:55 PM CT
-        {"repository": "example/consoleiq", "issue": 7,
+        {"repository": "example/storyboard", "issue": 7,
          "summary": "Fix the login page", "completed": 1798334400},    # 7:20 PM CT
         # A repeat of the same task in the same project is still one entry.
-        {"repository": "example/consoleiq", "issue": 7,
+        {"repository": "example/storyboard", "issue": 7,
          "summary": "Fix the login page", "completed": 1798331400},    # 6:30 PM CT
     ]
     source = tmp_path / "reading.json"
@@ -287,14 +287,50 @@ def test_matching_task_ids_in_two_projects_stay_separate_entries(digest, tmp_pat
 
     assert invoke(digest, directory, "evening", dry=True, source=source) == 0
     preview = capsys.readouterr().out
-    assert ("Completed · rupret007/cursor-openclaw-integration\n"
-            "- 6:55 PM CT · #7 · Ship the digest\n"
-            "Completed · example/consoleiq\n"
-            "- 7:20 PM CT · #7 · Fix the login page\n"
-            "Total · 2 completions\n") in preview
+    expected = (TEXT["evening"]
+                + "Completed · rupret007/cursor-openclaw-integration\n"
+                "- 6:55 PM CT · #7 · Ship the digest\n"
+                "Completed · example/storyboard\n"
+                "- 7:20 PM CT · #7 · Fix the login page\n"
+                "Total · 2 completions\n")
+    assert preview.startswith(expected)
     assert preview.count("\n- ") == 2 and "Total · 2 completions" in preview
 
     assert invoke(digest, directory, "evening", source=source) == 0
     saved = (directory / f"evening-{HEAD}.txt").read_text(encoding="utf-8")
-    assert "Total · 2 completions\n" in saved
+    assert saved == expected
     assert saved.count("\n- ") == 2
+
+
+@pytest.mark.parametrize("repository, prefix", [
+    ("example/consoleiq", ""),
+    ("example/console-iq", ""),
+    ("example/other", "Console IQ "),
+])
+def test_consoleiq_completions_are_counts_only(digest, tmp_path, capsys, repository, prefix):
+    status = sample("evening")
+    status["completions"] = [
+        {"repository": digest.INTEGRATION, "issue": 7,
+         "summary": "Ship the digest", "completed": 1798332900},
+        {"repository": repository, "issue": 7,
+         "summary": prefix + "Fix the login page", "completed": 1798334400},
+        {"repository": repository, "issue": 913,
+         "summary": prefix + "Review access", "completed": 1798335000},
+        {"repository": repository, "issue": 913,
+         "summary": "Repeat receipt", "completed": 1798335600},
+    ]
+    source = tmp_path / "reading.json"
+    source.write_text(json.dumps(status))
+    directory = tmp_path / "digests"
+    expected = (TEXT["evening"]
+                + "Completed · rupret007/cursor-openclaw-integration\n"
+                "- 6:55 PM CT · #7 · Ship the digest\n"
+                "ConsoleIQ · 2 completions\n"
+                "Total · 3 completions\n")
+
+    assert invoke(digest, directory, "evening", dry=True, source=source) == 0
+    preview = capsys.readouterr().out
+    assert invoke(digest, directory, "evening", source=source) == 0
+    saved = (directory / f"evening-{HEAD}.txt").read_text(encoding="utf-8")
+    assert saved == expected
+    assert preview == expected + "Would push only with Jeff’s approval. Preview only.\n"

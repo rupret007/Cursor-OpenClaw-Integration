@@ -502,3 +502,19 @@ def test_equivalent_aspect_ratios_produce_the_same_video_preview_format(media, t
     assert text_wide["description"].endswith("(landscape)")
     assert text_equivalent["description"].endswith("(landscape)")
     assert len(text_equivalent["description"]) <= 140
+
+
+@pytest.mark.parametrize("orientation,text", [
+    ("portrait", "A canoe, 16:9"),
+    ("32:18", "A vertical canoe video"),
+    ("landscape", "A canoe, 16:9 or square"),
+])
+def test_conflicting_video_orientation_stops_before_tool(media, tool, orientation, text):
+    result = media.preview({"kind": "video", "text": text, "orientation": orientation})
+    assert tool.calls == []
+    assert result == {"error": media.ORIENTATION_CONFLICT}
+
+
+def test_matching_video_ratios_share_one_orientation(installed_video):
+    result = installed_video("video", "A canoe, 16:9", orientation="32:18")
+    assert result["description"] == "Video requested for “A canoe, 16:9” (landscape)"

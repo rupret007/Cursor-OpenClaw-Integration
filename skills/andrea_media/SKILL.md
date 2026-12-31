@@ -16,6 +16,10 @@ A caption in double quotes is used exactly as Jeff wrote it, apostrophes
 included. If the closing double quote is missing, ask him to close it instead
 of guessing the missing half.
 
+A caption review carries only the media kind and the caption text. Return the
+caption exactly as Jeff wrote it, apostrophes and double quotes included.
+Never generate anything for a caption review.
+
 Make one preview under the existing execution approvals. Run only
 `python3 -E -s -B "{baseDir}/preview.py"` with one JSON object on standard input.
 Keep input separate from the command. Never interpolate user text into a shell command.

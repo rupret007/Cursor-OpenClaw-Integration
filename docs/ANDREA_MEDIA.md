@@ -19,6 +19,10 @@ caption and the prompt reaches the tool exactly as Jeff wrote it. A caption
 whose closing double quote is missing is refused with a plain request to close
 it, so a half-read caption never reaches the tool.
 
+A request may also carry only a kind and a caption. That is a local review:
+the adapter returns the caption exactly as it was written, apostrophes and
+double quotes included, and never calls the generation tool.
+
 | Request | Model | Receipt |
 | --- | --- | --- |
 | Image | `MiniMax-H3-Image` | Save the single [image result](https://platform.minimax.io/docs/api-reference/image-generation-t2i) from `data.image_urls` locally. |

@@ -231,6 +231,17 @@ def finish_video(get, *, task_id=None, text="", code=None):
 
 
 def preview(request, *, video_get=None, video_submits_only=False):
+    if isinstance(request, dict) and request.keys() == {"kind", "caption"}:
+        # A caption review is local only. The caption comes back exactly as
+        # Jeff wrote it, apostrophes and double quotes included.
+        kind, words = request.get("kind"), request.get("caption")
+        if kind not in MODELS:
+            return {"error": "Choose image, video or speech."}
+        if not isinstance(words, str) or not words.strip() or "\0" in words:
+            return {"error": "Please give me the caption exactly as you want it."}
+        if protected(words):
+            return {"error": PROTECTED}
+        return {"kind": kind, "caption": words}
     if isinstance(request, dict) and request.keys() == {"kind", "resume"} and request["kind"] == "video":
         if not callable(video_get):
             return {"error": NO_READER}

@@ -345,6 +345,14 @@ def test_cli_with_installed_skill_and_fake_executable(tmp_path, installed_skill)
     ]
 
 
+def test_caption_field_keeps_an_apostrophe_inside_double_quotes_literal(installed_skill, tmp_path):
+    _, ask = installed_skill
+    caption = '"It\'s showtime"'
+    result = ask("image", caption=caption)
+    assert result == {"kind": "image", "caption": caption}
+    assert not (tmp_path / "calls").exists()
+
+
 def test_apostrophe_inside_a_double_quoted_caption_stays_literal(media, installed_skill, tmp_path):
     _, ask = installed_skill
     caption = "It's showtime"

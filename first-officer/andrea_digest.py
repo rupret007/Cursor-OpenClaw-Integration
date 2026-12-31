@@ -25,6 +25,34 @@ class ObservationTimeError(ValueError):
     """A fixed, user-facing explanation for a mismatched observation."""
 
 
+def completion_text(record, field, limit):
+    value = record.get(field)
+    if not isinstance(value, str):
+        raise ValueError("Invalid completion record")
+    text = " ".join(value.split())
+    if not text or len(text) > limit:
+        raise ValueError("Invalid completion record")
+    return text
+
+
+def completions_section(records):
+    """Return one line per task ID, keeping only its latest recorded title."""
+    if records is None:
+        return ""
+    if not isinstance(records, list) or len(records) > 100:
+        raise ValueError("Invalid completions")
+    entries = {}
+    for record in records:
+        if not isinstance(record, dict):
+            raise ValueError("Invalid completion record")
+        task_id = completion_text(record, "id", 64)
+        entries[task_id] = completion_text(record, "title", 200)
+    if not entries:
+        return ""
+    return ("Completed:\n"
+            + "".join(f"- {task_id} · {title}\n" for task_id, title in entries.items()))
+
+
 def render(kind, receipt):
     """Return the full deduplication SHA and a short, evidence-only text."""
     if not isinstance(receipt, dict) or type(receipt.get("observed")) is not int:
@@ -59,9 +87,12 @@ def render(kind, receipt):
 
     stamp = observed.strftime("%b %-d, %Y · %-I:%M %p CT")
     detail = plan if kind == "morning" else "Merge and deployment are unverified."
+    completed = (completions_section(receipt["completions"])
+                 if kind == "evening" and "completions" in receipt else "")
     return head, (f"{TITLES[kind]} · {stamp}\n"
                   f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
-                  f"{detail}\n")
+                  f"{detail}\n"
+                  f"{completed}")
 
 
 def save_once(target, text):

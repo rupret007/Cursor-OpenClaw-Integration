@@ -242,3 +242,14 @@ def test_directory_collision_is_not_a_saved_digest(digest, tmp_path, capsys):
     target.mkdir()
     assert invoke(digest, tmp_path) == 1
     assert target.is_dir() and not capsys.readouterr().out
+
+
+def test_renamed_completed_task_appears_once_under_latest_title(digest):
+    status = json.loads((SAMPLES / "evening-renamed-task.json").read_text(encoding="utf-8"))
+    _, text = digest.render("evening", status)
+    lines = text.splitlines()
+    start = lines.index("Completed:") + 1
+    entries = [line for line in lines[start:] if line.startswith("- ")]
+    assert entries == ["- task-7 · Publish the launch note"]
+    assert "Draft the launch note" not in text
+    assert text.count("Publish the launch note") == 1

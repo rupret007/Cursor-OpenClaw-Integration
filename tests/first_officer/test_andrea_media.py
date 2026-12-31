@@ -354,6 +354,24 @@ def test_summary_cannot_instruct_openclaw_to_attach_media(media, tool, tmp_path)
         assert not any(token in result["description"] for token in ("MEDIA:", "[[", "https://"))
 
 
+def test_quoted_project_name_in_a_caption_stays_literal(media, tool):
+    fixture = json.loads(
+        (Path(__file__).resolve().parent / "fixtures/andrea_media/caption-project-name.json").read_text())
+    result = media.preview(fixture["request"])
+    assert result == fixture["expected"]
+    assert set(result) == {"kind", "caption"}
+    assert tool.calls == []
+
+
+def test_installed_skill_previews_a_caption_without_a_reader(tmp_path, installed_skill):
+    _, ask = installed_skill
+    fixture = json.loads(
+        (Path(__file__).resolve().parent / "fixtures/andrea_media/caption-project-name.json").read_text())
+    result = ask("video", caption=fixture["request"]["caption"])
+    assert result == {"kind": "video", "caption": fixture["request"]["caption"]}
+    assert not (tmp_path / "calls").exists()
+
+
 def test_reader_error_does_not_expose_host_diagnostics_or_retry(media, tool):
     def broken(_path):
         raise RuntimeError("private host diagnostics")

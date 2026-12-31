@@ -34,6 +34,11 @@ NO_READER = "Video previews are unavailable until setup connects the result read
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
 
 
+def filled(value):
+    """A usable field is a non-blank string without NUL."""
+    return isinstance(value, str) and bool(value.strip()) and "\0" not in value
+
+
 def protected(value):
     normalized = unicodedata.normalize("NFKC", value)
     words = re.sub(r"[\W_]+", " ", normalized)
@@ -213,11 +218,26 @@ def preview(request, *, video_get=None, video_submits_only=False):
         if not callable(video_get):
             return {"error": NO_READER}
         return finish_video(video_get, code=request["resume"])
-    if not isinstance(request, dict) or request.keys() - {"kind", "text", "project", "quality"}:
+    if not isinstance(request, dict) or request.keys() - {"kind", "text", "project", "quality", "caption"}:
         return {"error": "I can only make a local preview. I can't send or upload it."}
     kind, text = request.get("kind"), request.get("text")
     project = request.get("project", "general")
-    if not all(isinstance(s, str) and s.strip() and "\0" not in s for s in (kind, text, project)):
+    caption = request.get("caption")
+    if not filled(kind) or not filled(project):
+        return {"error": "Please give me a media type and a description or the words to speak."}
+    if caption is not None:
+        # A caption review stays on this host: no tool runs and nothing is sent.
+        # The caption is literal text, so a project name inside it stays literal.
+        if not filled(caption) or (text is not None and not filled(text)):
+            return {"error": "Please give me a media type and a description or the words to speak."}
+        if protected(project) or (text is not None and protected(text)):
+            return {"error": PROTECTED}
+        quality = request.get("quality", "hd")
+        if (kind not in MODELS or quality not in ("hd", "turbo")
+                or ("quality" in request and kind != "speech")):
+            return {"error": "Choose image, video or speech. Only speech takes hd or turbo."}
+        return {"kind": kind, "caption": caption}
+    if not filled(text):
         return {"error": "Please give me a media type and a description or the words to speak."}
     if protected(project) or protected(text):
         return {"error": PROTECTED}

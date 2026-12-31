@@ -461,3 +461,20 @@ def test_resume_ignores_linked_or_shared_receipts(media, tool, tmp_path):
     receipt.chmod(0o666)
     assert set(media.preview(request, video_get=unexpected)) == {"error"}
     assert not tool.calls
+
+
+def test_spaces_around_the_ratio_colon_preserve_the_ratio(media, tool, tmp_path):
+    path = tmp_path / "work/setup/jarvis/media/poster.png"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"fixture")
+    tool.reply = {"status": "ok", "model": "MiniMax-H3-Image", "file": str(path)}
+    tight = media.preview({"kind": "image", "text": "A lighthouse poster 16:9"})
+    assert "16:9" in tight["description"]
+    for spaced in ("A lighthouse poster 16 : 9", "A lighthouse poster 16  :  9",
+                   "A lighthouse poster 16 :9", "A lighthouse poster 16: 9"):
+        assert media.preview({"kind": "image", "text": spaced}) == tight
+    # The tool still receives Jeff's own words; only the preview description is canonical.
+    assert [call[-1] for call in tool.calls] == [
+        "A lighthouse poster 16:9", "A lighthouse poster 16 : 9",
+        "A lighthouse poster 16  :  9", "A lighthouse poster 16 :9",
+        "A lighthouse poster 16: 9"]

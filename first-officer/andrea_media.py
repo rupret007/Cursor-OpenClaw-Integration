@@ -28,6 +28,9 @@ BLOCKED = ("consoleiq", "adoptiq", "tactrack", "cisco")
 BLOCKED_NAME = re.compile(r"\b(?:" + "|".join(" ?".join(name) for name in BLOCKED) + r")(?=\b|\d)")
 # Project slugs and domains can lose both spaces and capitalization.
 BLOCKED_IDENTIFIER = re.compile("|".join(BLOCKED), re.I)
+# An aspect ratio: two numbers around a colon, with optional spaces on either side.
+# The guards keep a decimal or a word-prefixed pair from reading as a ratio.
+RATIO = re.compile(r"(?<![\w.])(\d{1,5})[ \t]*:[ \t]*(\d{1,5})(?![\w.])")
 PROTECTED = "I can't use MiniMax for ConsoleIQ, Cisco, AdoptIQ or TACTrack work."
 UNAVAILABLE = "I couldn't verify a saved preview. Please have setup check before resubmitting."
 NO_READER = "Video previews are unavailable until setup connects the result reader."
@@ -145,8 +148,13 @@ def video_url(task_id, get):
     return None
 
 
+def canonical_ratio(match):
+    """One spelling for a requested ratio, so spaces around the colon don't change it."""
+    return f"{match[1]}:{match[2]}"
+
+
 def preview_result(kind, model, text, path):
-    summary = " ".join(text.split())
+    summary = RATIO.sub(canonical_ratio, " ".join(text.split()))
     # OpenClaw can treat text as an attachment directive, even inside a quote.
     if not summary or re.search(r"media\s*:|\[\[|://", summary, re.I):
         return {"path": str(path), "description": f"Local {kind} preview from {model}"}

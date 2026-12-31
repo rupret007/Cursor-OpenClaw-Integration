@@ -25,6 +25,35 @@ class ObservationTimeError(ValueError):
     """A fixed, user-facing explanation for a mismatched observation."""
 
 
+def completed_lines(receipt):
+    """Return one display line per distinct completed task, trimmed to one line."""
+    if "completions" not in receipt:
+        return []
+    records = receipt["completions"]
+    if not isinstance(records, list):
+        raise ValueError("Invalid completions")
+    lines, seen = [], set()
+    for record in records:
+        if not isinstance(record, dict):
+            raise ValueError("Invalid completion")
+        ident, title = record.get("id"), record.get("title")
+        if (not isinstance(ident, str) or not ident.strip() or len(ident) > 64
+                or "\n" in ident or "\r" in ident):
+            raise ValueError("Invalid completion id")
+        ident = ident.strip()
+        if ident in seen:
+            continue
+        if title is None:
+            label = "Untitled task"
+        elif isinstance(title, str):
+            label = " ".join(title.split())[:200] or "Untitled task"
+        else:
+            raise ValueError("Invalid completion title")
+        seen.add(ident)
+        lines.append(f"- {ident} · {label}")
+    return lines
+
+
 def render(kind, receipt):
     """Return the full deduplication SHA and a short, evidence-only text."""
     if not isinstance(receipt, dict) or type(receipt.get("observed")) is not int:
@@ -59,9 +88,14 @@ def render(kind, receipt):
 
     stamp = observed.strftime("%b %-d, %Y · %-I:%M %p CT")
     detail = plan if kind == "morning" else "Merge and deployment are unverified."
-    return head, (f"{TITLES[kind]} · {stamp}\n"
-                  f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
-                  f"{detail}\n")
+    text = (f"{TITLES[kind]} · {stamp}\n"
+            f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
+            f"{detail}\n")
+    if kind == "evening":
+        completed = completed_lines(receipt)
+        if completed:
+            text += "Completed:\n" + "\n".join(completed) + "\n"
+    return head, text
 
 
 def save_once(target, text):

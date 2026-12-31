@@ -242,3 +242,11 @@ def test_directory_collision_is_not_a_saved_digest(digest, tmp_path, capsys):
     target.mkdir()
     assert invoke(digest, tmp_path) == 1
     assert target.is_dir() and not capsys.readouterr().out
+
+
+def test_task_title_whitespace_is_trimmed_in_digest_entry(digest):
+    status = sample("evening")
+    status["completions"] = [{"id": "task-9", "title": "  Review draft  "}]
+    _, text = digest.render("evening", status)
+    assert "- task-9 · Review draft\n" in text
+    assert "  Review draft" not in text

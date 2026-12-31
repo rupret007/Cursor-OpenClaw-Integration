@@ -215,6 +215,15 @@ digest but omits the “Would push” line. That line is only a preview on
 standard output. No timer is installed, no message is queued and there is
 no send option. Scheduling and delivery remain off pending Jeff's approval.
 
+An evening proof may carry an optional `completions` list of finished work.
+Each record needs `repository`, `summary` and `completed` (Unix seconds), and
+may carry `issue` and `started`. A record is listed under
+`Completed · <repository>` only when `completed` falls on the receipt's
+Central day. The day it finished decides the count: a task started at 11 PM
+and finished at 1 AM the next day counts on the later day, not on the day
+it was started. Morning plans ignore `completions`, and a receipt without
+them renders unchanged.
+
 ## Overnight progress
 
 The optional [OpenClaw project tool](ANDREA_OPENCLAW_EVIDENCE.md) gives the agent a way

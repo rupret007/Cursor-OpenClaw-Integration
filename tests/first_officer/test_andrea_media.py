@@ -331,6 +331,7 @@ print(json.dumps({"status":"ok", "model":"speech-2.8-hd", "file":str(path)}))
     ("image", "Lake poster. Caption: Sunrise\nCaption: Sunset"),
     ("video", "A lake with captions “Sunrise” and “Sunset”."),
     ("image", "Make a lake poster with captions Sunrise and Sunset."),
+    ("image", "A lake poster with captions: Sunrise, Sunset."),
 ])
 def test_conflicting_captions_ask_before_generation(tmp_path, installed_skill, kind, prompt):
     _, ask = installed_skill
@@ -343,6 +344,8 @@ def test_conflicting_captions_ask_before_generation(tmp_path, installed_skill, k
 @pytest.mark.parametrize("kind,prompt", [
     ("image", 'A poster with caption "Sunrise and Sunset" and a sign saying "Lake".'),
     ("image", 'Caption: "Sunrise". Repeat the caption "Sunrise".'),
+    ("image", 'A poster with caption "A caption for you" on the lake.'),
+    ("video", "A lake with captions in white and a black border."),
     ("speech", 'Say caption "Sunrise" and caption "Sunset".'),
 ])
 def test_no_caption_conflict_passes_prompt_unchanged(media, tool, kind, prompt):

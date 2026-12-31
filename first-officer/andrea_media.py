@@ -34,6 +34,39 @@ NO_READER = "Video previews are unavailable until setup connects the result read
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
 
 
+CAPTION_LABEL = re.compile(r"\b(captions?|captioned)\b(?:[ \t]+it\b)?[ \t]*([:=])?[ \t]*", re.I)
+QUOTED_CAPTION = re.compile(r'''"[^"\n]+"|'[^'\n]+'|“[^”\n]+”|‘[^’\n]+’''')
+CAPTION_SEPARATOR = re.compile(r"\s*(?:,|/|&|\band\b|\bor\b)\s*", re.I)
+
+
+def conflicting_captions(text):
+    captions = set()
+    pos = 0
+    while label := CAPTION_LABEL.search(text, pos):
+        pos = label.end()
+        # Consume whole quoted values so words inside them can't start another label.
+        quoted = QUOTED_CAPTION.match(text, pos)
+        if quoted:
+            while quoted:
+                captions.add(quoted.group()[1:-1].strip())
+                pos = quoted.end()
+                separator = CAPTION_SEPARATOR.match(text, pos)
+                quoted = separator and QUOTED_CAPTION.match(text, separator.end())
+        else:
+            # Bare lists need a marker or a title, to avoid treating styling
+            # instructions like "captions in white and a border" as alternatives.
+            plural = label[1].lower() == "captions"
+            if plural and not label[2] and not text[pos:pos + 1].isupper():
+                continue
+            value = re.split(r"[.;\n]|\b(?:and|or)\s+(?=captions?\b)", text[pos:],
+                             maxsplit=1, flags=re.I)[0]
+            values = CAPTION_SEPARATOR.split(value) if plural else [value.split(",", 1)[0]]
+            captions.update(v.strip() for v in values if v.strip())
+        if len(captions) > 1:
+            return True
+    return False
+
+
 def protected(value):
     normalized = unicodedata.normalize("NFKC", value)
     words = re.sub(r"[\W_]+", " ", normalized)
@@ -225,6 +258,8 @@ def preview(request, *, video_get=None, video_submits_only=False):
     if (kind not in MODELS or quality not in ("hd", "turbo")
             or ("quality" in request and kind != "speech")):
         return {"error": "Choose image, video or speech. Only speech takes hd or turbo."}
+    if kind in ("image", "video") and conflicting_captions(text):
+        return {"error": "I found different captions. Please choose one caption for the preview."}
     if kind == "video" and video_submits_only and not callable(video_get):
         return {"error": NO_READER}
     model = "speech-2.8-turbo" if quality == "turbo" else MODELS[kind]

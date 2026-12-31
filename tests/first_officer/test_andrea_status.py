@@ -94,6 +94,27 @@ def test_fresh_snapshot_does_not_refresh_old_reading(sample):
     assert "12:50 PM CT, stale" in sample.ask("lanes")
 
 
+def test_completed_project_is_distinct_from_idle_without_active_work(sample, tmp_path):
+    sample.status = None
+    sample.data["units"] = ""
+    sample.data["leases"] = dict.fromkeys(sample.data["leases"], "")
+    snapshot = tmp_path / ".openclaw/workspace/MEMORY.md"
+
+    def bands(todo=0, released=0, done=5, blocked=0):
+        snapshot.write_text(
+            "## Live Jarvis Project Snapshot (offline)\n"
+            "Jarvis status (2026-12-26 23:42 CT):\n"
+            f"- bands: stopped | todo={todo} doing=0 released={released} done={done} blocked={blocked}\n"
+        )
+        return next(row for row in sample.ask("status").splitlines() if row.startswith("Bands "))
+
+    assert bands() == "Bands completed · 0 waiting, 0 in progress, 0 released, 5 done, 0 blocked"
+    assert bands(todo=1) == "Bands idle · 1 waiting, 0 in progress, 0 released, 5 done, 0 blocked"
+    assert bands(done=0).startswith("Bands idle ·")
+    assert bands(released=1).startswith("Bands idle ·")
+    assert bands(blocked=1).startswith("Bands idle ·")
+
+
 def test_a_live_assignment_takes_precedence_over_the_project_worker_flag(sample):
     sample.status = sample.status.replace("bandduder: running", "bandduder: stopped")
     assert "BandDuder running" in sample.ask("lanes")

@@ -48,6 +48,7 @@ def open_work_entries(events):
     if not isinstance(events, list):
         return []
     latest = {}
+    titles = {}
     for position, event in enumerate(events):
         if not isinstance(event, dict):
             continue
@@ -57,14 +58,13 @@ def open_work_entries(events):
         if not task or state not in WORK_STATES or type(at) is not int:
             continue
         key = (at, position)
-        previous = latest.get(task)
-        if previous is None or key > previous[0]:
-            title = one_line(event.get("title"), 120)
-            if title is None and previous is not None:
-                title = previous[2]  # A later event keeps the last known title.
-            latest[task] = (key, state, title or task)
-    entries = [(task, title) for task, (key, state, title) in latest.items()
-               if state in OPEN_STATES]
+        title = one_line(event.get("title"), 120)
+        if title is not None and (task not in titles or key > titles[task][0]):
+            titles[task] = (key, title)
+        if task not in latest or key > latest[task][0]:
+            latest[task] = (key, state)
+    entries = [(task, titles[task][1] if task in titles else task)
+               for task, (key, state) in latest.items() if state in OPEN_STATES]
     entries.sort(key=lambda entry: (latest[entry[0]][0][0], entry[0]))
     return entries
 

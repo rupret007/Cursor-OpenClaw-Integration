@@ -101,6 +101,16 @@ def test_restored_cancelled_task_returns_to_open_work(digest, kind):
     _, text = digest.render(kind, status)
     assert open_entries(text) == []
 
+    # The latest event wins on its recorded time, not on its position.
+    status["events"] = list(reversed(events["events"]))
+    _, text = digest.render(kind, status)
+    assert open_entries(text) == ["- task-7 · Restore the cancelled migration"]
+
+    # An unusable event is ignored instead of changing the open entries.
+    status["events"] = events["events"] + [{"task": "task-7", "state": "paused", "at": 1798297200}]
+    _, text = digest.render(kind, status)
+    assert open_entries(text) == ["- task-7 · Restore the cancelled migration"]
+
 
 def invoke(digest, directory, kind="morning", *, dry=False, at="2026-12-26T14:00+00:00", source=None):
     args = [kind, str(source or SAMPLES / f"{kind}.json"), "--out-dir", str(directory)]

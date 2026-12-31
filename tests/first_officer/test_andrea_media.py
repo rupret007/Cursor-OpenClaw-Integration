@@ -571,7 +571,10 @@ def test_negative_video_duration_prompts_before_generation(media, tool, fields):
     assert "positive" in result["error"] and result["error"].endswith("?")
 
 
-@pytest.mark.parametrize("length", ["601 seconds", "1.5 seconds", "0.01 minutes"])
+@pytest.mark.parametrize("length", [
+    "601 seconds", "1.5 seconds", "0.01 minutes",
+    "1.50000000000000000000000000001 minutes", "600.00000000000000000000000000001 seconds",
+])
 def test_invalid_description_duration_stops_before_generation(media, tool, length):
     result = media.preview({"kind": "video", "text": f"A canoe at dawn, {length}"})
     assert tool.calls == []

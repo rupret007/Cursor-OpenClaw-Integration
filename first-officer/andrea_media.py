@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Review a caption locally or make one approved MiniMax preview."""
 
-from decimal import Decimal
+from fractions import Fraction
 from http.client import HTTPException
 from ipaddress import ip_address
 import json
@@ -58,7 +58,7 @@ class DurationNotPositive(ValueError):
 def whole_seconds(seconds):
     if seconds <= 0:
         raise DurationNotPositive
-    if not 1 <= seconds <= 600 or seconds != int(seconds):
+    if not 1 <= seconds <= 600 or seconds.denominator != 1:
         raise ValueError("Invalid duration")
     return int(seconds)
 
@@ -70,7 +70,8 @@ def duration_mentions(value):
         scale = DURATION_UNITS[match.group("unit").lower()]
         for part in (match.group("first"), match.group("amount")):
             if part is not None:
-                found.append(whole_seconds(Decimal(part) * scale))
+                # Keep the exact decimal value until the whole-second check.
+                found.append(whole_seconds(Fraction(part) * scale))
     return found
 
 
@@ -85,7 +86,7 @@ def parse_duration(value):
             result.append(whole_seconds(item))
         elif isinstance(item, str):
             if re.fullmatch(r"\s*[-−]?\d+\s*", item):
-                result.append(whole_seconds(Decimal(item.replace("−", "-"))))
+                result.append(whole_seconds(int(item.replace("−", "-"))))
             else:
                 hits = duration_mentions(item)
                 if not hits:

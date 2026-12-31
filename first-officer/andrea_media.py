@@ -33,6 +33,65 @@ UNAVAILABLE = "I couldn't verify a saved preview. Please have setup check before
 NO_READER = "Video previews are unavailable until setup connects the result reader."
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
 
+CAPTION_LABEL = re.compile(r"\b(captions?|captioned)\b(?:[ \t]+it\b)?[ \t]*([:=])?[ \t]*", re.I)
+QUOTED_CAPTION = re.compile(r'''"[^"\n]+"|'[^'\n]+'|“[^”\n]+”|‘[^’\n]+’''')
+CAPTION_SEPARATOR = re.compile(r"\s*(?:,|/|&|\band\b|\bor\b)\s*", re.I)
+CHOOSE_CAPTION = "I found different captions. Please choose one caption for the preview."
+
+
+def caption_occurrences(text):
+    """Every explicit caption in a request, with the span each one occupies."""
+    found = []
+    pos = 0
+    while label := CAPTION_LABEL.search(text, pos):
+        pos = label.end()
+        # Only a quoted value is an explicit caption. Styling words after a
+        # label, such as "captions in white", are not captions.
+        quoted = QUOTED_CAPTION.match(text, pos)
+        while quoted:
+            value = quoted.group()[1:-1].strip()
+            if value:
+                # A later value under the same label starts after the one
+                # before it, so the label itself is only dropped once.
+                start = label.start() if not found or found[-1][1] < label.start() else found[-1][1]
+                found.append((start, quoted.end(), value))
+            pos = quoted.end()
+            separator = CAPTION_SEPARATOR.match(text, pos)
+            quoted = separator and QUOTED_CAPTION.match(text, separator.end())
+    return found
+
+
+def caption_values(text):
+    """Explicit captions in a request, in order, with a repeat counted once."""
+    values = []
+    for _, _, value in caption_occurrences(text):
+        if value not in values:
+            values.append(value)
+    return values
+
+
+def caption_summary(text):
+    """The request text with a repeated identical caption shown only once."""
+    seen = set()
+    drop = []
+    for start, end, value in caption_occurrences(text):
+        if value in seen:
+            # Drop the clause that repeats the caption, not just its words.
+            boundary = max(text.rfind(mark, 0, start) for mark in (".", "!", "?", ";", "\n"))
+            drop.append((boundary + 1 if boundary >= 0 else start, end))
+        else:
+            seen.add(value)
+    if not drop:
+        return text
+    out, pos = [], 0
+    for start, end in drop:
+        out.append(text[pos:start])
+        pos = end
+    out.append(text[pos:])
+    # Tidy the separator and the punctuation a dropped repeat leaves behind.
+    summary = re.sub(r"\s*(?:,|/|&|\band\b|\bor\b)\s*(?=[.;!?]|$)", "", "".join(out))
+    return re.sub(r"([.;!?])\1+", r"\1", summary)
+
 
 def protected(value):
     normalized = unicodedata.normalize("NFKC", value)
@@ -145,14 +204,19 @@ def video_url(task_id, get):
     return None
 
 
-def preview_result(kind, model, text, path):
-    summary = " ".join(text.split())
+def preview_result(kind, model, text, path, caption=None):
+    # A repeated identical caption is shown once, so the preview names it once.
+    summary = " ".join((caption_summary(text) if caption else text).split())
     # OpenClaw can treat text as an attachment directive, even inside a quote.
     if not summary or re.search(r"media\s*:|\[\[|://", summary, re.I):
-        return {"path": str(path), "description": f"Local {kind} preview from {model}"}
-    if len(summary) > 110:
-        summary = summary[:109].rstrip() + "…"
-    return {"path": str(path), "description": f"{kind.capitalize()} requested for “{summary}”"}
+        result = {"path": str(path), "description": f"Local {kind} preview from {model}"}
+    else:
+        if len(summary) > 110:
+            summary = summary[:109].rstrip() + "…"
+        result = {"path": str(path), "description": f"{kind.capitalize()} requested for “{summary}”"}
+    if caption:
+        result["caption"] = caption
+    return result
 
 
 def read_pending_task(receipt):
@@ -225,6 +289,10 @@ def preview(request, *, video_get=None, video_submits_only=False):
     if (kind not in MODELS or quality not in ("hd", "turbo")
             or ("quality" in request and kind != "speech")):
         return {"error": "Choose image, video or speech. Only speech takes hd or turbo."}
+    captions = caption_values(text) if kind in ("image", "video") else []
+    if len(captions) > 1:
+        # Two different captions are two different previews. Ask for one.
+        return {"error": CHOOSE_CAPTION}
     if kind == "video" and video_submits_only and not callable(video_get):
         return {"error": NO_READER}
     model = "speech-2.8-turbo" if quality == "turbo" else MODELS[kind]
@@ -262,4 +330,4 @@ def preview(request, *, video_get=None, video_submits_only=False):
         path = saved_path(kind, reply["file"])
     except (OSError, ValueError, TypeError, KeyError, AttributeError, HTTPException):
         return {"error": f"MiniMax reported success, but I couldn't save or verify the {kind} locally. {QUOTA_WARNING}"}
-    return preview_result(kind, model, text, path)
+    return preview_result(kind, model, text, path, caption=captions[0] if captions else None)

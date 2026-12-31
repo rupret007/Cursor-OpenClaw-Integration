@@ -5,6 +5,18 @@
 description of the request. The path is on bobserver. There is no attachment,
 upload, recipient, message, callback URL or automatic retry.
 
+## Captions
+
+A request may name an explicit caption, such as
+`A lake poster with caption "Sunrise"`. The adapter reads quoted values that
+follow a caption word (`caption`, `captions` or `captioned`). Styling words
+after a caption word, such as `captions in white`, are not captions.
+
+Jeff repeating the same caption is still one caption. The preview names it
+once, in the description and in the `caption` field of the result, and only
+one preview is generated. Two different captions are two different previews,
+so the adapter asks Jeff to choose one caption and generates nothing.
+
 ## Host contract
 
 The [adapter](../first-officer/andrea_media.py) invokes only

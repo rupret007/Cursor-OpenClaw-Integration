@@ -33,7 +33,7 @@ UNAVAILABLE = "I couldn't verify a saved preview. Please have setup check before
 NO_READER = "Video previews are unavailable until setup connects the result reader."
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
 # Width-by-height pairs. A lowercase x, an uppercase X and the multiplication sign all separate the same way.
-DIMENSIONS = re.compile(r"(?<![\d.])(\d{2,5})\s*[x×]\s*(\d{2,5})(?![\d.])", re.I)
+DIMENSIONS = re.compile(r"(?<![\d.])(\d{2,5})\s*[x×]\s*(\d{2,5})(?!\d|\.\d)", re.I)
 
 
 def protected(value):

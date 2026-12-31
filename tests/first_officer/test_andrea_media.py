@@ -488,20 +488,25 @@ def test_resume_ignores_linked_or_shared_receipts(media, tool, tmp_path):
     assert not tool.calls
 
 
-def test_common_dimension_separators_give_identical_preview_dimensions(media, tool, tmp_path):
+@pytest.mark.parametrize("ending", ["", "."], ids=["bare", "period"])
+def test_common_dimension_separators_give_identical_preview_dimensions(media, tool, tmp_path, ending):
     path = tmp_path / "work/setup/jarvis/media" / "clip.mp4"
     path.parent.mkdir(parents=True)
     path.write_bytes(b"fixture")
     tool.reply = {"status": "ok", "model": "MiniMax-H3", "file": str(path)}
-    texts = ["A canoe at dawn, 1080x1920", "A canoe at dawn, 1080X1920", "A canoe at dawn, 1080×1920"]
+    texts = [f"A canoe at dawn, {size}{ending}" for size in ("1080x1920", "1080X1920", "1080×1920")]
 
-    parsed = [media.preview_dimensions(text) for text in texts]
     suffixes = [media.preview({"kind": "video", "text": text})["description"] for text in texts]
 
-    assert parsed == ["1080x1920"] * 3
     assert all(description.endswith(" (1080x1920)") for description in suffixes)
     assert {description.rsplit(" (", 1)[1] for description in suffixes} == {"1080x1920)"}
+    assert [media.preview_dimensions(text) for text in texts] == ["1080x1920"] * 3
     assert media.preview_dimensions("A canoe at dawn") is None
     # Single digits are ordinary words such as "4x4", not a frame size.
     assert media.preview_dimensions("A 4x4 truck at dawn") is None
     assert not media.preview({"kind": "video", "text": "A 4x4 truck at dawn"})["description"].endswith(")")
+
+
+def test_preview_dimensions_reject_decimal_sizes(media):
+    assert media.preview_dimensions("A canoe at dawn, 1080×1920.5.") is None
+    assert media.preview_dimensions("A canoe at dawn, 1080.25×1920.") is None

@@ -351,6 +351,13 @@ def test_invalid_caption_review_stays_local(media, tool, fields):
     assert tool.calls == []
 
 
+def test_null_caption_with_valid_text_never_generates(tmp_path, installed_skill):
+    _, ask = installed_skill
+    result = ask("speech", "Good morning.", caption=None)
+    assert not (tmp_path / "calls").exists()
+    assert set(result) == {"error"}
+
+
 def test_cli_with_installed_skill_and_fake_executable(tmp_path, installed_skill):
     _, ask = installed_skill
     assert "can't" in ask("image", "ConsoleIQ")["error"]

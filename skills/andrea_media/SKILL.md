@@ -27,6 +27,8 @@ If this invocation is unavailable or denied, stop and say so. Never switch tools
 - Include `"project"` when Jeff named a project. Keep his project and topic intact.
 - If a video description asks for more than one orientation, ask Jeff which one he wants
   before generating. Never choose one yourself.
+- If an aspect ratio carries three parts, such as `16:9:4`, ask Jeff which ratio he means
+  before generating. Never read the first two parts as the ratio.
 
 If a video is pending, give Jeff the plain explanation including its local reference.
 Only when Jeff explicitly asks to check that video, use the same approved command

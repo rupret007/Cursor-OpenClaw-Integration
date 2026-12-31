@@ -10,7 +10,10 @@ upload, recipient, message, callback URL or automatic retry.
 The [adapter](../first-officer/andrea_media.py) invokes only
 `~/work/setup/tools/minimax-media` for generation. It checks the project
 and prompt locally before calling the tool. It passes an explicit model and
-one literal prompt after `--`. The setup tool owns quota and credentials.
+one literal prompt after `--`. If an image or video request pairs pixel
+dimensions with a conflicting orientation word (such as "portrait 1280x720"),
+it asks for clarification instead of picking either one. The setup tool owns
+quota and credentials.
 Exit 3 means media is on hold for the chat reserve. Do not retry or fall back.
 
 | Request | Model | Receipt |

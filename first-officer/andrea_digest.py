@@ -15,6 +15,10 @@ from zoneinfo import ZoneInfo
 CENTRAL = ZoneInfo("America/Chicago")
 INTEGRATION = "rupret007/cursor-openclaw-integration"
 TITLES = {"morning": "Morning plan", "evening": "Evening proof"}
+# A task is open while its latest event opens or restores it, and closed once
+# the latest event cancels or completes it.
+WORK_STATES = ("open", "cancelled", "restored", "completed")
+OPEN_STATES = ("open", "restored")
 # Use the same snapshot validator as the broker, without opening Captain state.
 validate_snapshot = runpy.run_path(
     str(Path(__file__).resolve().parent / "segment1/captain-state.py")
@@ -23,6 +27,46 @@ validate_snapshot = runpy.run_path(
 
 class ObservationTimeError(ValueError):
     """A fixed, user-facing explanation for a mismatched observation."""
+
+
+def one_line(value, limit):
+    """Return a bounded single line of text, or None when it is unusable."""
+    if not isinstance(value, str):
+        return None
+    text = " ".join(value.split())
+    if not text or len(text) > limit:
+        return None
+    return text
+
+
+def open_work_entries(events):
+    """Return the tasks still open after replaying open, cancel and restore events.
+
+    Each event names a task, a state and an epoch time. The latest event for a
+    task wins, so a cancelled task that is later restored returns to open work.
+    """
+    if not isinstance(events, list):
+        return []
+    latest = {}
+    for position, event in enumerate(events):
+        if not isinstance(event, dict):
+            continue
+        task = one_line(event.get("task"), 80)
+        state = event.get("state")
+        at = event.get("at")
+        if not task or state not in WORK_STATES or type(at) is not int:
+            continue
+        key = (at, position)
+        previous = latest.get(task)
+        if previous is None or key > previous[0]:
+            title = one_line(event.get("title"), 120)
+            if title is None and previous is not None:
+                title = previous[2]  # A later event keeps the last known title.
+            latest[task] = (key, state, title or task)
+    entries = [(task, title) for task, (key, state, title) in latest.items()
+               if state in OPEN_STATES]
+    entries.sort(key=lambda entry: (latest[entry[0]][0][0], entry[0]))
+    return entries
 
 
 def render(kind, receipt):
@@ -59,9 +103,13 @@ def render(kind, receipt):
 
     stamp = observed.strftime("%b %-d, %Y · %-I:%M %p CT")
     detail = plan if kind == "morning" else "Merge and deployment are unverified."
-    return head, (f"{TITLES[kind]} · {stamp}\n"
-                  f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
-                  f"{detail}\n")
+    text = (f"{TITLES[kind]} · {stamp}\n"
+            f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
+            f"{detail}\n")
+    open_work = open_work_entries(receipt.get("events"))
+    if open_work:
+        text += "Open work:\n" + "".join(f"- {task} · {title}\n" for task, title in open_work)
+    return head, text
 
 
 def save_once(target, text):

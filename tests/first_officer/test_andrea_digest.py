@@ -79,6 +79,29 @@ def test_refresh_cannot_claim_success(digest, ci):
     assert "Refresh the commit" in digest.render("morning", status)[1]
 
 
+def open_entries(text):
+    """Return the open work lines of a digest, or an empty list when absent."""
+    if "Open work:\n" not in text:
+        return []
+    return [line for line in text.split("Open work:\n", 1)[1].splitlines()
+            if line.startswith("- ")]
+
+
+@pytest.mark.parametrize("kind", ["morning", "evening"])
+def test_restored_cancelled_task_returns_to_open_work(digest, kind):
+    events = json.loads((SAMPLES / "work-events-restored.json").read_text(encoding="utf-8"))
+    status = sample(kind)
+    status.update(events)
+    _, text = digest.render(kind, status)
+    assert open_entries(text) == ["- task-7 · Restore the cancelled migration"]
+
+    # Without the restore event the same task stays out of open work.
+    status["events"] = [event for event in events["events"]
+                        if not (event["task"] == "task-7" and event["state"] == "restored")]
+    _, text = digest.render(kind, status)
+    assert open_entries(text) == []
+
+
 def invoke(digest, directory, kind="morning", *, dry=False, at="2026-12-26T14:00+00:00", source=None):
     args = [kind, str(source or SAMPLES / f"{kind}.json"), "--out-dir", str(directory)]
     if dry:

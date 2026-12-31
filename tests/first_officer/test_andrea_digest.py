@@ -258,6 +258,27 @@ def test_moved_task_appears_only_under_its_destination(digest, tmp_path):
     assert saved.count("Draft the release checklist") == 1
 
 
+def section(text, heading):
+    """Return the lines listed under one completion heading."""
+    body = text.split(f"Completed · {heading}\n", 1)[1]
+    return body.split("\nCompleted · ", 1)[0].split("\nTotal · ", 1)[0]
+
+
+def test_move_identified_by_issue_leaves_other_work_in_its_project(digest):
+    status = sample("evening")
+    status["completions"] = [
+        {"repository": "Alpha", "issue": 42, "summary": "Draft the release checklist"},
+        {"repository": "Beta", "issue": 42, "summary": "Draft the release checklist",
+         "moved_from": "Alpha"},
+        {"repository": "Alpha", "issue": 7, "summary": "Confirm the vendor invoice"},
+    ]
+    _, text = digest.render("evening", status)
+    assert "Draft the release checklist" not in section(text, "Alpha")
+    assert "Confirm the vendor invoice" in section(text, "Alpha")
+    assert "Draft the release checklist" in section(text, "Beta")
+    assert "Total · 2 completions" in text
+
+
 def test_directory_collision_is_not_a_saved_digest(digest, tmp_path, capsys):
     target = tmp_path / f"morning-{HEAD}.txt"
     target.mkdir()

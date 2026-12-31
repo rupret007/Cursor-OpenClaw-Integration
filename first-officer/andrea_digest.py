@@ -58,41 +58,46 @@ def _completion(record):
             "moved_from": moved_from.strip() if moved_from else None}
 
 
+def _track_key(item):
+    """Identify a task across projects: its id, else its issue, else its summary."""
+    if item["id"] is not None:
+        return ("id", item["id"])
+    if item["issue"] is not None:
+        return ("issue", item["issue"])
+    return ("summary", item["summary"])
+
+
 def completed_sections(records):
     """Return completion entries, honouring tasks explicitly moved between projects."""
     if not isinstance(records, list):
         raise ValueError("Completions must be a list")
     entries = []
-    homes = {}  # task id -> project the task was explicitly moved to
+    homes = {}  # task key -> project the task was explicitly moved to
     for record in records:
         item = _completion(record)
         repository = item["repository"]
-        task_id = item["id"]
+        key = _track_key(item)
         if item["moved_from"] is not None:
             # An explicit move: the task now lives at its destination project.
-            if task_id is None:
-                raise ValueError("A moved completion needs a task id")
-            homes[task_id] = repository
-            existing = next((e for e in entries if e["id"] == task_id), None)
+            source = item["moved_from"]
+            existing = next((e for e in entries if e["key"] == key
+                             and e["repository"] == source), None)
+            if existing is None:
+                existing = next((e for e in entries if e["key"] == key), None)
+            homes[key] = repository
             if existing is None:
                 entries.append({"repository": repository, "summary": item["summary"],
-                                "id": task_id, "issue": item["issue"]})
+                                "id": item["id"], "issue": item["issue"], "key": key})
             else:
                 existing.update(repository=repository, summary=item["summary"], issue=item["issue"])
             continue
-        if task_id is not None and homes.get(task_id, repository) != repository:
+        if homes.get(key, repository) != repository:
             continue  # The task was moved to another project already.
-        if task_id is not None:
-            existing = next((e for e in entries if e["id"] == task_id
-                             and e["repository"] == repository), None)
-        else:
-            existing = next((e for e in entries if e["id"] is None
-                             and e["repository"] == repository
-                             and e["issue"] == item["issue"]
-                             and e["summary"] == item["summary"]), None)
+        existing = next((e for e in entries if e["key"] == key
+                         and e["repository"] == repository), None)
         if existing is None:
             entries.append({"repository": repository, "summary": item["summary"],
-                            "id": task_id, "issue": item["issue"]})
+                            "id": item["id"], "issue": item["issue"], "key": key})
         else:
             existing.update(summary=item["summary"], issue=item["issue"])
     return entries

@@ -1,9 +1,4 @@
 {
-  "request": {
-    "kind": "video",
-    "caption": "   "
-  },
-  "expected": {
-    "error": "Please give me a media type and a caption, description or words to speak."
-  }
+  "kind": "video",
+  "caption": "   "
 }

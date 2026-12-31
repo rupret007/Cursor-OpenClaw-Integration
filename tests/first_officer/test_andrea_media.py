@@ -477,3 +477,16 @@ def test_equivalent_aspect_ratios_produce_the_same_video_preview_format(media, t
     assert text_wide["description"].endswith("(landscape)")
     assert text_equivalent["description"].endswith("(landscape)")
     assert len(text_equivalent["description"]) <= 140
+
+
+def test_repeated_equivalent_aspect_ratios_produce_one_widescreen_preview(media, tool, tmp_path):
+    path = tmp_path / "work/setup/jarvis/media/sample.mp4"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"fixture")
+    tool.reply = {"status": "ok", "model": "MiniMax-H3", "file": str(path)}
+    result = media.preview({"kind": "video", "text": "A canoe at dawn, 16:9 and 32:18"})
+    assert "error" not in result
+    assert result["description"].endswith("(landscape)")
+    assert result["description"].count("(landscape)") == 1
+    assert "Which" not in result["description"]
+    assert len(tool.calls) == 1

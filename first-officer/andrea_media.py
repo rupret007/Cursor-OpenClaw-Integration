@@ -35,13 +35,15 @@ NO_READER = "Video previews are unavailable until setup connects the result read
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
 DURATION_UNITS = {"": 1, "s": 1, "sec": 1, "secs": 1, "second": 1, "seconds": 1,
                   "m": 60, "min": 60, "mins": 60, "minute": 60, "minutes": 60}
+DURATION_NUMBER = r"(?:\d+(?:\.\d+)?|\.\d+)"
 DURATION_MENTION = re.compile(
-    r"(?<![\w.:])(?P<sign>[-+−])?(?:"
+    # Allow a label like "duration:01:75", but never start inside a clock or decimal.
+    r"(?<![\w.])(?<!\d:)(?P<sign>[-+−])?(?:"
     r"(?:(?P<hours>\d+):)?(?P<clock_minutes>\d+):(?P<clock_seconds>\d+(?:\.\d+)?)(?![\w:])"
-    r"|(?:(?P<minutes>\d+(?:\.\d+)?)\s*(?:minutes?|mins?|m)(?:\s*,\s*|\s+)(?:and\s+)?"
-    r"(?P<seconds>\d+(?:\.\d+)?)\s*(?:seconds?|secs?|s)\b)"
-    r"|(?:(?P<first>\d+(?:\.\d+)?)\s*(?:[-–]|\band\b|\bor\b|\bto\b)\s*)?"
-    r"(?P<amount>\d+(?:\.\d+)?)[\s-]*(?P<unit>seconds?|secs?|s|minutes?|mins?)\b)",
+    rf"|(?:(?P<minutes>{DURATION_NUMBER})\s*(?:minutes?|mins?|m)(?:\s*,\s*|\s+)(?:and\s+)?"
+    rf"(?P<seconds>{DURATION_NUMBER})\s*(?:seconds?|secs?|s)\b)"
+    rf"|(?:(?P<first>{DURATION_NUMBER})\s*(?:[-–]|\band\b|\bor\b|\bto\b)\s*)?"
+    rf"(?P<amount>{DURATION_NUMBER})[\s-]*(?P<unit>seconds?|secs?|s|minutes?|mins?)\b)",
     re.I,
 )
 CLARIFY_CLOCK = ("That video duration isn't a valid clock time. Which duration did you mean? "

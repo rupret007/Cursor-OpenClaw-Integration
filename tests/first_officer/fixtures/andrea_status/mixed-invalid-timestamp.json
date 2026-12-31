@@ -6,6 +6,12 @@
     "- bands: stopped | todo=0 doing=0 released=0 done=1 blocked=0",
     "- consoleiq: stopped | todo=0 doing=0 released=0 done=1 blocked=0"
   ],
+  "unreadable_record": [
+    "Jarvis status (never CT):",
+    "- bandduder: stopped | todo=0 doing=0 released=0 done=1 blocked=0",
+    "- bands: stopped | todo=0 doing=0 released=0 done=1 blocked=0",
+    "- consoleiq: stopped | todo=0 doing=0 released=0 done=1 blocked=0"
+  ],
   "active_record": [
     "Jarvis status (2026-12-26 23:00 CT):",
     "- bandduder: running | todo=1 doing=1 released=0 done=0 blocked=0",

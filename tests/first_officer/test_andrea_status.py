@@ -271,6 +271,7 @@ def test_workers_started_after_the_idle_report_stay_visible_without_guessing_ite
 def test_invalid_timestamp_record_cannot_displace_valid_active_status(sample):
     data = json.loads((DATA / "mixed-invalid-timestamp.json").read_text())
     invalid = "\n".join(data["invalid_record"])
+    unreadable = "\n".join(data["unreadable_record"])
     active = "\n".join(data["active_record"])
     snapshot = sample.state.parents[1] / ".openclaw/workspace/MEMORY.md"
     sample.now = datetime.fromisoformat(data["at"])
@@ -287,7 +288,8 @@ def test_invalid_timestamp_record_cannot_displace_valid_active_status(sample):
     empty = "## Live Jarvis Project Snapshot (test)\n"
 
     # One text holds both records. The malformed one cannot hide the valid one.
-    for mixed in (active + "\n" + invalid, invalid + "\n" + active):
+    for mixed in (active + "\n" + invalid, invalid + "\n" + active,
+                  active + "\n" + unreadable, unreadable + "\n" + active):
         lines = lanes_for(mixed, empty)
         assert active_row in lines
         assert bands_row in lines

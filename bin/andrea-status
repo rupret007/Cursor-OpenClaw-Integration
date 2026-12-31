@@ -91,11 +91,12 @@ def status_reading(text):
     """
     at, body = None, []
     for line in (text or "").splitlines():
-        match = re.fullmatch(r"Jarvis status \(([0-9-]+ [0-9:]+) CT\):", line)
-        if match:
+        header = re.fullmatch(r"Jarvis status \(([^)]*)\):", line)
+        if header:
             if at is not None:
                 return at, "\n".join(body)
-            at, body = timestamp(match[1]), []
+            stamp = re.fullmatch(r"([0-9-]+ [0-9:]+) CT", header[1].strip())
+            at, body = (timestamp(stamp[1]) if stamp else None), []
         elif at is not None:
             body.append(line)
     return (at, "\n".join(body)) if at is not None else (None, "")

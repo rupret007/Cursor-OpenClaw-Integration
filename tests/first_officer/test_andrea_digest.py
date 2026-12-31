@@ -312,6 +312,9 @@ def test_consoleiq_completions_are_counts_only(digest, tmp_path, capsys, reposit
     status["completions"] = [
         {"repository": digest.INTEGRATION, "issue": 7,
          "summary": "Ship the digest", "completed": 1798332900},
+        # A protected summary can arrive before or after an unmarked repeat.
+        {"repository": repository, "issue": 7,
+         "summary": "Another receipt", "completed": 1798335600},
         {"repository": repository, "issue": 7,
          "summary": prefix + "Fix the login page", "completed": 1798334400},
         {"repository": repository, "issue": 913,

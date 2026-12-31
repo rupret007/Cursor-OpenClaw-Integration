@@ -10,6 +10,7 @@ import runpy
 import stat
 import sys
 import tempfile
+import unicodedata
 from zoneinfo import ZoneInfo
 
 
@@ -27,6 +28,15 @@ class ObservationTimeError(ValueError):
     """A fixed, user-facing explanation for a mismatched observation."""
 
 
+def mentions_consoleiq(text):
+    normalized = unicodedata.normalize("NFKC", text).casefold()
+    return "consoleiq" in re.sub(r"[\W_]+", "", normalized)
+
+
+def completion_count(count):
+    return f"{count} completion{'s' if count != 1 else ''}"
+
+
 def completed_sections(records):
     """List completed tasks under their own project, with the overall total.
 
@@ -37,7 +47,7 @@ def completed_sections(records):
         return ""
     if not isinstance(records, list) or len(records) > 100:
         raise ValueError("Invalid completion records")
-    groups, latest = {}, {}
+    groups, counts_only = {}, set()
     for position, record in enumerate(records):
         if (not isinstance(record, dict)
                 or not {"repository", "summary", "completed"} <= record.keys()
@@ -59,20 +69,24 @@ def completed_sections(records):
         # Without an issue number a record stands for itself.
         key = (record["repository"], record.get("issue", ("unnumbered", position)))
         items = groups.setdefault(record["repository"], {})
-        if key in latest and latest[key] > record["completed"]:
+        # Any protected receipt makes the entire task counts-only, in either order.
+        if mentions_consoleiq(record["repository"]) or mentions_consoleiq(summary):
+            counts_only.add(key)
+            items.pop(key, None)
+        if key in counts_only or (key in items and items[key][0] > record["completed"]):
             continue
-        latest[key] = record["completed"]
         label = f"#{record['issue']} · " if "issue" in record else ""
         items[key] = (record["completed"],
                       f"{finished.strftime('%-I:%M %p CT')} · {label}{summary}")
-    total = sum(len(items) for items in groups.values())
+    total = len(counts_only) + sum(len(items) for items in groups.values())
     if not total:
         return ""
     sections = [f"Completed · {repository}\n"
                 + "".join(f"- {line}\n" for _, line in sorted(items.values(), key=lambda item: item[0]))
-                for repository, items in groups.items()]
-    noun = "completion" if total == 1 else "completions"
-    return "".join(sections) + f"Total · {total} {noun}\n"
+                for repository, items in groups.items() if items]
+    if counts_only:
+        sections.append(f"ConsoleIQ · {completion_count(len(counts_only))}\n")
+    return "".join(sections) + f"Total · {completion_count(total)}\n"
 
 
 def render(kind, receipt):

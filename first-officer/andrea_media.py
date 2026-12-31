@@ -29,6 +29,7 @@ BLOCKED_NAME = re.compile(r"\b(?:" + "|".join(" ?".join(name) for name in BLOCKE
 # Project slugs and domains can lose both spaces and capitalization.
 BLOCKED_IDENTIFIER = re.compile("|".join(BLOCKED), re.I)
 PROTECTED = "I can't use MiniMax for ConsoleIQ, Cisco, AdoptIQ or TACTrack work."
+CAPTION_LABEL = re.compile(r"\bcaptions?\b", re.I)
 UNAVAILABLE = "I couldn't verify a saved preview. Please have setup check before resubmitting."
 NO_READER = "Video previews are unavailable until setup connects the result reader."
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
@@ -40,6 +41,27 @@ def protected(value):
     # Allow SanFranciscoBay without hiding a separate camel-case segment (franCisco).
     identifiers = re.sub("Francisco|francisco|FRANCISCO", " ", words)
     return bool(BLOCKED_IDENTIFIER.search(identifiers) or BLOCKED_NAME.search(words.casefold()))
+
+
+def caption(text):
+    """The caption in double quotes, exactly as Jeff wrote it.
+
+    A caption ends at the next double quote. An apostrophe inside it is an
+    ordinary character, so "It's showtime" is one whole caption. The second
+    value tells whether the closing double quote was there.
+    """
+    label = CAPTION_LABEL.search(text)
+    if not label:
+        return None, True
+    rest = text[label.end():].lstrip(" \t:=—-")
+    if not rest.startswith('"'):
+        return None, True
+    end = rest.find('"', 1)
+    if end == -1:
+        # An apostrophe never closes a caption. Only an odd number of double
+        # quotes in the whole prompt means a caption was left open.
+        return None, text.count('"') % 2 == 0
+    return rest[1:end], True
 
 
 def media_directory():
@@ -221,6 +243,14 @@ def preview(request, *, video_get=None, video_submits_only=False):
         return {"error": "Please give me a media type and a description or the words to speak."}
     if protected(project) or protected(text):
         return {"error": PROTECTED}
+    if kind in ("image", "video"):
+        # A caption is only usable when its double quotes are balanced. Never
+        # guess the missing half and never shorten one at an apostrophe.
+        value, closed = caption(text)
+        if not closed:
+            return {"error": "Please close the caption with a double quote so I can use your words exactly."}
+        if value is not None and not value.strip():
+            return {"error": "Please give the caption some words."}
     quality = request.get("quality", "hd")
     if (kind not in MODELS or quality not in ("hd", "turbo")
             or ("quality" in request and kind != "speech")):

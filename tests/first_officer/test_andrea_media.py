@@ -304,10 +304,12 @@ if sys.argv[-1] == "quota":
 if sys.argv[1] == "video":
     print(json.dumps({"status":"submitted", "task_id":"42", "model":"MiniMax-H3"}))
     sys.exit(0)
-path = Path.home() / "work/setup/jarvis/media/speech-test.mp3"
+model = next(a.split("=", 1)[1] for a in sys.argv if a.startswith("--model="))
+suffix = {"image": ".png", "video": ".mp4"}.get(sys.argv[1], ".mp3")
+path = Path.home() / "work/setup/jarvis/media" / (sys.argv[1] + "-test" + suffix)
 path.parent.mkdir(parents=True)
 path.write_bytes(b"fixture")
-print(json.dumps({"status":"ok", "model":"speech-2.8-hd", "file":str(path)}))
+print(json.dumps({"status":"ok", "model":model, "file":str(path)}))
 ''')
     executable.chmod(0o700)
 
@@ -341,6 +343,24 @@ def test_cli_with_installed_skill_and_fake_executable(tmp_path, installed_skill)
         ["image", "--project=general", "--model=MiniMax-H3-Image", "--", "quota"],
         ["speech", "--project=general", "--model=speech-2.8-hd", "--", words],
     ]
+
+
+def test_apostrophe_inside_a_double_quoted_caption_stays_literal(media, installed_skill, tmp_path):
+    _, ask = installed_skill
+    caption = "It's showtime"
+    prompt = f'A poster with caption "{caption}"'
+    assert media.caption(prompt) == (caption, True)
+    result = ask("image", prompt)
+    assert caption in result["description"]
+    calls = [json.loads(line) for line in (tmp_path / "calls").read_text().splitlines()]
+    assert calls[-1][-1] == prompt
+
+
+def test_unclosed_caption_asks_instead_of_guessing(installed_skill, tmp_path):
+    _, ask = installed_skill
+    result = ask("image", 'A poster with caption "It\'s showtime')
+    assert "double quote" in result["error"]
+    assert not (tmp_path / "calls").exists()
 
 
 def test_summary_cannot_instruct_openclaw_to_attach_media(media, tool, tmp_path):

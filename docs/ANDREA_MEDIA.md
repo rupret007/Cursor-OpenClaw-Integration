@@ -13,6 +13,12 @@ and prompt locally before calling the tool. It passes an explicit model and
 one literal prompt after `--`. The setup tool owns quota and credentials.
 Exit 3 means media is on hold for the chat reserve. Do not retry or fall back.
 
+A caption in double quotes is read to the next double quote. An apostrophe
+inside a caption is an ordinary character, so `It's showtime` stays one
+caption and the prompt reaches the tool exactly as Jeff wrote it. A caption
+whose closing double quote is missing is refused with a plain request to close
+it, so a half-read caption never reaches the tool.
+
 | Request | Model | Receipt |
 | --- | --- | --- |
 | Image | `MiniMax-H3-Image` | Save the single [image result](https://platform.minimax.io/docs/api-reference/image-generation-t2i) from `data.image_urls` locally. |

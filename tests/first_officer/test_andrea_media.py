@@ -343,6 +343,16 @@ def test_cli_with_installed_skill_and_fake_executable(tmp_path, installed_skill)
     ]
 
 
+
+def test_unclosed_quoted_caption_asks_for_clarification(media, tool):
+    fixture = Path(__file__).resolve().parents[1] / "fixtures/andrea_media/caption-unclosed.json"
+    request = json.loads(fixture.read_text())["request"]
+    result = media.preview(request)
+    assert set(result) == {"error"}
+    error = result["error"].lower()
+    assert "caption" in error and "clarif" in error
+    assert tool.calls == []
+
 def test_summary_cannot_instruct_openclaw_to_attach_media(media, tool, tmp_path):
     path = tmp_path / "work/setup/jarvis/media/hello.mp3"
     path.parent.mkdir(parents=True)

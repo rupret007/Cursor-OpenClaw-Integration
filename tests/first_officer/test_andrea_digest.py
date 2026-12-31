@@ -237,6 +237,27 @@ def test_invalid_or_unrelated_evidence_creates_nothing(digest, tmp_path, capsys,
     assert not directory.exists()
 
 
+def test_moved_task_appears_only_under_its_destination(digest, tmp_path):
+    status = sample("evening")
+    status["completions"] = json.loads(
+        (SAMPLES / "evening-moved-task.json").read_text(encoding="utf-8")
+    )["completions"]
+    _, text = digest.render("evening", status)
+    assert "Completed · Beta" in text
+    assert "Alpha" not in text
+    assert text.count("Draft the release checklist") == 1
+    assert "Total · 1 completion" in text
+
+    source = tmp_path / "moved.json"
+    source.write_text(json.dumps(status), encoding="utf-8")
+    directory = tmp_path / "digests"
+    assert invoke(digest, directory, "evening", source=source) == 0
+    saved = (directory / f"evening-{HEAD}.txt").read_text(encoding="utf-8")
+    assert "Completed · Beta" in saved
+    assert "Alpha" not in saved
+    assert saved.count("Draft the release checklist") == 1
+
+
 def test_directory_collision_is_not_a_saved_digest(digest, tmp_path, capsys):
     target = tmp_path / f"morning-{HEAD}.txt"
     target.mkdir()

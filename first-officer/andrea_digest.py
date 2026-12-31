@@ -25,6 +25,99 @@ class ObservationTimeError(ValueError):
     """A fixed, user-facing explanation for a mismatched observation."""
 
 
+MAX_SUMMARY = 120
+
+
+def _single_line(value, limit=None):
+    """Accept only bounded, single-line text."""
+    return (isinstance(value, str) and value.strip() and "\n" not in value
+            and "\r" not in value and (limit is None or len(value) <= limit))
+
+
+def _completion(record):
+    """Validate one completion record and return its plain fields."""
+    if not isinstance(record, dict):
+        raise ValueError("Completion must be an object")
+    repository = record.get("repository")
+    if not _single_line(repository):
+        raise ValueError("Completion project must be a single line")
+    summary = record.get("summary")
+    if not _single_line(summary, MAX_SUMMARY):
+        raise ValueError("Completion summary must be a single bounded line")
+    task_id = record.get("id")
+    if task_id is not None and not _single_line(task_id):
+        raise ValueError("Completion task id must be a single line")
+    issue = record.get("issue")
+    if issue is not None and (isinstance(issue, bool) or not isinstance(issue, int) or issue <= 0):
+        raise ValueError("Completion issue must be a positive number")
+    moved_from = record.get("moved_from")
+    if moved_from is not None and not _single_line(moved_from):
+        raise ValueError("Completion move source must be a single line")
+    return {"repository": repository.strip(), "summary": summary.strip(),
+            "id": task_id.strip() if task_id else None, "issue": issue,
+            "moved_from": moved_from.strip() if moved_from else None}
+
+
+def completed_sections(records):
+    """Return completion entries, honouring tasks explicitly moved between projects."""
+    if not isinstance(records, list):
+        raise ValueError("Completions must be a list")
+    entries = []
+    homes = {}  # task id -> project the task was explicitly moved to
+    for record in records:
+        item = _completion(record)
+        repository = item["repository"]
+        task_id = item["id"]
+        if item["moved_from"] is not None:
+            # An explicit move: the task now lives at its destination project.
+            if task_id is None:
+                raise ValueError("A moved completion needs a task id")
+            homes[task_id] = repository
+            existing = next((e for e in entries if e["id"] == task_id), None)
+            if existing is None:
+                entries.append({"repository": repository, "summary": item["summary"],
+                                "id": task_id, "issue": item["issue"]})
+            else:
+                existing.update(repository=repository, summary=item["summary"], issue=item["issue"])
+            continue
+        if task_id is not None and homes.get(task_id, repository) != repository:
+            continue  # The task was moved to another project already.
+        if task_id is not None:
+            existing = next((e for e in entries if e["id"] == task_id
+                             and e["repository"] == repository), None)
+        else:
+            existing = next((e for e in entries if e["id"] is None
+                             and e["repository"] == repository
+                             and e["issue"] == item["issue"]
+                             and e["summary"] == item["summary"]), None)
+        if existing is None:
+            entries.append({"repository": repository, "summary": item["summary"],
+                            "id": task_id, "issue": item["issue"]})
+        else:
+            existing.update(summary=item["summary"], issue=item["issue"])
+    return entries
+
+
+def completion_lines(entries):
+    """Render completion entries grouped by their current project."""
+    groups = []
+    for entry in entries:
+        group = next((g for g in groups if g["repository"] == entry["repository"]), None)
+        if group is None:
+            group = {"repository": entry["repository"], "items": []}
+            groups.append(group)
+        group["items"].append(entry)
+    lines = []
+    for group in groups:
+        lines.append(f"Completed · {group['repository']}")
+        for item in group["items"]:
+            issue = f" (#{item['issue']})" if item["issue"] else ""
+            lines.append(f"- {item['summary']}{issue}")
+    total = len(entries)
+    lines.append(f"Total · {total} completion" + ("" if total == 1 else "s"))
+    return lines
+
+
 def render(kind, receipt):
     """Return the full deduplication SHA and a short, evidence-only text."""
     if not isinstance(receipt, dict) or type(receipt.get("observed")) is not int:
@@ -59,9 +152,14 @@ def render(kind, receipt):
 
     stamp = observed.strftime("%b %-d, %Y · %-I:%M %p CT")
     detail = plan if kind == "morning" else "Merge and deployment are unverified."
-    return head, (f"{TITLES[kind]} · {stamp}\n"
-                  f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
-                  f"{detail}\n")
+    lines = [f"{TITLES[kind]} · {stamp}",
+             f"Integration #{project['issue']} · {head[:8]} · {result}.",
+             detail]
+    if kind == "evening":
+        entries = completed_sections(receipt.get("completions") or [])
+        if entries:
+            lines.extend(completion_lines(entries))
+    return head, "\n".join(lines) + "\n"
 
 
 def save_once(target, text):

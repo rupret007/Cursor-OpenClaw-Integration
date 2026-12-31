@@ -40,6 +40,9 @@ const genericProjectWords = new Set([
   'quotas', 'repo', 'repos', 'repository', 'repositories', 'report', 'reports', 'right', 'schedule',
   'send', 'show', 'status', 'statuses', 'tasks', 'tell', 'texts', 'that', 'the', 'then', 'this',
   'today', 'update', 'updates', 'usage', 'weather', 'work', 'your',
+  // A second instruction can look like a short project name after “and” or a comma.
+  'approve', 'cancel', 'delete', 'deploy', 'email', 'forward', 'hold', 'merge', 'pause', 'post',
+  'publish', 'push', 'reboot', 'reset', 'restart', 'resume', 'run', 'share', 'start', 'stop', 'text',
 ]);
 const projectStatusPatterns = [
   /^(?:(?:the|our|your|my) )?(?:current |latest |overall )?(?:status|lanes)(?: update| report| check)? (?:of|for|on) (.+)$/,

@@ -315,3 +315,15 @@ test('a leading Andrea project keeps its reading beside an unfamiliar project', 
   });
   assert.deepEqual(calls, ['lanes:andrea-nano']);
 });
+
+test('extra instructions after a project stay off the status route', async () => {
+  const { ask, calls } = fixture();
+  const question = 'status of Bands and restart';
+  assert.equal(await ask(question), undefined);
+  assert.deepEqual(calls, []);
+  for (const request of [question, 'status of Bands and restart gateway', 'status of Bands, pause',
+    'status of Bands and stop', 'status of Bands and email Jeff', 'Bands and deploy status?',
+    'status of Bands and Zephyr and restart']) {
+    assert.equal(andreaStatusTopic(request), undefined, request);
+  }
+});

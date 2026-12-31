@@ -248,6 +248,33 @@ def test_blank_successful_commands_are_not_an_idle_reading(tmp_path, monkeypatch
     assert reply("status", datetime.fromisoformat(turn["at"])) == "Status checks are paused right now."
 
 
+def test_named_project_status_returns_only_that_project(sample):
+    data = json.loads((DATA / "three-projects.json").read_text())
+    sample.now = datetime.fromisoformat(data["at"])
+    sample.status = "\n".join(data["status"])
+    sample.data["units"] = "\n".join(data["units"])
+    sample.data["leases"] = data["leases"]
+    expected = {
+        "lanes:bandduder": ("BandDuder", "progress-events", "fan-and-booker"),
+        "lanes:bands": ("Bands", "fan-and-booker", "progress-events"),
+        "lanes:consoleiq": ("ConsoleIQ", None, None),
+    }
+    labels = ("BandDuder", "Bands", "ConsoleIQ", "Andrea")
+    for topic, (label, item, absent) in expected.items():
+        text = sample.ask(topic)
+        assert text.startswith("Lanes · ")
+        assert f"{label} running · " in text
+        assert [name for name in labels if name in text] == [label]
+        if item:
+            assert item in text and absent not in text
+        assert "Idle" not in text and "never-show" not in text
+    calls = len(sample.calls)
+    for bad in ("lanes:nope", "lanes:andrea", "lanes:bandduder;stop"):
+        with pytest.raises(ValueError):
+            sample.ask(bad)
+    assert len(sample.calls) == calls
+
+
 def test_workers_started_after_the_idle_report_stay_visible_without_guessing_items(sample):
     data = json.loads((DATA / "dec28-starts.json").read_text())
     sample.now = datetime.fromisoformat(data["at"])

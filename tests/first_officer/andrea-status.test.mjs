@@ -335,3 +335,12 @@ test('a status question naming a known and an unknown project keeps both outcome
   assert.match(reply.text, /I don’t recognize that project\. Which project do you mean\?/);
   assert.deepEqual(calls, ['lanes:bandduder']);
 });
+
+test('a serial comma keeps both known statuses and the clarification for the last name', async () => {
+  const { ask, calls } = fixture();
+  const reply = await ask('What’s the status of BandDuder, Bands, and Zephyr?');
+  assert.deepEqual(reply, { handled: true,
+    text: 'Read lanes:bandduder,bands\n\nI don’t recognize that project. Which project do you mean?' });
+  assert.deepEqual(calls, ['lanes:bandduder,bands']);
+  assert.equal(andreaStatusTopic('status of BandDuder, Bands, and ConsoleIQ'), undefined);
+});

@@ -10,7 +10,9 @@ Bands?”, returns only those projects' lanes and current work. Only the fixed
 project names BandDuder, Bands, Andrea and ConsoleIQ are accepted; repeating a
 name returns that project once. A project key may contain digits and is
 always matched in full, so a numeric name is never shortened to a
-neighbouring name. More than two distinct names, other names and
+neighbouring name. A multiword project name matched by an exact alias
+resolves as one project, never split into separate names. More than two
+distinct names, other names and
 extra instructions stay on their existing routes.
 
 If a full status check has no readings or the reader fails, the entire reply

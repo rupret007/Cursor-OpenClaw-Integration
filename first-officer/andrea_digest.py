@@ -5,10 +5,12 @@ from datetime import datetime
 import json
 import os
 from pathlib import Path
+import re
 import runpy
 import stat
 import sys
 import tempfile
+import unicodedata
 from zoneinfo import ZoneInfo
 
 
@@ -31,10 +33,25 @@ TASK_STATES = {
 }
 
 
-def task_states(events):
-    """Replay task events in event-time order; input list order is irrelevant."""
+def counts_only(event, default_repository):
+    # Only known Integration events can supply detail. Unknown metadata may
+    # carry a different project scope, even when the visible text looks safe.
+    if (event.keys() - {"task", "state", "at", "summary", "repository", "countsOnly"}
+            or event.get("repository", default_repository) != INTEGRATION
+            or event.get("countsOnly", False) is not False):
+        return True
+    for value in (event["task"], event.get("summary") or ""):
+        normalized = unicodedata.normalize("NFKC", value).casefold()
+        if "consoleiq" in re.sub("[^a-z]", "", normalized):
+            return True
+    return False
+
+
+def task_states(events, *, default_repository):
+    """Return the total distinct tasks and only the details safe to display."""
     if not isinstance(events, list) or len(events) > 1000:
         raise ValueError("Events must be a bounded list")
+    restricted = set()
     latest = {}
     ordered = []
     for event in events:
@@ -47,17 +64,21 @@ def task_states(events):
         if state not in TASK_STATES or type(at) is not int:
             raise ValueError("Each event needs a known state and integer time")
         summary = event.get("summary")
-        if summary is not None:
-            if not isinstance(summary, str):
-                raise ValueError("Event summary must be text")
-            summary = " ".join(summary.split())[:200]
-        ordered.append((at, TASK_STATES[state], task, summary or ""))
+        if summary is not None and not isinstance(summary, str):
+            raise ValueError("Event summary must be text")
+        # Check the full history before clipping summaries. A later unmarked
+        # event cannot release a restricted task, regardless of arrival order.
+        if counts_only(event, default_repository):
+            restricted.add(task)
+        summary = " ".join((summary or "").split())[:200]
+        ordered.append((at, TASK_STATES[state], task, summary))
     # Event time decides; identical timestamps break ties by content, never list order.
     for at, state, task, summary in sorted(ordered):
         latest[task] = (at, state, summary)
-    return {
+    return len(latest), {
         task: (state, summary)
         for task, (_, state, summary) in sorted(latest.items())
+        if task not in restricted
     }
 
 
@@ -105,8 +126,10 @@ def render(kind, receipt):
             f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
             f"{detail}\n")
     if "events" in receipt:
-        states = task_states(receipt["events"])
-        text += f"Tasks: {len(states)} tracked\n"
+        # Unscoped events are ambiguous in a multi-project receipt.
+        default_repository = INTEGRATION if len(projects) == 1 else None
+        total, states = task_states(receipt["events"], default_repository=default_repository)
+        text += f"Tasks: {total} tracked\n"
         for task, (state, summary) in states.items():
             line = f"- {task} · {state}"
             text += f"{line} · {summary}\n" if summary else f"{line}\n"

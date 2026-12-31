@@ -10,6 +10,7 @@ import runpy
 import stat
 import sys
 import tempfile
+import unicodedata
 from zoneinfo import ZoneInfo
 
 
@@ -27,14 +28,20 @@ class ObservationTimeError(ValueError):
     """A fixed, user-facing explanation for a mismatched observation."""
 
 
+def mentions_consoleiq(text):
+    normalized = unicodedata.normalize("NFKC", text).casefold()
+    return "consoleiq" in re.sub(r"[\W_]+", "", normalized)
+
+
 def completed_sections(records, preview_time=None):
-    """Group completions by repository, omitting any after the preview time."""
+    """Group completions through the preview time, counting ConsoleIQ work only."""
     if records is None:
         return []
     if not isinstance(records, list) or len(records) > 100:
         raise ValueError("Invalid completion records")
     cutoff = None if preview_time is None else preview_time.timestamp()
     groups = {}
+    consoleiq_count = 0
     for record in records:
         if (not isinstance(record, dict)
                 or not {"repository", "summary", "completed"} <= record.keys()
@@ -56,12 +63,20 @@ def completed_sections(records, preview_time=None):
         # A preview must not reveal work finished after the requested time.
         if cutoff is not None and record["completed"] > cutoff:
             continue
+        if mentions_consoleiq(record["repository"]) or mentions_consoleiq(summary):
+            consoleiq_count += 1
+            continue
         issue = f"#{record['issue']} · " if "issue" in record else ""
         groups.setdefault(record["repository"], []).append(
             (record["completed"], f"{finished.strftime('%-I:%M %p CT')} · {issue}{summary}"))
-    return [f"Completed · {repository}\n"
-            + "".join(f"- {line}\n" for _, line in sorted(items, key=lambda item: item[0]))
-            for repository, items in groups.items()]
+    sections = [
+        f"Completed · {repository}\n"
+        + "".join(f"- {line}\n" for _, line in sorted(items, key=lambda item: item[0]))
+        for repository, items in groups.items()
+    ]
+    if consoleiq_count:
+        sections.append(f"ConsoleIQ · {consoleiq_count} completed\n")
+    return sections
 
 
 def render(kind, receipt, preview_time=None):

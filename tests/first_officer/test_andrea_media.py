@@ -64,6 +64,8 @@ def test_saved_preview_is_text_only(media, tool, tmp_path, kind, quality, model,
     ("image", "A banner for SanFranciscoBay"),
     ("speech", "The music is cool"),
     ("video", "An intact rack of plates"),
+    ("image", "A bluejay at dawn, 9:16"),
+    ("speech", "Read -9:16 and 9:-16 aloud"),
 ])
 def test_ordinary_words_reach_the_tool_unchanged(media, tool, kind, text):
     assert not media.protected(text)
@@ -394,6 +396,15 @@ def get_json(path):
     raise AssertionError("unexpected read")
 ''')
     return ask
+
+
+@pytest.mark.parametrize("kind", ["image", "video"])
+@pytest.mark.parametrize("ratio", ["-9:16", "9:-16"])
+def test_negative_aspect_ratio_stops_before_generation(tmp_path, installed_video, kind, ratio):
+    result = installed_video(kind, f"A bluejay at dawn, {ratio}")
+    assert not (tmp_path / "calls").exists()
+    assert set(result) == {"error"}
+    assert "positive" in result["error"] and "aspect ratio" in result["error"]
 
 
 def test_installed_video_reader_fetches_the_preview(tmp_path, installed_video):

@@ -10,6 +10,7 @@ import runpy
 import stat
 import sys
 import tempfile
+import unicodedata
 from zoneinfo import ZoneInfo
 
 
@@ -27,11 +28,16 @@ class ObservationTimeError(ValueError):
     """A fixed, user-facing explanation for a mismatched observation."""
 
 
+def mentions_consoleiq(text):
+    words = unicodedata.normalize("NFKC", text).casefold()
+    return "consoleiq" in re.sub(r"[\W_]+", "", words)
+
+
 def completed_sections(records, day):
     """Group this Central day's completions by repository, ordered by time.
 
     Completions without a timestamp have no date to count them under, so they
-    are left out of the day's total and listing.
+    are left out of the day's total and listing. ConsoleIQ contributes counts only.
     """
     if records is None:
         return []
@@ -39,6 +45,7 @@ def completed_sections(records, day):
         raise ValueError("Invalid completion records")
     groups = {}
     total = 0
+    consoleiq_count = 0
     for record in records:
         if (not isinstance(record, dict)
                 or not {"repository", "summary"} <= record.keys()
@@ -63,10 +70,13 @@ def completed_sections(records, day):
             raise ValueError("Invalid completion time") from None
         if finished.date().isoformat() != day:
             continue
+        total += 1
+        if mentions_consoleiq(record["repository"]) or mentions_consoleiq(summary):
+            consoleiq_count += 1
+            continue
         issue = f"#{record['issue']} · " if "issue" in record else ""
         groups.setdefault(record["repository"], []).append(
             (completed, f"{finished.strftime('%-I:%M %p CT')} · {issue}{summary}"))
-        total += 1
     if not total:
         return []
     noun = "completion" if total == 1 else "completions"
@@ -75,6 +85,8 @@ def completed_sections(records, day):
         f"Completed · {repository}\n"
         + "".join(f"- {line}\n" for _, line in sorted(items, key=lambda item: item[0]))
         for repository, items in groups.items())
+    if consoleiq_count:
+        sections.append(f"Completed · ConsoleIQ · {consoleiq_count}\n")
     return sections
 
 

@@ -283,3 +283,26 @@ def test_undated_completions_are_excluded_from_dated_completion_totals(digest):
     assert "2 completions" not in text
     assert "- 6:15 PM CT · #40 · Dated task" in text
     assert "Undated task" not in text
+
+
+def test_consoleiq_completions_are_counts_only(digest):
+    receipt = sample("evening")
+    observed = receipt["observed"]
+    integration = receipt["projects"][0]["repository"]
+    receipt["completions"] = [
+        {"repository": "example/consoleiq", "issue": 913,
+         "summary": "Private task", "completed": observed - 600},
+        {"repository": integration, "issue": 40,
+         "summary": "Public task", "completed": observed - 900},
+        {"repository": integration, "issue": 914,
+         "summary": "Console IQ private follow-up", "completed": observed - 300},
+        {"repository": "example/consoleiq", "summary": "Undated task"},
+        {"repository": "example/consoleiq", "summary": "Yesterday", "completed": observed - 86400},
+    ]
+    assert digest.render("evening", receipt)[1] == (
+        TEXT["evening"]
+        + "3 completions on 2026-12-26\n"
+        "Completed · rupret007/cursor-openclaw-integration\n"
+        "- 6:15 PM CT · #40 · Public task\n"
+        "Completed · ConsoleIQ · 2\n"
+    )

@@ -95,10 +95,10 @@ export function andreaStatusTopic(text) {
   if (statusTopics.has(topic)) return topic;
   // Match the whole question. Never pass chat text or additional instructions to the reader.
   if (topic.length > 160 || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(topic)) return;
-  const ask = topic.replace(/’/g, "'").replace(/ +/g, ' ').replace(/[?!.]+$/, '')
-    .replace(/^(?:hey|hi|hello),? /, '')
-    .replace(/^@?andrea(?: nano)?(?:[,:] *| )/, '')
-    .replace(/,? (?:please|pls)$/, '')
+  const question = topic.replace(/’/g, "'").replace(/ +/g, ' ').replace(/[?!.]+$/, '')
+    .replace(/,? (?:please|pls)$/, '');
+  const [greeting] = /^(?:(?:hey|hi|hello),? )?(?:@?andrea(?: nano)?(?:[,:] *| ))?/.exec(question);
+  const ask = question.slice(greeting.length)
     .replace(/^(?:can|could|would) you /, '')
     .replace(/^(?:please|pls) /, '')
     .replace(/^(?:what(?:'?s| is) |check |(?:(?:give|show|tell) me|can i get) (?:a )?)/, '');
@@ -126,18 +126,16 @@ export function andreaStatusTopic(text) {
     if (!keys.length || keys.length > 2) return;
     return 'lanes:' + keys.join(',') + (unknown ? '+unknown' : '');
   };
-  const projectPatterns = [
-    /^(?:(?:the|our|your|my) )?(?:current |latest |overall )?(?:status|lanes)(?: update| report| check)? (?:of|for|on) (.+)$/,
-    /^(?:(?:the|our|your|my) )?(?:current |latest |overall )?(?:status|lanes)(?: update| report| check)?[ ,:]+(.+)$/,
-    /^(.+?)'s (?:current |latest )?status(?: update| report| check)?$/,
-    /^(.+?) (?:current |latest )?status(?: update| report| check)?$/,
-    /^how(?:'s| is) (.+?) (?:doing|going)$/,
-  ];
-  for (const pattern of projectPatterns) {
-    const match = pattern.exec(ask);
-    if (!match) continue;
-    const topic = projectTopic(match[1]);
-    if (topic) return topic;
+  // A bare “Andrea” or “Andrea Nano” can lead a project list. Explicit
+  // greetings such as “Andrea,” and “Hey Andrea” only address the assistant.
+  const candidates = statusProjects.has(greeting.trim()) ? [question, ask] : [ask];
+  for (const candidate of candidates) {
+    for (const pattern of projectStatusPatterns) {
+      const match = pattern.exec(candidate);
+      if (!match) continue;
+      const topic = projectTopic(match[1]);
+      if (topic) return topic;
+    }
   }
 
   // Strip only whole-request qualifiers. Named lookups and extra instructions

@@ -244,6 +244,20 @@ def test_directory_collision_is_not_a_saved_digest(digest, tmp_path, capsys):
     assert target.is_dir() and not capsys.readouterr().out
 
 
+def test_completed_tasks_follow_final_event_time(digest):
+    status = sample("evening")
+    status["events"] = [
+        {"task": "alpha", "state": "complete", "at": 1798322100, "summary": "Revised"},
+        {"task": "alpha", "state": "complete", "at": 1798321800, "summary": "Draft"},
+        {"task": "alpha", "state": "reopen", "at": 1798321900},
+        {"task": "zulu", "state": "complete", "at": 1798322000, "summary": "Reviewed"},
+    ]
+
+    assert digest.completed_tasks(status["events"]) == [("zulu", "Reviewed"), ("alpha", "Revised")]
+    _, text = digest.render("evening", status)
+    assert "Completed: 2\n- zulu · Reviewed\n- alpha · Revised\n" in text
+
+
 def test_duplicate_reopen_events_leave_the_task_open(digest):
     status = sample("evening")
     status["recommended"] = None

@@ -73,9 +73,15 @@ def completed_tasks(events):
 
     A task that was reopened afterwards is open work again, so it is absent.
     """
-    states = replay_task_events(events)
-    return [(task, state["summary"]) for task, state in states.items()
-            if state["state"] == "completed"]
+    return _completed_from_states(replay_task_events(events))
+
+
+def _completed_from_states(states):
+    finished = sorted(
+        (state["at"], task, state["summary"])
+        for task, state in states.items() if state["state"] == "completed"
+    )
+    return [(task, summary) for _, task, summary in finished]
 
 
 def render(kind, receipt):
@@ -123,8 +129,7 @@ def render(kind, receipt):
             f"{detail}\n")
     if "events" in receipt:
         states = replay_task_events(receipt["events"])
-        finished = [(task, state["summary"]) for task, state in states.items()
-                    if state["state"] == "completed"]
+        finished = _completed_from_states(states)
         still_open = [(task, state) for task, state in states.items()
                       if state["state"] != "completed"]
         text += f"Completed: {len(finished)}\n"

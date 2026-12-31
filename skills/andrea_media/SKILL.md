@@ -35,8 +35,9 @@ the caption is available in the local result. No file was created. Stop here.
 - For spoken words use `{"kind":"speech","text":"The first snow is here."}`.
   Speech defaults to HD. Add `"quality":"turbo"` only if requested.
 - Include `"project"` when Jeff named a project. Keep his project and topic intact.
-- If a video request names two different lengths, ask Jeff which duration he wants
-  before generating. Never choose one yourself.
+- If a video request names different lengths or gives a malformed clock such as
+  `01:75`, ask Jeff which duration he wants before generating. Never choose one
+  yourself or drop a requested length.
 
 If a video is pending, give Jeff the plain explanation including its local reference.
 Only when Jeff explicitly asks to check that video, use the same approved command

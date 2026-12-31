@@ -476,3 +476,13 @@ def test_single_or_equivalent_aspect_ratios_are_not_conflicts(media):
     assert media.conflicting_aspect_ratios("A 16:9 frame, 16:9 again") == []
     assert media.conflicting_aspect_ratios("A 16:9 frame, also 32:18") == []
     assert media.conflicting_aspect_ratios("A 16:9 and 4:3 frame") == ["16:9", "4:3"]
+
+
+@pytest.mark.parametrize("kind,ratio", [("image", "0:9"), ("video", "16:0")])
+def test_zero_component_aspect_ratios_prompt_for_clarification(media, tool, tmp_path, kind, ratio):
+    result = media.preview({"kind": kind, "text": f"A poster in {ratio}"})
+    assert set(result) == {"error"}
+    assert "clarify" in result["error"].lower() and "positive" in result["error"].lower()
+    assert ratio in result["error"]
+    assert tool.calls == []
+    assert not (tmp_path / "work/setup/jarvis/media").exists()

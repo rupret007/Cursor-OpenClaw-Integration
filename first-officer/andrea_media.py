@@ -36,6 +36,16 @@ QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
 ASPECT_RATIO = re.compile(r"(?<![\w.])(\d{1,5})\s*:\s*(\d{1,5})(?![\w.])")
 
 
+def zero_aspect_ratios(text):
+    labels = []
+    for width, height in ASPECT_RATIO.findall(text):
+        if width == "0" or height == "0":
+            label = f"{width}:{height}"
+            if label not in labels:
+                labels.append(label)
+    return labels
+
+
 def explicit_aspect_ratios(text):
     ratios = []
     for width, height in ASPECT_RATIO.findall(text):
@@ -245,6 +255,10 @@ def preview(request, *, video_get=None, video_submits_only=False):
     if (kind not in MODELS or quality not in ("hd", "turbo")
             or ("quality" in request and kind != "speech")):
         return {"error": "Choose image, video or speech. Only speech takes hd or turbo."}
+    zero_ratios = zero_aspect_ratios(text) if kind in ("image", "video") else []
+    if zero_ratios:
+        return {"error": "Please clarify which aspect ratio you want; " + " and ".join(zero_ratios)
+                + " has a zero side. Use two positive numbers like 16:9."}
     ratios = conflicting_aspect_ratios(text) if kind in ("image", "video") else []
     if ratios:
         return {"error": "Please clarify which aspect ratio you want: " + " or ".join(ratios) + "."}

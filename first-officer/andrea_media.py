@@ -49,6 +49,12 @@ ORIENTATION_CONFLICT = (
     "Your request asks for more than one orientation. "
     "Which orientation should I use?"
 )
+# A width, a height and a third number is not a frame shape, so it is a question.
+THREE_PART_RATIO = re.compile(r"(?<![\w.])(\d{1,5})\s*:\s*(\d{1,5})\s*:\s*(\d{1,5})(?![\w.])")
+RATIO_CLARIFICATION = (
+    "Please clarify which aspect ratio you want; {label} has three parts. "
+    "Use two numbers like 16:9."
+)
 
 
 def protected(value):
@@ -67,6 +73,12 @@ def normalize_orientation(value):
 
 def conflicting_orientation(text):
     return sum(bool(cue.search(text)) for cue in ORIENTATION.values()) > 1
+
+
+def three_part_aspect_ratio(text):
+    """Name a ratio that carries a third number, so the request can be answered."""
+    match = THREE_PART_RATIO.search(text)
+    return ":".join(match.groups()) if match else None
 
 
 def media_directory():
@@ -256,7 +268,14 @@ def preview(request, *, video_get=None, video_submits_only=False):
             or ("quality" in request and kind != "speech")):
         return {"error": "Choose image, video or speech. Only speech takes hd or turbo."}
     orientation = None
+    if kind in ("image", "video"):
+        three_part = three_part_aspect_ratio(text)
+        if three_part:
+            return {"error": RATIO_CLARIFICATION.format(label=three_part)}
     if "orientation" in request:
+        three_part = three_part_aspect_ratio(str(request["orientation"]))
+        if three_part:
+            return {"error": RATIO_CLARIFICATION.format(label=three_part)}
         orientation = normalize_orientation(request["orientation"])
         if kind != "video" or orientation is None:
             return {"error": "Only video takes portrait, landscape or square orientation."}

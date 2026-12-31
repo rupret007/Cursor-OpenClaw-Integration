@@ -502,3 +502,18 @@ def test_conflicting_aspect_ratio_and_orientation_ask(media, tool):
         assert set(result) == {"error"} and "orientation" in result["error"]
         assert result["error"].endswith("?")
     assert not tool.calls
+
+
+def test_three_part_aspect_ratio_asks_for_clarification(media, tool, tmp_path):
+    assert media.three_part_aspect_ratio("A canoe at dawn, 16:9:4") == "16:9:4"
+    assert media.three_part_aspect_ratio("A canoe at dawn, 16:9") is None
+    for request in (
+        {"kind": "image", "text": "A poster of a canoe at dawn, 16:9:4"},
+        {"kind": "video", "text": "A canoe at dawn, 16:9:4"},
+        {"kind": "video", "text": "A canoe at dawn", "orientation": "16:9:4"},
+    ):
+        result = media.preview(request)
+        assert set(result) == {"error"}
+        assert "16:9:4" in result["error"] and "clarify" in result["error"].lower()
+    assert not tool.calls
+    assert not (tmp_path / "work/setup/jarvis/media").exists()

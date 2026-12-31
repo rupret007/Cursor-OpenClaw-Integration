@@ -488,3 +488,20 @@ def test_multiword_project_name_returns_only_that_project(sample):
         with pytest.raises(ValueError):
             sample.ask(bad)
     assert len(sample.calls) == calls
+
+
+def test_recorded_zero_completion_count_remains_visible_in_status(sample):
+    data = json.loads((DATA / "zero-progress.json").read_text())
+    sample.now = datetime.fromisoformat(data["at"])
+    # Use the offline snapshot as the only status record.
+    sample.status = ""
+    snapshot = sample.state.parents[1] / ".openclaw/workspace/MEMORY.md"
+    snapshot.write_text("\n".join(data["snapshot"]) + "\n")
+
+    lanes = sample.ask("lanes")
+    row = "BandDuder idle · 5 waiting, 0 in progress, 0 released, 0 done, 0 blocked"
+    assert lanes.splitlines()[1] == row
+    assert "Lanes · 10:13 AM CT" in lanes.splitlines()[0]
+    # Five recorded tasks, zero complete: the zero stays visible, never unavailable.
+    assert "5 waiting" in lanes and "0 done" in lanes
+    assert "unavailable" not in row and "never-show" not in lanes

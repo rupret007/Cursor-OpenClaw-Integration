@@ -204,6 +204,18 @@ test('explicit Andrea greetings leave the status request intact', () => {
   assert.equal(andreaStatusTopic('Andrea, BandDuder status?'), 'lanes:bandduder');
 });
 
+test('Andrea joined with another project keeps both names in order', async () => {
+  for (const [question, topic] of [
+    ['Andrea and Bands status?', 'lanes:andrea-nano,bands'],
+    ['Andrea Nano and Bands status?', 'lanes:andrea-nano,bands'],
+    ['Bands and Andrea status?', 'lanes:bands,andrea-nano'],
+  ]) {
+    const { ask, calls } = fixture();
+    assert.deepEqual(await ask(question), { handled: true, text: 'Read ' + topic }, question);
+    assert.deepEqual(calls, [topic], question);
+  }
+});
+
 test('a named project status question reads only that project', async () => {
   for (const [question, topic] of [
     ["What's the status of BandDuder?", 'lanes:bandduder'],

@@ -100,7 +100,8 @@ export function andreaStatusTopic(text) {
   const question = topic.replace(/’/g, "'").replace(/ +/g, ' ').replace(/[?!.]+$/, '')
     .replace(/,? (?:please|pls)$/, '');
   const ask = question.replace(/^(?:hey|hi|hello),? /, '')
-    .replace(/^@?andrea(?: nano)?(?:[,:] *| )/, '')
+    // “Andrea and …” starts a project list, while “Andrea, …” is a greeting.
+    .replace(/^(?!andrea(?: nano)? and )@?andrea(?: nano)?(?:[,:] *| )/, '')
     .replace(/^(?:can|could|would) you /, '')
     .replace(/^(?:please|pls) /, '')
     .replace(/^(?:what(?:'?s| is) |check |(?:(?:give|show|tell) me|can i get) (?:a )?)/, '');

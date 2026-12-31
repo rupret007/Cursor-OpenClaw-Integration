@@ -202,6 +202,9 @@ Use a reading from before noon CT for a morning plan. Evening proof requires
 a reading from 6 PM CT or later, when the overnight progress window begins.
 Both use the receipt's Central date. A reading outside the requested window
 fails before preview or save, leaving the SHA available for a valid reading.
+An evening receipt may also include an `events` list of `completed` and
+`reopened` task records. A task completed again after reopening appears once
+in `Completed:` for the day, using its latest completion.
 The daily pilot saves only one observation per day, so it cannot supply both.
 
 Each mode-0600 file is named `morning-<full SHA>.txt` or `evening-<full SHA>.txt`.

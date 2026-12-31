@@ -21,7 +21,8 @@ If this invocation is unavailable or denied, stop and say so. Never switch tools
 - For a short video use `{"kind":"video","text":"A canoe glides across a lake at dawn"}`.
   Add `"orientation":"portrait"`, `"orientation":"landscape"` or `"orientation":"square"`
   when Jeff names an orientation or explicit aspect ratio (`9:16` is portrait, `16:9` is
-  landscape, and equivalent ratios such as `32:18` reduce to the same format). Ratio or
+  landscape, and equivalent ratios such as `32:18` reduce to the same format). A decimal
+  ratio keeps its exact proportions, so `1.5:1` is the same format as `3:2`. Ratio or
   orientation words in the description are labeled the same way.
 - For spoken words use `{"kind":"speech","text":"The first snow is here."}`.
   Speech defaults to HD. Add `"quality":"turbo"` only if requested.

@@ -10,6 +10,7 @@ import runpy
 import stat
 import sys
 import tempfile
+import unicodedata
 from zoneinfo import ZoneInfo
 
 
@@ -45,6 +46,11 @@ def completion_epoch(value):
         return None
 
 
+def mentions_consoleiq(text):
+    normalized = unicodedata.normalize("NFKC", text).casefold()
+    return "consoleiq" in re.sub(r"[^a-z]", "", normalized)
+
+
 def completed_sections(records, day):
     """Group this Central day's completions by repository, ordered by time.
 
@@ -56,6 +62,7 @@ def completed_sections(records, day):
         raise ValueError("Invalid completion records")
     groups = {}
     total = 0
+    protected = 0
     for record in records:
         if (not isinstance(record, dict)
                 or not {"repository", "summary"} <= record.keys()
@@ -78,14 +85,19 @@ def completed_sections(records, day):
             continue
         if finished.date().isoformat() != day:
             continue
+        total += 1
+        if mentions_consoleiq(record["repository"]) or mentions_consoleiq(summary):
+            protected += 1
+            continue
         issue = f"#{record['issue']} · " if "issue" in record else ""
         groups.setdefault(record["repository"], []).append(
             (finished_epoch, f"{finished.strftime('%-I:%M %p CT')} · {issue}{summary}"))
-        total += 1
     if not total:
         return []
     noun = "completion" if total == 1 else "completions"
     sections = [f"{total} {noun} on {day}\n"]
+    if protected:
+        sections.append(f"{protected} protected completion{'s' if protected != 1 else ''}\n")
     sections.extend(
         f"Completed · {repository}\n"
         + "".join(f"- {line}\n" for _, line in sorted(items, key=lambda item: item[0]))

@@ -277,3 +277,25 @@ def test_equivalent_utc_and_central_offsets_share_dec_29(digest, fixture):
     assert "1 completion on 2026-12-29" in text
     assert "- 11:30 PM CT · #41 · Equivalent offset completion" in text
     assert "2026-12-30" not in text
+
+
+def test_consoleiq_completions_are_counts_only(digest):
+    status = sample("evening")
+    status["completions"] = [
+        {"repository": "example/consoleiq", "issue": 913, "summary": "Private work",
+         "completed": "2026-12-27T00:15Z"},
+        {"repository": "example/public", "issue": 41, "summary": "Visible work",
+         "completed": "2026-12-26T18:20-06:00"},
+        {"repository": "other/console-iq", "issue": 914, "summary": "Another private task",
+         "completed": "2026-12-26T18:25-06:00"},
+        {"repository": "example/public", "issue": 915, "summary": "ConsoleIQ follow-up",
+         "completed": "2026-12-26T18:27-06:00"},
+        {"repository": "example/consoleiq", "issue": 916, "summary": "Next day",
+         "completed": "2026-12-27T06:00Z"},
+    ]
+    assert digest.render("evening", status)[1] == TEXT["evening"] + (
+        "4 completions on 2026-12-26\n"
+        "3 protected completions\n"
+        "Completed · example/public\n"
+        "- 6:20 PM CT · #41 · Visible work\n"
+    )

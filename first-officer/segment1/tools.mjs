@@ -45,7 +45,7 @@ export function andreaStatusTopic(text) {
   const question = topic.replace(/’/g, "'").replace(/ +/g, ' ').replace(/[?!.]+$/, '')
     .replace(/,? (?:please|pls)$/, '')
     .replace(/ for me$/, '')
-    .replace(/ (?:right now|today)$/, '');
+    .replace(/ (?:as of )?(?:(?:right )?now|today)$/, '');
   const ask = question.replace(/^(?:hey|hi|hello),? /, '')
     .replace(/^@?andrea(?: nano)?(?:[,:] *| )/, '')
     .replace(/^(?:can|could|would) you /, '')

@@ -192,6 +192,22 @@ test('qualified status questions keep the named project through private dispatch
   }
 });
 
+test('current time qualifiers keep both question orders on the same private project reader', async () => {
+  for (const [name, key] of [['Bands', 'bands'], ['Andrea Nano', 'andrea-nano'], ['BandDuder', 'bandduder']]) {
+    const { ask, calls } = fixture();
+    const topic = 'lanes:' + key;
+    for (const question of [`${name} status as of now?`, `What is the status of ${name} as of now?`]) {
+      assert.deepEqual(await ask(question), { handled: true, text: 'Read ' + topic }, question);
+    }
+    assert.deepEqual(calls, [topic, topic]);
+  }
+  for (const when of ['now', 'as of today', 'as of right now']) {
+    assert.equal(andreaStatusTopic(`Bands status ${when}?`), 'lanes:bands', when);
+  }
+  assert.equal(andreaStatusTopic('Bands status as of yesterday?'), undefined);
+  assert.equal(andreaStatusTopic('Bands status as of now and send it?'), undefined);
+});
+
 test('explicit Andrea greetings leave the status request intact', () => {
   for (const question of ['Andrea, status?', 'Andrea Nano: status?', 'Hey Andrea status?',
     '@Andrea Nano status?', 'Andrea what’s the status?', 'Andrea Nano, status today?']) {

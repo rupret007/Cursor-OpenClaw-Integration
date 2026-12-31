@@ -47,7 +47,9 @@ name inside a quoted caption stays exactly as written, with its quotes and
 punctuation intact. A blank caption, an unknown kind, an unknown field or a
 protected name on the prompt or project is still refused locally before
 anything runs. The generation path is unchanged and still refuses a protected
-name in the prompt or project.
+name in the prompt or project. A caption review never reaches a provider, so
+a name inside the caption is literal text rather than a request to generate
+protected work; the skill still refuses a protected request before it runs.
 
 ## Unapplied wiring
 

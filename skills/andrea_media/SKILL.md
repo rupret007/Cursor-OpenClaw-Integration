@@ -19,6 +19,9 @@ If this invocation is unavailable or denied, stop and say so. Never switch tools
 
 - For an image use `{"kind":"image","text":"A watercolor of a bluejay in snow"}`.
 - For a short video use `{"kind":"video","text":"A canoe glides across a lake at dawn"}`.
+  Add `"duration":"1500 ms"` with the length Jeff requested. Milliseconds are
+  read as milliseconds, so `"duration":"1500 ms"` is 1.5 seconds, and a video
+  preview takes 1 to 600 seconds.
 - For spoken words use `{"kind":"speech","text":"The first snow is here."}`.
   Speech defaults to HD. Add `"quality":"turbo"` only if requested.
 - Include `"project"` when Jeff named a project. Keep his project and topic intact.

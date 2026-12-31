@@ -71,6 +71,25 @@ def test_ordinary_words_reach_the_tool_unchanged(media, tool, kind, text):
     assert tool.calls == [[kind, "--project=general", "--model=" + media.MODELS[kind], "--", text]]
 
 
+@pytest.mark.parametrize("kind,size", [
+    ("image", "1920x"), ("image", "1920 x"), ("image", "1920X"), ("image", "1920×"),
+    ("video", "1920x"), ("video", "1920 x"),
+])
+def test_unfinished_pixel_size_asks_for_the_missing_height(media, tool, kind, size):
+    result = media.preview({"kind": kind, "text": "A lighthouse poster " + size})
+    assert set(result) == {"error"}
+    assert "1920" in result["error"] and "height" in result["error"]
+    assert tool.calls == []
+    assert not list(media.media_directory().glob("*"))
+
+
+def test_a_finished_pixel_size_is_not_asked_about(media, tool):
+    for text in ("A lighthouse poster 1920x1080", "A lighthouse poster 1920 x 1080",
+                 'A lighthouse poster captioned "1920x challenge"'):
+        media.preview({"kind": "image", "text": text})
+    assert len(tool.calls) == 3
+
+
 @pytest.mark.parametrize("field,topic", [
     ("text", "ConsoleIQ"), ("project", "conSole-Iq"), ("text", "CISCO"),
     ("project", "Ｃｉｓｃｏ"), ("text", "Adopt IQ"), ("text", "TACTrack"),

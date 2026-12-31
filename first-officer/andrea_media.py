@@ -28,7 +28,14 @@ BLOCKED = ("consoleiq", "adoptiq", "tactrack", "cisco")
 BLOCKED_NAME = re.compile(r"\b(?:" + "|".join(" ?".join(name) for name in BLOCKED) + r")(?=\b|\d)")
 # Project slugs and domains can lose both spaces and capitalization.
 BLOCKED_IDENTIFIER = re.compile("|".join(BLOCKED), re.I)
+# A pixel size names a width, a separator and a height. Only the trailing
+# half can be missing, and only a plausible pixel width counts as a size.
+UNFINISHED_DIMENSIONS = re.compile(r"(?<![\w.])(\d{3,5})[ \t]*[x×](?![ \t]*\d)(?![\w])", re.I)
+# A quoted caption is Jeff's own words, not a size he asked for.
+QUOTED_TEXT = re.compile(r'"(?:[^"\\]|\\.)*"')
 PROTECTED = "I can't use MiniMax for ConsoleIQ, Cisco, AdoptIQ or TACTrack work."
+INCOMPLETE_DIMENSIONS = ("Please clarify which pixel size you want; {size} is missing its height. "
+                         "Use two positive numbers like 1920x1080.")
 UNAVAILABLE = "I couldn't verify a saved preview. Please have setup check before resubmitting."
 NO_READER = "Video previews are unavailable until setup connects the result reader."
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
@@ -40,6 +47,13 @@ def protected(value):
     # Allow SanFranciscoBay without hiding a separate camel-case segment (franCisco).
     identifiers = re.sub("Francisco|francisco|FRANCISCO", " ", words)
     return bool(BLOCKED_IDENTIFIER.search(identifiers) or BLOCKED_NAME.search(words.casefold()))
+
+
+def unfinished_dimension(text):
+    """The width of a pixel size whose height was never finished."""
+    for match in UNFINISHED_DIMENSIONS.finditer(QUOTED_TEXT.sub(" ", text)):
+        return match.group(1) + "x"
+    return None
 
 
 def media_directory():
@@ -227,6 +241,11 @@ def preview(request, *, video_get=None, video_submits_only=False):
         return {"error": "Choose image, video or speech. Only speech takes hd or turbo."}
     if kind == "video" and video_submits_only and not callable(video_get):
         return {"error": NO_READER}
+    if kind in ("image", "video"):
+        # An unfinished size is a question to answer, not a preview to make.
+        size = unfinished_dimension(text)
+        if size:
+            return {"error": INCOMPLETE_DIMENSIONS.format(size=size)}
     model = "speech-2.8-turbo" if quality == "turbo" else MODELS[kind]
     tool = Path.home() / "work/setup/tools/minimax-media"
     try:

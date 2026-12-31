@@ -28,6 +28,16 @@ missing file is never shown as a saved preview. When the tool times out or a
 successful generation cannot be saved, warn Jeff that quota may already
 have been used. Never return or retain an image download URL for a retry.
 
+A video request may include `"duration"` as whole seconds from 1 to 600, or as
+a value with `seconds`, `minutes` or `hours` units, such as `"90 seconds"`,
+`"1.5 minutes"` or `"2 hours"`. The unit decides the scale, so `"2 hours"`
+is 7200 seconds and never two seconds. The digits are read as plain decimal,
+so leading zeros keep their value: `"008 seconds"` is eight seconds. The
+saved preview description states the length in seconds, for example
+`(90 seconds)`. A length longer than 600 seconds, an unknown unit, a
+non-positive or fractional value and every other kind are refused before the
+tool runs.
+
 For a submitted video the adapter saves just the decimal task ID in an
 owner-only `.video-<reference>.pending` file in the media directory. If the
 bounded checks run out or retrieval fails, the reply gives Jeff a random

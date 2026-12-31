@@ -461,3 +461,17 @@ def test_resume_ignores_linked_or_shared_receipts(media, tool, tmp_path):
     receipt.chmod(0o666)
     assert set(media.preview(request, video_get=unexpected)) == {"error"}
     assert not tool.calls
+
+
+def test_hours_duration_converts_to_seconds(media, tool):
+    assert media.parse_duration("2 hours") == 7200
+    assert media.parse_duration("2 h") == 7200
+    assert media.parse_duration("2 hrs") == 7200
+    assert media.parse_duration("0.5 hours") == 1800
+    assert media.parse_duration("90 seconds") == 90
+    assert media.parse_duration("1.5 minutes") == 90
+    # A two-hour clip is longer than the preview allows, so nothing is generated.
+    request = {"kind": "video", "text": "A canoe glides across a lake at dawn", "duration": "2 hours"}
+    result = media.preview(request)
+    assert set(result) == {"error"}
+    assert tool.calls == []

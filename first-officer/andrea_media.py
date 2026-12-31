@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """One approved MiniMax request in, one local preview or plain explanation out."""
 
+from decimal import Decimal, InvalidOperation
 from http.client import HTTPException
 from ipaddress import ip_address
 import json
@@ -32,6 +33,17 @@ PROTECTED = "I can't use MiniMax for ConsoleIQ, Cisco, AdoptIQ or TACTrack work.
 UNAVAILABLE = "I couldn't verify a saved preview. Please have setup check before resubmitting."
 NO_READER = "Video previews are unavailable until setup connects the result reader."
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
+# A duration may be written with millisecond, second, minute or hour units.
+# The unit decides the scale, so 1500 ms is 1.5 seconds and never 1500.
+DURATION_UNITS = {"ms": Decimal("0.001"), "msec": Decimal("0.001"), "msecs": Decimal("0.001"),
+                  "millisecond": Decimal("0.001"), "milliseconds": Decimal("0.001"),
+                  "s": 1, "sec": 1, "secs": 1, "second": 1, "seconds": 1,
+                  "m": 60, "min": 60, "mins": 60, "minute": 60, "minutes": 60,
+                  "h": 3600, "hr": 3600, "hrs": 3600, "hour": 3600, "hours": 3600}
+# The preview tool accepts a video of at most ten minutes.
+MAX_VIDEO_SECONDS = 600
+# A bare number has no scale, so ask instead of guessing seconds.
+DURATION_UNIT_HELP = "Video duration needs a unit. Should it be seconds or minutes?"
 
 
 def protected(value):
@@ -145,14 +157,61 @@ def video_url(task_id, get):
     return None
 
 
-def preview_result(kind, model, text, path):
+class DurationUnitNeeded(ValueError):
+    """A bare duration number was given where a unit decides the scale."""
+
+
+def parse_duration(value):
+    """Read an explicit duration request as seconds.
+
+    The unit decides the scale, so "1500 ms" is 1.5 seconds and "90 seconds"
+    is 90 seconds. A bare number carries no scale, so it asks for a unit
+    instead of assuming seconds. A fraction of a second is kept, so
+    milliseconds never lose their part of a second by truncation. Anything
+    that is not a positive number of seconds is refused here.
+    """
+    if isinstance(value, bool):
+        raise ValueError("Invalid duration")
+    if isinstance(value, (int, float)):
+        text = str(value)
+    elif isinstance(value, str):
+        text = value.strip()
+    else:
+        raise ValueError("Invalid duration")
+    match = re.fullmatch(r"([0-9]+(?:\.[0-9]+)?)\s*([a-z]*)", text, re.I)
+    if not match:
+        raise ValueError("Invalid duration")
+    amount, unit = match.groups()
+    if not unit:
+        raise DurationUnitNeeded(DURATION_UNIT_HELP)
+    scale = DURATION_UNITS.get(unit.lower())
+    if scale is None:
+        raise ValueError("Invalid duration")
+    try:
+        seconds = Decimal(amount) * scale
+    except InvalidOperation:
+        raise ValueError("Invalid duration") from None
+    if not seconds.is_finite() or seconds <= 0:
+        raise ValueError("Invalid duration")
+    return seconds
+
+
+def format_seconds(value):
+    """Render a duration in seconds without losing its fraction."""
+    return format(Decimal(value).normalize(), "f")
+
+
+def preview_result(kind, model, text, path, duration=None):
     summary = " ".join(text.split())
+    suffix = f" ({format_seconds(duration)} seconds)" if duration is not None else ""
     # OpenClaw can treat text as an attachment directive, even inside a quote.
     if not summary or re.search(r"media\s*:|\[\[|://", summary, re.I):
-        return {"path": str(path), "description": f"Local {kind} preview from {model}"}
-    if len(summary) > 110:
-        summary = summary[:109].rstrip() + "…"
-    return {"path": str(path), "description": f"{kind.capitalize()} requested for “{summary}”"}
+        return {"path": str(path), "description": f"Local {kind} preview from {model}{suffix}"}
+    opening, closing = f"{kind.capitalize()} requested for “", "”"
+    limit = min(110, 140 - len(opening) - len(closing) - len(suffix))
+    if len(summary) > limit:
+        summary = summary[:limit - 1].rstrip() + "…"
+    return {"path": str(path), "description": f"{opening}{summary}{closing}{suffix}"}
 
 
 def read_pending_task(receipt):
@@ -166,7 +225,7 @@ def read_pending_task(receipt):
         return source.read(41).decode("ascii")
 
 
-def finish_video(get, *, task_id=None, text="", code=None):
+def finish_video(get, *, task_id=None, text="", code=None, duration=None):
     """Only a local receipt can authorize a later status check."""
     if task_id is not None:
         if not re.fullmatch(r"[0-9]{1,40}", str(task_id)):
@@ -194,7 +253,7 @@ def finish_video(get, *, task_id=None, text="", code=None):
         if not url:
             return {"error": f"MiniMax accepted the video, but there's no saved preview yet. {followup}"}
         path = saved_path("video", save_download("video", url))
-        result = preview_result("video", MODELS["video"], text, path)
+        result = preview_result("video", MODELS["video"], text, path, duration)
     except VideoFailed:
         result = {"error": f"MiniMax couldn't finish the video. {QUOTA_WARNING}"}
     except Exception:
@@ -213,7 +272,7 @@ def preview(request, *, video_get=None, video_submits_only=False):
         if not callable(video_get):
             return {"error": NO_READER}
         return finish_video(video_get, code=request["resume"])
-    if not isinstance(request, dict) or request.keys() - {"kind", "text", "project", "quality"}:
+    if not isinstance(request, dict) or request.keys() - {"kind", "text", "project", "quality", "duration"}:
         return {"error": "I can only make a local preview. I can't send or upload it."}
     kind, text = request.get("kind"), request.get("text")
     project = request.get("project", "general")
@@ -225,6 +284,20 @@ def preview(request, *, video_get=None, video_submits_only=False):
     if (kind not in MODELS or quality not in ("hd", "turbo")
             or ("quality" in request and kind != "speech")):
         return {"error": "Choose image, video or speech. Only speech takes hd or turbo."}
+    duration = None
+    if "duration" in request:
+        if kind != "video":
+            return {"error": "Only video takes a duration."}
+        try:
+            duration = parse_duration(request["duration"])
+        except DurationUnitNeeded:
+            return {"error": DURATION_UNIT_HELP}
+        except ValueError:
+            return {"error": "Video duration takes a number with milliseconds, seconds, "
+                             "minutes or hours, for example 1500 ms or 90 seconds."}
+        if duration < 1 or duration > MAX_VIDEO_SECONDS:
+            return {"error": "Video duration takes 1 to 600 seconds. "
+                             f"{format_seconds(duration)} seconds is out of range."}
     if kind == "video" and video_submits_only and not callable(video_get):
         return {"error": NO_READER}
     model = "speech-2.8-turbo" if quality == "turbo" else MODELS[kind]
@@ -245,7 +318,7 @@ def preview(request, *, video_get=None, video_submits_only=False):
                 or reply.get("base_resp", {}).get("status_code", 0) != 0):
             return {"error": UNAVAILABLE}
         if kind == "video" and reply.get("status") == "submitted" and reply.get("task_id"):
-            return finish_video(video_get, task_id=reply["task_id"], text=text)
+            return finish_video(video_get, task_id=reply["task_id"], text=text, duration=duration)
         elif reply.get("status") != "ok":
             return {"error": UNAVAILABLE}
     except subprocess.TimeoutExpired:
@@ -262,4 +335,4 @@ def preview(request, *, video_get=None, video_submits_only=False):
         path = saved_path(kind, reply["file"])
     except (OSError, ValueError, TypeError, KeyError, AttributeError, HTTPException):
         return {"error": f"MiniMax reported success, but I couldn't save or verify the {kind} locally. {QUOTA_WARNING}"}
-    return preview_result(kind, model, text, path)
+    return preview_result(kind, model, text, path, duration)

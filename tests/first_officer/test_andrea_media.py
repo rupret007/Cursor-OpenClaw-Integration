@@ -461,3 +461,26 @@ def test_resume_ignores_linked_or_shared_receipts(media, tool, tmp_path):
     receipt.chmod(0o666)
     assert set(media.preview(request, video_get=unexpected)) == {"error"}
     assert not tool.calls
+
+
+def test_duration_without_unit_asks_for_the_unit(media, tool, tmp_path):
+    for bare in (15, "15", 15.0, " 15 "):
+        with pytest.raises(media.DurationUnitNeeded):
+            media.parse_duration(bare)
+    result = media.preview({"kind": "video", "text": "A canoe glides across a lake at dawn",
+                            "duration": 15})
+    assert set(result) == {"error"}
+    assert "unit" in result["error"].lower()
+    assert "seconds" in result["error"].lower() and "minutes" in result["error"].lower()
+    # No duration is inferred, so no number of seconds is stated.
+    assert "15" not in result["error"]
+    assert tool.calls == []
+
+    path = tmp_path / "work/setup/jarvis/media/clip.mp4"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"fixture")
+    tool.reply = {"status": "ok", "model": "MiniMax-H3", "file": str(path)}
+    stated = media.preview({"kind": "video", "text": "A canoe glides across a lake at dawn",
+                            "duration": "15 s"})
+    assert stated["description"].endswith("(15 seconds)")
+    assert len(stated["description"]) <= 140

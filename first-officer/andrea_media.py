@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Review a caption locally or make one approved MiniMax preview."""
 
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from http.client import HTTPException
 from ipaddress import ip_address
 import json
@@ -33,14 +33,13 @@ PROTECTED = "I can't use MiniMax for ConsoleIQ, Cisco, AdoptIQ or TACTrack work.
 UNAVAILABLE = "I couldn't verify a saved preview. Please have setup check before resubmitting."
 NO_READER = "Video previews are unavailable until setup connects the result reader."
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
-DURATION_UNITS = {"": 1, "s": 1, "sec": 1, "secs": 1, "second": 1, "seconds": 1,
-                  "m": 60, "min": 60, "mins": 60, "minute": 60, "minutes": 60}
+DURATION_NUMBER = r"(?:\d+(?:\.\d+)?|\.\d+)"
 DURATION_MENTION = re.compile(
-    r"(?<![\w.])(?:"
-    r"(?:(?P<minutes>\d+(?:\.\d+)?)\s*(?:minutes?|mins?|m)(?:\s*,\s*|\s+)(?:and\s+)?"
-    r"(?P<seconds>\d+(?:\.\d+)?)\s*(?:seconds?|secs?|s)\b)"
-    r"|(?:(?P<first>\d+(?:\.\d+)?)\s*(?:[-–]|\band\b|\bor\b|\bto\b)\s*)?"
-    r"(?P<amount>\d+(?:\.\d+)?)[\s-]*(?P<unit>seconds?|secs?|s|minutes?|mins?)\b)",
+    r"(?<![\w.])(?P<negative>[-−])?(?:"
+    rf"(?P<minutes>{DURATION_NUMBER})\s*(?:minutes?|mins?|m)(?:\s*,\s*|\s+)(?:and\s+)?"
+    rf"(?P<seconds>{DURATION_NUMBER})\s*(?:seconds?|secs?|s)\b"
+    rf"|(?:(?P<first>{DURATION_NUMBER})\s*(?:[-–]|\band\b|\bor\b|\bto\b)\s*)?"
+    rf"(?P<amount>{DURATION_NUMBER})[\s-]*(?P<unit>seconds?|secs?|s|minutes?|mins?)\b)",
     re.I,
 )
 
@@ -53,63 +52,57 @@ def protected(value):
     return bool(BLOCKED_IDENTIFIER.search(identifiers) or BLOCKED_NAME.search(words.casefold()))
 
 
-def duration_mentions(value):
-    """Every normalized whole-second duration named in a string."""
+def whole_seconds(seconds):
+    if not 1 <= seconds <= 600 or int(seconds) != seconds:
+        raise ValueError("Invalid duration")
+    return int(seconds)
+
+
+def duration_mentions(value, *, field=False):
+    """A duration field must contain only durations. A prompt can contain other words."""
     found = []
+    end = 0
     for match in DURATION_MENTION.finditer(value):
-        if match.group("minutes") is not None:
-            found.append(Decimal(match.group("minutes")) * 60 + Decimal(match.group("seconds")))
-            continue
-        scale = DURATION_UNITS[match.group("unit").lower()]
-        for part in (match.group("first"), match.group("amount")):
-            if part is not None:
-                found.append(Decimal(part) * scale)
+        if field:
+            gap = value[end:match.start()].strip().lower()
+            if gap and (not found or gap not in (",", "and", "or", "to", "-", "–")):
+                raise ValueError("Invalid duration")
+            end = match.end()
+        if match["negative"]:
+            raise ValueError("Invalid duration")
+        if match["minutes"] is not None:
+            total = Decimal(match["minutes"]) * 60 + Decimal(match["seconds"])
+            found.append(whole_seconds(total))
+        else:
+            scale = 60 if match["unit"].lower().startswith("m") else 1
+            for part in (match["first"], match["amount"]):
+                if part is not None:
+                    found.append(whole_seconds(Decimal(part) * scale))
+    if field and (not found or value[end:].strip()):
+        raise ValueError("Invalid duration")
     return found
 
 
 def parse_duration(value):
     """Normalize a duration request to whole seconds from 1 to 600."""
-    if isinstance(value, bool):
-        raise ValueError("Invalid duration")
-    if isinstance(value, int):
-        raw = [Decimal(value)]
-    elif isinstance(value, str):
-        raw = duration_mentions(value)
-        if not raw and re.fullmatch(r"\s*\d+\s*", value):
-            raw = [Decimal(value.strip())]
-        if not raw:
-            raise ValueError("Invalid duration")
-    elif isinstance(value, list) and value:
-        raw = []
-        for item in value:
-            if isinstance(item, int) and not isinstance(item, bool):
-                raw.append(Decimal(item))
-            elif isinstance(item, str):
-                if re.fullmatch(r"\s*\d+\s*", item):
-                    raw.append(Decimal(item.strip()))
-                else:
-                    hits = duration_mentions(item)
-                    if not hits:
-                        raise ValueError("Invalid duration")
-                    raw.extend(hits)
-            else:
-                raise ValueError("Invalid duration")
-    else:
+    items = value if isinstance(value, list) else [value]
+    if not items:
         raise ValueError("Invalid duration")
     result = []
-    for seconds in raw:
-        try:
-            whole = seconds == seconds.to_integral_value() and 1 <= seconds <= 600
-        except InvalidOperation:
-            whole = False
-        if not whole:
+    for item in items:
+        if isinstance(item, int) and not isinstance(item, bool):
+            result.append(whole_seconds(item))
+        elif isinstance(item, str) and re.fullmatch(r"\s*\d+\s*", item):
+            result.append(whole_seconds(Decimal(item.strip())))
+        elif isinstance(item, str):
+            result.extend(duration_mentions(item, field=True))
+        else:
             raise ValueError("Invalid duration")
-        result.append(int(seconds))
     return result
 
 
 def duration_conflict(values):
-    labels = [f"{value.normalize():f} seconds" for value in values]
+    labels = [f"{value} seconds" for value in values]
     if len(labels) == 2:
         listed = f"both {labels[0]} and {labels[1]}"
     else:
@@ -309,31 +302,27 @@ def preview(request, *, video_get=None, video_submits_only=False):
         return {"kind": kind, "caption": request["caption"]}
 
     text = request["text"]
+    prompt = text
     duration = None
-    durations = []
-    if "duration" in request:
-        if kind != "video":
-            return {"error": "Only video takes a duration."}
+    if "duration" in request and kind != "video":
+        return {"error": "Only video takes a duration."}
+    if kind == "video":
         try:
-            durations = parse_duration(request["duration"])
+            mentions = duration_mentions(text)
+            requested = set(mentions)
+            if "duration" in request:
+                requested.update(parse_duration(request["duration"]))
         except ValueError:
             return {"error": "Video duration takes 1 to 600 seconds, for example 90 seconds or 1.5 minutes."}
-    if kind == "video":
-        mentions = set(duration_mentions(text))
-        requested = {Decimal(value) for value in durations} | mentions
         if len(requested) > 1:
             return {"error": duration_conflict(sorted(requested))}
-        if durations:
-            duration = durations[0]
-        elif mentions and all(value == value.to_integral_value() for value in mentions):
-            duration = int(next(iter(mentions)))
-    if kind == "video" and video_submits_only and not callable(video_get):
-        return {"error": NO_READER}
-    prompt = text
-    if duration is not None:
-        # The setup tool takes one literal prompt after --.
-        label = f"{duration} seconds"
-        prompt = DURATION_MENTION.sub(label, text) if mentions else f"{text} ({label})"
+        if requested:
+            # The setup tool takes one literal prompt after --.
+            duration, = requested
+            label = f"{duration} seconds"
+            prompt = DURATION_MENTION.sub(label, text) if mentions else f"{text} ({label})"
+        if video_submits_only and not callable(video_get):
+            return {"error": NO_READER}
     model = "speech-2.8-turbo" if quality == "turbo" else MODELS[kind]
     tool = Path.home() / "work/setup/tools/minimax-media"
     try:

@@ -478,7 +478,8 @@ def test_single_or_equivalent_aspect_ratios_are_not_conflicts(media):
     assert media.conflicting_aspect_ratios("A 16:9 and 4:3 frame") == ["16:9", "4:3"]
 
 
-@pytest.mark.parametrize("kind,text", [("image", "A poster in 16:"), ("video", "A clip in 16:")])
+@pytest.mark.parametrize("kind,text", [("image", "A poster in 16:"), ("video", "A clip in 16:"),
+                                        ("image", "A poster in 16 :")])
 def test_incomplete_aspect_ratio_prompts_for_clarification(media, tool, tmp_path, kind, text):
     result = media.preview({"kind": kind, "text": text})
     assert set(result) == {"error"}

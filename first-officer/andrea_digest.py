@@ -119,14 +119,15 @@ def render(kind, receipt):
         states = replay_task_events(receipt["events"])
         finished = [(task, state["summary"]) for task, state in states.items()
                     if state["state"] == "completed"]
-        still_open = [task for task, state in states.items()
+        still_open = [(task, state) for task, state in states.items()
                       if state["state"] != "completed"]
         text += f"Completed: {len(finished)}\n"
         for task, summary in finished:
             text += f"- {task} · {summary}\n" if summary else f"- {task}\n"
         text += f"Open: {len(still_open)}\n"
-        for task in still_open:
-            text += f"- {task}\n"
+        for task, state in still_open:
+            line = f"- {task} · {state['state']}"
+            text += f"{line} · {state['summary']}\n" if state["summary"] else f"{line}\n"
     return head, text
 
 

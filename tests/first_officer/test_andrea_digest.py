@@ -259,7 +259,7 @@ def test_duplicate_reopen_events_leave_the_task_open(digest):
     _, text = digest.render("evening", status)
     assert "Completed: 0\n" in text
     assert "Open: 1\n" in text
-    assert "- task-7\n" in text
+    assert "- task-7 · reopened\n" in text
     assert "Merged fix" not in text
 
     # A repeated copy of one event changes nothing, in any input order.

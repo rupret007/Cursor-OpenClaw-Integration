@@ -208,7 +208,7 @@ An evening receipt may also carry an `events` list of recorded task records
 (`task`, `state`, `at`, optional `summary`) with states `open`, `complete` and
 `reopen`. Events are replayed in event time, and a repeated copy of one event
 counts once, so a duplicated reopening leaves the task open. A task that was
-reopened is listed under `Open:` and never under `Completed:`.
+reopened is listed under `Open:` with its state, and never under `Completed:`.
 
 Each mode-0600 file is named `morning-<full SHA>.txt` or `evening-<full SHA>.txt`.
 Keep the files in place to suppress repeats across restarts and dates.

@@ -344,3 +344,13 @@ test('a serial comma keeps both known statuses and the clarification for the las
   assert.deepEqual(calls, ['lanes:bandduder,bands']);
   assert.equal(andreaStatusTopic('status of BandDuder, Bands, and ConsoleIQ'), undefined);
 });
+
+test('extra instructions stay off the project status route', async () => {
+  const { ask, calls } = fixture();
+  for (const question of ['status of BandDuder and restart workers',
+    'status of andrea-nano and stop workers', 'status of BandDuder, Bands, and deploy changes']) {
+    assert.equal(await ask(question), undefined, question);
+    assert.equal(andreaStatusTopic(question), undefined, question);
+  }
+  assert.deepEqual(calls, []);
+});

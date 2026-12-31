@@ -74,6 +74,8 @@ function unknownProjectName(value) {
     .replace(/ (?:right now|today|for me|please|pls)$/, '')
     .replace(/^(?:the|our|your|my) /, '');
   if (!name || name.length > 60) return false;
+  // An operational instruction can look like a short name after “and”.
+  if (/^(?:delete|deploy|pause|reboot|restart|resume|run|start|stop)(?: |$)/.test(name)) return false;
   const words = name.split(' ');
   if (words.length > 3 || !words.every((word) => /^[a-z0-9][a-z0-9._-]{0,23}$/.test(word))) return false;
   if (knownStatusProjects.has(name)) return false;

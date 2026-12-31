@@ -461,3 +461,22 @@ def test_resume_ignores_linked_or_shared_receipts(media, tool, tmp_path):
     receipt.chmod(0o666)
     assert set(media.preview(request, video_get=unexpected)) == {"error"}
     assert not tool.calls
+
+
+@pytest.mark.parametrize("caption", [
+    "Ready?",
+    '"Ready?"',
+    "Ready? Not yet",
+])
+def test_question_mark_in_quoted_caption_stays_literal(media, tool, caption):
+    fixture = json.loads(
+        (Path(__file__).resolve().parents[1] / "fixtures/andrea_media/caption-question-mark.json").read_text()
+    )
+    result = media.preview(fixture["request"])
+    assert result == fixture["expected"]
+    assert result["caption"] == "Ready?"
+    assert result["caption"].count("?") == 1
+    # The same caption reaches the owner exactly as written, marks included.
+    assert media.preview({"kind": "image", "caption": caption}) == {
+        "kind": "image", "caption": caption}
+    assert tool.calls == []

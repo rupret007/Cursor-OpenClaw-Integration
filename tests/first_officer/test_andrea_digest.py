@@ -242,3 +242,33 @@ def test_directory_collision_is_not_a_saved_digest(digest, tmp_path, capsys):
     target.mkdir()
     assert invoke(digest, tmp_path) == 1
     assert target.is_dir() and not capsys.readouterr().out
+
+
+def test_matching_task_ids_in_two_projects_stay_separate_entries(digest, tmp_path, capsys):
+    status = sample("evening")
+    status["completions"] = [
+        {"repository": "rupret007/cursor-openclaw-integration", "issue": 7,
+         "summary": "Ship the digest", "completed": 1798332900},      # 6:55 PM CT
+        {"repository": "example/consoleiq", "issue": 7,
+         "summary": "Fix the login page", "completed": 1798334400},    # 7:20 PM CT
+        # A repeat of the same task in the same project is still one entry.
+        {"repository": "example/consoleiq", "issue": 7,
+         "summary": "Fix the login page", "completed": 1798331400},    # 6:30 PM CT
+    ]
+    source = tmp_path / "reading.json"
+    source.write_text(json.dumps(status))
+    directory = tmp_path / "digests"
+
+    assert invoke(digest, directory, "evening", dry=True, source=source) == 0
+    preview = capsys.readouterr().out
+    assert ("Completed · rupret007/cursor-openclaw-integration\n"
+            "- 6:55 PM CT · #7 · Ship the digest\n"
+            "Completed · example/consoleiq\n"
+            "- 7:20 PM CT · #7 · Fix the login page\n"
+            "Total · 2 completions\n") in preview
+    assert preview.count("\n- ") == 2 and "Total · 2 completions" in preview
+
+    assert invoke(digest, directory, "evening", source=source) == 0
+    saved = (directory / f"evening-{HEAD}.txt").read_text(encoding="utf-8")
+    assert "Total · 2 completions\n" in saved
+    assert saved.count("\n- ") == 2

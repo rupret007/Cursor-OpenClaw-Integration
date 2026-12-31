@@ -5,6 +5,7 @@ from datetime import datetime
 import json
 import os
 from pathlib import Path
+import re
 import runpy
 import stat
 import sys
@@ -15,6 +16,7 @@ from zoneinfo import ZoneInfo
 CENTRAL = ZoneInfo("America/Chicago")
 INTEGRATION = "rupret007/cursor-openclaw-integration"
 TITLES = {"morning": "Morning plan", "evening": "Evening proof"}
+COMPLETION_REPOSITORY = re.compile(r"[a-z0-9][a-z0-9_.-]{0,99}/[a-z0-9_-][a-z0-9_.-]{0,99}")
 # Use the same snapshot validator as the broker, without opening Captain state.
 validate_snapshot = runpy.run_path(
     str(Path(__file__).resolve().parent / "segment1/captain-state.py")
@@ -23,6 +25,54 @@ validate_snapshot = runpy.run_path(
 
 class ObservationTimeError(ValueError):
     """A fixed, user-facing explanation for a mismatched observation."""
+
+
+def completed_sections(records):
+    """List completed tasks under their own project, with the overall total.
+
+    A task is identified by its project and issue together, so the same issue
+    number in two projects stays two entries.
+    """
+    if records is None:
+        return ""
+    if not isinstance(records, list) or len(records) > 100:
+        raise ValueError("Invalid completion records")
+    groups, latest = {}, {}
+    for position, record in enumerate(records):
+        if (not isinstance(record, dict)
+                or not {"repository", "summary", "completed"} <= record.keys()
+                or not record.keys() <= {"repository", "issue", "summary", "completed"}
+                or not isinstance(record["repository"], str)
+                or not COMPLETION_REPOSITORY.fullmatch(record["repository"])
+                or not isinstance(record["summary"], str)
+                or type(record["completed"]) is not int
+                or ("issue" in record and (type(record["issue"]) is not int
+                                           or not 1 <= record["issue"] <= 99_999_999))):
+            raise ValueError("Invalid completion record")
+        summary = " ".join(record["summary"].split())
+        if not 1 <= len(summary) <= 200:
+            raise ValueError("Invalid completion summary")
+        try:
+            finished = datetime.fromtimestamp(record["completed"], CENTRAL)
+        except (OSError, OverflowError, ValueError):
+            raise ValueError("Invalid completion time") from None
+        # Without an issue number a record stands for itself.
+        key = (record["repository"], record.get("issue", ("unnumbered", position)))
+        items = groups.setdefault(record["repository"], {})
+        if key in latest and latest[key] > record["completed"]:
+            continue
+        latest[key] = record["completed"]
+        label = f"#{record['issue']} · " if "issue" in record else ""
+        items[key] = (record["completed"],
+                      f"{finished.strftime('%-I:%M %p CT')} · {label}{summary}")
+    total = sum(len(items) for items in groups.values())
+    if not total:
+        return ""
+    sections = [f"Completed · {repository}\n"
+                + "".join(f"- {line}\n" for _, line in sorted(items.values(), key=lambda item: item[0]))
+                for repository, items in groups.items()]
+    noun = "completion" if total == 1 else "completions"
+    return "".join(sections) + f"Total · {total} {noun}\n"
 
 
 def render(kind, receipt):
@@ -59,9 +109,11 @@ def render(kind, receipt):
 
     stamp = observed.strftime("%b %-d, %Y · %-I:%M %p CT")
     detail = plan if kind == "morning" else "Merge and deployment are unverified."
+    completed = completed_sections(receipt.get("completions")) if kind == "evening" else ""
     return head, (f"{TITLES[kind]} · {stamp}\n"
                   f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
-                  f"{detail}\n")
+                  f"{detail}\n"
+                  f"{completed}")
 
 
 def save_once(target, text):

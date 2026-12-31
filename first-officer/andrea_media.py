@@ -297,6 +297,7 @@ def preview(request, *, video_get=None, video_submits_only=False):
         return {"kind": kind, "caption": request["caption"]}
 
     text = request["text"]
+    prompt = text
     duration = None
     if "duration" in request and kind != "video":
         return {"error": "Only video takes a duration."}
@@ -313,13 +314,16 @@ def preview(request, *, video_get=None, video_submits_only=False):
         if len(requested) > 1:
             return {"error": duration_conflict(sorted(requested))}
         duration = next(iter(requested), None)
+        if duration is not None and not mentions:
+            unit = "second" if duration == 1 else "seconds"
+            prompt = f"{text}\nMake the video {duration} {unit} long."
     if kind == "video" and video_submits_only and not callable(video_get):
         return {"error": NO_READER}
     model = "speech-2.8-turbo" if quality == "turbo" else MODELS[kind]
     tool = Path.home() / "work/setup/tools/minimax-media"
     try:
         result = subprocess.run(
-            [str(tool), kind, "--project=" + project, "--model=" + model, "--", text],
+            [str(tool), kind, "--project=" + project, "--model=" + model, "--", prompt],
             stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=90, umask=0o077,
         )
         if result.returncode == 3:

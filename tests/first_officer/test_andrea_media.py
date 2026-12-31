@@ -433,6 +433,16 @@ def test_installed_video_reader_fetches_the_preview(tmp_path, installed_video):
     ]
 
 
+def test_installed_video_fractional_minutes_reach_generation_and_preview(tmp_path, installed_video):
+    result = installed_video("video", "A canoe at dawn", duration="1.5 minutes")
+    assert Path(result["path"]).read_bytes() == b"\x00\x00\x00\x18ftypmp42fixture"
+    assert result["description"] == "Video requested for “A canoe at dawn” (90 seconds)"
+    assert [json.loads(line) for line in (tmp_path / "calls").read_text().splitlines()] == [
+        ["video", "--project=general", "--model=MiniMax-H3", "--",
+         "A canoe at dawn\nMake the video 90 seconds long."],
+    ]
+
+
 def test_slow_video_resumes_in_a_later_process_without_generation(tmp_path, installed_video):
     (tmp_path / "slow").touch()
     pending = installed_video("video", "a bird")
@@ -521,7 +531,8 @@ def test_consistent_video_duration_reaches_the_tool(media, tool, tmp_path):
     assert len(same["description"]) <= 140
     assert tool.calls == [
         ["video", "--project=general", "--model=MiniMax-H3", "--", prompt],
-        ["video", "--project=general", "--model=MiniMax-H3", "--", "A canoe at dawn"],
+        ["video", "--project=general", "--model=MiniMax-H3", "--",
+         "A canoe at dawn\nMake the video 90 seconds long."],
     ]
     for fields in ({"kind": "image", "duration": 15}, {"kind": "video", "duration": True},
                    {"kind": "video", "duration": 0}, {"kind": "video", "duration": "10 hours"}):
@@ -579,6 +590,7 @@ def test_fractional_minutes_preview_states_whole_seconds(media, tool, tmp_path):
     assert from_text["path"] == str(path)
     assert from_text["description"].endswith("(90 seconds)")
     assert tool.calls == [
-        ["video", "--project=general", "--model=MiniMax-H3", "--", "A canoe at dawn"],
+        ["video", "--project=general", "--model=MiniMax-H3", "--",
+         "A canoe at dawn\nMake the video 90 seconds long."],
         ["video", "--project=general", "--model=MiniMax-H3", "--", "A canoe at dawn, 1.5 minutes"],
     ]

@@ -210,6 +210,11 @@ After a save, `--dry-run` still shows the supplied reading, even if CI has
 changed for that SHA. It leaves the original file unchanged and omits the
 “Would push” line.
 
+An evening receipt may carry an optional `completions` list. Each record has a
+`project` name and a `title`, and the tasks are grouped under one
+`Completed · <project>` heading. Spaces around a project name are ignored, so a
+padded name stays in the same group as the unpadded one.
+
 When run from 10 PM until 7 AM in `America/Chicago`, the command still prepares the
 digest but omits the “Would push” line. That line is only a preview on
 standard output. No timer is installed, no message is queued and there is

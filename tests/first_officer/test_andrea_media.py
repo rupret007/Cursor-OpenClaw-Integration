@@ -521,7 +521,8 @@ def test_consistent_video_duration_reaches_the_tool(media, tool, tmp_path):
     assert len(same["description"]) <= 140
     assert tool.calls == [
         ["video", "--project=general", "--model=MiniMax-H3", "--", prompt],
-        ["video", "--project=general", "--model=MiniMax-H3", "--", "A canoe at dawn"],
+        ["video", "--project=general", "--model=MiniMax-H3", "--",
+         "A canoe at dawn\nMake the video 90 seconds long."],
     ]
     for fields in ({"kind": "image", "duration": 15}, {"kind": "video", "duration": True},
                    {"kind": "video", "duration": 0}, {"kind": "video", "duration": "10 hours"}):
@@ -598,3 +599,27 @@ def test_fractional_seconds_preview_keeps_2_5_precision(media, tool, tmp_path):
         assert "(2 seconds)" not in result["description"]
         assert len(result["description"]) <= 140
     assert len(tool.calls) == 3
+    assert [call[-1] for call in tool.calls] == [
+        "A canoe at dawn\nMake the video 2.5 seconds long.",
+        "A canoe at dawn\nMake the video 2.5 seconds long.",
+        "A canoe at dawn, 2.5 seconds",
+    ]
+
+
+def test_installed_video_sends_fractional_duration_and_previews_request(tmp_path, installed_video):
+    result = installed_video("video", "A canoe at dawn", duration=2.5)
+    assert [json.loads(line) for line in (tmp_path / "calls").read_text().splitlines()] == [
+        ["video", "--project=general", "--model=MiniMax-H3", "--",
+         "A canoe at dawn\nMake the video 2.5 seconds long."],
+    ]
+    assert Path(result["path"]).read_bytes() == b"\x00\x00\x00\x18ftypmp42fixture"
+    assert result["description"] == "Video requested for “A canoe at dawn” (2.5 seconds)"
+
+
+def test_redacted_video_description_identifies_requested_duration(media, tool, tmp_path):
+    path = tmp_path / "work/setup/jarvis/media/clip.mp4"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"fixture")
+    tool.reply = {"status": "ok", "model": "MiniMax-H3", "file": str(path)}
+    result = media.preview({"kind": "video", "text": "Visit https://example.org", "duration": 2.5})
+    assert result["description"] == "Video requested from MiniMax-H3 (2.5 seconds)"

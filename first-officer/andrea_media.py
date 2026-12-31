@@ -252,7 +252,9 @@ def preview_result(kind, model, text, path, duration=None):
     suffix = f" ({format_seconds(duration)} seconds)" if duration else ""
     # OpenClaw can treat text as an attachment directive, even inside a quote.
     if not summary or re.search(r"media\s*:|\[\[|://", summary, re.I):
-        return {"path": str(path), "description": f"Local {kind} preview from {model}{suffix}"}
+        if duration is not None:
+            return {"path": str(path), "description": f"Video requested from {model}{suffix}"}
+        return {"path": str(path), "description": f"Local {kind} preview from {model}"}
     opening, closing = f"{kind.capitalize()} requested for “", "”"
     limit = min(110, 140 - len(opening) - len(closing) - len(suffix))
     if len(summary) > limit:
@@ -336,6 +338,7 @@ def preview(request, *, video_get=None, video_submits_only=False):
         return {"kind": kind, "caption": request["caption"]}
 
     text = request["text"]
+    prompt = text
     duration = None
     durations = []
     if "duration" in request:
@@ -356,6 +359,9 @@ def preview(request, *, video_get=None, video_submits_only=False):
             return {"error": duration_conflict(sorted(requested))}
         if durations:
             duration = durations[0]
+            if not mentions:
+                unit = "second" if duration == 1 else "seconds"
+                prompt += f"\nMake the video {format_seconds(duration)} {unit} long."
         elif mentions:
             duration = next(iter(mentions))
     if kind == "video" and video_submits_only and not callable(video_get):
@@ -364,7 +370,7 @@ def preview(request, *, video_get=None, video_submits_only=False):
     tool = Path.home() / "work/setup/tools/minimax-media"
     try:
         result = subprocess.run(
-            [str(tool), kind, "--project=" + project, "--model=" + model, "--", text],
+            [str(tool), kind, "--project=" + project, "--model=" + model, "--", prompt],
             stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=90, umask=0o077,
         )
         if result.returncode == 3:

@@ -33,9 +33,10 @@ with `seconds` or `minutes` units such as `"90 seconds"` or `"1.5 minutes"`, or
 a list of those values. Equivalent values normalize to the same whole seconds
 and the saved preview description states them, for example `(90 seconds)`.
 If the request names two or more different durations, in the field or in the
-description, the adapter asks which duration Jeff meant before running the tool
-and chooses neither. Other kinds and invalid values are refused before the tool
-runs.
+description, the adapter asks which single duration Jeff meant before running the
+tool and chooses neither. A duration range such as `10–15 seconds` counts as two
+endpoints and prompts for one definite length rather than picking an endpoint.
+Other kinds and invalid values are refused before the tool runs.
 
 For a submitted video the adapter saves just the decimal task ID in an
 owner-only `.video-<reference>.pending` file in the media directory. If the

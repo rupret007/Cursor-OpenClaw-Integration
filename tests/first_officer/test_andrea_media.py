@@ -517,3 +517,20 @@ def test_equivalent_repeated_text_duration_needs_no_clarification(media, tool, t
         "video", "--project=general", "--model=MiniMax-H3", "--",
         "A canoe at dawn, 1 minute, 60 seconds",
     ]]
+
+
+def test_duration_range_prompts_for_one_definite_length(media, tool):
+    assert media.parse_duration("10–15 seconds") == [10, 15]
+    for fields in (
+        {"kind": "video", "text": "A canoe at dawn, 10–15 seconds"},
+        {"kind": "video", "text": "A canoe at dawn", "duration": "10–15 seconds"},
+    ):
+        result = media.preview(fields)
+        assert set(result) == {"error"}
+        error = result["error"]
+        assert "range" in error and "10 seconds" in error and "15 seconds" in error
+        assert "single duration" in error and error.endswith("?")
+        assert not re.search(
+            r"\b(?:using|chose|chosen|choose|pick|picked|selected|made|default)\b", error, re.I
+        )
+    assert tool.calls == []

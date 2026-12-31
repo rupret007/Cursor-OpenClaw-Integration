@@ -40,6 +40,12 @@ DURATION_MENTION = re.compile(
     r"(?P<amount>\d+(?:\.\d+)?)[\s-]*(?P<unit>seconds?|secs?|s|minutes?|mins?)\b",
     re.I,
 )
+DURATION_RANGE = re.compile(
+    r"(?<![\w.])\d+(?:\.\d+)?(?:\s*(?:seconds?|secs?|s|minutes?|mins?))?"
+    r"\s*(?:[-–—]|\bto\b)\s*"
+    r"\d+(?:\.\d+)?[\s-]*(?:seconds?|secs?|s|minutes?|mins?)\b",
+    re.I,
+)
 
 
 def protected(value):
@@ -108,7 +114,21 @@ def duration_conflict(values):
         listed = f"both {labels[0]} and {labels[1]}"
     else:
         listed = ", ".join(labels[:-1]) + f" and {labels[-1]}"
-    return f"Your video request asks for {listed}. Which duration did you mean?"
+    return f"Your video request asks for {listed}. Which single duration did you mean?"
+
+
+def duration_range(values):
+    labels = [f"{value.normalize():f} seconds" for value in values]
+    return (f"Your video request asks for a range from {labels[0]} to {labels[1]}. "
+            "Which single duration did you mean?")
+
+
+def mentions_duration_range(value):
+    if isinstance(value, str):
+        return bool(DURATION_RANGE.search(value))
+    if isinstance(value, list):
+        return any(mentions_duration_range(item) for item in value)
+    return False
 
 
 def media_directory():
@@ -309,7 +329,11 @@ def preview(request, *, video_get=None, video_submits_only=False):
     if kind == "video":
         requested = {Decimal(value) for value in durations} | set(duration_mentions(text))
         if len(requested) > 1:
-            return {"error": duration_conflict(sorted(requested))}
+            ordered = sorted(requested)
+            if len(ordered) == 2 and (
+                    mentions_duration_range(text) or mentions_duration_range(request.get("duration"))):
+                return {"error": duration_range(ordered)}
+            return {"error": duration_conflict(ordered)}
         if len(requested) == 1:
             value = next(iter(requested))
             if value == value.to_integral_value() and 1 <= value <= 600:

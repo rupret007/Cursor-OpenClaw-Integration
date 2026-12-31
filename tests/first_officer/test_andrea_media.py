@@ -521,7 +521,7 @@ def test_consistent_video_duration_reaches_the_tool(media, tool, tmp_path):
     assert len(same["description"]) <= 140
     assert tool.calls == [
         ["video", "--project=general", "--model=MiniMax-H3", "--", prompt],
-        ["video", "--project=general", "--model=MiniMax-H3", "--", "A canoe at dawn"],
+        ["video", "--project=general", "--model=MiniMax-H3", "--", "A canoe at dawn (90 seconds)"],
     ]
     for fields in ({"kind": "image", "duration": 15}, {"kind": "video", "duration": True},
                    {"kind": "video", "duration": 0}, {"kind": "video", "duration": "10 hours"}):
@@ -542,4 +542,7 @@ def test_compound_minute_second_duration_previews_as_75_seconds(media, tool, tmp
         assert result["path"] == str(path)
         assert result["description"].endswith("(75 seconds)")
         assert "140" not in result["description"] and len(result["description"]) <= 140
-    assert len(tool.calls) == 2
+    assert tool.calls == [
+        ["video", "--project=general", "--model=MiniMax-H3", "--", "A canoe at dawn (75 seconds)"],
+        ["video", "--project=general", "--model=MiniMax-H3", "--", "A canoe at dawn, 75 seconds"],
+    ]

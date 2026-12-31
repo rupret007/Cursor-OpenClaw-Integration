@@ -48,8 +48,11 @@ have been used. Never return or retain an image download URL for a retry.
 A video request may include `"duration"` as whole seconds (1 to 600), a string
 with `seconds` or `minutes` units such as `"90 seconds"` or `"1.5 minutes"`,
 a combined minutes-and-seconds phrase such as `"1 minute 15 seconds"`, or
-a list of those values. Equivalent values normalize to the same whole seconds
-and the saved preview description states them, for example `(90 seconds)`.
+a list of those values. The adapter converts equivalent durations to whole
+seconds. It replaces duration phrases in the tool prompt with that length or
+appends it when only the field specifies a duration. For example, the tool
+receives `A canoe at dawn (75 seconds)` for a one-minute, 15-second request.
+The saved preview description also states the requested length.
 If the request names two or more different durations, in the field or in the
 description, the adapter asks which duration Jeff meant before running the tool
 and chooses neither. Other kinds and invalid values are refused before the tool

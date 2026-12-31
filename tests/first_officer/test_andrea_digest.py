@@ -290,3 +290,24 @@ def test_empty_day_evening_summary_claims_no_accomplishments(digest, tmp_path, c
     assert saved.stat().st_mode & 0o777 == 0o600
     assert invoke(digest, directory, "evening", source=source) == 0
     assert "Already saved" in capsys.readouterr().out
+
+
+def test_empty_day_with_events_stays_empty_for_every_permutation(digest):
+    import itertools
+
+    status = sample("evening")
+    status.update(projects=[], recommended=None)
+    expected = digest.render("evening", status)
+    assert expected[1] == (
+        "Evening proof · Dec 26, 2026 · 6:30 PM CT\n"
+        "No Integration work recorded for this day.\n"
+    )
+    events = [
+        {"task": "task-7", "state": "open", "at": 1798321500},
+        {"task": "task-7", "state": "complete", "at": 1798321800, "summary": "Opened PR"},
+        {"task": "task-7", "state": "reopen", "at": 1798322100},
+        {"task": "task-8", "state": "complete", "at": 1798322400, "summary": "Merged fix"},
+    ]
+    for order in itertools.permutations(events):
+        status["events"] = list(order)
+        assert digest.render("evening", status) == expected

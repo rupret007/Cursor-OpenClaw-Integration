@@ -161,7 +161,12 @@ def preview_result(kind, model, text, path):
     if not summary or re.search(r"media\s*:|\[\[|://", summary, re.I):
         return {"path": str(path), "description": f"Local {kind} preview from {model}"}
     if len(summary) > 110:
-        summary = summary[:109].rstrip() + "…"
+        cut = 109
+        # A shortened summary must never show half a size (1920x10…), which would misstate it.
+        for match in DIMENSIONS.finditer(summary):
+            if match.start() < cut < match.end():
+                cut = match.start()
+        summary = summary[:cut].rstrip() + "…"
     return {"path": str(path), "description": f"{kind.capitalize()} requested for “{summary}”"}
 
 

@@ -477,3 +477,17 @@ def test_spaces_around_dimension_separator_preserve_the_size(media, tool, tmp_pa
     assert [call[-1] for call in tool.calls] == [
         "A lighthouse poster 1920x1080", "A lighthouse poster 1920 x 1080",
         "A lighthouse poster 1920  X  1080", "A lighthouse poster 1920 × 1080"]
+
+
+def test_shortened_summary_never_shows_half_a_size(media, tool, tmp_path):
+    path = tmp_path / "work/setup/jarvis/media/poster.png"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"fixture")
+    tool.reply = {"status": "ok", "model": "MiniMax-H3-Image", "file": str(path)}
+    # The size starts at index 108, so a cut at 109 would split it into "1920x1…".
+    words = "A " + "lighthouse " * 9 + "poster 1920 x 1080 in the fog"
+    assert words.index("1920") == 108
+    description = media.preview({"kind": "image", "text": words})["description"]
+    assert len(description) <= 140
+    assert description.endswith("lighthouse poster…”")
+    assert "1920" not in description

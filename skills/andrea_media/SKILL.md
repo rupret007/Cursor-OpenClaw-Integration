@@ -12,6 +12,10 @@ Ask for missing subject matter or the exact words to speak. Never include privat
 If the request, project or its context concerns ConsoleIQ, Cisco, AdoptIQ or TACTrack, refuse
 before running anything. Never remove a protected name to get a request through.
 
+A caption is reviewed locally and returned exactly as Jeff wrote it. Accented letters
+and non-Latin text such as `Café 東京` keep every character. Never transliterate,
+retype, normalize or shorten a caption.
+
 Make one preview under the existing execution approvals. Run only
 `python3 -E -s -B "{baseDir}/preview.py"` with one JSON object on standard input.
 Keep input separate from the command. Never interpolate user text into a shell command.

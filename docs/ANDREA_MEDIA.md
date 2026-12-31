@@ -91,3 +91,18 @@ The live percentage was unavailable. This confirms the advertised models only.
 Run `python3 -m pytest -q tests/first_officer/test_andrea_media.py` for the
 offline checks. They use a temporary home, mocked media and synthetic reads.
 No paid generation or live OpenClaw turn is part of this check.
+
+## Caption review text fidelity
+
+A caption request is a local review. The adapter returns the caption exactly as
+Jeff wrote it, so accented letters and non-Latin text such as `Café 東京` survive
+parsing character for character. The installed skill reads its JSON request and
+writes its JSON reply as UTF-8 instead of inheriting the shell locale, and the
+generation call decodes the tool reply as UTF-8. Nothing about a caption changes
+the protected-name refusal, the approval rules or the generation tool.
+
+Offline proof: `tests/fixtures/media_caption_unicode.json` holds `Café 東京`, and
+`tests/first_officer/test_andrea_media.py` asserts exact caption equality both
+in-process and through the installed skill under a `C` locale. Run
+`python3 -m pytest -q tests/first_officer/test_andrea_media.py`. No paid
+generation and no live OpenClaw turn is part of this check.

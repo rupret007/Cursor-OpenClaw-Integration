@@ -1,11 +1,33 @@
 # Andrea Nano local media previews
 
-**Staged only.** Jeff can ask for one image, short video or spoken clip. The
-[skill](../skills/andrea_media/SKILL.md) returns a local path and a short
-description of the request. The path is on bobserver. There is no attachment,
-upload, recipient, message, callback URL or automatic retry.
+**Staged only.** Jeff can review a caption or request one image, short video
+or spoken clip. The [skill](../skills/andrea_media/SKILL.md) accepts no recipient
+or callback URL and never attaches, uploads, sends or automatically retries media.
 
-## Host contract
+## Review a caption offline
+
+From the repository root, pass one JSON request on standard input.
+
+```sh
+printf '%s\n' '{"kind":"video","text":"A canoe at dawn","caption":"First light  🛶"}' |
+  PYTHONPATH=first-officer python3 -s -B skills/andrea_media/preview.py
+```
+
+The result is `{"kind":"video","caption":"First light  🛶"}`. Use `image`,
+`speech` or `video` for `kind`. A supplied `caption` selects review only.
+The preview preserves the full caption, including whitespace and line breaks.
+A separate prompt or script in `text` is optional. The usual project and topic
+checks apply. Review runs without MiniMax, a video reader or a saved file.
+
+In the [offline fixture](../tests/first_officer/fixtures/andrea_media/caption-project-name.json),
+the caption `A banner for the "andrea-nano" project` keeps its quotes. The name
+is part of the caption and does not select a project. A null or blank caption
+returns an error without starting generation, even with valid `text`.
+
+## Host contract for generation
+
+For a generation request with `text` and no `caption`, a successful preview
+returns a local path on bobserver and a short description of the request.
 
 The [adapter](../first-officer/andrea_media.py) invokes only
 `~/work/setup/tools/minimax-media` for generation. It checks the project
@@ -37,19 +59,6 @@ existing job without running the generation tool. A missing or invalid
 reference cannot trigger generation. The adapter removes the receipt on
 a verified save or a confirmed job failure. Resumed previews use a generic
 video description so the receipt never needs to store the prompt.
-
-## Caption review
-
-A request may carry `"caption"` for a local review. The adapter runs no
-generation tool and sends nothing, so the caption is returned verbatim as
-`{"kind": kind, "caption": caption}`. The caption is literal text: a project
-name inside a quoted caption stays exactly as written, with its quotes and
-punctuation intact. A blank caption, an unknown kind, an unknown field or a
-protected name on the prompt or project is still refused locally before
-anything runs. The generation path is unchanged and still refuses a protected
-name in the prompt or project. A caption review never reaches a provider, so
-a name inside the caption is literal text rather than a request to generate
-protected work; the skill still refuses a protected request before it runs.
 
 ## Unapplied wiring
 

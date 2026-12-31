@@ -285,3 +285,22 @@ def test_heading_inflects_completion_count(digest, summaries, heading):
     _, text = digest.render("evening", status)
     assert heading in text
     assert ("1 completions" if len(summaries) == 1 else "2 completion\n") not in text
+
+
+@pytest.mark.parametrize("count,heading", [(1, "1 completion"), (2, "2 completions")])
+def test_consoleiq_completions_show_only_counts(digest, count, heading):
+    status = sample("evening")
+    restricted = [
+        {"repository": "example/consoleiq", "issue": 913, "summary": "Restricted issue"},
+        {"repository": "example/consoleiq", "summary": "Restricted follow-up"},
+    ]
+    status["completions"] = restricted[:count] + [
+        {"repository": digest.INTEGRATION, "issue": 41, "summary": "Ship digest"},
+    ]
+    _, text = digest.render("evening", status)
+    assert text == (
+        TEXT["evening"]
+        + f"Completed · ConsoleIQ · {heading}\n"
+        + "Completed · rupret007/cursor-openclaw-integration · 1 completion\n"
+        + "- #41 · Ship digest\n"
+    )

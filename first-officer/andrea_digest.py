@@ -47,13 +47,17 @@ def completed_sections(records):
         summary = " ".join(record["summary"].split())
         if not 1 <= len(summary) <= 200:
             raise ValueError("Invalid completion summary")
+        repository = record["repository"]
+        if "consoleiq" in re.sub(r"[-_.]", "", repository):
+            # Count each completion without retaining its repository, issue or summary.
+            groups.setdefault("ConsoleIQ", []).append("")
+            continue
         issue = f"#{record['issue']} · " if "issue" in record else ""
-        groups.setdefault(record["repository"], []).append(issue + summary)
+        groups.setdefault(repository, []).append(f"- {issue}{summary}\n")
     sections = []
     for repository, items in groups.items():
         noun = "completion" if len(items) == 1 else "completions"
-        sections.append(f"Completed · {repository} · {len(items)} {noun}\n"
-                        + "".join(f"- {item}\n" for item in items))
+        sections.append(f"Completed · {repository} · {len(items)} {noun}\n" + "".join(items))
     return sections
 
 

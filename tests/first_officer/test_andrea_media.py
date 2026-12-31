@@ -337,6 +337,10 @@ print(json.dumps({"status":"ok", "model":"speech-2.8-hd", "file":str(path)}))
     ("video", 'Captions: "Sunrise" and\n"Sunset"'),
     ("image", "Caption: Sunrise Caption: Sunset"),
     ("image", "Caption: Rock and Roll. Caption: Rock and Blues"),
+    ("image", "Make a photo of a canoe on a misty lake. Captions:\n- Sunrise\n- Sunset"),
+    ("image", 'Make a photo of a canoe on a misty lake. Captions:\n"Sunrise"\n"Sunset"'),
+    ("image", "Captions:\nSunrise\nSunset"),
+    ("video", "Captions:\r\n  1. Sunrise\r\n  2. “Sunset”"),
 ])
 def test_conflicting_captions_ask_before_generation(tmp_path, installed_skill, kind, prompt):
     _, ask = installed_skill
@@ -351,6 +355,8 @@ def test_conflicting_captions_ask_before_generation(tmp_path, installed_skill, k
     ("image", 'Caption: "Sunrise". Repeat the caption "Sunrise".'),
     ("image", 'Caption: "Sunrise or Sunset"'),
     ("image", 'Captions: Sunrise and "Sunrise"'),
+    ("image", 'Captions:\n- "Sunrise"\n- Sunrise\nUse a white border.'),
+    ("image", 'Captions:\n"Sunrise or Sunset"\nUse a white border.'),
     ("image", 'A poster with caption "A caption for you" on the lake.'),
     ("video", "A lake with captions in white and a black border."),
     ("speech", 'Say caption "Sunrise" and caption "Sunset".'),

@@ -623,3 +623,35 @@ def test_redacted_video_description_identifies_requested_duration(media, tool, t
     tool.reply = {"status": "ok", "model": "MiniMax-H3", "file": str(path)}
     result = media.preview({"kind": "video", "text": "Visit https://example.org", "duration": 2.5})
     assert result["description"] == "Video requested from MiniMax-H3 (2.5 seconds)"
+
+
+@pytest.mark.parametrize("fields", [
+    {"duration": "-15 seconds"},
+    {"duration": ["-2.5 seconds", 2.5]},
+    {"duration": "-1 minute 15 seconds"},
+    {"text": "A canoe at dawn, -15 seconds"},
+    {"text": "A canoe at dawn, −2.5 seconds"},
+    {"text": "A canoe at dawn, 0 seconds"},
+    {"text": "A canoe at dawn, 0.5 seconds"},
+    {"text": "A canoe at dawn, .5 seconds"},
+    {"text": "A canoe at dawn, 600.1 seconds"},
+    {"text": "A canoe at dawn, 11 minutes"},
+    {"text": "A canoe at dawn, 10:01"},
+    {"text": "A canoe at dawn, 10 minutes 0.5 seconds"},
+    {"text": "A canoe at dawn, 15 seconds or 601 seconds", "duration": 15},
+])
+def test_invalid_video_length_stops_before_generation(media, tool, fields):
+    result = media.preview({"kind": "video", "text": "A canoe at dawn", **fields})
+    assert tool.calls == []
+    assert "1 to 600 seconds" in result["error"]
+
+
+@pytest.mark.parametrize("fields", [
+    {"duration": "-15 seconds"},
+    {"text": "A canoe at dawn for 601 seconds"},
+])
+def test_installed_video_refuses_invalid_length_without_submission(tmp_path, installed_video, fields):
+    result = installed_video("video", **{"text": "A canoe at dawn", **fields})
+    assert not (tmp_path / "calls").exists()
+    assert not (tmp_path / "reads").exists()
+    assert "1 to 600 seconds" in result["error"]

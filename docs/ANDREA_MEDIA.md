@@ -45,19 +45,19 @@ missing file is never shown as a saved preview. When the tool times out or a
 successful generation cannot be saved, warn Jeff that quota may already
 have been used. Never return or retain an image download URL for a retry.
 
-A video request may include `"duration"` as seconds (1 to 600, fractions kept,
-for example `2.5` or `"2.5 seconds"`), a string
-with `seconds` or `minutes` units such as `"90 seconds"` or `"1.5 minutes"`,
-a combined minutes-and-seconds phrase such as `"1 minute 15 seconds"`, a clock form such as `"01:30"` (90 seconds), or
-a list of those values. If the prompt omits the length, the adapter appends
-the requested duration in seconds to the same literal prompt. For example,
-a request for `2.5` adds “Make the video 2.5 seconds long.” The preview
-description shows the requested length as `(2.5 seconds)`. The adapter does
-not measure the saved clip’s playback time.
-If the request names two or more different durations, in the field or in the
-description, the adapter asks which duration Jeff meant before running the tool
-and chooses neither. Other kinds and invalid values are refused before the tool
-runs.
+For video, `"duration"` accepts seconds such as `2.5` or `"2.5 seconds"`,
+minutes such as `"1.5 minutes"`, combined units such as `"1 minute 15 seconds"`,
+a clock time such as `"01:30"` (90 seconds), or a list of these values.
+The adapter checks every length in the field and the description before
+generation. Each must be between 1 and 600 seconds inclusive. Invalid
+lengths and duration fields on other media kinds are refused. If distinct
+valid lengths remain, the adapter asks Jeff which one he meant.
+
+If the prompt omits the length, the adapter appends the requested duration
+in seconds to the same literal prompt. For example, a request for `2.5`
+adds “Make the video 2.5 seconds long.” The preview description shows the
+requested length as `(2.5 seconds)`. The adapter does not measure the
+saved clip’s playback time.
 
 For a submitted video the adapter saves just the decimal task ID in an
 owner-only `.video-<reference>.pending` file in the media directory. If the

@@ -332,18 +332,22 @@ print(json.dumps({"status":"ok", "model":"speech-2.8-hd", "file":str(path)}))
     ("video", "A lake with captions “Sunrise” and “Sunset”."),
     ("image", "Make a lake poster with captions Sunrise and Sunset."),
     ("image", "A lake poster with captions: Sunrise, Sunset."),
+    ("image", "Caption: Sunrise or Sunset"),
+    ("image", 'Captions: "Sunrise" and Sunset'),
 ])
 def test_conflicting_captions_ask_before_generation(tmp_path, installed_skill, kind, prompt):
     _, ask = installed_skill
     result = ask(kind, prompt)
+    assert not (tmp_path / "calls").exists()
     assert set(result) == {"error"}
     assert "choose one caption" in result["error"].lower()
-    assert not (tmp_path / "calls").exists()
 
 
 @pytest.mark.parametrize("kind,prompt", [
     ("image", 'A poster with caption "Sunrise and Sunset" and a sign saying "Lake".'),
     ("image", 'Caption: "Sunrise". Repeat the caption "Sunrise".'),
+    ("image", 'Caption: "Sunrise or Sunset"'),
+    ("image", 'Captions: Sunrise and "Sunrise"'),
     ("image", 'A poster with caption "A caption for you" on the lake.'),
     ("video", "A lake with captions in white and a black border."),
     ("speech", 'Say caption "Sunrise" and caption "Sunset".'),

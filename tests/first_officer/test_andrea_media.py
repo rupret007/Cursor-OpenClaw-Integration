@@ -461,3 +461,19 @@ def test_resume_ignores_linked_or_shared_receipts(media, tool, tmp_path):
     receipt.chmod(0o666)
     assert set(media.preview(request, video_get=unexpected)) == {"error"}
     assert not tool.calls
+
+
+@pytest.mark.parametrize("kind", ["image", "video"])
+def test_three_axis_pixel_size_asks_which_size(media, tool, kind):
+    text = "A city skyline 1920x1080x720"
+    # No two-axis size may be read out of a three-axis size.
+    assert media.pixel_sizes(text) == []
+    assert media.extra_axis_size(text) == ("1920x1080x720", 3)
+    result = media.preview({"kind": kind, "text": text})
+    assert set(result) == {"error"}
+    assert "1920x1080x720" in result["error"] and "clarify" in result["error"]
+    assert tool.calls == []
+    assert not media.media_directory().exists() or not list(media.media_directory().iterdir())
+    # A normal width-by-height size is still a size and still reaches the tool.
+    assert media.pixel_sizes("A poster 1920x1080") == ["1920x1080"]
+    assert media.extra_axis_size("A poster 1920x1080") is None

@@ -12,6 +12,8 @@ The [adapter](../first-officer/andrea_media.py) invokes only
 and prompt locally before calling the tool. It passes an explicit model and
 one literal prompt after `--`. The setup tool owns quota and credentials.
 Exit 3 means media is on hold for the chat reserve. Do not retry or fall back.
+Fractional pixel dimensions such as `640.5x480` are refused with a request for
+whole-number dimensions; the adapter never rounds them.
 
 | Request | Model | Receipt |
 | --- | --- | --- |

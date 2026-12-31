@@ -461,3 +461,22 @@ def test_resume_ignores_linked_or_shared_receipts(media, tool, tmp_path):
     receipt.chmod(0o666)
     assert set(media.preview(request, video_get=unexpected)) == {"error"}
     assert not tool.calls
+
+
+def test_millisecond_duration_converts_to_seconds(media, tool, tmp_path):
+    assert media.parse_duration("1500 ms") == 1.5
+    assert media.parse_duration("1500ms") == 1.5
+    assert media.parse_duration("1500 milliseconds") == 1.5
+    assert media.parse_duration("90 seconds") == 90
+    path = tmp_path / "work/setup/jarvis/media/clip.mp4"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"fixture")
+    tool.reply = {"status": "ok", "model": "MiniMax-H3", "file": str(path)}
+    result = media.preview({"kind": "video", "text": "A canoe glides across a lake at dawn",
+                            "duration": "1500 ms"})
+    assert result["path"] == str(path)
+    assert result["description"].endswith("(1.5 seconds)")
+    assert "(1500 seconds)" not in result["description"]
+    assert len(result["description"]) <= 140
+    assert tool.calls == [["video", "--project=general", "--model=MiniMax-H3", "--",
+                           "A canoe glides across a lake at dawn"]]

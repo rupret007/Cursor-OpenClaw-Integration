@@ -531,3 +531,18 @@ def test_repeated_orientation_wording_produces_one_portrait_preview(media, tool,
     assert result["description"].endswith("(portrait)")
     assert result["description"].count("(portrait)") == 1
     assert len(tool.calls) == 1
+
+
+def test_video_orientation_conflict_asks_before_generation(tmp_path, installed_video):
+    result = installed_video("video", "A canoe, 16:9", orientation="portrait")
+    assert not (tmp_path / "calls").exists()
+    assert "Which orientation should I use?" in result["error"]
+    assert not (tmp_path / "reads").exists()
+
+
+def test_matching_video_orientations_make_one_preview(tmp_path, installed_video):
+    result = installed_video("video", "A canoe, portrait", orientation="portrait")
+    assert result["description"].endswith("(portrait)")
+    assert result["description"].count("(portrait)") == 1
+    assert Path(result["path"]).is_file()
+    assert len((tmp_path / "calls").read_text().splitlines()) == 1

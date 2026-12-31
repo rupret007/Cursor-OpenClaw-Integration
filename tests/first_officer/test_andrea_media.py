@@ -490,3 +490,19 @@ def test_repeated_portrait_orientation_produces_one_portrait_preview(media, tool
     assert result["description"].count("(portrait)") == 1
     assert "Which" not in result["description"]
     assert len(tool.calls) == 1
+
+
+@pytest.mark.parametrize("text", [
+    "A lighthouse at dusk, Portrait PORTRAIT",
+    "A lighthouse at dusk, portrait vertical",
+])
+def test_repeated_orientation_wording_produces_one_portrait_preview(media, tool, tmp_path, text):
+    path = tmp_path / "work/setup/jarvis/media/sample.mp4"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"fixture")
+    tool.reply = {"status": "ok", "model": "MiniMax-H3", "file": str(path)}
+    result = media.preview({"kind": "video", "text": text})
+    assert "error" not in result
+    assert result["description"].endswith("(portrait)")
+    assert result["description"].count("(portrait)") == 1
+    assert len(tool.calls) == 1

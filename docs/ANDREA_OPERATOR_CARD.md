@@ -204,6 +204,14 @@ Both use the receipt's Central date. A reading outside the requested window
 fails before preview or save, leaving the SHA available for a valid reading.
 The daily pilot saves only one observation per day, so it cannot supply both.
 
+A receipt may also carry an optional `events` list that records work state.
+Each event names a `task`, a `state` (`open`, `cancelled`, `restored` or
+`completed`) and an `at` Unix time in seconds, and may carry a one-line
+`title`. The latest event for a task decides its state, so a task that is
+cancelled and later restored returns to open work. Open tasks are listed
+under an `Open work:` heading, one line each. A receipt without `events`
+renders unchanged.
+
 Each mode-0600 file is named `morning-<full SHA>.txt` or `evening-<full SHA>.txt`.
 Keep the files in place to suppress repeats across restarts and dates.
 After a save, `--dry-run` still shows the supplied reading, even if CI has

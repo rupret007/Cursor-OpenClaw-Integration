@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """One approved MiniMax request in, one local preview or plain explanation out."""
 
+from decimal import Decimal, InvalidOperation
 from http.client import HTTPException
 from ipaddress import ip_address
 import json
@@ -32,6 +33,14 @@ PROTECTED = "I can't use MiniMax for ConsoleIQ, Cisco, AdoptIQ or TACTrack work.
 UNAVAILABLE = "I couldn't verify a saved preview. Please have setup check before resubmitting."
 NO_READER = "Video previews are unavailable until setup connects the result reader."
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
+DURATION_UNITS = {"": 1, "s": 1, "sec": 1, "secs": 1, "second": 1, "seconds": 1,
+                  "m": 60, "min": 60, "mins": 60, "minute": 60, "minutes": 60}
+# A duration needs its own unit.
+DURATION_MENTION = re.compile(
+    r"(?<![\w.])(\d+(?:\.\d+)?)\s*(seconds?|secs?|s|minutes?|mins?)\b", re.I)
+# A percentage is a rate, never a length. It is removed before any duration
+# is read, so "50% speed" can never name a duration.
+PERCENT = re.compile(r"\d+(?:\.\d+)?\s*%|\d+(?:\.\d+)?\s+percent\b", re.I)
 
 
 def protected(value):
@@ -145,14 +154,34 @@ def video_url(task_id, get):
     return None
 
 
-def preview_result(kind, model, text, path):
+def duration_mentions(value):
+    """Whole-second durations named in a string.
+
+    A percentage is a rate, never a length. "50% speed" names no duration.
+    """
+    found = set()
+    for match in DURATION_MENTION.finditer(PERCENT.sub(" ", value)):
+        scale = DURATION_UNITS[match.group(2).lower()]
+        try:
+            seconds = Decimal(match.group(1)) * scale
+        except InvalidOperation:
+            continue
+        if seconds == seconds.to_integral_value() and 1 <= seconds <= 600:
+            found.add(int(seconds))
+    return found
+
+
+def preview_result(kind, model, text, path, duration=None):
     summary = " ".join(text.split())
+    suffix = f" ({duration} seconds)" if duration else ""
     # OpenClaw can treat text as an attachment directive, even inside a quote.
     if not summary or re.search(r"media\s*:|\[\[|://", summary, re.I):
-        return {"path": str(path), "description": f"Local {kind} preview from {model}"}
-    if len(summary) > 110:
-        summary = summary[:109].rstrip() + "…"
-    return {"path": str(path), "description": f"{kind.capitalize()} requested for “{summary}”"}
+        return {"path": str(path), "description": f"Local {kind} preview from {model}{suffix}"}
+    opening, closing = f"{kind.capitalize()} requested for “", "”"
+    limit = min(110, 140 - len(opening) - len(closing) - len(suffix))
+    if len(summary) > limit:
+        summary = summary[:limit - 1].rstrip() + "…"
+    return {"path": str(path), "description": f"{opening}{summary}{closing}{suffix}"}
 
 
 def read_pending_task(receipt):
@@ -166,7 +195,7 @@ def read_pending_task(receipt):
         return source.read(41).decode("ascii")
 
 
-def finish_video(get, *, task_id=None, text="", code=None):
+def finish_video(get, *, task_id=None, text="", code=None, duration=None):
     """Only a local receipt can authorize a later status check."""
     if task_id is not None:
         if not re.fullmatch(r"[0-9]{1,40}", str(task_id)):
@@ -194,7 +223,7 @@ def finish_video(get, *, task_id=None, text="", code=None):
         if not url:
             return {"error": f"MiniMax accepted the video, but there's no saved preview yet. {followup}"}
         path = saved_path("video", save_download("video", url))
-        result = preview_result("video", MODELS["video"], text, path)
+        result = preview_result("video", MODELS["video"], text, path, duration)
     except VideoFailed:
         result = {"error": f"MiniMax couldn't finish the video. {QUOTA_WARNING}"}
     except Exception:
@@ -227,6 +256,13 @@ def preview(request, *, video_get=None, video_submits_only=False):
         return {"error": "Choose image, video or speech. Only speech takes hd or turbo."}
     if kind == "video" and video_submits_only and not callable(video_get):
         return {"error": NO_READER}
+    duration = None
+    if kind == "video":
+        # Only one clear length in the request names a duration. A percentage
+        # names a rate, so it never counts as one.
+        mentioned = duration_mentions(text)
+        if len(mentioned) == 1:
+            duration = next(iter(mentioned))
     model = "speech-2.8-turbo" if quality == "turbo" else MODELS[kind]
     tool = Path.home() / "work/setup/tools/minimax-media"
     try:
@@ -245,7 +281,7 @@ def preview(request, *, video_get=None, video_submits_only=False):
                 or reply.get("base_resp", {}).get("status_code", 0) != 0):
             return {"error": UNAVAILABLE}
         if kind == "video" and reply.get("status") == "submitted" and reply.get("task_id"):
-            return finish_video(video_get, task_id=reply["task_id"], text=text)
+            return finish_video(video_get, task_id=reply["task_id"], text=text, duration=duration)
         elif reply.get("status") != "ok":
             return {"error": UNAVAILABLE}
     except subprocess.TimeoutExpired:
@@ -262,4 +298,4 @@ def preview(request, *, video_get=None, video_submits_only=False):
         path = saved_path(kind, reply["file"])
     except (OSError, ValueError, TypeError, KeyError, AttributeError, HTTPException):
         return {"error": f"MiniMax reported success, but I couldn't save or verify the {kind} locally. {QUOTA_WARNING}"}
-    return preview_result(kind, model, text, path)
+    return preview_result(kind, model, text, path, duration)

@@ -461,3 +461,29 @@ def test_resume_ignores_linked_or_shared_receipts(media, tool, tmp_path):
     receipt.chmod(0o666)
     assert set(media.preview(request, video_get=unexpected)) == {"error"}
     assert not tool.calls
+
+
+def test_percentage_is_never_read_as_a_duration(media, tool, tmp_path):
+    path = tmp_path / "work/setup/jarvis/media" / "sample.mp4"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"fixture")
+    tool.reply = {"status": "ok", "model": "MiniMax-H3", "file": str(path)}
+    text = "A runner in slow motion at 50% speed"
+    result = media.preview({"kind": "video", "text": text})
+    assert set(result) == {"path", "description"}
+    assert "second" not in result["description"]
+    assert not result["description"].endswith(")")
+    assert result["description"].endswith("”")
+    assert tool.calls == [["video", "--project=general", "--model=MiniMax-H3", "--", text]]
+    assert media.duration_mentions(text) == set()
+    assert media.duration_mentions("A runner at 50 percent speed") == set()
+    assert media.duration_mentions("A runner at 50% speed for 8 seconds") == {8}
+
+
+def test_a_named_length_is_still_read_as_a_duration(media, tool, tmp_path):
+    path = tmp_path / "work/setup/jarvis/media" / "sample.mp4"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"fixture")
+    tool.reply = {"status": "ok", "model": "MiniMax-H3", "file": str(path)}
+    result = media.preview({"kind": "video", "text": "A canoe at dawn for 12 seconds"})
+    assert result["description"].endswith("” (12 seconds)")

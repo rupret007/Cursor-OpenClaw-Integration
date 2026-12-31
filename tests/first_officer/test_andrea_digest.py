@@ -242,3 +242,26 @@ def test_directory_collision_is_not_a_saved_digest(digest, tmp_path, capsys):
     target.mkdir()
     assert invoke(digest, tmp_path) == 1
     assert target.is_dir() and not capsys.readouterr().out
+
+
+def test_duplicate_reopen_events_leave_the_task_open(digest):
+    status = sample("evening")
+    status["recommended"] = None
+    completion = {"task": "task-7", "state": "complete", "at": 1798321800,
+                   "summary": "Merged fix"}
+    reopen = {"task": "task-7", "state": "reopen", "at": 1798322100}
+    status["events"] = [completion, reopen, dict(reopen)]
+
+    states = digest.replay_task_events(status["events"])
+    assert states["task-7"]["state"] == "reopened"
+    assert digest.completed_tasks(status["events"]) == []
+
+    _, text = digest.render("evening", status)
+    assert "Completed: 0\n" in text
+    assert "Open: 1\n" in text
+    assert "- task-7\n" in text
+    assert "Merged fix" not in text
+
+    # A repeated copy of one event changes nothing, in any input order.
+    assert digest.replay_task_events([completion, reopen]) == states
+    assert digest.replay_task_events([reopen, completion, reopen]) == states

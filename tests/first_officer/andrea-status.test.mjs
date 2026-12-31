@@ -155,7 +155,7 @@ for (const question of ['whats the status', "Hey Andrea, what's the status?", 'H
 test('replay: a fictional project gets a short clarification with no project summary', async () => {
   for (const question of ['What’s the status of Project Zephyr?', 'Zephyr status?',
     'How is Project Zephyr doing?', 'Status for Project Zephyr', 'lanes Zephyr',
-    'What’s Zephyr’s status?']) {
+    'What’s Zephyr’s status?', 'status of nope']) {
     const { ask, calls, services } = fixture();
     services.readAndreaStatus = async (topic) => {
       calls.push(topic);
@@ -188,6 +188,23 @@ test('status questions keep the private, standalone, opt-in boundary', async () 
   assert.deepEqual(calls, []);
 });
 
+for (const question of ['Andrea status?', 'Andrea Nano status?', 'Andrea Nano’s status?']) {
+  test(`“${question}” reads only the Andrea project`, async () => {
+    const { ask, calls } = fixture();
+    assert.deepEqual(await ask(question), { handled: true, text: 'Read lanes:andrea-nano' });
+    assert.deepEqual(calls, ['lanes:andrea-nano']);
+  });
+}
+
+test('explicit Andrea greetings leave the status request intact', () => {
+  for (const question of ['Andrea, status?', 'Andrea Nano: status?', 'Hey Andrea status?',
+    '@Andrea Nano status?', 'Andrea what’s the status?']) {
+    assert.equal(andreaStatusTopic(question), 'status', question);
+  }
+  assert.equal(andreaStatusTopic('Andrea, BandDuder status?'), 'lanes:bandduder');
+  assert.equal(andreaStatusTopic('Andrea Nano, BandDuder status?'), 'lanes:bandduder');
+});
+
 test('a named project status question reads only that project', async () => {
   for (const [question, topic] of [
     ["What's the status of BandDuder?", 'lanes:bandduder'],
@@ -216,6 +233,7 @@ test('a named project status question reads only that project', async () => {
 test('a status question naming two projects reads only those two', async () => {
   for (const [question, topic] of [
     ["What's the status of BandDuder and Bands?", 'lanes:bandduder,bands'],
+    ['Andrea and Bands status?', 'lanes:andrea-nano,bands'],
     ['BandDuder and ConsoleIQ status?', 'lanes:bandduder,consoleiq'],
     ['status for Bands, ConsoleIQ', 'lanes:bands,consoleiq'],
     ['lanes Andrea and BandDuder', 'lanes:andrea-nano,bandduder'],
@@ -223,6 +241,7 @@ test('a status question naming two projects reads only those two', async () => {
     assert.equal(andreaStatusTopic(question), topic, question);
   }
   for (const question of ["What's the status of BandDuder, Bands and ConsoleIQ?",
+    'Andrea and Bands and ConsoleIQ status?',
     'status of BandDuder and Bands and send it', 'status of BandDuder and Bands; stop']) {
     assert.equal(andreaStatusTopic(question), undefined, question);
   }
@@ -268,6 +287,7 @@ test('a status question naming a known and an unknown project keeps both outcome
   for (const [question, topic] of [
     ["What's the status of BandDuder and Zephyr?", 'lanes:bandduder+unknown'],
     ['status for Zephyr and Bands', 'lanes:bands+unknown'],
+    ['Andrea and Bands and Zephyr status?', 'lanes:andrea-nano,bands+unknown'],
     ["What's the status of Andrea and Project Zephyr?", 'lanes:andrea-nano+unknown'],
     ['BandDuder and nope status?', 'lanes:bandduder+unknown'],
   ]) {
@@ -281,4 +301,17 @@ test('a status question naming a known and an unknown project keeps both outcome
   assert.match(reply.text, /Read lanes:bandduder/);
   assert.match(reply.text, /I don’t recognize that project\. Which project do you mean\?/);
   assert.deepEqual(calls, ['lanes:bandduder']);
+});
+
+test('a leading Andrea project keeps its reading beside an unfamiliar project', async () => {
+  const { ask, calls, services } = fixture();
+  services.readAndreaStatus = async topic => {
+    calls.push(topic);
+    return 'Lanes · 2:33 PM CT\nAndrea idle';
+  };
+  assert.deepEqual(await ask('Andrea and Zephyr status?'), {
+    handled: true,
+    text: 'Lanes · 2:33 PM CT\nAndrea idle\n\nI don’t recognize that project. Which project do you mean?',
+  });
+  assert.deepEqual(calls, ['lanes:andrea-nano']);
 });

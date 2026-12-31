@@ -7,9 +7,11 @@ and its quota check. Each of the four blocks can also be requested separately.
 Letter case doesn't matter. A question naming one or two projects, such as
 “What’s the status of BandDuder?” or “What’s the status of BandDuder and
 Bands?”, returns only those projects' lanes and current work. Only the fixed
-project names BandDuder, Bands, Andrea and ConsoleIQ are accepted; repeating a
-name returns that project once. More than two distinct names, other names and
-extra instructions stay on their existing routes.
+project names BandDuder, Bands, Andrea and ConsoleIQ can be read. Repeating a
+name returns that project once. “Andrea status?” asks for the Andrea project.
+“Andrea, status?” asks the assistant for the full summary. Requests with more
+than two distinct known projects or extra instructions stay on their existing
+routes.
 
 If a full status check has no readings or the reader fails, the entire reply
 is “Status checks are paused right now.” Partial results keep their Central

@@ -585,6 +585,7 @@ def test_malformed_clock_fixture_cli_clarifies_without_generating(tmp_path, inst
 @pytest.mark.parametrize("text,fields", [
     ("A canoe", {"duration": "01:75"}),
     ("A canoe, 01:75", {"duration": 90}),
+    ("A canoe, 01:30.5", {}),
 ])
 def test_installed_video_malformed_clock_stops_before_submission(tmp_path, installed_video, text, fields):
     result = installed_video("video", text, **fields)

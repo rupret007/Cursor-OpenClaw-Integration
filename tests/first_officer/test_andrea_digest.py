@@ -283,6 +283,22 @@ def test_invalid_completion_timestamp_does_not_suppress_valid_items(digest):
          "summary": "Second valid completion", "completed": valid_two},
     ]
     _, text = digest.render("evening", status)
-    assert "2 completions on 2026-12-26" in text
-    assert "First valid completion" in text and "Second valid completion" in text
-    assert "Malformed timestamp" not in text
+    assert text == (
+        TEXT["evening"]
+        + "2 completions on 2026-12-26\n"
+        "Completed · rupret007/cursor-openclaw-integration\n"
+        "- 12:15 PM CT · #40 · First valid completion\n"
+        "ConsoleIQ · 1 completion\n"
+    )
+
+
+def test_consoleiq_completions_share_one_count_without_details(digest):
+    status = sample("evening")
+    status["completions"] = [
+        {"repository": "example/consoleiq", "issue": 913,
+         "summary": "Private fix", "completed": status["observed"] - 60},
+        {"repository": "example/tools", "issue": 914,
+         "summary": "Console IQ rollout", "completed": status["observed"] - 120},
+    ]
+    _, text = digest.render("evening", status)
+    assert text == TEXT["evening"] + "2 completions on 2026-12-26\nConsoleIQ · 2 completions\n"

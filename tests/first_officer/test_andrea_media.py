@@ -457,6 +457,36 @@ def test_slow_video_resumes_in_a_later_process_without_generation(tmp_path, inst
     assert len((tmp_path / "calls").read_text().splitlines()) == 1
 
 
+def test_compound_video_duration_survives_resume(tmp_path, installed_video):
+    (tmp_path / "slow").touch()
+    pending = installed_video("video", "A canoe at dawn", duration="1 minute 15 seconds")
+    code = re.search(r"check video ([a-z]{12})\b", pending["error"]).group(1)
+    receipt = tmp_path / "work/setup/jarvis/media" / f".video-{code}.pending"
+    assert receipt.stat().st_mode & 0o077 == 0
+    assert "canoe" not in receipt.read_text()
+
+    result = installed_video("video", resume=code)
+    assert Path(result["path"]).read_bytes() == b"\x00\x00\x00\x18ftypmp42fixture"
+    assert result["description"] == "Local video preview from MiniMax-H3 (75 seconds)"
+    assert not receipt.exists()
+    assert [json.loads(line) for line in (tmp_path / "calls").read_text().splitlines()] == [
+        ["video", "--project=general", "--model=MiniMax-H3", "--", "A canoe at dawn (75 seconds)"],
+    ]
+
+
+@pytest.mark.parametrize("contents", ["42\n0", "42\n601", "42\n75\nextra", "1" * 40 + "\n6000"])
+def test_invalid_receipt_duration_stops_before_reader(media, tool, contents):
+    def unexpected(_path):
+        pytest.fail("invalid receipt reached setup")
+
+    receipt = media.prepare_directory() / ".video-abcdefghijkl.pending"
+    receipt.write_text(contents)
+    receipt.chmod(0o600)
+    result = media.preview({"kind": "video", "resume": "abcdefghijkl"}, video_get=unexpected)
+    assert set(result) == {"error"}
+    assert not tool.calls
+
+
 def test_resume_never_accepts_raw_ids_paths_or_new_requests(media, tool):
     def unexpected(_path):
         pytest.fail("invalid resume reached setup")

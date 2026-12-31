@@ -58,8 +58,10 @@ description, the adapter asks which duration Jeff meant before running the tool
 and chooses neither. Other kinds and invalid values are refused before the tool
 runs.
 
-For a submitted video the adapter saves just the decimal task ID in an
-owner-only `.video-<reference>.pending` file in the media directory. If the
+For a submitted video the adapter saves the decimal task ID in an owner-only
+`.video-<reference>.pending` file in the media directory. When a duration was
+requested, a second line holds the whole seconds for the resumed preview.
+Existing ID-only receipts remain valid. If the
 bounded checks run out or retrieval fails, the reply gives Jeff a random
 12-letter local reference. On his explicit follow-up, the [skill](../skills/andrea_media/SKILL.md)
 passes only `{"kind":"video","resume":"<reference>"}`. This checks the

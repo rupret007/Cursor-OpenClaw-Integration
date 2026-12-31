@@ -27,6 +27,9 @@ to stdout. It has no send path or mutation commands.
   Jarvis snapshot in `~/.openclaw/workspace/MEMORY.md` supplies in-progress
   IDs and a fallback if that command fails. The reader never runs the snapshot
   writer. It marks project evidence over five minutes old stale.
+- A recorded count of zero stays visible as 0. A project record with no count
+  at all, or an unreadable one, is missing evidence: that project reads
+  unavailable and is never presented as a zero. Other projects stay readable.
 - An active Codex or MiniMax assignment can precede a change to the project
   counts. The reader checks unexpired building or repair assignments against
   running services. Completed work awaiting review is excluded. Andrea has
@@ -81,6 +84,9 @@ superseded the 5% pacing sample from 4:49 PM CT.
 The [Dec 28 replay](../tests/first_officer/fixtures/andrea_status/dec28-starts.json)
 checks the 2:34 AM CT starts after the 2:33 AM CT report. Jeff 1 has a
 confirmed item. Jeff 2 and Jeff 3 are running with no confirmed item.
+The [missing progress](../tests/first_officer/fixtures/andrea_status/missing-progress.json)
+and [explicit zero](../tests/first_officer/fixtures/andrea_status/explicit-zero-progress.json)
+recordings compare a project with no completion count against a recorded zero.
 
 ```sh
 python3 -B -m pytest -q -p no:cacheprovider tests/first_officer/test_andrea_status.py

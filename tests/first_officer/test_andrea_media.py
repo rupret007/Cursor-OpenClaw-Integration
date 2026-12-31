@@ -461,3 +461,28 @@ def test_resume_ignores_linked_or_shared_receipts(media, tool, tmp_path):
     receipt.chmod(0o666)
     assert set(media.preview(request, video_get=unexpected)) == {"error"}
     assert not tool.calls
+
+
+def test_quoted_caption_comma_keeps_caption_and_ten_seconds(media, tool, tmp_path):
+    caption = "Ready, set, go"
+    for quoted in (caption, f'"{caption}"', f"“{caption}”"):
+        result = media.preview({"kind": "video", "caption": quoted, "duration": 10})
+        assert result == {"kind": "video", "caption": quoted, "duration": 10}
+    assert media.preview({"kind": "video", "caption": caption, "duration": "10 seconds"}) == {
+        "kind": "video", "caption": caption, "duration": 10,
+    }
+    assert tool.calls == []
+
+    path = tmp_path / "work/setup/jarvis/media/clip.mp4"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"fixture")
+    tool.reply = {"status": "ok", "model": "MiniMax-H3", "file": str(path)}
+    for text in (f'Caption "{caption}", 10 seconds', f"Caption “{caption}”, 10 seconds",
+                 f"Caption '{caption}', 10 seconds"):
+        result = media.preview({"kind": "video", "text": text})
+        assert result["path"] == str(path)
+        assert f"“{text}”" in result["description"]
+        assert caption in result["description"]
+        assert result["description"].endswith("(10 seconds)")
+        assert len(result["description"]) <= 140
+    assert len(tool.calls) == 3

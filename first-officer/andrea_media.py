@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """One approved MiniMax request in, one local preview or plain explanation out."""
 
+from decimal import Decimal
 from http.client import HTTPException
 from ipaddress import ip_address
 import json
@@ -32,6 +33,67 @@ PROTECTED = "I can't use MiniMax for ConsoleIQ, Cisco, AdoptIQ or TACTrack work.
 UNAVAILABLE = "I couldn't verify a saved preview. Please have setup check before resubmitting."
 NO_READER = "Video previews are unavailable until setup connects the result reader."
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
+DURATION_UNITS = {"": 1, "s": 1, "sec": 1, "secs": 1, "second": 1, "seconds": 1,
+                  "m": 60, "min": 60, "mins": 60, "minute": 60, "minutes": 60}
+DURATION_MENTION = re.compile(
+    r"(?<![\w.:])(?:"
+    r"(?:(?P<minutes>\d+(?:\.\d+)?)\s*(?:minutes?|mins?|m)(?:\s*,\s*|\s+)(?:and\s+)?"
+    r"(?P<seconds>\d+(?:\.\d+)?)\s*(?:seconds?|secs?|s)\b)"
+    r"|(?:(?P<first>\d+(?:\.\d+)?)\s*(?:[-–]|\band\b|\bor\b|\bto\b)\s*)?"
+    r"(?P<amount>\d+(?:\.\d+)?)[\s-]*(?P<unit>seconds?|secs?|s|minutes?|mins?)\b)",
+    re.I,
+)
+# Quoted caption text is user content, never a duration instruction.
+QUOTED_TEXT = re.compile(
+    r'"[^"]*"|“[^”]*”|(?<![\w])\'[^\']*\'(?![\w])|‘[^’]*’'
+)
+
+
+def duration_mentions(value):
+    found = []
+    for match in DURATION_MENTION.finditer(value):
+        if match.group("minutes") is not None:
+            found.append(Decimal(match.group("minutes")) * 60 + Decimal(match.group("seconds")))
+            continue
+        scale = DURATION_UNITS[match.group("unit").lower()]
+        for part in (match.group("first"), match.group("amount")):
+            if part is not None:
+                found.append(Decimal(part) * scale)
+    return found
+
+
+def outside_quotes(value):
+    # Commas and numbers inside a quoted caption belong to the caption.
+    return QUOTED_TEXT.sub(" ", value)
+
+
+def parse_duration(value):
+    if isinstance(value, bool):
+        raise ValueError("Invalid duration")
+    if isinstance(value, (int, float)):
+        raw = [Decimal(str(value))]
+    elif isinstance(value, str):
+        raw = duration_mentions(value)
+        if not raw and re.fullmatch(r"\s*\d+(?:\.\d+)?\s*", value):
+            raw = [Decimal(value.strip())]
+        if not raw:
+            raise ValueError("Invalid duration")
+    else:
+        raise ValueError("Invalid duration")
+    if any(not seconds.is_finite() or not 1 <= seconds <= 600 for seconds in raw):
+        raise ValueError("Invalid duration")
+    return raw
+
+
+def format_seconds(value):
+    return format(Decimal(value).normalize(), "f")
+
+
+def duration_conflict(values):
+    labels = [f"{format_seconds(value)} seconds" for value in values]
+    listed = (f"both {labels[0]} and {labels[1]}" if len(labels) == 2
+              else ", ".join(labels[:-1]) + f" and {labels[-1]}")
+    return f"Your video request asks for {listed}. Which duration did you mean?"
 
 
 def protected(value):
@@ -145,14 +207,17 @@ def video_url(task_id, get):
     return None
 
 
-def preview_result(kind, model, text, path):
+def preview_result(kind, model, text, path, duration=None):
     summary = " ".join(text.split())
+    suffix = f" ({format_seconds(duration)} seconds)" if duration else ""
     # OpenClaw can treat text as an attachment directive, even inside a quote.
     if not summary or re.search(r"media\s*:|\[\[|://", summary, re.I):
-        return {"path": str(path), "description": f"Local {kind} preview from {model}"}
-    if len(summary) > 110:
-        summary = summary[:109].rstrip() + "…"
-    return {"path": str(path), "description": f"{kind.capitalize()} requested for “{summary}”"}
+        return {"path": str(path), "description": f"Local {kind} preview from {model}{suffix}"}
+    opening, closing = f"{kind.capitalize()} requested for “", "”"
+    limit = min(110, 140 - len(opening) - len(closing) - len(suffix))
+    if len(summary) > limit:
+        summary = summary[:limit - 1].rstrip() + "…"
+    return {"path": str(path), "description": f"{opening}{summary}{closing}{suffix}"}
 
 
 def read_pending_task(receipt):
@@ -166,7 +231,7 @@ def read_pending_task(receipt):
         return source.read(41).decode("ascii")
 
 
-def finish_video(get, *, task_id=None, text="", code=None):
+def finish_video(get, *, task_id=None, text="", code=None, duration=None):
     """Only a local receipt can authorize a later status check."""
     if task_id is not None:
         if not re.fullmatch(r"[0-9]{1,40}", str(task_id)):
@@ -194,7 +259,7 @@ def finish_video(get, *, task_id=None, text="", code=None):
         if not url:
             return {"error": f"MiniMax accepted the video, but there's no saved preview yet. {followup}"}
         path = saved_path("video", save_download("video", url))
-        result = preview_result("video", MODELS["video"], text, path)
+        result = preview_result("video", MODELS["video"], text, path, duration)
     except VideoFailed:
         result = {"error": f"MiniMax couldn't finish the video. {QUOTA_WARNING}"}
     except Exception:
@@ -213,18 +278,48 @@ def preview(request, *, video_get=None, video_submits_only=False):
         if not callable(video_get):
             return {"error": NO_READER}
         return finish_video(video_get, code=request["resume"])
-    if not isinstance(request, dict) or request.keys() - {"kind", "text", "project", "quality"}:
+    if not isinstance(request, dict) or request.keys() - {
+            "kind", "text", "caption", "project", "quality", "duration"}:
         return {"error": "I can only make a local preview. I can't send or upload it."}
-    kind, text = request.get("kind"), request.get("text")
+    kind = request.get("kind")
     project = request.get("project", "general")
-    if not all(isinstance(s, str) and s.strip() and "\0" not in s for s in (kind, text, project)):
+    content = [request[key] for key in ("text", "caption") if key in request]
+    if (not content or not all(isinstance(s, str) and s.strip() and "\0" not in s
+                               for s in (kind, project, *content))):
         return {"error": "Please give me a media type and a description or the words to speak."}
-    if protected(project) or protected(text):
+    if protected(project) or any(protected(value) for value in content):
         return {"error": PROTECTED}
     quality = request.get("quality", "hd")
     if (kind not in MODELS or quality not in ("hd", "turbo")
             or ("quality" in request and kind != "speech")):
         return {"error": "Choose image, video or speech. Only speech takes hd or turbo."}
+    duration = None
+    durations = []
+    if "duration" in request:
+        if kind != "video":
+            return {"error": "Only video takes a duration."}
+        try:
+            durations = parse_duration(request["duration"])
+        except ValueError:
+            return {"error": "Video duration takes 1 to 600 seconds, for example 90 seconds or 1.5 minutes."}
+        duration = durations[0]
+    # A caption is reviewed locally and verbatim. Commas, quotes and numbers
+    # inside the caption are never split off or turned into a duration.
+    if "caption" in request:
+        result = {"kind": kind, "caption": request["caption"]}
+        if duration is not None:
+            result["duration"] = (int(duration) if duration == duration.to_integral_value()
+                                  else float(duration))
+        return result
+    text = request["text"]
+    if kind == "video":
+        unquoted = outside_quotes(text)
+        mentions = set(duration_mentions(unquoted))
+        requested = {Decimal(value) for value in durations} | mentions
+        if len(requested) > 1:
+            return {"error": duration_conflict(sorted(requested))}
+        if duration is None and requested:
+            duration = next(iter(requested))
     if kind == "video" and video_submits_only and not callable(video_get):
         return {"error": NO_READER}
     model = "speech-2.8-turbo" if quality == "turbo" else MODELS[kind]
@@ -245,7 +340,7 @@ def preview(request, *, video_get=None, video_submits_only=False):
                 or reply.get("base_resp", {}).get("status_code", 0) != 0):
             return {"error": UNAVAILABLE}
         if kind == "video" and reply.get("status") == "submitted" and reply.get("task_id"):
-            return finish_video(video_get, task_id=reply["task_id"], text=text)
+            return finish_video(video_get, task_id=reply["task_id"], text=text, duration=duration)
         elif reply.get("status") != "ok":
             return {"error": UNAVAILABLE}
     except subprocess.TimeoutExpired:
@@ -262,4 +357,4 @@ def preview(request, *, video_get=None, video_submits_only=False):
         path = saved_path(kind, reply["file"])
     except (OSError, ValueError, TypeError, KeyError, AttributeError, HTTPException):
         return {"error": f"MiniMax reported success, but I couldn't save or verify the {kind} locally. {QUOTA_WARNING}"}
-    return preview_result(kind, model, text, path)
+    return preview_result(kind, model, text, path, duration)

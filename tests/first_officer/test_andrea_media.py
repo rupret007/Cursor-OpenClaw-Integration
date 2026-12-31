@@ -474,4 +474,5 @@ def test_hours_duration_converts_to_seconds(media, tool):
     request = {"kind": "video", "text": "A canoe glides across a lake at dawn", "duration": "2 hours"}
     result = media.preview(request)
     assert set(result) == {"error"}
+    assert "7200 seconds" in result["error"]
     assert tool.calls == []

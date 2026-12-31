@@ -276,7 +276,7 @@ def preview(request, *, video_get=None, video_submits_only=False):
         except ValueError:
             return {"error": "Video duration takes whole seconds, for example 90 seconds or 1.5 minutes."}
         if duration > MAX_VIDEO_SECONDS:
-            return {"error": "Video duration takes 1 to 600 seconds, for example 90 seconds or 1.5 minutes."}
+            return {"error": f"Video duration takes 1 to 600 seconds. That request is {duration} seconds."}
     if kind == "video" and video_submits_only and not callable(video_get):
         return {"error": NO_READER}
     model = "speech-2.8-turbo" if quality == "turbo" else MODELS[kind]

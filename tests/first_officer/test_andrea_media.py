@@ -520,8 +520,8 @@ def test_consistent_video_duration_reaches_the_tool(media, tool, tmp_path):
     assert same["path"] == str(path) and "90 seconds" in same["description"]
     assert len(same["description"]) <= 140
     assert tool.calls == [
-        ["video", "--project=general", "--model=MiniMax-H3", "--", prompt],
-        ["video", "--project=general", "--model=MiniMax-H3", "--", "A canoe at dawn"],
+        ["video", "--project=general", "--model=MiniMax-H3", "--duration=15", "--", prompt],
+        ["video", "--project=general", "--model=MiniMax-H3", "--duration=90", "--", "A canoe at dawn"],
     ]
     for fields in ({"kind": "image", "duration": 15}, {"kind": "video", "duration": True},
                    {"kind": "video", "duration": 0}, {"kind": "video", "duration": "10 hours"}):
@@ -580,3 +580,46 @@ def test_malformed_clock_fixture_cli_clarifies_without_generating(tmp_path, inst
     assert set(result) == {"error"}
     assert "duration" in result["error"].lower() and "?" in result["error"]
     assert not (tmp_path / "calls").exists()
+
+
+@pytest.mark.parametrize("text,fields", [
+    ("A canoe", {"duration": "01:75"}),
+    ("A canoe, 01:75", {"duration": 90}),
+])
+def test_installed_video_malformed_clock_stops_before_submission(tmp_path, installed_video, text, fields):
+    result = installed_video("video", text, **fields)
+    assert set(result) == {"error"}
+    assert "duration" in result["error"].lower() and "?" in result["error"]
+    assert not (tmp_path / "calls").exists()
+    assert not (tmp_path / "reads").exists()
+    assert not (tmp_path / "work/setup/jarvis/media").exists()
+
+
+@pytest.mark.parametrize("text,fields", [
+    ("A canoe", {"duration": "01:30"}),
+    ("A canoe, 1.5 minutes", {}),
+])
+def test_installed_video_passes_normalized_duration(tmp_path, installed_video, text, fields):
+    result = installed_video("video", text, **fields)
+    assert result["description"].endswith("(90 seconds)")
+    assert [json.loads(line) for line in (tmp_path / "calls").read_text().splitlines()] == [
+        ["video", "--project=general", "--model=MiniMax-H3", "--duration=90", "--", text],
+    ]
+
+
+@pytest.mark.parametrize("text,fields", [
+    ("A canoe, 601 seconds", {}),
+    ("A canoe, 1.5 seconds", {}),
+    ("A canoe, 00:00", {}),
+    ("A canoe, 10:01", {}),
+    ("A canoe, -15 seconds", {}),
+    ("A canoe, 1 minute 1.5 seconds", {}),
+    ("A canoe", {"duration": "-15 seconds"}),
+    ("A canoe", {"duration": ["15 seconds", "-15 seconds"]}),
+    ("A canoe", {"duration": "1 hour 15 seconds"}),
+    ("A canoe", {"duration": "15 seconds later"}),
+])
+def test_invalid_video_duration_stops_before_tool(media, tool, text, fields):
+    result = media.preview({"kind": "video", "text": text, **fields})
+    assert tool.calls == []
+    assert set(result) == {"error"} and "duration" in result["error"].lower()

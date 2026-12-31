@@ -276,3 +276,11 @@ def test_empty_day_evening_summary_claims_no_accomplishments(digest, tmp_path, c
     assert saved.stat().st_mode & 0o777 == 0o600
     assert invoke(digest, directory, "evening", source=source) == 0
     assert "Already saved" in capsys.readouterr().out
+
+
+def test_truncated_task_title_does_not_end_a_digest_entry_with_a_space(digest):
+    status = sample("evening")
+    status["completions"] = [{"id": "task-9", "title": "  " + "a" * 199 + " tail  "}]
+    _, text = digest.render("evening", status)
+    entry = next(line for line in text.splitlines() if line.startswith("- task-9"))
+    assert entry == "- task-9 · " + "a" * 199

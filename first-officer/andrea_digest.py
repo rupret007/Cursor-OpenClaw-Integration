@@ -46,7 +46,8 @@ def completed_lines(receipt):
         if title is None:
             label = "Untitled task"
         elif isinstance(title, str):
-            label = " ".join(title.split())[:200] or "Untitled task"
+            # Truncation can land on a word gap, so trim again before the line is built.
+            label = " ".join(title.split())[:200].strip() or "Untitled task"
         else:
             raise ValueError("Invalid completion title")
         seen.add(ident)

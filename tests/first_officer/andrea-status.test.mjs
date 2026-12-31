@@ -361,9 +361,21 @@ test('a serial comma keeps both known statuses and the clarification for the las
 test('extra instructions stay off the project status route', async () => {
   const { ask, calls } = fixture();
   for (const question of ['status of BandDuder and restart workers',
-    'status of andrea-nano and stop workers', 'status of BandDuder, Bands, and deploy changes']) {
+    'status of andrea-nano and stop workers', 'status of BandDuder, Bands, and deploy changes',
+    'status of andrea-nano and merge changes', 'status of BandDuder and push changes']) {
     assert.equal(await ask(question), undefined, question);
     assert.equal(andreaStatusTopic(question), undefined, question);
+  }
+  assert.deepEqual(calls, []);
+});
+
+test('pull request instructions keep the existing GitHub help route', async () => {
+  const { ask, calls } = fixture();
+  for (const question of ['status of BandDuder and merge PR', 'status of Zephyr and close PR',
+    'status of Bands and review pull request']) {
+    assert.equal(andreaStatusTopic(question), undefined, question);
+    assert.deepEqual(await ask(question), { handled: true,
+      text: 'I couldn’t identify the live GitHub lookup. Ask for “my open PRs and CI” or give a repository and PR number.' }, question);
   }
   assert.deepEqual(calls, []);
 });

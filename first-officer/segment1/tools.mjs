@@ -36,7 +36,7 @@ const genericProjectWords = new Set([
   'ci', 'cluster', 'current', 'dashboard', 'drive', 'everything', 'fleet', 'for', 'fullgate', 'gate',
   'gates', 'github', 'give', 'health', 'inbox', 'it', 'lanes', 'latest', 'list', 'load', 'machine',
   'machines', 'me', 'memory', 'messages', 'my', 'node', 'nodes', 'now', 'of', 'on', 'one', 'or',
-  'order', 'orders', 'our', 'overall', 'please', 'pls', 'prs', 'project', 'projects', 'quota',
+  'order', 'orders', 'our', 'overall', 'please', 'pls', 'project', 'projects', 'quota',
   'quotas', 'repo', 'repos', 'repository', 'repositories', 'report', 'reports', 'right', 'schedule',
   'send', 'show', 'status', 'statuses', 'tasks', 'tell', 'texts', 'that', 'the', 'then', 'this',
   'today', 'update', 'updates', 'usage', 'weather', 'work', 'your',
@@ -75,7 +75,8 @@ function unknownProjectName(value) {
     .replace(/^(?:the|our|your|my) /, '');
   if (!name || name.length > 60) return false;
   // An operational instruction can look like a short name after “and”.
-  if (/^(?:delete|deploy|pause|reboot|restart|resume|run|start|stop)(?: |$)/.test(name)) return false;
+  if (/^(?:delete|deploy|merge|pause|push|reboot|restart|resume|run|start|stop)(?: |$)/.test(name)) return false;
+  if (/(?:^| )(?:prs?|pull requests?)(?: |$)/.test(name)) return false;
   const words = name.split(' ');
   if (words.length > 3 || !words.every((word) => /^[a-z0-9][a-z0-9._-]{0,23}$/.test(word))) return false;
   if (knownStatusProjects.has(name)) return false;

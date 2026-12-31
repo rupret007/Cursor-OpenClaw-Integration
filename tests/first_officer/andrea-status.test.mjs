@@ -342,3 +342,14 @@ test('a status question naming a known and an unknown project keeps both outcome
   assert.match(reply.text, /I don’t recognize that project\. Which project do you mean\?/);
   assert.deepEqual(calls, ['lanes:bandduder']);
 });
+
+test('a serial comma keeps both known readings and clarifies the unknown project', async () => {
+  const { ask, calls } = fixture();
+  assert.deepEqual(await ask('status of BandDuder, Bands, and Zephyr?'), {
+    handled: true,
+    text: 'Read lanes:bandduder,bands\n\nI don’t recognize that project. Which project do you mean?',
+  });
+  assert.deepEqual(calls, ['lanes:bandduder,bands']);
+  assert.equal(andreaStatusTopic('status of Zephyr, Bands, and BandDuder?'), 'lanes:bands,bandduder+unknown');
+  assert.equal(andreaStatusTopic('status of BandDuder, Bands, and ConsoleIQ?'), undefined);
+});

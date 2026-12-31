@@ -7,9 +7,9 @@ and its quota check. Each of the four blocks can also be requested separately.
 Letter case doesn't matter. A question naming one or two projects, such as
 “What’s the status of BandDuder?” or “What’s the status of BandDuder and
 Bands?”, returns only those projects' lanes and current work. Only the fixed
-project names BandDuder, Bands, Andrea and ConsoleIQ are accepted; repeating a
-name returns that project once. More than two distinct names, other names and
-extra instructions stay on their existing routes.
+projects BandDuder, Bands, Andrea and ConsoleIQ can be read. A repeated name
+returns that project once. Requests with more than two distinct known projects
+or extra instructions stay on their existing routes.
 
 If a full status check has no readings or the reader fails, the entire reply
 is “Status checks are paused right now.” Partial results keep their Central
@@ -18,9 +18,9 @@ times and mark missing readings as unavailable.
 An unfamiliar project name in a status question gets a short clarification
 request instead of a summary. The private dispatcher answers locally without
 calling the reader or a model, and no project readings are shown. If the
-question names one or two known projects and an unfamiliar one, the known
-projects' readings are shown and the clarification is appended, so the unknown
-name never hides the requested statuses.
+question names one or two known projects and an unfamiliar one, as in “Status
+of BandDuder, Bands, and Zephyr?”, the reply shows the known readings in order
+and appends the clarification.
 
 | Command | What Jeff sees |
 | --- | --- |

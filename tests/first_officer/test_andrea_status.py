@@ -266,3 +266,21 @@ def test_workers_started_after_the_idle_report_stay_visible_without_guessing_ite
     assert "Jeff 4" not in lanes and "Travis" not in lanes
     assert "codex-unknown" not in lanes and "m4-consoleiq" not in lanes
     assert sample.ask("status").split("\n\n")[0] == lanes
+
+
+def test_reopened_project_reads_active_again_after_the_completed_record(sample):
+    data = json.loads((DATA / "reopened-project.json").read_text())
+    sample.now = datetime.fromisoformat(data["at"])
+    sample.status = "\n".join(data["status"])
+    sample.data["units"] = ""
+    sample.data["leases"] = {key: "" for key in sample.data["leases"]}
+    (sample.state.parents[1] / ".openclaw/workspace/MEMORY.md").write_text("")
+
+    lanes = sample.ask("lanes")
+    rows = lanes.splitlines()
+    assert rows[0] == "Lanes · 10:30 AM CT"
+    assert "BandDuder running · 1 waiting, 1 in progress, 0 released, 3 done, 0 blocked" in rows
+    assert "Bands running · 1 waiting, 0 in progress, 0 released, 2 done, 0 blocked" in rows
+    assert "ConsoleIQ running · 0 waiting, 0 in progress, 0 released, 4 done, 0 blocked" in rows
+    # The earlier completed record never answers for the reopened project.
+    assert "BandDuder idle" not in lanes and "0 waiting, 0 in progress, 0 released, 3 done" not in lanes

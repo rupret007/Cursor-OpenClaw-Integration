@@ -87,6 +87,41 @@ def status_time(text):
     return timestamp(match[1]) if match else None
 
 
+def status_records(text):
+    """Return every recorded project block in one source with the time it was written.
+
+    A source can hold more than one record. Each record owns the lines that
+    follow its own header, so an older record never answers for a newer one.
+    """
+    text = text or ""
+    records = []
+    headers = list(re.finditer(r"^Jarvis status \(([0-9-]+ [0-9:]+) CT\):$", text, re.M))
+    for index, header in enumerate(headers):
+        at = timestamp(header[1])
+        if not at:
+            continue
+        end = headers[index + 1].start() if index + 1 < len(headers) else len(text)
+        records.append((at, text[header.end():end]))
+    return records
+
+
+def project_status(records, project):
+    """Return the newest recorded status for one project.
+
+    Each record is a (time, text) pair. The newest record that names the
+    project wins, so a project that was completed and later reopened is
+    active again instead of reading as finished.
+    """
+    newest = None
+    for at, body in records:
+        match = re.search(
+            rf"^- {re.escape(project)}: (running|stopped) \| todo=(\d+) doing=(\d+) "
+            rf"released=(\d+) done=(\d+) blocked=(\d+)$", body, re.M)
+        if match:
+            newest = (at, match.groups())
+    return newest
+
+
 def safe_id(item):
     return (re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,60}", item) and
             not re.search("consoleiq|cisco|adoptiq|tactrack", re.sub("[-_]", "", item), re.I))
@@ -149,6 +184,10 @@ def snapshot_items(snap, project, doing):
 def lanes(status, snap, now, units, leases, report):
     source = status if status_time(status) else snap
     at, snap_at = status_time(source), status_time(snap)
+    records = status_records(source)
+    if records:
+        # The freshest record in the source is the reading this block shows.
+        at = max(record[0] for record in records)
     rows = ["Lanes · " + reading(at or now, now, 5)]
     observed = False
     running = {line.split()[0] for line in (units or "").splitlines() if line.strip()}
@@ -168,13 +207,12 @@ def lanes(status, snap, now, units, leases, report):
                 rows.append("Andrea running · " + ", ".join(work) if work else "Andrea idle")
             continue
 
-        counts = re.search(rf"^- {project}: (running|stopped) \| todo=(\d+) doing=(\d+) "
-                           r"released=(\d+) done=(\d+) blocked=(\d+)$", source, re.M)
+        counts = project_status(records, project)
         if not at or not counts:
             rows.append(name + " unavailable")
             continue
         observed = True
-        state, todo, doing, released, done, blocked = counts.groups()
+        state, todo, doing, released, done, blocked = counts[1]
         if project in JOBS:
             state = "running" if work or state == "running" else "idle"
             if doing != "0" and snap_at:

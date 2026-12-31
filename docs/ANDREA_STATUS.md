@@ -27,6 +27,9 @@ to stdout. It has no send path or mutation commands.
   Jarvis snapshot in `~/.openclaw/workspace/MEMORY.md` supplies in-progress
   IDs and a fallback if that command fails. The reader never runs the snapshot
   writer. It marks project evidence over five minutes old stale.
+- A source can hold more than one recorded block. Each project reads its
+  newest block, so a project that was completed and later reopened is active
+  again instead of reading as finished.
 - An active Codex or MiniMax assignment can precede a change to the project
   counts. The reader checks unexpired building or repair assignments against
   running services. Completed work awaiting review is excluded. Andrea has

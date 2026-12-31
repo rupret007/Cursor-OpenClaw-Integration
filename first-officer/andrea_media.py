@@ -38,6 +38,7 @@ CAPTION_LABEL = re.compile(r"\b(captions?|captioned)\b(?:[ \t]+it\b)?[ \t]*([:=]
 QUOTED_CAPTION = re.compile(r'''"[^"\n]+"|'[^'\n]+'|“[^”\n]+”|‘[^’\n]+’''')
 LIST_DELIMITER = r"[,/&]|\b(?:and|or)\b"
 CAPTION_SEPARATOR = re.compile(rf"\s*({LIST_DELIMITER})\s*", re.I)
+CAPTION_LINE = re.compile(r"[ \t]*\r?\n[ \t]*(?:([-*•]|\d+[.)])[ \t]+)?")
 CAPTION_END = r"[.;\n]|\bcaptions?\b(?=[ \t]*[:=])"
 LIST_END = re.compile(rf"{CAPTION_END}|{LIST_DELIMITER}", re.I)
 # A singular title can contain "and" unless a quote or a new label follows.
@@ -57,6 +58,11 @@ def conflicting_captions(text):
                 and not QUOTED_CAPTION.match(text, pos)):
             continue
 
+        # A "Captions:" heading can introduce a list instead of an inline value.
+        list_label = plural and label[2] is not None
+        first_line = CAPTION_LINE.match(text, pos) if list_label else None
+        if first_line:
+            pos = first_line.end()
         while pos < len(text):
             # Read each alternative separately so a quoted title can contain separators.
             if quoted := QUOTED_CAPTION.match(text, pos):
@@ -74,7 +80,15 @@ def conflicting_captions(text):
 
             separator = CAPTION_SEPARATOR.match(text, pos)
             if not separator:
-                break
+                line = CAPTION_LINE.match(text, pos) if list_label else None
+                if not line:
+                    break
+                # A plain instruction after bullets or quoted lines ends that list.
+                plain_list = first_line and not first_line[1] and not quoted
+                if not (plain_list or line[1] or QUOTED_CAPTION.match(text, line.end())):
+                    break
+                pos = line.end()
+                continue
             pos = separator.end()
             if CAPTION_LABEL.match(text, pos):
                 break

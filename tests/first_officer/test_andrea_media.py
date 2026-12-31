@@ -340,6 +340,7 @@ print(json.dumps({"status":"ok", "model":"speech-2.8-hd", "file":str(path)}))
     ("image", "Make a photo of a canoe on a misty lake. Captions:\n- Sunrise\n- Sunset"),
     ("image", 'Make a photo of a canoe on a misty lake. Captions:\n"Sunrise"\n"Sunset"'),
     ("image", "Captions:\nSunrise\nSunset"),
+    ("image", 'Captions: "Sunrise"\n"Sunset"'),
     ("video", "Captions:\r\n  1. Sunrise\r\n  2. “Sunset”"),
 ])
 def test_conflicting_captions_ask_before_generation(tmp_path, installed_skill, kind, prompt):

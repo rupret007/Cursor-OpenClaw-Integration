@@ -4,6 +4,6 @@
     "caption": "   "
   },
   "expected": {
-    "error": "Please give me a media type and a caption, description or the words to speak."
+    "error": "Please give me a media type and a caption, description or words to speak."
   }
 }

@@ -76,6 +76,8 @@ function unknownProjectName(value) {
   if (!name || name.length > 60) return false;
   const words = name.split(' ');
   if (words.length > 3 || !words.every((word) => /^[a-z0-9][a-z0-9._-]{0,23}$/.test(word))) return false;
+  // Leave worker commands on their existing route, even after a project name.
+  if (['start', 'stop', 'restart'].includes(words[0])) return false;
   if (knownStatusProjects.has(name)) return false;
   if (words.length === 1 ? genericProjectWords.has(words[0])
       : words.some((word) => word !== 'project' && genericProjectWords.has(word))) return false;

@@ -348,9 +348,11 @@ test('a serial comma keeps both known readings before the unknown project clarif
 
 test('a restart instruction after a project stays on its existing route', async () => {
   const { ask, calls } = fixture();
-  const question = 'Status of BandDuder and restart workers';
-  assert.equal(await ask(question), undefined);
-  assert.equal(andreaStatusTopic(question), undefined);
+  for (const question of ['Status of BandDuder and restart workers',
+    'Status of BandDuder and start workers', 'Status of BandDuder, Bands, and stop workers']) {
+    assert.equal(await ask(question), undefined, question);
+    assert.equal(andreaStatusTopic(question), undefined, question);
+  }
   assert.deepEqual(calls, []);
 });
 

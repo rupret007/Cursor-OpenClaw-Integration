@@ -546,6 +546,27 @@ def test_zero_video_duration_prompts_for_positive_duration(media, tool, tmp_path
     assert not (tmp_path / "work/setup/jarvis/media").exists()
 
 
+@pytest.mark.parametrize("fields", [
+    {"duration": "-15 seconds"},
+    {"duration": ["-1.5 minutes", 90]},
+    {"duration": "-15"},
+    {"text": "A canoe at dawn, -15 seconds"},
+    {"text": "A canoe at dawn, −1.5 minutes"},
+    {"text": "A canoe at dawn, -15 to 30 seconds"},
+])
+def test_negative_video_duration_prompts_before_generation(media, tool, fields):
+    result = media.preview({"kind": "video", "text": "A canoe at dawn", **fields})
+    assert tool.calls == []
+    assert "positive" in result["error"] and result["error"].endswith("?")
+
+
+@pytest.mark.parametrize("length", ["601 seconds", "1.5 seconds", "0.01 minutes"])
+def test_invalid_description_duration_stops_before_generation(media, tool, length):
+    result = media.preview({"kind": "video", "text": f"A canoe at dawn, {length}"})
+    assert tool.calls == []
+    assert "1 to 600" in result["error"]
+
+
 def test_fractional_minutes_preview_states_whole_seconds(media, tool, tmp_path):
     path = tmp_path / "work/setup/jarvis/media/clip.mp4"
     path.parent.mkdir(parents=True)

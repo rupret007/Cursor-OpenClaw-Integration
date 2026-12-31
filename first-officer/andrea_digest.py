@@ -48,7 +48,7 @@ def replay_task_events(events):
         if (not isinstance(task, str) or not task.strip() or len(task) > 80
                 or "\n" in task or "\r" in task):
             raise ValueError("Each event needs a bounded task id")
-        if state not in TASK_STATES or type(at) is not int:
+        if not isinstance(state, str) or state not in TASK_STATES or type(at) is not int:
             raise ValueError("Each event needs a known state and integer time")
         summary = event.get("summary")
         if summary is None:

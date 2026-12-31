@@ -265,3 +265,18 @@ def test_duplicate_reopen_events_leave_the_task_open(digest):
     # A repeated copy of one event changes nothing, in any input order.
     assert digest.replay_task_events([completion, reopen]) == states
     assert digest.replay_task_events([reopen, completion, reopen]) == states
+
+
+@pytest.mark.parametrize("bad", [
+    {"task": "task-7", "state": {}, "at": 1798321800},
+    {"task": "task-7", "state": "complete", "at": "1798321800"},
+    {"task": "", "state": "complete", "at": 1798321800},
+    {"task": "task-7", "state": "finished", "at": 1798321800},
+])
+def test_malformed_task_events_are_refused(digest, bad):
+    with pytest.raises(ValueError):
+        digest.replay_task_events([bad])
+    status = sample("evening")
+    status["events"] = [bad]
+    with pytest.raises(ValueError):
+        digest.render("evening", status)

@@ -461,3 +461,13 @@ def test_resume_ignores_linked_or_shared_receipts(media, tool, tmp_path):
     receipt.chmod(0o666)
     assert set(media.preview(request, video_get=unexpected)) == {"error"}
     assert not tool.calls
+
+
+def test_pixel_size_and_aspect_ratio_mismatch_prompts_once(media, tool):
+    text = "A 1920x1080 clip framed for 9:16"
+    result = media.preview({"kind": "video", "text": text})
+    assert set(result) == {"error"}
+    assert result["error"].lower().count("clarify") == 1
+    assert "1920x1080" in result["error"] and "9:16" in result["error"]
+    assert media.media_format(text) is None
+    assert tool.calls == []

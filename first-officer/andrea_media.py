@@ -32,6 +32,50 @@ PROTECTED = "I can't use MiniMax for ConsoleIQ, Cisco, AdoptIQ or TACTrack work.
 UNAVAILABLE = "I couldn't verify a saved preview. Please have setup check before resubmitting."
 NO_READER = "Video previews are unavailable until setup connects the result reader."
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
+PIXEL_SIZE = re.compile(r"(?<![\w.])(\d{2,5})\s*[xX\u00d7]\s*(\d{2,5})(?![\w.])")
+ASPECT_RATIO = re.compile(r"(?<![\w.:])(\d{1,5})\s*:\s*(\d{1,5})(?![\w.:])")
+
+
+def _reduced_ratio(width, height):
+    from math import gcd
+    if width <= 0 or height <= 0:
+        return None
+    divisor = gcd(width, height)
+    return width // divisor, height // divisor
+
+
+def media_format(text):
+    """Resolve explicit pixel size and aspect ratio; None when they disagree."""
+    sizes = [(int(w), int(h)) for w, h in PIXEL_SIZE.findall(text)]
+    ratios = [(int(w), int(h)) for w, h in ASPECT_RATIO.findall(text)]
+    size = sizes[0] if sizes else None
+    ratio = ratios[0] if ratios else None
+    if size and ratio and _reduced_ratio(*size) != _reduced_ratio(*ratio):
+        return None
+    shape = size or ratio
+    if not shape:
+        return {}
+    reduced = _reduced_ratio(*shape)
+    if reduced is None:
+        return {}
+    orientation = ("landscape" if reduced[0] > reduced[1]
+                   else "portrait" if reduced[0] < reduced[1] else "square")
+    result = {"orientation": orientation}
+    if size:
+        result["size"] = f"{size[0]}x{size[1]}"
+    if ratio:
+        result["ratio"] = f"{ratio[0]}:{ratio[1]}"
+    return result
+
+
+def size_ratio_mismatch(text):
+    if not PIXEL_SIZE.search(text) or not ASPECT_RATIO.search(text):
+        return None
+    if media_format(text) is None:
+        size = next(PIXEL_SIZE.finditer(text))
+        ratio = next(ASPECT_RATIO.finditer(text))
+        return f"{size.group(0).strip()} and {ratio.group(0).strip()}"
+    return None
 
 
 def protected(value):
@@ -225,6 +269,9 @@ def preview(request, *, video_get=None, video_submits_only=False):
     if (kind not in MODELS or quality not in ("hd", "turbo")
             or ("quality" in request and kind != "speech")):
         return {"error": "Choose image, video or speech. Only speech takes hd or turbo."}
+    mismatch = size_ratio_mismatch(text) if kind in ("image", "video") else None
+    if mismatch:
+        return {"error": "Please clarify the video format: the pixel size and aspect ratio conflict (" + mismatch + ")."}
     if kind == "video" and video_submits_only and not callable(video_get):
         return {"error": NO_READER}
     model = "speech-2.8-turbo" if quality == "turbo" else MODELS[kind]

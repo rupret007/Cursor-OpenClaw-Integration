@@ -266,3 +266,23 @@ def test_workers_started_after_the_idle_report_stay_visible_without_guessing_ite
     assert "Jeff 4" not in lanes and "Travis" not in lanes
     assert "codex-unknown" not in lanes and "m4-consoleiq" not in lanes
     assert sample.ask("status").split("\n\n")[0] == lanes
+
+
+def test_blocked_project_with_a_blank_reason_stays_named_without_an_empty_reason_label(sample):
+    data = json.loads((DATA / "blank-blocker.json").read_text())
+    sample.now = datetime.fromisoformat(data["at"])
+    sample.status = "\n".join(data["status"])
+    board = sample.state.parents[1] / "work/bandduder-1224"
+    board.mkdir(parents=True)
+    (board / "items.json").write_text(json.dumps(data["board"]))
+    sample.data["leases"]["bandduder-1224"] = ""
+
+    lanes = sample.ask("lanes")
+    lines = lanes.splitlines()
+    # The project is still identified and still reads as blocked.
+    assert "BandDuder idle · 2 waiting, 0 in progress, 1 released, 2 done, 1 blocked" in lines
+    assert "BandDuder blocked · no reason recorded." in lines
+    # The reason label is never empty and the blank reason never leaks.
+    assert not any(line.endswith("blocked ·") or line.endswith("blocked · ") for line in lines)
+    assert "· ." not in lanes and "·  " not in lanes
+    assert "blank-blocker" not in lanes and "previous work" not in lanes

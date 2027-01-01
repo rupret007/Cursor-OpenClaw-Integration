@@ -161,6 +161,27 @@ def test_exact_midnight_completion_belongs_only_to_the_new_day(digest):
     assert line not in old_day and "Completed ·" not in old_day
 
 
+def test_consoleiq_completions_show_only_the_central_day_count(digest):
+    status = sample("evening-midnight-exact")
+    public = digest.render("evening", status)[1]
+    midnight = status["completions"][0]["completed"]
+    status["completions"].extend([
+        {"repository": "example/consoleiq", "issue": 913, "summary": "Private rollover",
+         "completed": midnight},
+        {"repository": "other/console-iq", "issue": 914, "summary": "Private follow-up",
+         "completed": midnight + 3600},
+        {"repository": digest.INTEGRATION, "summary": "Console IQ private update",
+         "completed": midnight + 7200},
+        {"repository": "example/consoleiq", "summary": "Private previous day",
+         "completed": midnight - 1},
+    ])
+    assert digest.render("evening", status)[1] == public + "ConsoleIQ · 3 completed\n"
+
+    previous = sample("evening")
+    previous["completions"] = status["completions"]
+    assert digest.render("evening", previous)[1] == TEXT["evening"] + "ConsoleIQ · 1 completed\n"
+
+
 def test_preview_then_write_each_kind_once_per_full_sha(digest, tmp_path, capsys):
     directory = tmp_path / "digests"
     for kind in TEXT:

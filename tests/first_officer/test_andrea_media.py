@@ -524,6 +524,22 @@ def test_conflicting_video_durations_ask_without_selecting(media, tool, fields):
     assert tool.calls == []
 
 
+@pytest.mark.parametrize("fields", [
+    {"text": "A canoe, 601 seconds"},
+    {"text": "A canoe, 10:01"},
+    {"text": "A canoe, 0.5 seconds"},
+    {"text": "A canoe, -5 seconds"},
+    {"text": "A canoe, 00:00"},
+    {"duration": "-5 seconds"},
+    {"duration": ["-5 seconds", 5]},
+    {"caption": "Meet at 01:30", "text": "A canoe, 601 seconds"},
+])
+def test_invalid_video_lengths_stop_before_generation(media, tool, fields):
+    result = media.preview({"kind": "video", "text": "A canoe", **fields})
+    assert tool.calls == []
+    assert "1 to 600 seconds" in result["error"]
+
+
 def test_consistent_video_duration_reaches_the_tool(media, tool, tmp_path):
     path = tmp_path / "work/setup/jarvis/media/clip.mp4"
     path.parent.mkdir(parents=True)

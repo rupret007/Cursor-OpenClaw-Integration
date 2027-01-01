@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Review a caption locally or make one approved MiniMax preview."""
 
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from http.client import HTTPException
 from ipaddress import ip_address
 import json
@@ -36,7 +36,7 @@ QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
 DURATION_UNITS = {"": 1, "s": 1, "sec": 1, "secs": 1, "second": 1, "seconds": 1,
                   "m": 60, "min": 60, "mins": 60, "minute": 60, "minutes": 60}
 DURATION_MENTION = re.compile(
-    r"(?<![\w.:])(?:"
+    r"(?:(?P<minus>[-−])|(?<![\w.:]))(?:"
     r"(?:(?P<hours>\d+):)?(?P<clock_minutes>\d{1,2}):(?P<clock_seconds>[0-5]\d)(?![\w:])"
     r"|(?:(?P<minutes>\d+(?:\.\d+)?)\s*(?:minutes?|mins?|m)(?:\s*,\s*|\s+)(?:and\s+)?"
     r"(?P<seconds>\d+(?:\.\d+)?)\s*(?:seconds?|secs?|s)\b)"
@@ -61,10 +61,18 @@ def protected(value):
     return bool(BLOCKED_IDENTIFIER.search(identifiers) or BLOCKED_NAME.search(words.casefold()))
 
 
+def checked_seconds(seconds):
+    if not seconds.is_finite() or not 1 <= seconds <= 600:
+        raise ValueError("Invalid duration")
+    return seconds
+
+
 def duration_mentions(value):
-    """Every normalized whole-second duration named in a string."""
+    """Normalize each duration in a description or duration field to seconds."""
     found = []
     for match in DURATION_MENTION.finditer(value):
+        if match.group("minus"):
+            raise ValueError("Invalid duration")
         if match.group("clock_minutes") is not None:
             hours = Decimal(match.group("hours") or 0)
             found.append(hours * 3600 + Decimal(match.group("clock_minutes")) * 60
@@ -77,7 +85,7 @@ def duration_mentions(value):
         for part in (match.group("first"), match.group("amount")):
             if part is not None:
                 found.append(Decimal(part) * scale)
-    return found
+    return [checked_seconds(seconds) for seconds in found]
 
 
 def outside_quotes(value):
@@ -87,42 +95,22 @@ def outside_quotes(value):
 
 def parse_duration(value):
     """Normalize a duration request to seconds from 1 to 600, keeping fractions."""
-    if isinstance(value, bool):
-        raise ValueError("Invalid duration")
-    if isinstance(value, (int, float)):
-        raw = [Decimal(str(value))]
-    elif isinstance(value, str):
-        raw = duration_mentions(value)
-        if not raw and re.fullmatch(r"\s*\d+(?:\.\d+)?\s*", value):
-            raw = [Decimal(value.strip())]
-        if not raw:
-            raise ValueError("Invalid duration")
-    elif isinstance(value, list) and value:
-        raw = []
-        for item in value:
-            if isinstance(item, (int, float)) and not isinstance(item, bool):
-                raw.append(Decimal(str(item)))
-            elif isinstance(item, str):
-                if re.fullmatch(r"\s*\d+(?:\.\d+)?\s*", item):
-                    raw.append(Decimal(item.strip()))
-                else:
-                    hits = duration_mentions(item)
-                    if not hits:
-                        raise ValueError("Invalid duration")
-                    raw.extend(hits)
-            else:
-                raise ValueError("Invalid duration")
-    else:
+    items = value if isinstance(value, list) else [value]
+    if not items:
         raise ValueError("Invalid duration")
     result = []
-    for seconds in raw:
-        try:
-            valid = seconds.is_finite() and 1 <= seconds <= 600
-        except InvalidOperation:
-            valid = False
-        if not valid:
+    for item in items:
+        if isinstance(item, (int, float)) and not isinstance(item, bool):
+            result.append(checked_seconds(Decimal(str(item))))
+        elif isinstance(item, str) and re.fullmatch(r"\s*\d+(?:\.\d+)?\s*", item):
+            result.append(checked_seconds(Decimal(item.strip())))
+        elif isinstance(item, str):
+            mentions = duration_mentions(item)
+            if not mentions:
+                raise ValueError("Invalid duration")
+            result.extend(mentions)
+        else:
             raise ValueError("Invalid duration")
-        result.append(seconds)
     return result
 
 

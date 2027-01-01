@@ -158,9 +158,10 @@ def video_url(task_id, get):
     return None
 
 
-def preview_result(kind, model, text, path):
+def preview_result(kind, model, text, path, *, dimensions=None):
     summary = " ".join(text.split())
-    dimensions = preview_dimensions(text) if kind == "video" else None
+    if kind == "video" and dimensions is None:
+        dimensions = preview_dimensions(text)
     suffix = f" ({dimensions})" if dimensions else ""
     # OpenClaw can treat text as an attachment directive, even inside a quote.
     if not summary or re.search(r"media\s*:|\[\[|://", summary, re.I):
@@ -180,7 +181,12 @@ def read_pending_task(receipt):
         info = os.fstat(source.fileno())
         if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
             raise ValueError("Invalid receipt")
-        return source.read(41).decode("ascii")
+        # Read one byte beyond the longest valid receipt (40 digits + newline + 99999x99999).
+        data = source.read(53).decode("ascii")
+        match = re.fullmatch(r"([0-9]{1,40})(?:\n([1-9][0-9]{0,4}x[1-9][0-9]{0,4}))?", data)
+        if not match:
+            raise ValueError("Invalid receipt")
+        return match.groups()
 
 
 def finish_video(get, *, task_id=None, text="", code=None):
@@ -188,12 +194,15 @@ def finish_video(get, *, task_id=None, text="", code=None):
     if task_id is not None:
         if not re.fullmatch(r"[0-9]{1,40}", str(task_id)):
             return {"error": UNAVAILABLE}
+        dimensions = preview_dimensions(text)
         code = "".join(secrets.choice(string.ascii_lowercase) for _ in range(12))
         try:
             receipt = prepare_directory() / f".video-{code}.pending"
             fd = os.open(receipt, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             with os.fdopen(fd, "w") as out:
                 out.write(str(task_id))
+                if dimensions:
+                    out.write("\n" + dimensions)
         except (OSError, ValueError):
             return {"error": f"MiniMax accepted the video, but I couldn't save its receipt. {QUOTA_WARNING}"}
     else:
@@ -201,7 +210,7 @@ def finish_video(get, *, task_id=None, text="", code=None):
             return {"error": "Please use the local reference from the pending video."}
         receipt = media_directory() / f".video-{code}.pending"
         try:
-            task_id = read_pending_task(receipt)
+            task_id, dimensions = read_pending_task(receipt)
         except (OSError, ValueError):
             return {"error": "I couldn't find that pending video. Don't resubmit it."}
 
@@ -211,7 +220,7 @@ def finish_video(get, *, task_id=None, text="", code=None):
         if not url:
             return {"error": f"MiniMax accepted the video, but there's no saved preview yet. {followup}"}
         path = saved_path("video", save_download("video", url))
-        result = preview_result("video", MODELS["video"], text, path)
+        result = preview_result("video", MODELS["video"], text, path, dimensions=dimensions)
     except VideoFailed:
         result = {"error": f"MiniMax couldn't finish the video. {QUOTA_WARNING}"}
     except Exception:

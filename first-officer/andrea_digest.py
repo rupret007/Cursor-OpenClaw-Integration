@@ -49,6 +49,27 @@ def completed_sections(records):
             for project, titles in groups.items()]
 
 
+def completed_task_titles(records):
+    """Return only completed task titles; cancelled tasks stay out of completed work."""
+    if not isinstance(records, list) or len(records) > 100:
+        raise ValueError("Invalid task list")
+    completed = []
+    for record in records:
+        if not isinstance(record, dict):
+            raise ValueError("Invalid task record")
+        title, status = record.get("title"), record.get("status")
+        if type(title) is not str or type(status) is not str:
+            raise ValueError("Invalid task record")
+        title = " ".join(title.split())
+        if not title or len(title) > 200:
+            raise ValueError("Invalid task title")
+        if status not in ("completed", "cancelled"):
+            raise ValueError("Invalid task status")
+        if status == "completed":
+            completed.append(title)
+    return completed
+
+
 def render(kind, receipt):
     """Return the full deduplication SHA and a short, evidence-only text."""
     if not isinstance(receipt, dict) or type(receipt.get("observed")) is not int:
@@ -61,8 +82,15 @@ def render(kind, receipt):
     # Match the start of the overnight window in segment1/project-brief.mjs.
     if kind == "evening" and observed.hour < 18:
         raise ObservationTimeError("Evening proof needs a reading from 6 PM CT or later.")
+    stamp = observed.strftime("%b %-d, %Y · %-I:%M %p CT")
+    raw_projects = receipt.get("projects")
+    if raw_projects == [] and receipt.get("recommended") is None:
+        # An empty day is valid evidence: report the gap without inventing work.
+        return f"empty-{receipt['date']}", (
+            f"{TITLES[kind]} · {stamp}\n"
+            "No Integration work recorded for this day.\n")
     projects, _ = validate_snapshot({
-        "projects": receipt.get("projects"), "recommended": receipt.get("recommended"),
+        "projects": raw_projects, "recommended": receipt.get("recommended"),
     })
     project = next((p for p in projects if p["repository"] == INTEGRATION), None)
     if not project or "head" not in project:
@@ -81,13 +109,17 @@ def render(kind, receipt):
     else:
         result, plan = "CI passed", "Check the patch against the issue’s acceptance criteria."
 
-    stamp = observed.strftime("%b %-d, %Y · %-I:%M %p CT")
     detail = plan if kind == "morning" else "Merge and deployment are unverified."
-    completed = "".join(completed_sections(receipt.get("completions"))) if kind == "evening" else ""
-    return head, (f"{TITLES[kind]} · {stamp}\n"
-                  f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
-                  f"{detail}\n"
-                  f"{completed}")
+    text = (f"{TITLES[kind]} · {stamp}\n"
+            f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
+            f"{detail}\n")
+    if kind == "evening" and "tasks" in receipt:
+        completed = completed_task_titles(receipt["tasks"])
+        if completed:
+            text += "Completed:\n" + "".join(f"- {title}\n" for title in completed)
+    if kind == "evening":
+        text += "".join(completed_sections(receipt.get("completions")))
+    return head, text
 
 
 def save_once(target, text):

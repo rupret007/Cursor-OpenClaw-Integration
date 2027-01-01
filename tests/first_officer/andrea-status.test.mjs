@@ -317,6 +317,16 @@ test('a hyphenated project name stays intact as one project in status lookups', 
   assert.deepEqual(calls, ['lanes:andrea-nano']);
 });
 
+test('extra instructions after a project stay off the status route', async () => {
+  const { ask, calls } = fixture();
+  for (const question of ['status of Bands and restart workers', 'status of Bands, stop workers',
+    'status of Bands and deploy', 'status of Bands and delete files']) {
+    assert.equal(andreaStatusTopic(question), undefined, question);
+    await ask(question);
+  }
+  assert.deepEqual(calls, []);
+});
+
 test('a status question naming a known and an unknown project keeps both outcomes', async () => {
   for (const [question, topic] of [
     ["What's the status of BandDuder and Zephyr?", 'lanes:bandduder+unknown'],

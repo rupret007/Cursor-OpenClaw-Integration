@@ -78,6 +78,9 @@ function unknownProjectName(value, projects) {
     .replace(/ (?:right now|today|for me|please|pls)$/, '')
     .replace(/^(?:the|our|your|my) /, '');
   if (!name || name.length > 60) return false;
+  // An instruction after a list separator must stay on its existing route.
+  // Exact aliases have already been matched before this fallback.
+  if (/^(?:delete|deploy|pause|reboot|restart|resume|start|stop)\b/.test(name)) return false;
   const words = name.split(' ');
   if (words.length > 3 || !words.every((word) => /^[a-z0-9][a-z0-9._-]{0,23}$/.test(word))) return false;
   if (projects.has(name)) return false;

@@ -345,7 +345,7 @@ def test_newest_project_record_wins_regardless_of_input_order(sample):
     second = sample.ask("lanes")
 
     assert first == second
-    for project, state in (("BandDuder", "idle"), ("Bands", "idle"), ("ConsoleIQ", "stopped")):
+    for project, state in (("BandDuder", "completed"), ("Bands", "completed"), ("ConsoleIQ", "stopped")):
         assert f"{project} {state} · 0 waiting, 0 in progress, 0 released, 1 done, 0 blocked" in first.splitlines()
     assert "1 in progress" not in first
 
@@ -379,7 +379,7 @@ def test_equal_time_status_records_prefer_latest_revision_in_either_order(sample
     second = sample.ask("lanes")
 
     assert first == second
-    for project, state in (("BandDuder", "idle"), ("Bands", "idle"), ("ConsoleIQ", "stopped")):
+    for project, state in (("BandDuder", "completed"), ("Bands", "completed"), ("ConsoleIQ", "stopped")):
         assert f"{project} {state} · 0 waiting, 0 in progress, 0 released, 2 done, 0 blocked" in first.splitlines()
     assert "2 in progress" not in first
 
@@ -413,6 +413,6 @@ def test_newer_lower_completion_count_supersedes_older_higher_count(sample):
     second = sample.ask("lanes")
 
     assert first == second
-    for project, state in (("BandDuder", "idle"), ("Bands", "idle"), ("ConsoleIQ", "stopped")):
+    for project, state in (("BandDuder", "completed"), ("Bands", "completed"), ("ConsoleIQ", "stopped")):
         assert f"{project} {state} · 0 waiting, 0 in progress, 0 released, 6 done, 0 blocked" in first.splitlines()
     assert "8 done" not in first

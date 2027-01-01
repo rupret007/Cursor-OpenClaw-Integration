@@ -281,6 +281,67 @@ def test_directory_collision_is_not_a_saved_digest(digest, tmp_path, capsys):
     assert target.is_dir() and not capsys.readouterr().out
 
 
+def test_undated_open_work_never_inflates_dated_completion_totals(digest):
+    status = sample("evening")
+    status["completions"] = [
+        {"repository": "rupret007/cursor-openclaw-integration", "summary": "Draft release notes",
+         "status": "open"},
+        {"repository": "rupret007/cursor-openclaw-integration", "summary": "Review pull request",
+         "status": "open"},
+        {"repository": "rupret007/cursor-openclaw-integration", "issue": 40,
+         "summary": "Fix digest completion totals", "completed": 1798331400},
+    ]
+    _, text = digest.render("evening", status)
+    assert "1 completion on 2026-12-26" in text
+    assert "2 completions" not in text
+    assert "6:30 PM CT · #40 · Fix digest completion totals" in text
+    assert "Draft release notes" not in text and "Review pull request" not in text
+
+
+def test_consoleiq_completions_show_only_a_same_day_count(digest):
+    status = sample("evening")
+    now = status["observed"]
+    status["completions"] = [
+        {"repository": "example/ConsoleIQ", "issue": 913, "summary": "Private change",
+         "completed": now - 3600},
+        {"repository": "example/tools", "issue": 914, "summary": "Update Console IQ report",
+         "completed": now - 600},
+        {"repository": "example/tools", "project": "console-iq", "issue": 915,
+         "summary": "Private follow-up", "completed": now - 300},
+        {"repository": "example/consoleiq", "summary": "Still open", "status": "open"},
+        {"repository": "example/consoleiq", "summary": "Yesterday", "completed": now - 86400},
+        {"repository": "example/tools", "issue": 42, "summary": "Update docs", "completed": now},
+    ]
+    _, text = digest.render("evening", status)
+    assert text == TEXT["evening"] + (
+        "4 completions on 2026-12-26\n"
+        "3 protected completions\n"
+        "Completed · example/tools\n"
+        "- 6:30 PM CT · #42 · Update docs\n"
+    )
+
+
+def test_finished_task_titles_cannot_reveal_protected_completions(digest):
+    status = sample("evening")
+    status["completions"] = [
+        {"repository": "example/ConsoleIQ", "issue": 42, "summary": "Update report",
+         "completed": status["observed"]},
+    ]
+    status["tasks"] = [
+        {"title": "ConsoleIQ #42 Update report", "status": "finished"},
+        {"title": "Review report", "project": "Console IQ", "status": "completed"},
+        {"title": "Update charts", "repository": "example/console-iq", "status": "completed"},
+        {"title": "ConsoleIQ draft", "status": "active"},
+        {"title": "Write public docs", "status": "finished"},
+    ]
+    _, text = digest.render("evening", status)
+    assert text == TEXT["evening"] + (
+        "1 completion on 2026-12-26\n"
+        "1 protected completion\n"
+        "Completed:\n- Write public docs\n- 3 protected tasks\n"
+    )
+
+
 def test_open_work_stays_out_of_completed_section(digest, tmp_path, capsys):
     status = json.loads((SAMPLES / "evening-tasks-open-work.json").read_text(encoding="utf-8"))
     source = tmp_path / "tasks.json"
@@ -295,6 +356,30 @@ def test_open_work_stays_out_of_completed_section(digest, tmp_path, capsys):
     _, plain = digest.render("morning", {k: v for k, v in morning_status.items() if k != "tasks"})
     _, morning = digest.render("morning", morning_status)
     assert morning == plain
+
+
+@pytest.mark.parametrize("repository,details", [
+    ("rupret007/cursor-openclaw-integration",
+     "Completed · rupret007/cursor-openclaw-integration\n- 6:30 PM CT · #42 · Update docs\n"),
+    ("example/ConsoleIQ", "1 protected completion\n"),
+], ids=["integration", "protected"])
+def test_evening_without_projects_keeps_dated_completion_total(digest, tmp_path, repository, details):
+    status = sample("evening")
+    status.update(projects=[], recommended=None, completions=[
+        {"repository": repository, "summary": "Draft notes", "status": "open"},
+        {"repository": repository, "summary": "Review changes", "status": "open"},
+        {"repository": repository, "issue": 42, "summary": "Update docs",
+         "completed": status["observed"]},
+    ])
+    source = tmp_path / "receipt.json"
+    source.write_text(json.dumps(status))
+    directory = tmp_path / "digests"
+    assert invoke(digest, directory, "evening", source=source) == 0
+    saved = directory / "evening-empty-2026-12-26.txt"
+    assert saved.read_text(encoding="utf-8") == (
+        "Evening proof · Dec 26, 2026 · 6:30 PM CT\n"
+        "1 completion on 2026-12-26\n" + details
+    )
 
 
 def test_empty_day_evening_summary_claims_no_accomplishments(digest, tmp_path, capsys):

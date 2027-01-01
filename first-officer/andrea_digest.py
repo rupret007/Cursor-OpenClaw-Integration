@@ -5,10 +5,12 @@ from datetime import datetime
 import json
 import os
 from pathlib import Path
+import re
 import runpy
 import stat
 import sys
 import tempfile
+import unicodedata
 from zoneinfo import ZoneInfo
 
 
@@ -25,13 +27,77 @@ class ObservationTimeError(ValueError):
     """A fixed, user-facing explanation for a mismatched observation."""
 
 
+def _bounded_text(value, limit):
+    if type(value) is not str:
+        raise ValueError("Invalid text")
+    text = " ".join(value.split())
+    if not text or len(text) > limit:
+        raise ValueError("Invalid text")
+    return text
+
+
+def _mentions_consoleiq(record):
+    for field in ("repository", "project", "summary", "title"):
+        text = record.get(field) or ""
+        normalized = unicodedata.normalize("NFKC", text).casefold()
+        if "consoleiq" in re.sub(r"[\W_]+", "", normalized):
+            return True
+    return False
+
+
+def completed_sections(records, day):
+    """Count only completions with a timestamp on the recorded Central day."""
+    if records is None:
+        return ""
+    if not isinstance(records, list) or len(records) > 200:
+        raise ValueError("Invalid completions")
+    dated = []
+    protected = 0
+    for record in records:
+        if not isinstance(record, dict):
+            raise ValueError("Invalid completion")
+        repository = _bounded_text(record.get("repository"), 100)
+        summary = _bounded_text(record.get("summary"), 140)
+        issue = record.get("issue")
+        if issue is not None and (type(issue) is not int or issue < 1):
+            raise ValueError("Invalid issue")
+        completed = record.get("completed")
+        if completed is None:
+            continue  # Undated open work is never a dated completion.
+        if type(completed) is not int or completed < 0:
+            raise ValueError("Invalid completion time")
+        when = datetime.fromtimestamp(completed, CENTRAL)
+        if when.date().isoformat() != day:
+            continue
+        if _mentions_consoleiq(record):
+            protected += 1
+            continue
+        dated.append((completed, repository, issue, summary, when))
+    total = len(dated) + protected
+    if not total:
+        return ""
+    dated.sort(key=lambda entry: entry[0])
+    lines = [f"{total} completion{'s' if total != 1 else ''} on {day}"]
+    if protected:
+        lines.append(f"{protected} protected completion{'s' if protected != 1 else ''}")
+    for repository in dict.fromkeys(entry[1] for entry in dated):
+        lines.append(f"Completed · {repository}")
+        for _, repo, issue, summary, when in dated:
+            if repo != repository:
+                continue
+            ref = f"#{issue} · " if issue is not None else ""
+            lines.append(f"- {when.strftime('%-I:%M %p CT')} · {ref}{summary}")
+    return "\n".join(lines) + "\n"
+
+
 def completed_task_titles(records):
-    """Return only finished task titles; open and cancelled work stays out."""
+    """List finished tasks, grouping protected titles into a single count."""
     if records is None:
         return []
     if not isinstance(records, list) or len(records) > 100:
         raise ValueError("Invalid task list")
     completed = []
+    protected = 0
     for record in records:
         if not isinstance(record, dict):
             raise ValueError("Invalid task record")
@@ -43,8 +109,14 @@ def completed_task_titles(records):
             raise ValueError("Invalid task title")
         if status not in ("active", "finished", "completed", "cancelled"):
             raise ValueError("Invalid task status")
-        if status in ("finished", "completed"):
+        if status not in ("finished", "completed"):
+            continue
+        if _mentions_consoleiq(record):
+            protected += 1
+        else:
             completed.append(title)
+    if protected:
+        completed.append(f"{protected} protected task{'s' if protected != 1 else ''}")
     return completed
 
 
@@ -61,12 +133,14 @@ def render(kind, receipt):
     if kind == "evening" and observed.hour < 18:
         raise ObservationTimeError("Evening proof needs a reading from 6 PM CT or later.")
     stamp = observed.strftime("%b %-d, %Y · %-I:%M %p CT")
+    heading = f"{TITLES[kind]} · {stamp}\n"
+    completions = ""
+    if kind == "evening":
+        completions = completed_sections(receipt.get("completions"), receipt["date"])
     raw_projects = receipt.get("projects")
     if raw_projects == [] and receipt.get("recommended") is None:
-        # An empty day is valid evidence: report the gap without inventing work.
-        return f"empty-{receipt['date']}", (
-            f"{TITLES[kind]} · {stamp}\n"
-            "No Integration work recorded for this day.\n")
+        return f"empty-{receipt['date']}", heading + (
+            completions or "No Integration work recorded for this day.\n")
     projects, _ = validate_snapshot({
         "projects": raw_projects, "recommended": receipt.get("recommended"),
     })
@@ -88,9 +162,8 @@ def render(kind, receipt):
         result, plan = "CI passed", "Check the patch against the issue’s acceptance criteria."
 
     detail = plan if kind == "morning" else "Merge and deployment are unverified."
-    text = (f"{TITLES[kind]} · {stamp}\n"
-            f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
-            f"{detail}\n")
+    text = (f"{heading}Integration #{project['issue']} · {head[:8]} · {result}.\n"
+            f"{detail}\n{completions}")
     if kind == "evening":
         completed = completed_task_titles(receipt.get("tasks"))
         if completed:

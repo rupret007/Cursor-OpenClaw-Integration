@@ -47,13 +47,20 @@ have been used. Never return or retain an image download URL for a retry.
 
 A video request may include `"duration"` as whole seconds (1 to 600), a string
 with `seconds` or `minutes` units such as `"90 seconds"` or `"1.5 minutes"`, or
-a list of those values. Equivalent values normalize to the same whole seconds
-and the saved preview description states them, for example `(90 seconds)`.
+a list of those values. Lengths in the description follow the same rules.
+The adapter passes one normalized argument such as `--duration=90` before
+`--` and the unchanged prompt. It omits the argument when no length was
+requested. The preview description gives the requested length, for example
+`(90 seconds)`. It does not measure the saved file.
 If the request names two or more different durations, in the field or in the
 description, the adapter asks which duration Jeff meant before running the tool
-and chooses neither. A zero or non-positive duration prompts for a positive
-duration from 1 to 600 seconds without running the tool. Other kinds and
-invalid values are refused before the tool runs.
+and chooses neither. Zero or negative durations prompt for a positive
+length from 1 to 600 seconds without running the tool. Fractional seconds,
+longer durations and duration fields on other media kinds are refused.
+
+Before enabling video generation, verify that the setup tool forwards
+`--duration=<seconds>` to MiniMax and rejects unsupported lengths before
+submission. Never retry without the requested length.
 
 For a submitted video the adapter saves just the decimal task ID in an
 owner-only `.video-<reference>.pending` file in the media directory. If the

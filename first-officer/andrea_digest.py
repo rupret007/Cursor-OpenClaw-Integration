@@ -38,10 +38,10 @@ def mentions_consoleiq(text):
     return CONSOLEIQ.search(re.sub(r"[\W_]+", "", normalized)) is not None
 
 
-def completed_sections(records, preview_time=None):
+def completed_sections(records, preview_time=None, *, tasks=None):
     """Group completions through the preview time, counting ConsoleIQ work only."""
     if records is None:
-        return []
+        records = []
     if not isinstance(records, list) or len(records) > 100:
         raise ValueError("Invalid completion records")
     cutoff = None if preview_time is None else preview_time.timestamp()
@@ -74,11 +74,20 @@ def completed_sections(records, preview_time=None):
         issue = f"#{record['issue']} · " if "issue" in record else ""
         groups.setdefault(record["repository"], []).append(
             (record["completed"], f"{finished.strftime('%-I:%M %p CT')} · {issue}{summary}"))
-    sections = [
+    sections = []
+    public_titles = []
+    for title in completed_task_titles(tasks):
+        if mentions_consoleiq(title):
+            consoleiq_count += 1
+        else:
+            public_titles.append(title)
+    if public_titles:
+        sections.append("Completed:\n" + "".join(f"- {title}\n" for title in public_titles))
+    sections.extend(
         f"Completed · {repository}\n"
         + "".join(f"- {line}\n" for _, line in sorted(items, key=lambda item: item[0]))
         for repository, items in groups.items()
-    ]
+    )
     if consoleiq_count:
         sections.append(f"ConsoleIQ · {consoleiq_count} completed\n")
     return sections
@@ -151,10 +160,8 @@ def render(kind, receipt, preview_time=None):
             f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
             f"{detail}\n")
     if kind == "evening":
-        completed = completed_task_titles(receipt.get("tasks"))
-        if completed:
-            text += "Completed:\n" + "".join(f"- {title}\n" for title in completed)
-        text += "".join(completed_sections(receipt.get("completions"), preview_time))
+        text += "".join(completed_sections(
+            receipt.get("completions"), preview_time, tasks=receipt.get("tasks")))
     return head, text
 
 

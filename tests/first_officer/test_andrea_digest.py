@@ -384,3 +384,28 @@ def test_consoleiq_completions_show_only_the_count_at_noon(digest, tmp_path, cap
         "- 11:30 AM CT · #42 · Public fix\n"
         "ConsoleIQ · 3 completed\n"
     )
+
+
+@pytest.mark.parametrize("dry", [True, False], ids=["preview", "saved"])
+def test_finished_consoleiq_tasks_contribute_only_to_the_count(digest, tmp_path, capsys, dry):
+    status = sample("evening")
+    noon = datetime.fromisoformat("2026-12-26T12:00:00-06:00")
+    status["tasks"] = [
+        {"title": "Console\u0406Q private title", "status": "finished"},
+        {"title": "Private ConsoleIQ review", "status": "completed"},
+        {"title": "ConsoleIQ open work", "status": "active"},
+        {"title": "ConsoleIQ cancelled work", "status": "cancelled"},
+        {"title": "Update café hours", "status": "finished"},
+    ]
+    status["completions"] = [
+        {"repository": "example/consoleiq", "summary": "Private fix", "completed": int(noon.timestamp())},
+    ]
+    source = tmp_path / "reading.json"
+    source.write_text(json.dumps(status))
+    directory = tmp_path / "digests"
+    assert invoke(digest, directory, "evening", dry=dry, at=noon.isoformat(), source=source) == 0
+    if dry:
+        text = capsys.readouterr().out.removesuffix("Would push only with Jeff’s approval. Preview only.\n")
+    else:
+        text = (directory / f"evening-{HEAD}.txt").read_text(encoding="utf-8")
+    assert text == TEXT["evening"] + "Completed:\n- Update café hours\nConsoleIQ · 3 completed\n"

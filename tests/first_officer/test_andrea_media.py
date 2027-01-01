@@ -515,3 +515,29 @@ def test_repeated_equivalent_aspect_ratios_produce_one_widescreen_preview(media,
     assert result["description"].count("(landscape)") == 1
     assert "Which" not in result["description"]
     assert len(tool.calls) == 1
+    assert tool.calls[0] == [
+        "video", "--project=general", "--model=MiniMax-H3", "--",
+        "A canoe at dawn, 16:9 and 32:18\nVideo format: landscape.",
+    ]
+
+
+@pytest.mark.parametrize("orientation,expected_format", [
+    ("portrait", "portrait"),
+    ("16:9", "landscape (16:9)"),
+    ("32:18", "landscape (16:9)"),
+    ("8:10", "portrait (4:5)"),
+    ("square", "square"),
+])
+def test_installed_video_sends_requested_format(tmp_path, installed_video, orientation, expected_format):
+    result = installed_video("video", "A canoe at dawn", orientation=orientation)
+    assert "error" not in result
+    assert [json.loads(line) for line in (tmp_path / "calls").read_text().splitlines()] == [
+        ["video", "--project=general", "--model=MiniMax-H3", "--",
+         f"A canoe at dawn\nVideo format: {expected_format}."],
+    ]
+
+
+def test_conflicting_video_orientation_stops_before_generation(media, tool):
+    result = media.preview({"kind": "video", "text": "A canoe at dawn, 16:9", "orientation": "portrait"})
+    assert not tool.calls
+    assert "Which orientation" in result["error"]

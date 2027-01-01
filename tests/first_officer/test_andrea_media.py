@@ -509,5 +509,38 @@ def test_quoted_caption_comma_keeps_caption_and_ten_seconds(media, tool, tmp_pat
         assert f"“{text}”" in result["description"]
         assert caption in result["description"]
         assert result["description"].endswith("(10 seconds)")
+        assert tool.calls[-1] == [
+            "video", "--project=general", "--model=MiniMax-H3", "--duration=10", "--", text,
+        ]
         assert len(result["description"]) <= 140
     assert len(tool.calls) == 3
+
+
+def test_installed_video_submits_explicit_duration_once(tmp_path, installed_video):
+    prompt = 'A runner at the line, caption "Ready, set, go"'
+    result = installed_video("video", prompt, duration="10 seconds")
+    assert result["description"].endswith("(10 seconds)")
+    assert [json.loads(line) for line in (tmp_path / "calls").read_text().splitlines()] == [
+        ["video", "--project=general", "--model=MiniMax-H3", "--duration=10", "--", prompt],
+    ]
+
+
+@pytest.mark.parametrize("fields", [
+    {"duration": "6 or 10 seconds"},
+    {"duration": 10, "text": "A 6-second sprint"},
+    {"text": "A 6-second or 10-second sprint"},
+])
+def test_caption_review_asks_about_conflicting_durations(media, tool, fields):
+    result = media.preview({"kind": "video", "caption": "Ready, set, go", **fields})
+    assert set(result) == {"error"}
+    assert "6 seconds" in result["error"] and "10 seconds" in result["error"]
+    assert "Which duration" in result["error"]
+    assert not tool.calls
+
+
+def test_installed_caption_keeps_commas_and_uses_only_unquoted_duration(tmp_path, installed_skill):
+    _, ask = installed_skill
+    result = ask("video", 'A 10-second sprint with a sign reading "5 seconds, left"',
+                 caption="Ready, set, go")
+    assert result == {"kind": "video", "caption": "Ready, set, go", "duration": 10}
+    assert not (tmp_path / "calls").exists()

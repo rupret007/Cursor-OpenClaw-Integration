@@ -4,11 +4,19 @@
 `status` or ask “What’s the status?” in a new message. The dispatcher uses
 the same fixed reader for both, even when chat is paused. It skips the model
 and its quota check. Each of the four blocks can also be requested separately.
-Letter case doesn't matter. A question naming one or two projects, such as
+Letter case and extra spaces around project names do not affect the reply.
+A question naming one or two projects, such as
 “What’s the status of BandDuder?” or “What’s the status of BandDuder and
 Bands?”, returns only those projects' lanes and current work. Only the fixed
-project names BandDuder, Bands, Andrea and ConsoleIQ are accepted; more than
+project names BandDuder, Bands, Andrea and ConsoleIQ are accepted. More than
 two names, other names and extra instructions stay on their existing routes.
+A unique project shorthand, such as “bandd”, selects that project. A shorthand
+that matches more than one project, such as “band”, prompts a clarification
+without calling the reader or selecting a project. An exact project name always
+wins over longer project names sharing its prefix, so “Atlas” selects only
+Atlas even when Atlas Blue also exists. A status or lanes filter with no
+project after it, such as “lanes:   ” or “What’s the status of   ?”, prompts
+for a project name without calling the reader.
 
 If a full status check has no readings or the reader fails, the entire reply
 is “Status checks are paused right now.” Partial results keep their Central
@@ -16,8 +24,8 @@ times and mark missing readings as unavailable.
 
 | Command | What Jeff sees |
 | --- | --- |
-| `lanes` | Project counts, current items by worker and a timestamped list of idle workers when available. ConsoleIQ shows counts only in every reply. |
-| `lanes:<project>` | One named project only: its counts and current work, with no idle-worker lines. Canonical project keys are `bandduder`, `bands`, `andrea-nano` and `consoleiq`. |
+| `lanes` | Project counts, current items by worker and a timestamped list of idle workers when available. ConsoleIQ shows counts only. |
+| `lanes:<project>` | Counts and current work for one named project, with no idle-worker lines. ConsoleIQ shows counts only. Canonical project keys are `bandduder`, `bands`, `andrea-nano` and `consoleiq`. |
 | `lanes:<project>,<project>` | Up to two named projects, in canonical order, with no idle-worker lines. |
 | `PRs` | Open PR counts including drafts for StoryBoard, RadDadSite, StalemateSite, Cursor-OpenClaw-Integration and ConsoleIQ. |
 | `health` | BandDuder's live health and release SHA from its [health endpoint](https://bandduder.com/api/health). |
@@ -40,7 +48,9 @@ to stdout. It has no send path or mutation commands.
 - An active Codex or MiniMax assignment can precede a change to the project
   counts. The reader checks unexpired building or repair assignments against
   running services. Completed work awaiting review is excluded. Andrea has
-  assignments only. No ConsoleIQ assignments are requested.
+  assignments only. No ConsoleIQ assignments are requested. If a project's
+  counts or snapshot are missing, it is labeled unavailable and any verified
+  live assignment stays visible alongside the other status blocks.
 - A project can be running while some of its workers are idle. The idle line
   names workers the last watchdog report found without a build assignment.
   The reader excludes stopped workers and anyone with a live assignment.

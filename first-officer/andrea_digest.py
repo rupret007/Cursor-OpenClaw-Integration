@@ -37,8 +37,15 @@ def render(kind, receipt):
     # Match the start of the overnight window in segment1/project-brief.mjs.
     if kind == "evening" and observed.hour < 18:
         raise ObservationTimeError("Evening proof needs a reading from 6 PM CT or later.")
+    stamp = observed.strftime("%b %-d, %Y · %-I:%M %p CT")
+    raw_projects = receipt.get("projects")
+    if raw_projects == [] and receipt.get("recommended") is None:
+        # An empty day is valid evidence: report the gap without inventing work.
+        return f"empty-{receipt['date']}", (
+            f"{TITLES[kind]} · {stamp}\n"
+            "No Integration work recorded for this day.\n")
     projects, _ = validate_snapshot({
-        "projects": receipt.get("projects"), "recommended": receipt.get("recommended"),
+        "projects": raw_projects, "recommended": receipt.get("recommended"),
     })
     project = next((p for p in projects if p["repository"] == INTEGRATION), None)
     if not project or "head" not in project:
@@ -57,7 +64,6 @@ def render(kind, receipt):
     else:
         result, plan = "CI passed", "Check the patch against the issue’s acceptance criteria."
 
-    stamp = observed.strftime("%b %-d, %Y · %-I:%M %p CT")
     detail = plan if kind == "morning" else "Merge and deployment are unverified."
     text = (f"{TITLES[kind]} · {stamp}\n"
             f"Integration #{project['issue']} · {head[:8]} · {result}.\n"

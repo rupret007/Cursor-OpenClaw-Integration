@@ -321,3 +321,52 @@ def test_empty_day_evening_summary_claims_no_accomplishments(digest, tmp_path, c
     assert saved.stat().st_mode & 0o777 == 0o600
     assert invoke(digest, directory, "evening", source=source) == 0
     assert "Already saved" in capsys.readouterr().out
+
+
+def test_invalid_completion_timestamp_does_not_suppress_valid_items(digest):
+    status = sample("evening")
+    valid_one = int(datetime.fromisoformat("2026-12-26T18:15:00+00:00").timestamp())
+    valid_two = int(datetime.fromisoformat("2026-12-26T19:00:00+00:00").timestamp())
+    status["completions"] = [
+        {"repository": "rupret007/cursor-openclaw-integration", "issue": 40,
+         "summary": "First valid completion", "completed": valid_one},
+        {"repository": "rupret007/cursor-openclaw-integration", "issue": 41,
+         "summary": "Malformed timestamp", "completed": "not-a-timestamp"},
+        {"repository": "example/consoleiq", "issue": 7,
+         "summary": "Second valid completion", "completed": valid_two},
+    ]
+    _, text = digest.render("evening", status)
+    assert text == (
+        TEXT["evening"]
+        + "2 completions on 2026-12-26\n"
+        "Completed · rupret007/cursor-openclaw-integration\n"
+        "- 12:15 PM CT · #40 · First valid completion\n"
+        "ConsoleIQ · 1 completion\n"
+    )
+
+
+def test_consoleiq_completions_share_one_count_without_details(digest):
+    status = sample("evening")
+    status["completions"] = [
+        {"repository": "example/consoleiq", "issue": 913,
+         "summary": "Private fix", "completed": status["observed"] - 60},
+        {"repository": "example/tools", "issue": 914,
+         "summary": "Console IQ rollout", "completed": status["observed"] - 120},
+    ]
+    _, text = digest.render("evening", status)
+    assert text == TEXT["evening"] + "2 completions on 2026-12-26\nConsoleIQ · 2 completions\n"
+
+
+def test_empty_projects_preserve_consoleiq_completion_count(digest):
+    status = sample("evening")
+    status.update(projects=[], recommended=None, completions=[
+        {"repository": "example/consoleiq", "issue": 913,
+         "summary": "Private fix", "completed": status["observed"] - 60},
+    ])
+    key, text = digest.render("evening", status)
+    assert key == "empty-2026-12-26"
+    assert text == (
+        "Evening proof · Dec 26, 2026 · 6:30 PM CT\n"
+        "1 completion on 2026-12-26\n"
+        "ConsoleIQ · 1 completion\n"
+    )

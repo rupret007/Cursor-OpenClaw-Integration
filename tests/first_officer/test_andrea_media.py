@@ -499,7 +499,7 @@ def test_video_duration_units_normalize_equally(media, tool, tmp_path):
     assert seconds == minutes
     assert "90 seconds" in seconds["description"]
     assert len(seconds["description"]) <= 140
-    assert tool.calls == [["video", "--project=general", "--model=MiniMax-H3", "--", prompt]] * 2
+    assert tool.calls == [["video", "--project=general", "--model=MiniMax-H3", "--duration=90", "--", prompt]] * 2
     for fields in ({"kind": "image", "duration": "90 seconds"},
                    {"kind": "video", "duration": "1.5 seconds"},
                    {"kind": "video", "duration": "10 hours"},

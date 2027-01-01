@@ -1,13 +1,27 @@
 # Andrea Nano local media previews
 
-**Staged only.** Jeff can ask for one image, short video or spoken clip. The
-[skill](../skills/andrea_media/SKILL.md) returns a local path and a short
-description of the request. The path is on bobserver. There is no attachment,
-upload, recipient, message, callback URL or automatic retry.
+**Staged only.** Jeff can review a caption or request one image, short video
+or spoken clip. The [skill](../skills/andrea_media/SKILL.md) accepts no recipient
+or callback URL and never attaches, uploads, sends or automatically retries media.
 
-## Captions
+## Review a caption offline
 
-A request may name an explicit caption, such as
+From the repository root, pass one JSON request on standard input.
+
+```sh
+printf '%s\n' '{"kind":"video","text":"A canoe at dawn","caption":"First light  🛶"}' |
+  PYTHONPATH=first-officer python3 -s -B skills/andrea_media/preview.py
+```
+
+The result is `{"kind":"video","caption":"First light  🛶"}`. Use `image`,
+`speech` or `video` for `kind`. A supplied `caption` selects review only.
+The preview preserves the full caption, including whitespace and line breaks.
+A separate prompt or script in `text` is optional. The usual project and topic
+checks apply. Review runs without MiniMax, a video reader or a saved file.
+
+## Captions in generation prompts
+
+An image or video prompt in `text` may name an explicit caption, such as
 `A lake poster with caption "Sunrise"`. The adapter reads quoted values that
 follow a caption word (`caption`, `captions` or `captioned`). Styling words
 after a caption word, such as `captions in white`, are not captions.
@@ -17,7 +31,10 @@ once, in the description and in the `caption` field of the result, and only
 one preview is generated. Two different captions are two different previews,
 so the adapter asks Jeff to choose one caption and generates nothing.
 
-## Host contract
+## Host contract for generation
+
+For a generation request with `text` and no `caption`, a successful preview
+returns a local path on bobserver and a short description of the request.
 
 The [adapter](../first-officer/andrea_media.py) invokes only
 `~/work/setup/tools/minimax-media` for generation. It checks the project

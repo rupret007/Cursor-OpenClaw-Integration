@@ -215,6 +215,25 @@ def test_tool_timeout_warns_generation_may_have_run(media, monkeypatch):
     run.assert_called_once()
 
 
+def test_video_preview_without_duration_claims_no_length(media, tool, tmp_path):
+    path = tmp_path / "work/setup/jarvis/media/sample.mp4"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"fixture")
+    tool.reply = {"status": "ok", "model": "MiniMax-H3", "file": str(path)}
+    result = media.preview({"kind": "video", "text": "A canoe glides across a lake at dawn"})
+    assert set(result) == {"path", "description"}
+    assert result["path"] == str(path)
+    assert not re.search(
+        r"\b\d+\s*(?:s|sec|secs|second|seconds|min|mins|minute|minutes)\b",
+        result["description"], re.I,
+    )
+    assert not re.search(r"\b(?:duration|length)\b", result["description"], re.I)
+    assert tool.calls == [[
+        "video", "--project=general", "--model=MiniMax-H3", "--",
+        "A canoe glides across a lake at dawn",
+    ]]
+
+
 def test_submitted_video_is_not_a_file_or_a_second_request(media, tool):
     tool.reply = {"status": "submitted", "task_id": "12345", "model": "MiniMax-H3",
                   "base_resp": {"status_code": 0}}
@@ -326,6 +345,31 @@ print(json.dumps({"status":"ok", "model":"speech-2.8-hd", "file":str(path)}))
     return skill, ask
 
 
+@pytest.mark.parametrize("kind,fields,caption", [
+    ("image", {}, "  Bluejay  in the snow ❄️  "),
+    ("speech", {"text": "Good morning.", "quality": "turbo"}, "Jeff’s intro\nTake  2"),
+    ("video", {"text": "A canoe at dawn"}, "Across the lake — " + "quiet water " * 12 + "🛶"),
+], ids=["image", "speech", "video"])
+def test_caption_review_is_local(tmp_path, installed_skill, kind, fields, caption):
+    skill, ask = installed_skill
+    (skill / "minimax_video_reader.py").write_text('raise SystemExit("unexpected reader import")')
+    result = ask(kind, caption=caption, **fields)
+    assert result == {"kind": kind, "caption": caption}
+    assert not (tmp_path / "calls").exists()
+    assert not (tmp_path / "work/setup/jarvis/media").exists()
+
+
+@pytest.mark.parametrize("fields", [
+    {"kind": "other"}, {"caption": None}, {"caption": ["Hello"]},
+    {"caption": "ConsoleIQ"}, {"project": "Cisco"}, {"text": "TACTrack"},
+    {"upload": True}, {"kind": "video", "resume": "abcdefghijkl"},
+])
+def test_invalid_caption_review_stays_local(media, tool, fields):
+    request = {"kind": "image", "text": "A bluejay", "caption": "Snow", **fields}
+    assert set(media.preview(request)) == {"error"}
+    assert tool.calls == []
+
+
 def test_cli_with_installed_skill_and_fake_executable(tmp_path, installed_skill):
     _, ask = installed_skill
     assert "can't" in ask("image", "ConsoleIQ")["error"]
@@ -341,6 +385,27 @@ def test_cli_with_installed_skill_and_fake_executable(tmp_path, installed_skill)
         ["image", "--project=general", "--model=MiniMax-H3-Image", "--", "quota"],
         ["speech", "--project=general", "--model=speech-2.8-hd", "--", words],
     ]
+
+
+@pytest.mark.parametrize("caption", [
+    "30 seconds!",
+    'He said "wait 30 seconds!"',
+    "\u201c30 seconds!\u201d",
+    "Jeff's clip: 2 of 3 \u2014 30 seconds!",
+], ids=["proof", "straight-quotes", "curly-quotes", "mixed"])
+def test_quoted_caption_preserves_text_without_duration(media, tool, caption):
+    result = media.preview({"kind": "video", "caption": caption})
+    assert result == {"kind": "video", "caption": caption}
+    assert "duration" not in result
+    assert tool.calls == []
+
+
+def test_caption_review_is_local_through_installed_skill(tmp_path, installed_skill):
+    _, ask = installed_skill
+    result = ask("video", caption="30 seconds!")
+    assert result == {"kind": "video", "caption": "30 seconds!"}
+    assert "duration" not in result
+    assert not (tmp_path / "calls").exists()
 
 
 def test_summary_cannot_instruct_openclaw_to_attach_media(media, tool, tmp_path):

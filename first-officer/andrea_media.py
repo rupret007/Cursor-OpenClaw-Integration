@@ -111,10 +111,12 @@ def normalize_orientation(value):
     return None
 
 
-def text_orientation(text):
+def text_orientation(text, explicit=None):
     formats = {
         FORMAT_WORDS[word.casefold()] for word in FORMAT_WORDS_RE.findall(text)
     }
+    if explicit is not None:
+        formats.add(explicit)
     for match in RATIO_TOKEN.finditer(text):
         format_name = ratio_format(match.group(1), match.group(2))
         if format_name:
@@ -322,8 +324,8 @@ def preview(request, *, video_get=None, video_submits_only=False):
         orientation = normalize_orientation(request["orientation"])
         if kind != "video" or orientation is None:
             return {"error": "Only video takes portrait, landscape or square orientation."}
-    elif kind == "video":
-        orientation, conflict = text_orientation(text)
+    if kind == "video":
+        orientation, conflict = text_orientation(text, orientation)
         if conflict:
             return {"error": ORIENTATION_CONFLICT}
     if kind == "video" and video_submits_only and not callable(video_get):

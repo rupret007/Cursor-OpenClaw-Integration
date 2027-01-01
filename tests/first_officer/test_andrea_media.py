@@ -545,6 +545,17 @@ def test_video_preview_without_orientation_claims_no_portrait_or_landscape(media
     assert tool.calls == [["video", "--project=general", "--model=MiniMax-H3", "--", prompt]]
 
 
+@pytest.mark.parametrize("orientation,text", [
+    ("portrait", "A canoe in 16:9"),
+    ("1.5:1", "A vertical canoe shot"),
+    ("landscape", "A square canoe shot in 1.5:1"),
+])
+def test_explicit_orientation_cannot_hide_text_conflicts(media, tool, orientation, text):
+    result = media.preview({"kind": "video", "text": text, "orientation": orientation})
+    assert tool.calls == []
+    assert result == {"error": media.ORIENTATION_CONFLICT}
+
+
 def test_equivalent_aspect_ratios_produce_the_same_video_preview_format(media, tool, tmp_path):
     path = tmp_path / "work/setup/jarvis/media/sample.mp4"
     path.parent.mkdir(parents=True)
@@ -573,3 +584,5 @@ def test_decimal_aspect_ratio_keeps_its_exact_proportions(media, tool, tmp_path)
     assert decimal["description"].endswith("(landscape)")
     described = media.preview({"kind": "video", "text": "A canoe at dawn, 1.5:1"})
     assert described["description"].endswith("(landscape)")
+    matching = media.preview({"kind": "video", "text": "A canoe at dawn, 1.5:1", "orientation": "3:2"})
+    assert matching == described

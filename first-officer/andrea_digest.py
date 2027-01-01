@@ -5,10 +5,12 @@ from datetime import datetime
 import json
 import os
 from pathlib import Path
+import re
 import runpy
 import stat
 import sys
 import tempfile
+import unicodedata
 from zoneinfo import ZoneInfo
 
 
@@ -34,6 +36,11 @@ def _bounded_text(value, limit):
     return text
 
 
+def _mentions_consoleiq(text):
+    normalized = unicodedata.normalize("NFKC", text).casefold()
+    return "consoleiq" in re.sub(r"[\W_]+", "", normalized)
+
+
 def completed_sections(records, day):
     """Count only completions with a timestamp on the recorded Central day."""
     if records is None:
@@ -41,6 +48,7 @@ def completed_sections(records, day):
     if not isinstance(records, list) or len(records) > 200:
         raise ValueError("Invalid completions")
     dated = []
+    protected = 0
     for record in records:
         if not isinstance(record, dict):
             raise ValueError("Invalid completion")
@@ -57,11 +65,18 @@ def completed_sections(records, day):
         when = datetime.fromtimestamp(completed, CENTRAL)
         if when.date().isoformat() != day:
             continue
+        fields = (repository, summary, record.get("project") or "")
+        if any(_mentions_consoleiq(field) for field in fields):
+            protected += 1
+            continue
         dated.append((completed, repository, issue, summary, when))
-    if not dated:
+    total = len(dated) + protected
+    if not total:
         return ""
     dated.sort(key=lambda entry: entry[0])
-    lines = [f"{len(dated)} completion{'s' if len(dated) != 1 else ''} on {day}"]
+    lines = [f"{total} completion{'s' if total != 1 else ''} on {day}"]
+    if protected:
+        lines.append(f"{protected} protected completion{'s' if protected != 1 else ''}")
     for repository in dict.fromkeys(entry[1] for entry in dated):
         lines.append(f"Completed · {repository}")
         for _, repo, issue, summary, when in dated:

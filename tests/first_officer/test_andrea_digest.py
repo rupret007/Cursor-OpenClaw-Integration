@@ -261,6 +261,29 @@ def test_undated_open_work_never_inflates_dated_completion_totals(digest):
     assert "Draft release notes" not in text and "Review pull request" not in text
 
 
+def test_consoleiq_completions_show_only_a_same_day_count(digest):
+    status = sample("evening")
+    now = status["observed"]
+    status["completions"] = [
+        {"repository": "example/ConsoleIQ", "issue": 913, "summary": "Private change",
+         "completed": now - 3600},
+        {"repository": "example/tools", "issue": 914, "summary": "Update Console IQ report",
+         "completed": now - 600},
+        {"repository": "example/tools", "project": "console-iq", "issue": 915,
+         "summary": "Private follow-up", "completed": now - 300},
+        {"repository": "example/consoleiq", "summary": "Still open", "status": "open"},
+        {"repository": "example/consoleiq", "summary": "Yesterday", "completed": now - 86400},
+        {"repository": "example/tools", "issue": 42, "summary": "Update docs", "completed": now},
+    ]
+    _, text = digest.render("evening", status)
+    assert text == TEXT["evening"] + (
+        "4 completions on 2026-12-26\n"
+        "3 protected completions\n"
+        "Completed · example/tools\n"
+        "- 6:30 PM CT · #42 · Update docs\n"
+    )
+
+
 def test_empty_day_evening_summary_claims_no_accomplishments(digest, tmp_path, capsys):
     status = sample("evening")
     status.update(projects=[], recommended=None)

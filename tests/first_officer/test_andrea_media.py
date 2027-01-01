@@ -504,3 +504,13 @@ def test_explicit_video_dimensions_determine_orientation(media, tool, tmp_path, 
     field_result = media.preview({"kind": "video", "text": "A canoe at dawn", "dimensions": dimensions})
     assert field_result["description"].endswith(f"({expected})")
     assert len(result["description"]) <= 140
+
+
+@pytest.mark.parametrize("prompt,expected", [
+    ("A landscape video, 1080x1920.", "portrait"),
+    ("A portrait video, 1920x1080.", "landscape"),
+    ("A landscape video, 1080x1920.5", "landscape"),
+])
+def test_video_dimensions_distinguish_period_from_decimal(installed_video, prompt, expected):
+    result = installed_video("video", prompt)
+    assert result["description"].endswith(f"({expected})")

@@ -33,7 +33,7 @@ UNAVAILABLE = "I couldn't verify a saved preview. Please have setup check before
 NO_READER = "Video previews are unavailable until setup connects the result reader."
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
 # Explicit width-by-height dimensions decide the frame shape.
-DIMENSIONS = re.compile(r"(?<![\d.])(\d{2,5})\s*[x×]\s*(\d{2,5})(?![\d.])", re.I)
+DIMENSIONS = re.compile(r"(?<![\d.])(\d{2,5})\s*[x×]\s*(\d{2,5})(?!\d|\.\d)", re.I)
 ORIENTATION_WORDS = {
     "portrait": re.compile(r"\b(?:portrait|vertical|upright)\b", re.I),
     "landscape": re.compile(r"\b(?:landscape|horizontal|widescreen)\b", re.I),

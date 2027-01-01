@@ -24,7 +24,8 @@ const formatLoad = (loads) => loads.map((value) => value.toFixed(2)).join(' / ')
 
 const statusTopics = new Set(['status', 'lanes', 'prs', 'health', 'usage']);
 // Only these fixed project aliases may be named in a lookup, mapped to the
-// canonical key passed to the reader. Chat text never passes through.
+// canonical key passed to the reader. Extra spaces around a project name and
+// letter case do not change the result.
 const statusProjects = new Map([
   ['bandduder', 'bandduder'], ['bands', 'bands'],
   ['andrea', 'andrea-nano'], ['andrea nano', 'andrea-nano'], ['andrea-nano', 'andrea-nano'],
@@ -40,15 +41,23 @@ export function validStatusTopic(topic, projects = statusProjects) {
 export function andreaStatusTopic(text, projects = statusProjects) {
   const topic = text.trim().toLowerCase();
   if (statusTopics.has(topic)) return topic;
+  if (validStatusTopic(topic)) return topic;
   // Match the whole question. Never pass chat text or additional instructions to the reader.
-  if (topic.length > 160 || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(topic)) return;
-  const question = topic.replace(/’/g, "'").replace(/ +/g, ' ').replace(/[?!.]+$/, '')
+  if (topic.length > 160) return;
+  const question = topic.replace(/’/g, "'").replace(/ +/g, ' ').replace(/[?!.]+$/, '').trim()
     .replace(/,? (?:please|pls)$/, '');
   const ask = question.replace(/^(?:hey|hi|hello),? /, '')
     .replace(/^@?andrea(?: nano)?(?:[,:] *| )/, '')
     .replace(/^(?:can|could|would) you /, '')
     .replace(/^(?:please|pls) /, '')
     .replace(/^(?:what(?:'?s| is) |check |(?:(?:give|show|tell) me|can i get) (?:a )?)/, '');
+
+  // Whitespace before punctuation can include tabs or newlines in a blank filter.
+  if (/^(?:(?:the|our|your|my) )?(?:current |latest |overall )?(?:status|lanes)(?: update| report| check)?(?: (?:of|for|on)|[ ,:]+)$/.test(ask)) {
+    return 'empty-project';
+  }
+  // Keep the original control-character check for every request that could read data.
+  if (/[\p{Cc}\p{Zl}\p{Zp}]/u.test(topic)) return;
 
   // Exact aliases win. A shorter shorthand may resolve to one project, but a
   // shorthand matching more than one project must not pick either of them.

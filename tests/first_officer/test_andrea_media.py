@@ -626,3 +626,12 @@ def test_video_preview_without_orientation_claims_no_portrait_or_landscape(media
         "portrait", "landscape", "vertical", "horizontal", "16:9", "9:16", "orientation"
     ))
     assert tool.calls == [["video", "--project=general", "--model=MiniMax-H3", "--", prompt]]
+
+
+def test_portrait_caption_review_keeps_orientation_and_duration(media, tool):
+    caption = 'He said "Try 16:9"'
+    result = media.preview({"kind": "video", "orientation": "portrait", "caption": caption, "duration": 8})
+    assert result == {"kind": "video", "caption": caption, "orientation": "portrait",
+                      "duration": "8 seconds"}
+    assert "aspect_ratio" not in result and "dimensions" not in result
+    assert tool.calls == []

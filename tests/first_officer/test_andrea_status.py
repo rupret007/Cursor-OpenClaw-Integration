@@ -346,6 +346,22 @@ def test_blocked_project_explains_recorded_blocker_once_without_active_work(samp
     assert "previous work" not in lanes
 
 
+@pytest.mark.parametrize(("note", "expected"), [
+    ("x" * 9000 + ".", "x" * 117 + "..."),
+    ("x" * 120, "x" * 117 + "..."),
+    ("x" * 119 + "!", "x" * 119 + "!"),
+    ("Waiting for review. " + "x" * 9000, "Waiting for review."),
+], ids=["oversize-sentence", "needs-period", "exact-limit", "first-sentence"])
+def test_blocker_sentence_fits_the_status_reply(sample, note, expected):
+    board = sample.state.parents[1] / "work/bandduder-1224"
+    board.mkdir(parents=True)
+    (board / "items.json").write_text(json.dumps({"items": [{"status": "blocked", "note": note}]}))
+
+    reply = sample.ask("lanes:bandduder,bands")
+    assert len((reply + "\n").encode()) <= 8192  # readAndreaStatus maxBuffer
+    assert "BandDuder blocked · " + expected in reply.splitlines()
+
+
 def test_combined_reply_keeps_each_projects_own_blocker(sample):
     data = json.loads((DATA / "two-blockers.json").read_text())
     sample.now = datetime.fromisoformat(data["at"])

@@ -45,13 +45,12 @@ to stdout. It has no send path or mutation commands.
   names workers the last watchdog report found without a build assignment.
   The reader excludes stopped workers and anyone with a live assignment.
   It marks the line stale after five minutes and omits it if it cannot
-  verify the assignments. A project with blocked items and a recorded note
-  gets one short blocker sentence from its board; ConsoleIQ boards are never
-  read. When one reply covers two named projects, each project keeps its own
-  blocker sentence under its own project and never shows the other project's
-  reason. A worker can start between reports. If its service
+  verify the assignments. A worker can start between reports. If its service
   is running but neither an assignment nor an idle reading is confirmed,
   “Running, item unknown” shows the time of the live service check.
+- For BandDuder and Bands, a blocked item with a recorded note adds one
+  sentence of up to 120 characters under its own project. The reader never
+  opens a ConsoleIQ board.
 - Each GitHub lookup uses a fixed repository and a GET search count.
   An incomplete search is unavailable. The release comes from the live
   service, never from GitHub's most recent merge.
@@ -98,6 +97,8 @@ confirmed item. Jeff 2 and Jeff 3 are running with no confirmed item.
 The [three-project replay](../tests/first_officer/fixtures/andrea_status/three-projects.json)
 checks each named-project lookup returns only the requested project, and
 two-name lookups return only those two projects.
+The [two-blocker replay](../tests/first_officer/fixtures/andrea_status/two-blockers.json)
+checks that each reason appears once under its own project in a combined reply.
 
 ```sh
 python3 -B -m pytest -q -p no:cacheprovider tests/first_officer/test_andrea_status.py

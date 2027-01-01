@@ -33,9 +33,11 @@ Exit 3 means media is on hold for the chat reserve. Do not retry or fall back.
 
 For video, an optional `orientation` such as `"portrait"` or `"32:18"` and
 format cues in `text` determine one format instruction in that prompt.
-For example, `16:9 and 32:18` requests landscape once. Conflicting orientations
-require clarification before submission. The description records the requested
-format. The adapter does not inspect the saved video's dimensions.
+For example, `16:9 and 32:18` requests landscape once. Spaces around the
+colon are optional. Conflicting orientations or distinct ratios such as
+`16:9 and 21:9` require clarification before submission. The description
+records the requested format. The adapter does not inspect the saved video's
+dimensions.
 
 | Request | Model | Receipt |
 | --- | --- | --- |

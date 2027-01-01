@@ -33,19 +33,12 @@ PROTECTED = "I can't use MiniMax for ConsoleIQ, Cisco, AdoptIQ or TACTrack work.
 UNAVAILABLE = "I couldn't verify a saved preview. Please have setup check before resubmitting."
 NO_READER = "Video previews are unavailable until setup connects the result reader."
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
-# Orientation words and reduced aspect ratios name the same frame shape.
 FORMAT_WORDS = {
     "portrait": "portrait", "vertical": "portrait", "upright": "portrait",
     "landscape": "landscape", "horizontal": "landscape", "widescreen": "landscape",
     "square": "square",
 }
-RATIO_FORMAT = {
-    (1, 1): "square",
-    (9, 16): "portrait", (4, 5): "portrait", (2, 3): "portrait",
-    (3, 4): "portrait", (3, 5): "portrait",
-    (16, 9): "landscape", (4, 3): "landscape", (3, 2): "landscape", (5, 3): "landscape",
-}
-RATIO_TOKEN = re.compile(r"(?<![\d:])(\d+):(\d+)(?![\d:])")
+RATIO_TOKEN = re.compile(r"(?<![\d:])(\d+)\s*:\s*(\d+)(?![\d:])")
 FORMAT_WORDS_RE = re.compile(
     r"\b(?:" + "|".join(sorted(FORMAT_WORDS, key=len, reverse=True)) + r")\b", re.I)
 ORIENTATION_CONFLICT = (
@@ -73,24 +66,31 @@ def normalize_orientation(value):
     width, height = map(int, match.groups())
     if not width or not height:
         return None, None
+    if width == height:
+        return "square", "1:1"
+    orientation = "landscape" if width > height else "portrait"
     divisor = gcd(width, height)
-    ratio = width // divisor, height // divisor
-    return RATIO_FORMAT.get(ratio), f"{ratio[0]}:{ratio[1]}"
+    return orientation, f"{width // divisor}:{height // divisor}"
 
 
-def text_orientation(text, explicit=None):
+def text_orientation(text, explicit=None, explicit_ratio=None):
+    """Resolve orientation words and exact ratios, or return a clarification."""
     formats = {
         FORMAT_WORDS[word.casefold()] for word in FORMAT_WORDS_RE.findall(text)
     }
     if explicit:
         formats.add(explicit)
+    ratios = {explicit_ratio} if explicit_ratio else set()
     for match in RATIO_TOKEN.finditer(text):
-        format_name, _ = normalize_orientation(match.group())
+        format_name, ratio = normalize_orientation(match.group())
         if format_name:
             formats.add(format_name)
+            ratios.add(ratio)
     if len(formats) > 1:
-        return None, True
-    return next(iter(formats), None), False
+        return None, ORIENTATION_CONFLICT
+    if len(ratios) > 1:
+        return None, "Your request includes different aspect ratios. Which aspect ratio should I use?"
+    return next(iter(formats), None), None
 
 
 def media_directory():
@@ -316,9 +316,9 @@ def preview(request, *, video_get=None, video_submits_only=False):
     text = request["text"]
     prompt = text
     if kind == "video":
-        orientation, conflict = text_orientation(text, orientation)
+        orientation, conflict = text_orientation(text, orientation, ratio)
         if conflict:
-            return {"error": ORIENTATION_CONFLICT}
+            return {"error": conflict}
         if video_submits_only and not callable(video_get):
             return {"error": NO_READER}
         if orientation:

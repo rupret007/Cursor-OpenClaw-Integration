@@ -340,6 +340,16 @@ def test_caption_review_is_local(tmp_path, installed_skill, kind, fields, captio
     assert not (tmp_path / "work/setup/jarvis/media").exists()
 
 
+@pytest.mark.parametrize("duration,label", [(8, "8 seconds"), (1, "1 second")])
+def test_video_duration_is_visible_without_generation(tmp_path, installed_skill, duration, label):
+    skill, ask = installed_skill
+    (skill / "minimax_video_reader.py").write_text('raise SystemExit("unexpected reader import")')
+    result = ask("video", "A canoe at dawn", caption="First light  🛶", duration=duration)
+    assert result == {"kind": "video", "caption": "First light  🛶", "duration": label}
+    assert not (tmp_path / "calls").exists()
+    assert not (tmp_path / "work/setup/jarvis/media").exists()
+
+
 @pytest.mark.parametrize("fields", [
     {"kind": "other"}, {"caption": None}, {"caption": ["Hello"]},
     {"caption": "ConsoleIQ"}, {"project": "Cisco"}, {"text": "TACTrack"},

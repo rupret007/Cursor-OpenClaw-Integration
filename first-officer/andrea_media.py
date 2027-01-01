@@ -145,8 +145,12 @@ def video_url(task_id, get):
     return None
 
 
+def duration_label(seconds):
+    return "1 second" if seconds == 1 else f"{seconds} seconds"
+
+
 def preview_result(kind, model, text, path, duration=None):
-    suffix = f" ({duration} seconds)" if duration else ""
+    suffix = f" ({duration_label(duration)})" if duration is not None else ""
     summary = " ".join(text.split())
     # OpenClaw can treat text as an attachment directive, even inside a quote.
     if not summary or re.search(r"media\s*:|\[\[|://", summary, re.I):
@@ -245,7 +249,10 @@ def preview(request, *, video_get=None, video_submits_only=False):
         return {"error": "Only video takes a whole duration of 1 to 600 seconds."}
     # A caption asks for a request review only, even when a prompt is present.
     if "caption" in request:
-        return {"kind": kind, "caption": request["caption"]}
+        review = {"kind": kind, "caption": request["caption"]}
+        if duration is not None:
+            review["duration"] = duration_label(duration)
+        return review
 
     text = request["text"]
     if kind == "video" and video_submits_only and not callable(video_get):

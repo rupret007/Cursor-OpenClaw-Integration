@@ -359,6 +359,154 @@ def test_directory_collision_is_not_a_saved_digest(digest, tmp_path, capsys):
     assert target.is_dir() and not capsys.readouterr().out
 
 
+
+
+def test_reopened_task_has_zero_finished_entries_in_evening_summary(digest):
+    status = sample("evening")
+    observed = status["observed"]
+    repository = status["projects"][0]["repository"]
+    status["events"] = [
+        {"repository": repository, "task": "task-7", "state": "completed", "at": observed - 900,
+         "summary": "Sent the invoice"},
+        {"repository": repository, "task": "task-7", "state": "reopened", "at": observed - 600},
+        {"repository": repository, "task": "task-8", "state": "completed", "at": observed - 300,
+         "summary": "Confirmed the appointment"},
+    ]
+    head, text = digest.render("evening", status)
+    assert head == HEAD
+    finished = text.split("Finished:\n", 1)[1].splitlines()
+    assert len(finished) == 1
+    assert finished == ["- 6:25 PM CT · task-8 · Confirmed the appointment"]
+    assert sum("task-7" in line for line in finished) == 0
+    assert "Sent the invoice" not in text
+
+    # Without the reopen, the same completion is still listed.
+    status["events"] = [status["events"][0]]
+    _, text = digest.render("evening", status)
+    assert "- 6:15 PM CT · task-7 · Sent the invoice" in text.splitlines()
+
+
+def test_evening_only_lists_events_from_verified_integration_project(digest, tmp_path, capsys):
+    status = sample("evening")
+    observed = status["observed"]
+    integration = status["projects"][0]["repository"]
+    status["projects"].insert(0, {"repository": "example/consoleiq", "issue": 913,
+                                  "action": "verify"})
+    source = tmp_path / "mixed.json"
+    directory = tmp_path / "digests"
+
+    # Receipt-level events without a repository cannot be attributed to Integration.
+    status["events"] = [
+        {"task": "private-913", "state": "completed", "at": observed - 900,
+         "summary": "Restricted detail"},
+    ]
+    source.write_text(json.dumps(status))
+    assert invoke(digest, directory, "evening", dry=True, source=source,
+                  at="2026-12-27T04:00+00:00") == 0
+    assert capsys.readouterr().out == TEXT["evening"]
+
+    status["events"].extend([
+        {"repository": integration, "task": "task-8", "state": "completed",
+         "at": observed - 300, "summary": "Verified the patch"},
+        {"repository": "example/consoleiq", "task": "private-914", "state": "completed",
+         "at": observed - 200, "summary": "Another restricted detail"},
+        {"repository": "example/consoleiq", "task": "task-8", "state": "reopened",
+         "at": observed - 100},
+    ])
+    source.write_text(json.dumps(status))
+    assert invoke(digest, directory, "evening", source=source) == 0
+    saved = (directory / f"evening-{HEAD}.txt").read_text(encoding="utf-8")
+    assert saved == TEXT["evening"] + "Finished:\n- 6:25 PM CT · task-8 · Verified the patch\n"
+
+
+@pytest.mark.parametrize("include_other_project", [True, False])
+def test_evening_scopes_both_task_lists_before_preview_and_save(
+        digest, tmp_path, capsys, include_other_project):
+    status = sample("evening")
+    integration = status["projects"][0]["repository"]
+    other = "example/consoleiq"
+    if include_other_project:
+        status["projects"].append({"repository": other, "issue": 913, "action": "verify"})
+    observed = status["observed"]
+    status["events"] = [
+        {"repository": integration, "task": "task-7", "state": "completed",
+         "at": observed - 900, "summary": "Check the patch"},
+        {"repository": integration, "task": "task-7", "state": "reopened", "at": observed - 600},
+        # Another project's later completion must not resurrect Integration's task.
+        {"repository": other, "task": "task-7", "state": "completed",
+         "at": observed - 500, "summary": "Restricted summary"},
+        {"task": "private-914", "state": "completed", "at": observed - 400,
+         "summary": "Unattributed summary"},
+        {"repository": integration, "task": "task-8", "state": "completed",
+         "at": observed - 300, "summary": "Verify the patch"},
+    ]
+    status["tasks"] = [
+        {"repository": other, "title": "Restricted title", "status": "completed"},
+        {"title": "Unattributed title", "status": "completed"},
+        {"repository": integration, "title": "Check release notes", "status": "completed"},
+        {"repository": integration, "title": "Cancelled edit", "status": "cancelled"},
+    ]
+    source = tmp_path / "mixed.json"
+    source.write_text(json.dumps(status))
+    directory = tmp_path / "digests"
+    expected = (TEXT["evening"] + "Finished:\n- 6:25 PM CT · task-8 · Verify the patch\n"
+                "Completed:\n- Check release notes\n")
+    assert invoke(digest, directory, "evening", dry=True, source=source,
+                  at="2026-12-27T04:00+00:00") == 0
+    assert capsys.readouterr().out == expected
+    assert invoke(digest, directory, "evening", source=source) == 0
+    assert (directory / f"evening-{HEAD}.txt").read_text(encoding="utf-8") == expected
+
+
+def test_replay_overrides_stale_completed_titles_after_reopen(digest):
+    status = sample("evening")
+    repository = status["projects"][0]["repository"]
+    observed = status["observed"]
+    status["events"] = [
+        {"repository": repository, "task": "task-7", "state": "completed",
+         "at": observed - 900, "summary": "Check the patch"},
+        {"repository": repository, "task": "task-7", "state": "reopened", "at": observed - 600},
+    ]
+    status["tasks"] = [
+        {"repository": repository, "task": "task-7", "title": "Old title", "status": "completed"},
+        {"repository": repository, "title": "Check  the patch", "status": "completed"},
+    ]
+    assert digest.render("evening", status) == (HEAD, TEXT["evening"])
+
+    # A subsequent completion should appear once, with the latest evidence.
+    status["events"].append({"repository": repository, "task": "task-7", "state": "completed",
+                             "at": observed - 300, "summary": "Rechecked the patch"})
+    assert digest.render("evening", status) == (
+        HEAD, TEXT["evening"] + "Finished:\n- 6:25 PM CT · task-7 · Rechecked the patch\n")
+
+
+def test_legacy_titles_require_a_single_verified_project(digest):
+    status = sample("evening-tasks-mixed")
+    status["projects"].append({"repository": "example/consoleiq", "issue": 913, "action": "verify"})
+    assert digest.render("evening", status) == (HEAD, TEXT["evening"])
+
+
+def test_grouped_completions_and_reopened_replay_coexist(digest):
+    status = sample("evening")
+    repository = status["projects"][0]["repository"]
+    observed = status["observed"]
+    status["events"] = [
+        {"repository": repository, "task": "task-7", "state": "completed", "at": observed - 900,
+         "summary": "Sent the invoice"},
+        {"repository": repository, "task": "task-7", "state": "reopened", "at": observed - 600},
+        {"repository": repository, "task": "task-8", "state": "completed", "at": observed - 300,
+         "summary": "Verified the patch"},
+    ]
+    status["completions"] = [{"repository": digest.INTEGRATION, "issue": 41,
+                              "summary": "Add retry coverage"}]
+    _, text = digest.render("evening", status)
+    assert text == (
+        TEXT["evening"]
+        + "Finished:\n- 6:25 PM CT · task-8 · Verified the patch\n"
+        + "Completed · rupret007/cursor-openclaw-integration\n- #41 · Add retry coverage\n")
+    assert "task-7" not in text and "Sent the invoice" not in text
+
+
 def test_open_work_stays_out_of_completed_section(digest, tmp_path, capsys):
     status = json.loads((SAMPLES / "evening-tasks-open-work.json").read_text(encoding="utf-8"))
     source = tmp_path / "tasks.json"

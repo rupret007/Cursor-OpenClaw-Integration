@@ -16,6 +16,7 @@ from zoneinfo import ZoneInfo
 CENTRAL = ZoneInfo("America/Chicago")
 INTEGRATION = "rupret007/cursor-openclaw-integration"
 TITLES = {"morning": "Morning plan", "evening": "Evening proof"}
+TASK_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}")
 COMPLETION_REPOSITORY = re.compile(r"[a-z0-9][a-z0-9_.-]{0,99}/[a-z0-9_-][a-z0-9_.-]{0,99}")
 # Use the same snapshot validator as the broker, without opening Captain state.
 validate_snapshot = runpy.run_path(
@@ -25,6 +26,18 @@ validate_snapshot = runpy.run_path(
 
 class ObservationTimeError(ValueError):
     """A fixed, user-facing explanation for a mismatched observation."""
+
+
+def project_records(records, repository, *, limit, legacy_titles=False):
+    """Scope receipt rows to the validated project before reading any task details."""
+    if (not isinstance(records, list) or len(records) > limit
+            or not all(isinstance(row, dict) for row in records)):
+        raise ValueError("Invalid task records")
+    # Older, single-project snapshots contain only title/status pairs. Never
+    # infer ownership of unlabelled rows in a list that also has scoped rows.
+    if legacy_titles and all(row.keys() <= {"title", "status"} for row in records):
+        return records
+    return [row for row in records if row.get("repository") == repository]
 
 
 def completed_sections(records):
@@ -64,16 +77,50 @@ def completed_sections(records):
             for repository, items in groups.items()]
 
 
-def completed_task_titles(records):
-    """Return only finished task titles; open and cancelled work stays out."""
-    if records is None:
-        return []
-    if not isinstance(records, list) or len(records) > 100:
-        raise ValueError("Invalid task list")
+def replay_task_events(records):
+    """Keep the latest event per task and remember even superseded completion titles."""
+    latest = {}
+    summaries = set()
+    for record in records:
+        if (not {"task", "state", "at"} <= record.keys()
+                or not record.keys() <= {"repository", "task", "state", "at", "summary"}
+                or not isinstance(record["task"], str)
+                or not TASK_ID.fullmatch(record["task"])
+                or record["state"] not in ("completed", "reopened")
+                or type(record["at"]) is not int):
+            raise ValueError("Invalid task event")
+        try:
+            datetime.fromtimestamp(record["at"], CENTRAL)
+        except (OSError, OverflowError, ValueError):
+            raise ValueError("Invalid task event time") from None
+        summary = None
+        if record["state"] == "completed":
+            if not isinstance(record.get("summary"), str):
+                raise ValueError("Invalid task event")
+            summary = " ".join(record["summary"].split())
+            if not 1 <= len(summary) <= 200:
+                raise ValueError("Invalid task event")
+            summaries.add(summary)
+        elif "summary" in record and not isinstance(record["summary"], str):
+            raise ValueError("Invalid task event")
+        task = record["task"]
+        # Equal timestamps keep the later position in the replay.
+        if task not in latest or record["at"] >= latest[task][0]:
+            latest[task] = (record["at"], task, record["state"], summary)
+    return latest, summaries
+
+
+def finished_tasks(latest):
+    done = sorted((event for event in latest.values() if event[2] == "completed"),
+                  key=lambda event: (event[0], event[1]))
+    return [f"{datetime.fromtimestamp(at, CENTRAL).strftime('%-I:%M %p CT')} · {task} · {summary}"
+            for at, task, _, summary in done]
+
+
+def completed_task_titles(records, replayed_ids, replayed_titles):
+    """Keep finished snapshot titles that are not already covered by the replay."""
     completed = []
     for record in records:
-        if not isinstance(record, dict):
-            raise ValueError("Invalid task record")
         title, status = record.get("title"), record.get("status")
         if type(title) is not str or type(status) is not str:
             raise ValueError("Invalid task record")
@@ -82,6 +129,16 @@ def completed_task_titles(records):
             raise ValueError("Invalid task title")
         if status not in ("active", "finished", "completed", "cancelled"):
             raise ValueError("Invalid task status")
+        # A snapshot has no timestamp and cannot override a recorded reopen.
+        # Use the normalized title only when the snapshot has no task ID.
+        if "task" in record:
+            task = record["task"]
+            if not isinstance(task, str) or not TASK_ID.fullmatch(task):
+                raise ValueError("Invalid task ID")
+            if task in replayed_ids:
+                continue
+        elif title in replayed_titles:
+            continue
         if status in ("finished", "completed"):
             completed.append(title)
     return completed
@@ -132,9 +189,19 @@ def render(kind, receipt):
             f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
             f"{detail}\n")
     if kind == "evening":
-        completed = completed_task_titles(receipt.get("tasks"))
-        if completed:
-            text += "Completed:\n" + "".join(f"- {title}\n" for title in completed)
+        repository = project["repository"]
+        events = receipt.get("events")
+        scoped = project_records(events, repository, limit=200) if events is not None else []
+        latest, summaries = replay_task_events(scoped)
+        finished = finished_tasks(latest)
+        if finished:
+            text += "Finished:\n" + "".join(f"- {line}\n" for line in finished)
+        if "tasks" in receipt:
+            tasks = project_records(receipt["tasks"], repository, limit=100,
+                                    legacy_titles=len(projects) == 1 and not events)
+            completed = completed_task_titles(tasks, latest.keys(), summaries)
+            if completed:
+                text += "Completed:\n" + "".join(f"- {title}\n" for title in completed)
         text += "".join(sections)
     return head, text
 

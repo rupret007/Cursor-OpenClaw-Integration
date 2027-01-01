@@ -209,6 +209,21 @@ A receipt with no projects and no recommendation renders a brief empty-day
 summary (`<kind>-empty-<date>.txt`) that reports no recorded Integration work
 and makes no completion, CI or deployment claim.
 
+The evening proof can also read an optional `events` list. Each event needs
+a `repository` that exactly matches the validated Integration row, a `task` ID,
+an `at` time in Unix seconds and a `state` of `completed` or `reopened`.
+Completions need a `summary`. Only tasks whose latest matching event is a
+completion appear under `Finished`. Events with a missing or different
+repository are ignored.
+
+For the optional `tasks` list, only finished Integration titles appear under
+`Completed`. Open and cancelled tasks are omitted. Each row needs the same verified
+`repository` as an event. Older lists of just `title` and `status` still work
+when Integration is the only project and the receipt has no events.
+If both lists cover a task, the event history takes precedence. The digest
+matches by `task` ID when present. For a title without an ID, it checks for
+an exact match to a completion summary after normalizing whitespace.
+
 Use a reading from before noon CT for a morning plan. Evening proof requires
 a reading from 6 PM CT or later, when the overnight progress window begins.
 Both use the receipt's Central date. A reading outside the requested window

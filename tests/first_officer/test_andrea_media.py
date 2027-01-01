@@ -330,7 +330,9 @@ print(json.dumps({"status":"ok", "model":"speech-2.8-hd", "file":str(path)}))
     ("image", {}, "  Bluejay  in the snow ❄️  "),
     ("speech", {"text": "Good morning.", "quality": "turbo"}, "Jeff’s intro\nTake  2"),
     ("video", {"text": "A canoe at dawn"}, "Across the lake — " + "quiet water " * 12 + "🛶"),
-], ids=["image", "speech", "video"])
+    ("video", {}, "'It's a beautiful morning'"),
+    ("video", {}, "‘It’s a beautiful morning’"),
+], ids=["image", "speech", "video", "straight-quotes", "curly-quotes"])
 def test_caption_review_is_local(tmp_path, installed_skill, kind, fields, caption):
     skill, ask = installed_skill
     (skill / "minimax_video_reader.py").write_text('raise SystemExit("unexpected reader import")')
@@ -368,7 +370,6 @@ def test_cli_with_installed_skill_and_fake_executable(tmp_path, installed_skill)
     ]
 
 
-
 def test_unclosed_quoted_caption_asks_for_clarification(media, tool):
     fixture = Path(__file__).resolve().parents[1] / "fixtures/andrea_media/caption-unclosed.json"
     request = json.loads(fixture.read_text())["request"]
@@ -377,6 +378,20 @@ def test_unclosed_quoted_caption_asks_for_clarification(media, tool):
     error = result["error"].lower()
     assert "caption" in error and "clarif" in error
     assert tool.calls == []
+
+
+@pytest.mark.parametrize("caption", [
+    "'It's a beautiful morning",
+    "‘It’s a beautiful morning",
+], ids=["straight", "curly"])
+def test_apostrophe_does_not_close_quoted_caption(installed_skill, tmp_path, caption):
+    _, ask = installed_skill
+    result = ask("video", caption=caption)
+    assert set(result) == {"error"}
+    error = result["error"].lower()
+    assert "caption" in error and "clarif" in error
+    assert not (tmp_path / "calls").exists()
+
 
 def test_summary_cannot_instruct_openclaw_to_attach_media(media, tool, tmp_path):
     path = tmp_path / "work/setup/jarvis/media/hello.mp3"

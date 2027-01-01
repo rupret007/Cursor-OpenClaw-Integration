@@ -299,6 +299,23 @@ def test_recompleted_task_after_reopen_counts_once_for_the_day(digest):
     assert "First finish" not in text
 
 
+@pytest.mark.parametrize("reopen_delay, expected", [
+    (0, "Completed: 0\n"),
+    (1, "Completed: 1\n- 6:15 PM CT · task-7 · Write digest test\n"),
+    (86400, "Completed: 1\n- 6:15 PM CT · task-7 · Write digest test\n"),
+], ids=["at-observation", "one-second-later", "next-day"])
+def test_evening_replays_reopenings_only_through_observation(digest, reopen_delay, expected):
+    status = sample("evening")
+    observed = status["observed"]
+    status["events"] = [
+        {"task": "task-7", "state": "completed", "at": observed - 900,
+         "summary": "Write digest test"},
+        {"task": "task-7", "state": "reopened", "at": observed + reopen_delay},
+    ]
+    _, text = digest.render("evening", status)
+    assert text == TEXT["evening"] + expected
+
+
 def test_empty_day_evening_summary_claims_no_accomplishments(digest, tmp_path, capsys):
     status = sample("evening")
     status.update(projects=[], recommended=None)

@@ -207,7 +207,8 @@ Both use the receipt's Central date. A reading outside the requested window
 fails before preview or save, leaving the SHA available for a valid reading.
 An evening receipt may also include an `events` list of `completed` and
 `reopened` task records. A task completed again after reopening appears once
-in `Completed:` for the day, using its latest completion.
+in `Completed:` for the day, using its latest completion. The digest ignores
+events after the receipt’s `observed` time.
 The daily pilot saves only one observation per day, so it cannot supply both.
 The summary heading shows the Central calendar year, including on
 December 31 and January 1.

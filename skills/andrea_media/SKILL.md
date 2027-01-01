@@ -31,9 +31,16 @@ the caption is available in the local result. No file was created. Stop here.
 
 - For an image use `{"kind":"image","text":"A watercolor of a bluejay in snow"}`.
 - For a short video use `{"kind":"video","text":"A canoe glides across a lake at dawn"}`.
+  Add `"orientation":"portrait"`, `"orientation":"landscape"` or `"orientation":"square"`
+  when Jeff names an orientation or explicit aspect ratio (`9:16` is portrait, `16:9` is
+  landscape). Ratio or orientation words in the description are labeled the same way.
 - For spoken words use `{"kind":"speech","text":"The first snow is here."}`.
   Speech defaults to HD. Add `"quality":"turbo"` only if requested.
 - Include `"project"` when Jeff named a project. Keep his project and topic intact.
+- If a video description asks for more than one orientation, ask Jeff which one he wants
+  before generating. Never choose one yourself.
+- If an aspect ratio carries three parts, such as `16:9:4`, ask Jeff which ratio he means
+  before generating. Never read the first two parts as the ratio.
 
 If a video is pending, give Jeff the plain explanation including its local reference.
 Only when Jeff explicitly asks to check that video, use the same approved command

@@ -183,6 +183,18 @@ test('explicit Andrea greetings leave the status request intact', () => {
   assert.equal(andreaStatusTopic('Andrea, BandDuder status?'), 'lanes:bandduder');
 });
 
+test('Andrea followed by “and” counts toward the two-project limit', async () => {
+  const { ask, calls } = fixture();
+  for (const name of ['Andrea', 'Andrea Nano', 'Hey Andrea']) {
+    const question = `${name} and Bands and ConsoleIQ status?`;
+    assert.equal(andreaStatusTopic(question), undefined, question);
+    await ask(question);
+    assert.equal(andreaStatusTopic(`${name} and Bands status?`), 'lanes:andrea-nano,bands');
+  }
+  assert.deepEqual(calls, []);
+  assert.equal(andreaStatusTopic('Andrea, Bands and ConsoleIQ status?'), 'lanes:bands,consoleiq');
+});
+
 test('a named project status question reads only that project', async () => {
   for (const [question, topic] of [
     ["What's the status of BandDuder?", 'lanes:bandduder'],

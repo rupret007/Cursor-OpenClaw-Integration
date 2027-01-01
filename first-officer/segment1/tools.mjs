@@ -50,7 +50,8 @@ export function andreaStatusTopic(text, projects = statusProjects) {
   const question = topic.replace(/’/g, "'").replace(/ +/g, ' ').replace(/[?!.]+$/, '').trim()
     .replace(/,? (?:please|pls)$/, '');
   const ask = question.replace(/^(?:hey|hi|hello),? /, '')
-    .replace(/^@?andrea(?: nano)?(?:[,:] *| )/, '')
+    // “Andrea [Nano] and …” starts a project list, even on the greeting fallback.
+    .replace(/^@?andrea(?!(?: nano)? and\b)(?: nano)?(?:[,:] *| )/, '')
     .replace(/^(?:can|could|would) you /, '')
     .replace(/^(?:please|pls) /, '')
     .replace(/^(?:what(?:'?s| is) |check |(?:(?:give|show|tell) me|can i get) (?:a )?)/, '');

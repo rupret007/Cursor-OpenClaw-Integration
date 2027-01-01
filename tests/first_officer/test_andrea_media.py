@@ -527,3 +527,29 @@ def test_consistent_video_duration_reaches_the_tool(media, tool, tmp_path):
                    {"kind": "video", "duration": 0}, {"kind": "video", "duration": "10 hours"}):
         assert set(media.preview({"text": "A canoe", **fields})) == {"error"}
     assert len(tool.calls) == 2
+
+
+@pytest.mark.parametrize("fields", [
+    {"duration": "-15 seconds"},
+    {"duration": ["15 seconds", "-15 seconds"]},
+    {"duration": "15 seconds and -15 seconds"},
+    {"duration": "15 seconds plus junk"},
+    {"duration": "1 hour and 15 seconds"},
+    {"duration": "15.00000000000000000000000000001 seconds"},
+    {"text": "A canoe at dawn, -15 seconds"},
+    {"text": "A canoe at dawn, 0 seconds"},
+    {"text": "A canoe at dawn, 601 seconds"},
+    {"text": "A canoe at dawn, 1.5 seconds"},
+])
+def test_invalid_video_duration_stops_before_generation(media, tool, fields):
+    result = media.preview({"kind": "video", "text": "A canoe", **fields})
+    assert tool.calls == []
+    assert set(result) == {"error"} and "duration" in result["error"]
+
+
+def test_installed_skill_asks_about_shared_unit_without_submitting(tmp_path, installed_video):
+    result = installed_video("video", "Make a canoe video, both 15 and 30 seconds")
+    assert result == {"error": "Your video request asks for both 15 seconds and 30 seconds. Which duration did you mean?"}
+    assert not (tmp_path / "calls").exists()
+    assert not (tmp_path / "reads").exists()
+    assert not (tmp_path / "work/setup/jarvis/media").exists()

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Review a caption locally or make one approved MiniMax preview."""
 
-from decimal import Decimal, InvalidOperation
+from fractions import Fraction
 from http.client import HTTPException
 from ipaddress import ip_address
 import json
@@ -33,11 +33,12 @@ PROTECTED = "I can't use MiniMax for ConsoleIQ, Cisco, AdoptIQ or TACTrack work.
 UNAVAILABLE = "I couldn't verify a saved preview. Please have setup check before resubmitting."
 NO_READER = "Video previews are unavailable until setup connects the result reader."
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
-DURATION_UNITS = {"": 1, "s": 1, "sec": 1, "secs": 1, "second": 1, "seconds": 1,
-                  "m": 60, "min": 60, "mins": 60, "minute": 60, "minutes": 60}
+DURATION_UNITS = {"s": 1, "sec": 1, "secs": 1, "second": 1, "seconds": 1,
+                  "min": 60, "mins": 60, "minute": 60, "minutes": 60}
+DURATION_SEPARATOR = r"(?:[-–]|\band\b|\bor\b|\bto\b)"
 DURATION_MENTION = re.compile(
-    r"(?<![\w.])(?:(?P<first>\d+(?:\.\d+)?)\s*(?:[-–]|\band\b|\bor\b|\bto\b)\s*)?"
-    r"(?P<amount>\d+(?:\.\d+)?)[\s-]*(?P<unit>seconds?|secs?|s|minutes?|mins?)\b",
+    rf"(?<![\w.])(?:(?P<first>\d+(?:\.\d+)?)\s*{DURATION_SEPARATOR}\s*)?"
+    r"(?P<amount>\d+(?:\.\d+)?)\s*(?:-\s*)?(?P<unit>seconds?|secs?|s|minutes?|mins?)\b",
     re.I,
 )
 
@@ -50,60 +51,54 @@ def protected(value):
     return bool(BLOCKED_IDENTIFIER.search(identifiers) or BLOCKED_NAME.search(words.casefold()))
 
 
-def duration_mentions(value):
-    """Every normalized whole-second duration named in a string."""
+def whole_seconds(amount, scale=1):
+    seconds = Fraction(amount) * scale
+    if seconds.denominator != 1 or not 1 <= seconds <= 600:
+        raise ValueError("Invalid duration")
+    return int(seconds)
+
+
+def duration_mentions(value, *, field=False):
+    """Allow prose around durations only in a prompt, never in the duration field."""
     found = []
+    end = 0
     for match in DURATION_MENTION.finditer(value):
+        gap = value[end:match.start()].strip()
+        # A dash between durations can be a range. A leading minus is a sign.
+        if found and (gap == "," or re.fullmatch(DURATION_SEPARATOR, gap, re.I)):
+            gap = ""
+        if (field and gap) or gap.endswith(("-", "−", "+")):
+            raise ValueError("Invalid duration")
         scale = DURATION_UNITS[match.group("unit").lower()]
         for part in (match.group("first"), match.group("amount")):
             if part is not None:
-                found.append(Decimal(part) * scale)
+                found.append(whole_seconds(part, scale))
+        end = match.end()
+    if field and (not found or value[end:].strip()):
+        raise ValueError("Invalid duration")
     return found
 
 
 def parse_duration(value):
-    """Normalize a duration request to whole seconds from 1 to 600."""
-    if isinstance(value, bool):
-        raise ValueError("Invalid duration")
-    if isinstance(value, int):
-        raw = [Decimal(value)]
-    elif isinstance(value, str):
-        raw = duration_mentions(value)
-        if not raw and re.fullmatch(r"\s*\d+\s*", value):
-            raw = [Decimal(value.strip())]
-        if not raw:
-            raise ValueError("Invalid duration")
-    elif isinstance(value, list) and value:
-        raw = []
-        for item in value:
-            if isinstance(item, int) and not isinstance(item, bool):
-                raw.append(Decimal(item))
-            elif isinstance(item, str):
-                if re.fullmatch(r"\s*\d+\s*", item):
-                    raw.append(Decimal(item.strip()))
-                else:
-                    hits = duration_mentions(item)
-                    if not hits:
-                        raise ValueError("Invalid duration")
-                    raw.extend(hits)
-            else:
-                raise ValueError("Invalid duration")
-    else:
+    """Validate each complete field value, including every list member."""
+    items = value if isinstance(value, list) else [value]
+    if not items:
         raise ValueError("Invalid duration")
     result = []
-    for seconds in raw:
-        try:
-            whole = seconds == seconds.to_integral_value() and 1 <= seconds <= 600
-        except InvalidOperation:
-            whole = False
-        if not whole:
+    for item in items:
+        if isinstance(item, int) and not isinstance(item, bool):
+            result.append(whole_seconds(item))
+        elif isinstance(item, str) and re.fullmatch(r"\s*\d+\s*", item):
+            result.append(whole_seconds(item.strip()))
+        elif isinstance(item, str):
+            result.extend(duration_mentions(item, field=True))
+        else:
             raise ValueError("Invalid duration")
-        result.append(int(seconds))
     return result
 
 
 def duration_conflict(values):
-    labels = [f"{value.normalize():f} seconds" for value in values]
+    labels = [f"{value} seconds" for value in values]
     if len(labels) == 2:
         listed = f"both {labels[0]} and {labels[1]}"
     else:
@@ -304,16 +299,14 @@ def preview(request, *, video_get=None, video_submits_only=False):
 
     text = request["text"]
     duration = None
-    durations = []
-    if "duration" in request:
-        if kind != "video":
-            return {"error": "Only video takes a duration."}
+    if "duration" in request and kind != "video":
+        return {"error": "Only video takes a duration."}
+    if kind == "video":
         try:
-            durations = parse_duration(request["duration"])
+            durations = parse_duration(request["duration"]) if "duration" in request else []
+            requested = set(durations) | set(duration_mentions(text))
         except ValueError:
             return {"error": "Video duration takes 1 to 600 seconds, for example 90 seconds or 1.5 minutes."}
-    if kind == "video":
-        requested = {Decimal(value) for value in durations} | set(duration_mentions(text))
         if len(requested) > 1:
             return {"error": duration_conflict(sorted(requested))}
         if durations:

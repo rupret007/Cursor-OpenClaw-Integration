@@ -528,22 +528,39 @@ def test_resume_ignores_linked_or_shared_receipts(media, tool, tmp_path):
     assert not tool.calls
 
 
-def test_repeated_identical_caption_makes_one_caption_and_one_preview(media, tool, tmp_path):
+@pytest.mark.parametrize("prompt,caption", [
+    ('A lake poster with caption "Sunrise" and caption "Sunrise".', "Sunrise"),
+    ('A lake poster. Use caption "Sunrise" and caption "Sunrise".', "Sunrise"),
+    ('A lake poster. Use captions "Sunrise" and "Sunrise".', "Sunrise"),
+    ('A lake poster. Use caption "Sunrise!!" and caption "Sunrise!!".', "Sunrise!!"),
+], ids=["inline", "second-sentence", "shared-label", "punctuation"])
+def test_repeated_identical_caption_makes_one_caption_and_one_preview(media, tool, tmp_path, prompt, caption):
     path = tmp_path / "work/setup/jarvis/media" / "poster.png"
     path.parent.mkdir(parents=True)
     path.write_bytes(b"fixture")
     tool.reply = {"status": "ok", "model": "MiniMax-H3-Image", "file": str(path)}
-    prompt = 'A lake poster with caption "Sunrise" and caption "Sunrise".'
     result = media.preview({"kind": "image", "text": prompt})
     # One caption, however many times Jeff repeated it.
-    assert media.caption_values(prompt) == ["Sunrise"]
-    assert result["caption"] == "Sunrise"
-    assert result["description"].count("Sunrise") == 1
+    assert media.caption_values(prompt) == [caption]
+    assert result["caption"] == caption
+    assert result["description"].count(caption) == 1
     # One preview, not two.
     assert set(result) == {"path", "description", "caption"}
     assert result["path"] == str(path)
     assert len(tool.calls) == 1
     assert [saved.name for saved in media.media_directory().iterdir()] == ["poster.png"]
+
+
+def test_submitted_video_keeps_one_repeated_caption(tmp_path, installed_video):
+    prompt = 'A canoe with caption "Sunrise" and caption "Sunrise".'
+    result = installed_video("video", prompt)
+    assert result["caption"] == "Sunrise"
+    assert result["description"].count("Sunrise") == 1
+    assert [json.loads(line) for line in (tmp_path / "calls").read_text().splitlines()] == [
+        ["video", "--project=general", "--model=MiniMax-H3", "--", prompt],
+    ]
+    preview, = (tmp_path / "work/setup/jarvis/media").iterdir()
+    assert preview.suffix == ".mp4" and str(preview) == result["path"]
 
 
 def test_different_captions_ask_for_one_before_generation(media, tool):

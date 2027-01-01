@@ -607,3 +607,72 @@ def test_video_preview_without_orientation_claims_no_portrait_or_landscape(media
         "portrait", "landscape", "vertical", "horizontal", "16:9", "9:16", "orientation"
     ))
     assert tool.calls == [["video", "--project=general", "--model=MiniMax-H3", "--", prompt]]
+
+
+def test_equivalent_aspect_ratios_produce_the_same_video_preview_format(media, tool, tmp_path):
+    path = tmp_path / "work/setup/jarvis/media/sample.mp4"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"fixture")
+    tool.reply = {"status": "ok", "model": "MiniMax-H3", "file": str(path)}
+    wide = media.preview({"kind": "video", "text": "A canoe at dawn", "orientation": "16:9"})
+    equivalent = media.preview({"kind": "video", "text": "A canoe at dawn", "orientation": "32:18"})
+    assert equivalent == wide
+    assert wide["description"].endswith("(landscape)")
+    text_wide = media.preview({"kind": "video", "text": "A canoe at dawn, 16:9"})
+    text_equivalent = media.preview({"kind": "video", "text": "A canoe at dawn, 32:18"})
+    assert text_wide["description"].endswith("(landscape)")
+    assert text_equivalent["description"].endswith("(landscape)")
+    assert len(text_equivalent["description"]) <= 140
+
+
+def test_repeated_portrait_orientation_produces_one_portrait_preview(media, tool, tmp_path):
+    path = tmp_path / "work/setup/jarvis/media/sample.mp4"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"fixture")
+    tool.reply = {"status": "ok", "model": "MiniMax-H3", "file": str(path)}
+    result = media.preview({"kind": "video", "text": "A lighthouse at dusk, portrait portrait"})
+    assert "error" not in result
+    assert result["description"].endswith("(portrait)")
+    assert result["description"].count("(portrait)") == 1
+    assert "Which" not in result["description"]
+    assert len(tool.calls) == 1
+
+
+@pytest.mark.parametrize("text", [
+    "A lighthouse at dusk, Portrait PORTRAIT",
+    "A lighthouse at dusk, portrait vertical",
+])
+def test_repeated_orientation_wording_produces_one_portrait_preview(media, tool, tmp_path, text):
+    path = tmp_path / "work/setup/jarvis/media/sample.mp4"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"fixture")
+    tool.reply = {"status": "ok", "model": "MiniMax-H3", "file": str(path)}
+    result = media.preview({"kind": "video", "text": text})
+    assert "error" not in result
+    assert result["description"].endswith("(portrait)")
+    assert result["description"].count("(portrait)") == 1
+    assert len(tool.calls) == 1
+
+
+@pytest.mark.parametrize("prompt", ["A canoe, 16:9", "A canoe, 16 : 9"])
+def test_video_orientation_conflict_asks_before_generation(tmp_path, installed_video, prompt):
+    result = installed_video("video", prompt, orientation="portrait")
+    assert not (tmp_path / "calls").exists()
+    assert "Which orientation should I use?" in result["error"]
+    assert not (tmp_path / "reads").exists()
+
+
+def test_matching_video_orientations_make_one_preview(tmp_path, installed_video):
+    result = installed_video("video", "A canoe, portrait", orientation="portrait")
+    assert result["description"].endswith("(portrait)")
+    assert result["description"].count("(portrait)") == 1
+    assert Path(result["path"]).is_file()
+    assert len((tmp_path / "calls").read_text().splitlines()) == 1
+
+
+def test_repeated_portrait_preview_keeps_duration(tmp_path, installed_video):
+    result = installed_video("video", "A canoe, portrait portrait", duration=8)
+    assert result["description"].count("(portrait)") == 1
+    assert "8 seconds" in result["description"]
+    assert Path(result["path"]).is_file()
+    assert len((tmp_path / "calls").read_text().splitlines()) == 1

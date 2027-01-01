@@ -206,6 +206,8 @@ a reading from 6 PM CT or later, when the overnight progress window begins.
 Both use the receipt's Central date. A reading outside the requested window
 fails before preview or save, leaving the SHA available for a valid reading.
 The daily pilot saves only one observation per day, so it cannot supply both.
+The summary heading shows the Central calendar year, including on
+December 31 and January 1.
 
 An evening receipt may include an optional `completions` list. Each entry
 needs a `repository`, a single-line bounded `summary`, and an integer

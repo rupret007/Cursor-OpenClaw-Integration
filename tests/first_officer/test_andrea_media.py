@@ -559,3 +559,12 @@ def test_three_part_aspect_ratio_asks_for_clarification(media, tool, tmp_path):
         assert "16:9:4" in result["error"] and "clarify" in result["error"].lower()
     assert not tool.calls
     assert not (tmp_path / "work/setup/jarvis/media").exists()
+
+
+@pytest.mark.parametrize("ending", ["", "."])
+def test_three_part_ratio_stops_installed_preview(tmp_path, installed_video, ending):
+    result = installed_video("video", f"A canoe at dawn, 16:9:4{ending}")
+    assert not (tmp_path / "calls").exists()
+    assert not (tmp_path / "reads").exists()
+    assert set(result) == {"error"}
+    assert "16:9:4" in result["error"] and "clarify" in result["error"].lower()

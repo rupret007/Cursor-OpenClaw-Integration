@@ -50,7 +50,8 @@ ORIENTATION_CONFLICT = (
     "Which orientation should I use?"
 )
 # A width, a height and a third number is not a frame shape, so it is a question.
-THREE_PART_RATIO = re.compile(r"(?<![\w.])(\d{1,5})\s*:\s*(\d{1,5})\s*:\s*(\d{1,5})(?![\w.])")
+# A final period can end the sentence, but don't truncate a decimal component.
+THREE_PART_RATIO = re.compile(r"(?<![\w.])(\d{1,5})\s*:\s*(\d{1,5})\s*:\s*(\d{1,5})(?!\w|\.\d)")
 RATIO_CLARIFICATION = (
     "Please clarify which aspect ratio you want; {label} has three parts. "
     "Use two numbers like 16:9."

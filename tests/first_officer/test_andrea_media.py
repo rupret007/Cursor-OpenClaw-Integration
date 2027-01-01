@@ -492,6 +492,9 @@ def test_resume_ignores_linked_or_shared_receipts(media, tool, tmp_path):
     "A 1920x1080 clip framed for 9:16",
     "A 1920x1080 clip framed for 9:16.",
     "A 9:16 clip at 1920x1080.",
+    "Film a brass bell at 1920x1080px in 9:16.",
+    "Film a brass bell, size 1920x1080, aspect ratio:9:16.",
+    "At 0:05 show a brass bell. Output 1920x1080 in 9:16.",
 ])
 def test_pixel_size_and_aspect_ratio_mismatch_prompts_once(media, tool, text):
     result = media.preview({"kind": "video", "text": text})
@@ -504,3 +507,13 @@ def test_pixel_size_and_aspect_ratio_mismatch_prompts_once(media, tool, text):
 
 def test_media_format_ignores_decimal_suffixes(media):
     assert media.media_format("A 1920x1080.5 clip framed for 9:16.5.") == {}
+
+
+@pytest.mark.parametrize("timestamp", ["0:05", "1:23", "00:01:23"])
+def test_video_timestamp_does_not_override_matching_ratio(media, tool, timestamp):
+    text = f"At {timestamp} show a brass bell. Output 1920x1080 in 16:9."
+    assert media.media_format(text) == {
+        "size": "1920x1080", "ratio": "16:9", "orientation": "landscape",
+    }
+    media.preview({"kind": "video", "text": text})
+    assert len(tool.calls) == 1

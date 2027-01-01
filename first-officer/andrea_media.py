@@ -32,8 +32,22 @@ PROTECTED = "I can't use MiniMax for ConsoleIQ, Cisco, AdoptIQ or TACTrack work.
 UNAVAILABLE = "I couldn't verify a saved preview. Please have setup check before resubmitting."
 NO_READER = "Video previews are unavailable until setup connects the result reader."
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
-PIXEL_SIZE = re.compile(r"(?<![\w.])(\d{2,5})\s*[xX\u00d7]\s*(\d{2,5})(?!\w|\.\d)")
-ASPECT_RATIO = re.compile(r"(?<![\w.:])(\d{1,5})\s*:\s*(\d{1,5})(?![\w:]|\.\d)")
+PIXEL_SIZE = re.compile(r"(?<![\w.])(\d{2,5})\s*[x\u00d7]\s*(\d{2,5})(?:px)?(?!\w|\.\d)", re.I)
+# Allow "ratio:9:16" without matching the tail of a three-part timecode.
+ASPECT_RATIO = re.compile(r"(?<![\w.])(?<!\d:)(\d{1,5})\s*:\s*(\d{1,5})(?![\w:]|\.\d)")
+
+
+def _aspect_ratio_match(text):
+    fallback = None
+    for match in ASPECT_RATIO.finditer(text):
+        if not all(map(int, match.groups())):
+            continue
+        # "at 1:23" can be a time cue. Prefer a separate ratio when present.
+        if re.fullmatch(r"\d+:[0-5]\d", match[0]) and re.search(r"\bat\s+$", text[:match.start()], re.I):
+            fallback = match
+            continue
+        return match
+    return fallback
 
 
 def _reduced_ratio(width, height):
@@ -44,20 +58,17 @@ def _reduced_ratio(width, height):
     return width // divisor, height // divisor
 
 
-def media_format(text):
-    """Resolve explicit pixel size and aspect ratio; None when they disagree."""
-    sizes = [(int(w), int(h)) for w, h in PIXEL_SIZE.findall(text)]
-    ratios = [(int(w), int(h)) for w, h in ASPECT_RATIO.findall(text)]
-    size = sizes[0] if sizes else None
-    ratio = ratios[0] if ratios else None
+def _resolve_format(text):
+    size_match = PIXEL_SIZE.search(text)
+    ratio_match = _aspect_ratio_match(text)
+    size = tuple(map(int, size_match.groups())) if size_match else None
+    ratio = tuple(map(int, ratio_match.groups())) if ratio_match else None
     if size and ratio and _reduced_ratio(*size) != _reduced_ratio(*ratio):
-        return None
+        return None, f"{size_match[0]} and {ratio_match[0]}"
     shape = size or ratio
-    if not shape:
-        return {}
-    reduced = _reduced_ratio(*shape)
+    reduced = _reduced_ratio(*shape) if shape else None
     if reduced is None:
-        return {}
+        return {}, None
     orientation = ("landscape" if reduced[0] > reduced[1]
                    else "portrait" if reduced[0] < reduced[1] else "square")
     result = {"orientation": orientation}
@@ -65,17 +76,16 @@ def media_format(text):
         result["size"] = f"{size[0]}x{size[1]}"
     if ratio:
         result["ratio"] = f"{ratio[0]}:{ratio[1]}"
-    return result
+    return result, None
+
+
+def media_format(text):
+    """Resolve explicit pixel size and aspect ratio; None when they disagree."""
+    return _resolve_format(text)[0]
 
 
 def size_ratio_mismatch(text):
-    if not PIXEL_SIZE.search(text) or not ASPECT_RATIO.search(text):
-        return None
-    if media_format(text) is None:
-        size = next(PIXEL_SIZE.finditer(text))
-        ratio = next(ASPECT_RATIO.finditer(text))
-        return f"{size.group(0).strip()} and {ratio.group(0).strip()}"
-    return None
+    return _resolve_format(text)[1]
 
 
 def protected(value):

@@ -5,6 +5,7 @@ from datetime import datetime
 import json
 import os
 from pathlib import Path
+import re
 import runpy
 import stat
 import sys
@@ -15,6 +16,7 @@ from zoneinfo import ZoneInfo
 CENTRAL = ZoneInfo("America/Chicago")
 INTEGRATION = "rupret007/cursor-openclaw-integration"
 TITLES = {"morning": "Morning plan", "evening": "Evening proof"}
+COMPLETION_REPOSITORY = re.compile(r"[a-z0-9][a-z0-9_.-]{0,99}/[a-z0-9_-][a-z0-9_.-]{0,99}")
 # Use the same snapshot validator as the broker, without opening Captain state.
 validate_snapshot = runpy.run_path(
     str(Path(__file__).resolve().parent / "segment1/captain-state.py")
@@ -25,56 +27,71 @@ class ObservationTimeError(ValueError):
     """A fixed, user-facing explanation for a mismatched observation."""
 
 
-def integration_records(records):
-    """A verified project in the snapshot does not establish ownership of every task."""
+def completed_sections(records):
+    """Group completion records by repository and sort each project by completion time."""
+    if records is None:
+        return []
+    if not isinstance(records, list) or len(records) > 100:
+        raise ValueError("Invalid completion records")
+    groups = {}
+    consoleiq_count = 0
+    for record in records:
+        if (not isinstance(record, dict)
+                or not {"repository", "summary", "completed"} <= record.keys()
+                or not record.keys() <= {"repository", "issue", "summary", "completed"}
+                or not isinstance(record["repository"], str)
+                or not COMPLETION_REPOSITORY.fullmatch(record["repository"])
+                or not isinstance(record["summary"], str)
+                or type(record["completed"]) is not int
+                or ("issue" in record and (type(record["issue"]) is not int
+                                           or not 1 <= record["issue"] <= 99_999_999))):
+            raise ValueError("Invalid completion record")
+        summary = " ".join(record["summary"].split())
+        if not 1 <= len(summary) <= 200:
+            raise ValueError("Invalid completion summary")
+        try:
+            finished = datetime.fromtimestamp(record["completed"], CENTRAL)
+        except (OSError, OverflowError, ValueError):
+            raise ValueError("Invalid completion time") from None
+        repository = record["repository"]
+        if "consoleiq" in re.sub(r"[-_.]", "", repository):
+            # Reserve the first-seen position without storing any task details.
+            groups.setdefault("ConsoleIQ", [])
+            consoleiq_count += 1
+            continue
+        issue = f"#{record['issue']} · " if "issue" in record else ""
+        groups.setdefault(repository, []).append(
+            (record["completed"], f"{finished.strftime('%-I:%M %p CT')} · {issue}{summary}"))
+    if consoleiq_count:
+        unit = "task" if consoleiq_count == 1 else "tasks"
+        groups["ConsoleIQ"].append((0, f"{consoleiq_count} {unit}"))
+    return [f"Completed · {repository}\n"
+            + "".join(f"- {item}\n" for _, item in sorted(items, key=lambda item: item[0]))
+            for repository, items in groups.items()]
+
+
+def completed_task_titles(records):
+    """Return only finished task titles; open and cancelled work stays out."""
+    if records is None:
+        return []
     if not isinstance(records, list) or len(records) > 100:
         raise ValueError("Invalid task list")
+    completed = []
     for record in records:
         if not isinstance(record, dict):
             raise ValueError("Invalid task record")
-        if record.get("repository") == INTEGRATION:
-            yield record
-
-
-def task_title(record):
-    title = record.get("title")
-    if title is None:
-        title = ""
-    if not isinstance(title, str):
-        raise ValueError("Invalid task title")
-    title = " ".join(title.split())
-    if len(title) > 200:
-        raise ValueError("Invalid task title")
-    return title or "Untitled task"
-
-
-def completed_entries(receipt):
-    """Tasks carry a status. Completions carry an ID and imply completed status."""
-    entries = []
-    for record in integration_records(receipt.get("tasks", [])):
-        status = record.get("status")
-        if status not in ("completed", "cancelled"):
+        title, status = record.get("title"), record.get("status")
+        if type(status) is not str or (title is not None and type(title) is not str):
+            raise ValueError("Invalid task record")
+        title = " ".join((title or "").split())
+        if len(title) > 120:
+            raise ValueError("Invalid task title")
+        if status not in ("active", "finished", "completed", "cancelled"):
             raise ValueError("Invalid task status")
-        if status == "completed":
-            entries.append(task_title(record))
-
-    if receipt.get("completions") is None:
-        return entries
-    seen = set()
-    for record in integration_records(receipt["completions"]):
-        if record.get("status", "completed") != "completed":
-            continue
-        task_id = record.get("id")
-        if not isinstance(task_id, str):
-            raise ValueError("Invalid completion id")
-        task_id = " ".join(task_id.split())
-        if not task_id or len(task_id) > 64:
-            raise ValueError("Invalid completion id")
-        if task_id in seen:
-            continue
-        seen.add(task_id)
-        entries.append(f"{task_id} · {task_title(record)}")
-    return entries
+        if status in ("finished", "completed") and record.get("repository", INTEGRATION) == INTEGRATION:
+            # A verified project in the snapshot does not establish ownership of every task.
+            completed.append(title or "Untitled task")
+    return completed
 
 
 def render(kind, receipt):
@@ -90,6 +107,7 @@ def render(kind, receipt):
     if kind == "evening" and observed.hour < 18:
         raise ObservationTimeError("Evening proof needs a reading from 6 PM CT or later.")
     stamp = observed.strftime("%b %-d, %Y · %-I:%M %p CT")
+    sections = completed_sections(receipt.get("completions")) if kind == "evening" else []
     raw_projects = receipt.get("projects")
     if raw_projects == [] and receipt.get("recommended") is None:
         # An empty day is valid evidence: report the gap without inventing work.
@@ -121,9 +139,10 @@ def render(kind, receipt):
             f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
             f"{detail}\n")
     if kind == "evening":
-        completed = completed_entries(receipt)
+        completed = completed_task_titles(receipt.get("tasks"))
         if completed:
-            text += "Completed:\n" + "".join(f"- {entry}\n" for entry in completed)
+            text += "Completed:\n" + "".join(f"- {title}\n" for title in completed)
+        text += "".join(sections)
     return head, text
 
 

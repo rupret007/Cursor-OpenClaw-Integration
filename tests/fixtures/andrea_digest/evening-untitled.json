@@ -18,11 +18,15 @@
     "ci": "passing",
     "action": "verify"
   },
-  "completions": [
+  "tasks": [
     {
       "repository": "rupret007/cursor-openclaw-integration",
-      "id": "task-9",
-      "title": ""
+      "title": "",
+      "status": "completed"
+    },
+    {
+      "title": "Write release notes",
+      "status": "active"
     }
   ]
 }

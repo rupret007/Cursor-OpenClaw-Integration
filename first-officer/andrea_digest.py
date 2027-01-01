@@ -30,7 +30,7 @@ def task_title(record):
     if type(title) is not str:
         raise ValueError("Invalid task record")
     title = " ".join(title.split())
-    if not title or len(title) > 200:
+    if not title or len(title) > 120:
         raise ValueError("Invalid task title")
     return title
 
@@ -56,7 +56,9 @@ def completion_labels(records):
 
 
 def completed_task_titles(records):
-    """Return only completed task titles; cancelled tasks stay out of completed work."""
+    """Return only finished task titles; open and cancelled work stays out."""
+    if records is None:
+        return []
     if not isinstance(records, list) or len(records) > 100:
         raise ValueError("Invalid task list")
     completed = []
@@ -67,9 +69,9 @@ def completed_task_titles(records):
         status = record.get("status")
         if type(status) is not str:
             raise ValueError("Invalid task record")
-        if status not in ("completed", "cancelled"):
+        if status not in ("active", "finished", "completed", "cancelled"):
             raise ValueError("Invalid task status")
-        if status == "completed":
+        if status in ("finished", "completed"):
             completed.append(title)
     return completed
 
@@ -118,7 +120,7 @@ def render(kind, receipt):
             f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
             f"{detail}\n")
     if kind == "evening":
-        completed = completed_task_titles(receipt.get("tasks", []))
+        completed = completed_task_titles(receipt.get("tasks"))
         completed.extend(completion_labels(receipt.get("completions", [])))
         if completed:
             text += "Completed:\n" + "".join(f"- {title}\n" for title in completed)

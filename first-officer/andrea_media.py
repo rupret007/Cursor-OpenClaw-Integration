@@ -44,7 +44,7 @@ RATIO_FORMAT = {
     (3, 4): "portrait", (3, 5): "portrait",
     (16, 9): "landscape", (4, 3): "landscape", (3, 2): "landscape", (5, 3): "landscape",
 }
-RATIO_TOKEN = re.compile(r"(?<![\d:])(\d+):(\d+)(?![\d:])")
+RATIO_TOKEN = re.compile(r"(?<![\d:])(\d+)\s*:\s*(\d+)(?![\d:])")
 FORMAT_WORDS_RE = re.compile(
     r"\b(?:" + "|".join(sorted(FORMAT_WORDS, key=len, reverse=True)) + r")\b", re.I)
 ORIENTATION_CONFLICT = (

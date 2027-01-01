@@ -654,8 +654,9 @@ def test_repeated_orientation_wording_produces_one_portrait_preview(media, tool,
     assert len(tool.calls) == 1
 
 
-def test_video_orientation_conflict_asks_before_generation(tmp_path, installed_video):
-    result = installed_video("video", "A canoe, 16:9", orientation="portrait")
+@pytest.mark.parametrize("prompt", ["A canoe, 16:9", "A canoe, 16 : 9"])
+def test_video_orientation_conflict_asks_before_generation(tmp_path, installed_video, prompt):
+    result = installed_video("video", prompt, orientation="portrait")
     assert not (tmp_path / "calls").exists()
     assert "Which orientation should I use?" in result["error"]
     assert not (tmp_path / "reads").exists()

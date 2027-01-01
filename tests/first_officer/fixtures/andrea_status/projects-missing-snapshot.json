@@ -1,0 +1,10 @@
+{
+  "at": "2026-12-27T14:10:00-06:00",
+  "status": null,
+  "units": "codex-jeff-nuc-4.service loaded active running",
+  "leases": {
+    "bandduder-1224": "bandduder-1224 live-bandduder-task codex-jeff-4 held until 2026-12-27T15:30:00 | working on it",
+    "bands": "bands waiting-bands-task m4-bands held until 2026-12-27T15:30:00 | waiting for review",
+    "andrea-nano": ""
+  }
+}

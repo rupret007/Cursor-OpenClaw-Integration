@@ -47,9 +47,12 @@ have been used. Never return or retain an image download URL for a retry.
 
 A video request may include `"duration"` as whole seconds (1 to 600) or as a
 value with `seconds` or `minutes` units, such as `"90 seconds"` or
-`"1.5 minutes"`. Equivalent requests normalize to the same whole seconds and
-the saved preview description states them, for example `(90 seconds)`. Other
-kinds and invalid values are refused before the tool runs.
+`"1.5 minutes"`. Both examples pass `--duration=90` before the literal prompt
+separator `--` and produce the same requested length in an offline preview
+description, `(90 seconds)`. This describes the request. The adapter does
+not measure the file. Other kinds and invalid values are refused before the
+tool runs. Omit the duration to use the model default. A rejected duration
+never triggers a second call without it.
 
 For a submitted video the adapter saves the decimal task ID in an owner-only
 `.video-<reference>.pending` file in the media directory. Only requests with
@@ -72,7 +75,14 @@ requested seconds in a generic description. The receipt never stores the prompt.
    `andrea_media/` skill directory for the private owner only. Keep the
    directory outside model-writable storage. The host must verify the
    owner and require the existing execution approval for the specific request.
-2. For video, setup must supply a sibling `minimax_video_reader.py` with
+2. The current setup CLI rejects `--duration`. The unapplied
+   [setup patch](../skills/andrea_media/minimax-media.diff) adds the video
+   option and sends integer seconds in the [generation payload](https://platform.minimax.io/docs/api-reference/video-generation-t2v).
+   The offline parser range is wider than the [documented H3 range](https://platform.minimax.io/docs/api-reference/video-generation-v2-create)
+   of 4 to 15 seconds. The patch allows the 90-second example in a dry run
+   and refuses it before a paid submission. The setup owner must verify H3
+   duration support on the configured v1 endpoint before enabling generation.
+3. For video, setup must supply a sibling `minimax_video_reader.py` with
    `get_json(path)` in that directory. It must use setup's authenticated,
    bounded GET client on `https://api.minimax.io`, refuse redirects, and
    return a parsed JSON object. Allow only the two paths below with decimal IDs.
@@ -88,7 +98,7 @@ requested seconds in a generic description. The receipt never stores the prompt.
      matches both IDs before saving the returned video. A timeout or missing
      receipt does not authorize another generation.
 
-3. For a separately authorized installation, merge only
+4. For a separately authorized installation, merge only
    [the config fragment](../skills/andrea_media/openclaw.merge.json) into
    [skills.entries](https://docs.openclaw.ai/tools/skills-config). Preserve all
    other entries, `tools.deny`, exec approvals, model policy and sender restrictions.

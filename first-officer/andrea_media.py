@@ -293,6 +293,8 @@ def preview(request, *, video_get=None, video_submits_only=False):
         if result.returncode:
             if protected(result.stderr):
                 return {"error": PROTECTED}
+            if duration is not None and result.returncode == 2:
+                return {"error": "The video tool rejected this request with the specified duration. I didn't retry it."}
             return {"error": UNAVAILABLE}
         reply = json.loads(result.stdout)
         if (not isinstance(reply, dict) or reply.get("model") != model

@@ -505,6 +505,13 @@ def test_resume_ignores_linked_or_shared_receipts(media, tool, tmp_path):
     assert not tool.calls
 
 
+def test_rejected_video_duration_never_falls_back_to_default(media, tool):
+    tool.code, tool.error = 2, "unrecognized arguments: --duration=90"
+    result = media.preview({"kind": "video", "text": "a bird", "duration": "1.5 minutes"})
+    assert "duration" in result["error"] and "unrecognized" not in result["error"]
+    assert tool.calls == [["video", "--project=general", "--model=MiniMax-H3", "--duration=90", "--", "a bird"]]
+
+
 def test_video_duration_units_normalize_equally(media, tool, tmp_path):
     path = tmp_path / "work/setup/jarvis/media/clip.mp4"
     path.parent.mkdir(parents=True)

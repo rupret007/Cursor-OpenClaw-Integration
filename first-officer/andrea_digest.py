@@ -17,6 +17,7 @@ from zoneinfo import ZoneInfo
 CENTRAL = ZoneInfo("America/Chicago")
 INTEGRATION = "rupret007/cursor-openclaw-integration"
 TITLES = {"morning": "Morning plan", "evening": "Evening proof"}
+COMPLETION_REPOSITORY = re.compile(r"[a-z0-9][a-z0-9_.-]{0,99}/[a-z0-9_-][a-z0-9_.-]{0,99}")
 # Use the same snapshot validator as the broker, without opening Captain state.
 validate_snapshot = runpy.run_path(
     str(Path(__file__).resolve().parent / "segment1/captain-state.py")
@@ -35,57 +36,65 @@ def mentions_consoleiq(text):
 def is_consoleiq_work(record, description):
     repository = record.get("repository")
     return mentions_consoleiq(description) or (
-        isinstance(repository, str) and mentions_consoleiq(repository)
-    )
+        isinstance(repository, str) and mentions_consoleiq(repository))
 
 
-def completion_section(records, *, consoleiq_count=0):
-    """Return completed work in a stable order, including equal timestamps."""
-    if not isinstance(records, list):
-        raise ValueError("Invalid completions")
+def completed_sections(records, *, consoleiq_count=0):
+    """Group validated completion records by repository in one stable order."""
+    if records is None:
+        records = []
+    if not isinstance(records, list) or len(records) > 100:
+        raise ValueError("Invalid completion records")
     rows = []
     for record in records:
-        if not isinstance(record, dict):
-            raise ValueError("Invalid completion")
-        repository = record.get("repository")
-        if (not isinstance(repository, str)
-                or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}/"
-                                    r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}", repository)):
-            raise ValueError("Invalid completion repository")
-        issue = record.get("issue")
-        if issue is not None and (type(issue) is not int or issue <= 0):
-            raise ValueError("Invalid completion issue")
-        summary = record.get("summary")
-        if not isinstance(summary, str):
+        if (not isinstance(record, dict)
+                or record.keys() not in ({"repository", "summary"},
+                                         {"repository", "issue", "summary"},
+                                         {"repository", "summary", "completed"},
+                                         {"repository", "issue", "summary", "completed"})
+                or not isinstance(record["repository"], str)
+                or not COMPLETION_REPOSITORY.fullmatch(record["repository"])
+                or not isinstance(record["summary"], str)
+                or ("issue" in record and (type(record["issue"]) is not int
+                                           or not 1 <= record["issue"] <= 99_999_999))
+                or ("completed" in record and (type(record["completed"]) is not int
+                                               or record["completed"] < 0))):
+            raise ValueError("Invalid completion record")
+        summary = " ".join(record["summary"].split())
+        if not 1 <= len(summary) <= 200:
             raise ValueError("Invalid completion summary")
-        summary = " ".join(summary.split())
-        if not summary or len(summary) > 200:
-            raise ValueError("Invalid completion summary")
-        completed = record.get("completed")
-        if type(completed) is not int or completed < 0:
-            raise ValueError("Invalid completion time")
         if is_consoleiq_work(record, summary):
+            # Count ConsoleIQ work without storing or rendering any of its details.
             consoleiq_count += 1
             continue
-        rows.append((completed, repository, issue or 0, summary))
-    rows.sort()
-    grouped = {}
-    for completed, repository, issue, summary in rows:
-        grouped.setdefault(repository, []).append((completed, issue, summary))
-    lines = []
+        repository = record["repository"]
+        issue = record.get("issue")
+        if "completed" in record:
+            # Simultaneous completions tie-break on issue, then summary, then project.
+            order = (0, record["completed"], issue or 0, summary, repository)
+        else:
+            # Work without a recorded time keeps its recorded order, after timed work.
+            order = (1, 0, 0, "", "")
+        ref = f"#{issue} · " if issue else ""
+        rows.append((order, repository, ref + summary))
+    rows.sort(key=lambda row: row[0])  # Stable: untimed work keeps its recorded order.
+    groups = {}
+    for _, repository, item in rows:
+        groups.setdefault(repository, []).append(item)
+    sections = []
     if consoleiq_count:
-        lines.append(f"ConsoleIQ · {consoleiq_count} completed")
-    for repository in sorted(grouped):
-        lines.append(f"Completed · {repository}")
-        for completed, issue, summary in grouped[repository]:
-            stamp = datetime.fromtimestamp(completed, CENTRAL).strftime("%-I:%M %p CT")
-            ref = f"#{issue} · " if issue else ""
-            lines.append(f"- {stamp} · {ref}{summary}")
-    return "\n".join(lines) + ("\n" if lines else "")
+        unit = "task" if consoleiq_count == 1 else "tasks"
+        sections.append(f"Completed · ConsoleIQ\n- {consoleiq_count} {unit}\n")
+    for repository, items in groups.items():
+        sections.append(f"Completed · {repository}\n"
+                        + "".join(f"- {item}\n" for item in items))
+    return sections
 
 
 def completed_tasks(records):
-    """Return visible titles and the ConsoleIQ count, excluding cancelled tasks."""
+    """Return visible finished titles and the ConsoleIQ count; open and cancelled stay out."""
+    if records is None:
+        return [], 0
     if not isinstance(records, list) or len(records) > 100:
         raise ValueError("Invalid task list")
     completed = []
@@ -97,11 +106,11 @@ def completed_tasks(records):
         if type(title) is not str or type(status) is not str:
             raise ValueError("Invalid task record")
         title = " ".join(title.split())
-        if not title or len(title) > 200:
+        if not title or len(title) > 120:
             raise ValueError("Invalid task title")
-        if status not in ("completed", "cancelled"):
+        if status not in ("active", "finished", "completed", "cancelled"):
             raise ValueError("Invalid task status")
-        if status == "cancelled":
+        if status not in ("finished", "completed"):
             continue
         if is_consoleiq_work(record, title):
             consoleiq_count += 1
@@ -123,6 +132,13 @@ def render(kind, receipt):
     if kind == "evening" and observed.hour < 18:
         raise ObservationTimeError("Evening proof needs a reading from 6 PM CT or later.")
     stamp = observed.strftime("%b %-d, %Y · %-I:%M %p CT")
+    if kind == "evening":
+        # Validate both lists before any preview or save, even on an empty day.
+        completed, consoleiq_count = completed_tasks(receipt.get("tasks"))
+        sections = completed_sections(receipt.get("completions"),
+                                      consoleiq_count=consoleiq_count)
+    else:
+        completed, sections = [], []
     raw_projects = receipt.get("projects")
     if raw_projects == [] and receipt.get("recommended") is None:
         # An empty day is valid evidence: report the gap without inventing work.
@@ -154,12 +170,9 @@ def render(kind, receipt):
             f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
             f"{detail}\n")
     if kind == "evening":
-        completed, consoleiq_count = completed_tasks(receipt.get("tasks", []))
-        records = receipt.get("completions")
-        text += completion_section(records if records is not None else [],
-                                   consoleiq_count=consoleiq_count)
         if completed:
             text += "Completed:\n" + "".join(f"- {title}\n" for title in completed)
+        text += "".join(sections)
     return head, text
 
 

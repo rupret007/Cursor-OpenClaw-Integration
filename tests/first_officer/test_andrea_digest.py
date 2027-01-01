@@ -54,6 +54,208 @@ def test_recorded_project_status_in_central_time(digest, kind):
     assert digest.render(kind, status) == (HEAD, TEXT[kind])
 
 
+def test_interleaved_completions_stay_under_their_project_heading(digest):
+    status = sample("evening-grouped")
+    _, text = digest.render("evening", status)
+    assert text == (
+        "Evening proof · Dec 26, 2026 · 6:30 PM CT\n"
+        "Integration #40 · abcd1234 · CI passed.\n"
+        "Merge and deployment are unverified.\n"
+        "Completed · rupret007/cursor-openclaw-integration\n"
+        "- #40 · Fix digest timestamp\n"
+        "- #41 · Add retry coverage\n"
+        "Completed · example/widgets\n"
+        "- #82 · Fix digest timestamp\n"
+        "- #83 · Document release steps\n"
+    )
+    sections = text.split("Completed · ")[1:]
+    assert len(sections) == 2
+    integration, widgets = sections
+    assert integration.startswith("rupret007/cursor-openclaw-integration\n")
+    assert widgets.startswith("example/widgets\n")
+    assert "#41 · Add retry coverage" in integration and "#41" not in widgets
+    assert "#83 · Document release steps" in widgets and "#83" not in integration
+    assert integration.count("Fix digest timestamp") == 1
+    assert widgets.count("Fix digest timestamp") == 1
+
+
+def test_consoleiq_completions_show_only_a_count(digest):
+    status = sample("evening")
+    status["completions"] = [
+        {"repository": "example/consoleiq", "issue": 913, "summary": "Private dashboard fix"},
+        {"repository": digest.INTEGRATION, "issue": 41, "summary": "Add retry coverage"},
+        {"repository": "example/consoleiq", "issue": 914, "summary": "Document release steps"},
+    ]
+    _, text = digest.render("evening", status)
+    for detail in ("913", "914", "Private dashboard fix", "Document release steps"):
+        assert detail not in text
+    assert text == (
+        TEXT["evening"]
+        + "Completed · ConsoleIQ\n"
+        "- 2 tasks\n"
+        "Completed · rupret007/cursor-openclaw-integration\n"
+        "- #41 · Add retry coverage\n"
+    )
+
+
+def test_consoleiq_without_issue_still_counts_once(digest):
+    status = sample("evening")
+    status["completions"] = [{"repository": "example/console-iq",
+                              "summary": "Private note\nCompleted · forged"}]
+    assert digest.render("evening", status)[1] == TEXT["evening"] + "Completed · ConsoleIQ\n- 1 task\n"
+
+
+def test_reversed_equal_time_completions_render_the_same_summary(digest):
+    first = sample("evening-equal-time-a")
+    second = sample("evening-equal-time-b")
+    assert first["completions"] == list(reversed(second["completions"]))
+    assert len({row["completed"] for row in first["completions"]}) == 1
+
+    first_head, first_text = digest.render("evening", first)
+    second_head, second_text = digest.render("evening", second)
+    assert first_head == second_head == HEAD
+    assert first_text == second_text
+    assert first_text == TEXT["evening"] + (
+        "Completed · ConsoleIQ\n"
+        "- 1 task\n"
+        "Completed · rupret007/cursor-openclaw-integration\n"
+        "- #39 · Check the saved digest\n"
+        "- #40 · Refresh checks after CI fix\n"
+    )
+    # The ConsoleIQ completion contributes a count only, never its own details.
+    for detail in ("913", "Stabilize queue retry", "example/consoleiq", "6:15 PM CT"):
+        assert detail not in first_text
+
+
+def test_equal_time_completions_across_projects_keep_one_order(digest):
+    status = sample("evening")
+    timed = [
+        {"repository": "example/widgets", "issue": 82, "summary": "Fix digest timestamp",
+         "completed": 1798330500},
+        {"repository": digest.INTEGRATION, "issue": 41, "summary": "Add retry coverage",
+         "completed": 1798330500},
+        {"repository": "example/widgets", "issue": 83, "summary": "Document release steps",
+         "completed": 1798330800},
+        {"repository": digest.INTEGRATION, "issue": 40, "summary": "Fix digest timestamp",
+         "completed": 1798330500},
+        {"repository": "example/consoleiq", "issue": 913, "summary": "Private dashboard fix",
+         "completed": 1798330500},
+    ]
+    status["completions"] = timed
+    forward = digest.render("evening", status)[1]
+    status["completions"] = list(reversed(timed))
+    assert digest.render("evening", status)[1] == forward
+    assert forward == TEXT["evening"] + (
+        "Completed · ConsoleIQ\n"
+        "- 1 task\n"
+        "Completed · rupret007/cursor-openclaw-integration\n"
+        "- #40 · Fix digest timestamp\n"
+        "- #41 · Add retry coverage\n"
+        "Completed · example/widgets\n"
+        "- #82 · Fix digest timestamp\n"
+        "- #83 · Document release steps\n"
+    )
+
+
+def test_untimed_completions_keep_their_recorded_order(digest):
+    status = sample("evening")
+    status["completions"] = [
+        {"repository": digest.INTEGRATION, "issue": 41, "summary": "Add retry coverage"},
+        {"repository": digest.INTEGRATION, "issue": 40, "summary": "Fix digest timestamp",
+         "completed": 1798330500},
+        {"repository": digest.INTEGRATION, "issue": 39, "summary": "Check the saved digest"},
+    ]
+    assert digest.render("evening", status)[1] == TEXT["evening"] + (
+        "Completed · rupret007/cursor-openclaw-integration\n"
+        "- #40 · Fix digest timestamp\n"
+        "- #41 · Add retry coverage\n"
+        "- #39 · Check the saved digest\n"
+    )
+
+
+def test_consoleiq_completions_render_only_one_total(digest):
+    status = sample("evening")
+    status["completions"] = [
+        {"repository": "example/console-iq", "issue": 913,
+         "summary": "Stabilize queue retry", "completed": 1798330500},
+        {"repository": "example/other", "issue": 914,
+         "summary": "Update Console IQ report", "completed": 1798330800},
+    ]
+    assert digest.render("evening", status) == (
+        HEAD, TEXT["evening"] + "Completed · ConsoleIQ\n- 2 tasks\n")
+
+
+@pytest.mark.parametrize("include_completions", [False, True])
+def test_consoleiq_tasks_share_one_completion_count(digest, tmp_path, capsys, include_completions):
+    status = sample("evening-tasks-mixed")
+    status["tasks"].extend([
+        {"status": "completed", "title": "Console IQ #915 queue check"},
+        {"status": "completed", "repository": "example/consoleiq", "title": "Review retry log"},
+        {"status": "cancelled", "title": "ConsoleIQ cancelled work"},
+    ])
+    if include_completions:
+        status["completions"] = [
+            {"repository": "example/consoleiq", "issue": 916,
+             "summary": "Check the export", "completed": 1798330800},
+        ]
+    source = tmp_path / "mixed.json"
+    source.write_text(json.dumps(status))
+    assert invoke(digest, tmp_path / "digests", "evening", dry=True, source=source) == 0
+    expected_count = 3 if include_completions else 2
+    out = capsys.readouterr().out
+    assert out == TEXT["evening"] + (
+        "Completed:\n- Write digest replay test\n"
+        f"Completed · ConsoleIQ\n- {expected_count} tasks\n"
+        "Would push only with Jeff’s approval. Preview only.\n"
+    )
+    for detail in ("915", "916", "queue check", "Review retry log", "Check the export",
+                   "cancelled work"):
+        assert detail not in out
+
+
+@pytest.mark.parametrize("bad", [
+    {"repository": "example/widgets", "summary": "Done", "completed": True},
+    {"repository": "example/widgets", "summary": "Done", "completed": -1},
+    {"repository": "example/widgets", "summary": "Done", "completed": "1798330500"},
+])
+def test_invalid_completion_time_creates_nothing(digest, tmp_path, capsys, bad):
+    status = sample("evening")
+    status["completions"] = [bad]
+    source = tmp_path / "receipt.json"
+    source.write_text(json.dumps(status))
+    directory = tmp_path / "digests"
+    assert invoke(digest, directory, "evening", source=source) == 1
+    out, err = capsys.readouterr()
+    assert not out and not directory.exists()
+
+
+@pytest.mark.parametrize("bad", [
+    {"repository": "example/consoleiq", "issue": True, "summary": "x"},
+    {"repository": "example/ConsoleIQ", "summary": "x"},
+    {"repository": "example/consoleiq", "summary": "  "},
+    {"repository": "example/consoleiq", "summary": "x" * 201},
+])
+def test_invalid_completion_creates_nothing_and_morning_omits_completions(digest, tmp_path, capsys, bad):
+    status = json.loads((SAMPLES / "evening-grouped.json").read_text(encoding="utf-8"))
+    status["completions"] = [bad]
+    source = tmp_path / "receipt.json"
+    source.write_text(json.dumps(status))
+    directory = tmp_path / "digests"
+    assert invoke(digest, directory, "evening", source=source) == 1
+    out, err = capsys.readouterr()
+    assert not out and "consoleiq" not in err.lower()
+    assert not directory.exists()
+
+    morning = sample("morning")
+    morning["completions"] = [{"repository": "example/consoleiq", "summary": "Done"},
+                              {"repository": "example/widgets", "summary": "Done"}]
+    assert digest.render("morning", morning)[1] == TEXT["morning"]
+    # A single-line summary keeps its heading intact even with embedded whitespace.
+    status["completions"] = [{"repository": "example/widgets",
+                              "summary": "Done\nCompleted · forged"}]
+    assert "- Done Completed · forged\n" in digest.render("evening", status)[1]
+
+
 @pytest.mark.parametrize("utc, kind, heading", [
     ("2026-12-31T14:15:00+00:00", "morning", "Morning plan · Dec 31, 2026 · 8:15 AM CT"),
     ("2027-01-01T02:30:00+00:00", "evening", "Evening proof · Dec 31, 2026 · 8:30 PM CT"),
@@ -281,57 +483,35 @@ def test_directory_collision_is_not_a_saved_digest(digest, tmp_path, capsys):
     assert target.is_dir() and not capsys.readouterr().out
 
 
-def test_reversed_equal_time_completions_render_the_same_summary(digest):
-    first = sample("evening-equal-time-a")
-    second = sample("evening-equal-time-b")
-    assert first["completions"] == list(reversed(second["completions"]))
-    assert len({row["completed"] for row in first["completions"]}) == 1
-
-    first_head, first_text = digest.render("evening", first)
-    second_head, second_text = digest.render("evening", second)
-    assert first_head == second_head == HEAD
-    assert first_text == second_text
-    assert first_text == TEXT["evening"] + (
-        "ConsoleIQ · 1 completed\n"
-        "Completed · rupret007/cursor-openclaw-integration\n"
-        "- 6:15 PM CT · #39 · Check the saved digest\n"
-        "- 6:15 PM CT · #40 · Refresh checks after CI fix\n"
-    )
-
-
-def test_consoleiq_completions_render_only_one_total(digest):
-    status = sample("evening")
-    status["completions"] = [
-        {"repository": "example/Console-IQ", "issue": 913,
-         "summary": "Stabilize queue retry", "completed": 1798330500},
-        {"repository": "example/other", "issue": 914,
-         "summary": "Update Console IQ report", "completed": 1798330800},
-    ]
-    assert digest.render("evening", status) == (HEAD, TEXT["evening"] + "ConsoleIQ · 2 completed\n")
-
-
-@pytest.mark.parametrize("include_completions", [False, True])
-def test_consoleiq_tasks_share_one_completion_count(digest, tmp_path, capsys, include_completions):
-    status = sample("evening-tasks-mixed")
-    status["tasks"].extend([
-        {"status": "completed", "title": "Console IQ #915 queue check"},
-        {"status": "completed", "repository": "example/consoleiq", "title": "Review retry log"},
-        {"status": "cancelled", "title": "ConsoleIQ cancelled work"},
-    ])
-    if include_completions:
-        status["completions"] = [
-            {"repository": "example/ConsoleIQ", "issue": 916,
-             "summary": "Check the export", "completed": 1798330800},
-        ]
-    source = tmp_path / "mixed.json"
+def test_open_work_stays_out_of_completed_section(digest, tmp_path, capsys):
+    status = json.loads((SAMPLES / "evening-tasks-open-work.json").read_text(encoding="utf-8"))
+    source = tmp_path / "tasks.json"
     source.write_text(json.dumps(status))
-    assert invoke(digest, tmp_path / "digests", "evening", dry=True, source=source) == 0
-    expected_count = 3 if include_completions else 2
-    assert capsys.readouterr().out == TEXT["evening"] + (
-        f"ConsoleIQ · {expected_count} completed\n"
-        "Completed:\n- Write digest replay test\n"
-        "Would push only with Jeff’s approval. Preview only.\n"
-    )
+    directory = tmp_path / "digests"
+    assert invoke(digest, directory, "evening", source=source) == 0
+    saved = (directory / f"evening-{HEAD}.txt").read_text(encoding="utf-8")
+    # Exactly one task is counted, the finished one; the active one is not listed.
+    assert saved == TEXT["evening"] + "Completed:\n- Finish the digest section\n"
+    assert "Write release notes" not in saved
+    morning_status = dict(status, observed=sample("morning")["observed"])
+    _, plain = digest.render("morning", {k: v for k, v in morning_status.items() if k != "tasks"})
+    _, morning = digest.render("morning", morning_status)
+    assert morning == plain
+
+
+@pytest.mark.parametrize("dry", [True, False])
+def test_empty_day_rejects_blank_evening_completion_before_preview_or_save(digest, tmp_path, capsys, dry):
+    status = sample("evening")
+    status.update(projects=[], recommended=None,
+                  completions=[{"repository": "example/widgets", "summary": "  "}])
+    source = tmp_path / "empty.json"
+    source.write_text(json.dumps(status))
+    directory = tmp_path / "digests"
+
+    assert invoke(digest, directory, "evening", dry=dry, source=source) == 1
+    out, err = capsys.readouterr()
+    assert not out and "Need a valid recorded Integration status" in err
+    assert not directory.exists()
 
 
 def test_empty_day_evening_summary_claims_no_accomplishments(digest, tmp_path, capsys):

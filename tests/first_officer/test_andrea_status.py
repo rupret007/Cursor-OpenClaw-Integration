@@ -295,10 +295,14 @@ def test_workers_started_after_the_idle_report_stay_visible_without_guessing_ite
     assert sample.ask("status").split("\n\n")[0] == lanes
 
 
-def test_reopened_project_reads_active_again_after_the_completed_record(sample):
+@pytest.mark.parametrize("newest_first", [False, True], ids=["oldest-first", "newest-first"])
+def test_reopened_project_reads_active_again_after_the_completed_record(sample, newest_first):
     data = json.loads((DATA / "reopened-project.json").read_text())
     sample.now = datetime.fromisoformat(data["at"])
-    sample.status = "\n".join(data["status"])
+    blocks = "\n".join(data["status"]).split("\n\n")
+    if newest_first:
+        blocks.reverse()
+    sample.status = "\n\n".join(blocks)
     sample.data["units"] = ""
     sample.data["leases"] = {key: "" for key in sample.data["leases"]}
     (sample.state.parents[1] / ".openclaw/workspace/MEMORY.md").write_text("")

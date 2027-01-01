@@ -104,7 +104,7 @@ def project_status(records, project):
         match = re.search(
             rf"^- {re.escape(project)}: (running|stopped) \| todo=(\d+) doing=(\d+) "
             rf"released=(\d+) done=(\d+) blocked=(\d+)$", body, re.M)
-        if match:
+        if match and (newest is None or key >= newest[0]):
             newest = (key, match.groups())
     return newest
 

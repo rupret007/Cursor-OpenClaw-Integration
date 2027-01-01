@@ -82,9 +82,11 @@ def snapshot():
     return ""
 
 
-def status_time(text):
-    match = re.search(r"^Jarvis status \(([0-9-]+ [0-9:]+) CT\):$", text, re.M)
-    return timestamp(match[1]) if match else None
+def status_record(text):
+    match = re.search(r"^Jarvis status \(([0-9-]+ [0-9:]+) CT(?:, revision ([0-9]{1,6}))?\):$", text, re.M)
+    if not match:
+        return None, 0
+    return timestamp(match[1]), int(match[2]) if match[2] is not None else 0
 
 
 def safe_id(item):
@@ -146,14 +148,22 @@ def snapshot_items(snap, project, doing):
     return items
 
 
-def lanes(status, snap, now, units, leases, report):
-    source = status if status_time(status) else snap
-    at, snap_at = status_time(source), status_time(snap)
+def lanes(status, snap, now, units, leases, report, project_filter=None):
+    status_at, status_rev = status_record(status)
+    snap_at, snap_rev = status_record(snap)
+    # Use the newest record, breaking equal times by the latest revision.
+    if status_at and snap_at:
+        source = status if (status_at, status_rev) >= (snap_at, snap_rev) else snap
+    else:
+        source = status if status_at else snap
+    at, _ = status_record(source)
     rows = ["Lanes · " + reading(at or now, now, 5)]
     observed = False
     running = {line.split()[0] for line in (units or "").splitlines() if line.strip()}
     busy = set()
     for project, name in PROJECTS.items():
+        if project_filter is not None and project != project_filter:
+            continue
         work = []
         if project in JOBS and units is not None and leases[project] is not None:
             for unit, label, item in assignments(JOBS[project], leases[project], running, now):
@@ -172,6 +182,11 @@ def lanes(status, snap, now, units, leases, report):
                            r"released=(\d+) done=(\d+) blocked=(\d+)$", source, re.M)
         if not at or not counts:
             rows.append(name + " unavailable")
+            # A verified live assignment is still a reading even when the
+            # project's counts or snapshot are missing.
+            if work:
+                observed = True
+                rows.append(", ".join(work[:6]))
             continue
         observed = True
         state, todo, doing, released, done, blocked = counts.groups()
@@ -181,11 +196,13 @@ def lanes(status, snap, now, units, leases, report):
                 for item in snapshot_items(snap, project, doing):
                     if not any(w.endswith(" · " + item) for w in work):
                         work.append(f"{item} ({reading(snap_at, now, 5)})")
-        rows.append(f"{name} {state} · {todo} waiting, {doing} in progress, "
+        # ConsoleIQ is counts only, even when requested by itself.
+        heading = name if project == "consoleiq" else f"{name} {state}"
+        rows.append(f"{heading} · {todo} waiting, {doing} in progress, "
                     f"{released} released, {done} done, {blocked} blocked")
         if work:
             rows.append(", ".join(work[:6]))
-    if None not in leases.values():
+    if project_filter is None and None not in leases.values():
         rows.extend(worker_rows(report, running, busy, now))
     return "\n".join(rows), observed
 
@@ -295,6 +312,12 @@ def claude(now):
 
 def reply(topic, now):
     topic = topic.strip().lower()
+    project = None
+    if topic.startswith("lanes:"):
+        project = topic.split(":", 1)[1].strip()
+        if project not in PROJECTS:
+            raise ValueError("Unknown status command")
+        topic = "lanes"
     if topic not in (*TOPICS, "status"):
         raise ValueError("Unknown status command")
     requested = TOPICS if topic == "status" else (topic,)
@@ -315,7 +338,7 @@ def reply(topic, now):
             report = object_from(HOME / "work/setup/health-alerts.json") or {}
         if "lanes" in requested:
             jobs = {k: v.result() for k, v in leases.items()}
-            blocks.append(lanes(status, snap, now, units.result(), jobs, report))
+            blocks.append(lanes(status, snap, now, units.result(), jobs, report, project))
         if "prs" in requested:
             blocks.append(pulls.result())
         if "health" in requested:
@@ -330,6 +353,9 @@ def reply(topic, now):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2 or sys.argv[1].strip().lower() not in ("status", *TOPICS):
-        sys.exit("Choose status, lanes, PRs, health or usage.")
-    print(reply(sys.argv[1], datetime.now(CT)))
+    try:
+        if len(sys.argv) != 2:
+            raise ValueError("Wrong command length")
+        print(reply(sys.argv[1], datetime.now(CT)))
+    except ValueError:
+        sys.exit("Choose status, lanes, PRs, health, usage or lanes:<project>.")

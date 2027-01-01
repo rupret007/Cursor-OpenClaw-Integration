@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { andreaStatusTopic } from '../../first-officer/segment1/tools.mjs';
+import { andreaStatusTopic, readAndreaStatus } from '../../first-officer/segment1/tools.mjs';
 import { registerSegmentOne } from '../../first-officer/segment1/register.mjs';
 
 function fixture() {
@@ -165,6 +165,79 @@ test('status questions keep the private, standalone, opt-in boundary', async () 
   config.skills.entries.andrea_status.enabled = false;
   await ask(dec25.question);
   assert.deepEqual(calls, []);
+});
+
+for (const question of ['Andrea status?', 'Andrea Nano status?', 'Andrea Nano’s status?']) {
+  test(`“${question}” reads only the Andrea project`, async () => {
+    const { ask, calls } = fixture();
+    assert.deepEqual(await ask(question), { handled: true, text: 'Read lanes:andrea-nano' });
+    assert.deepEqual(calls, ['lanes:andrea-nano']);
+  });
+}
+
+test('explicit Andrea greetings leave the status request intact', () => {
+  for (const question of ['Andrea, status?', 'Andrea Nano: status?', 'Hey Andrea status?',
+    '@Andrea Nano status?', 'Andrea what’s the status?']) {
+    assert.equal(andreaStatusTopic(question), 'status', question);
+  }
+  assert.equal(andreaStatusTopic('Andrea, BandDuder status?'), 'lanes:bandduder');
+});
+
+test('a named project status question reads only that project', async () => {
+  for (const [question, topic] of [
+    ["What's the status of BandDuder?", 'lanes:bandduder'],
+    ['BandDuder status?', 'lanes:bandduder'],
+    ['status for Bands', 'lanes:bands'],
+    ['How is Andrea doing?', 'lanes:andrea-nano'],
+    ["What's ConsoleIQ's status?", 'lanes:consoleiq'],
+    ['lanes BandDuder', 'lanes:bandduder'],
+  ]) {
+    assert.equal(andreaStatusTopic(question), topic, question);
+  }
+  for (const question of ["What's the status of BandDuder and send it?", 'status of BandDuder; stop',
+    'status of my order', 'status of nope']) {
+    assert.equal(andreaStatusTopic(question), undefined, question);
+  }
+  const { ask, calls } = fixture();
+  assert.deepEqual(await ask("What's the status of BandDuder?"),
+    { handled: true, text: 'Read lanes:bandduder' });
+  assert.deepEqual(calls, ['lanes:bandduder']);
+  for (const topic of ['lanes:nope', 'lanes:andrea', 'lanes:bandduder;stop']) {
+    await assert.rejects(readAndreaStatus(topic), /Invalid status request/);
+  }
+});
+
+test('padded project status questions replay identically to unpadded ones', async () => {
+  const [heading, ...rows] = dec25.readerReply.split('\n');
+  for (const [base, padded, topic, project] of [
+    ["What's the status of BandDuder?", [
+      "  What's the status of BandDuder?  ",
+      "What's the status of   BandDuder?",
+      "What's the status of BandDuder   ?",
+      "What's   the status of   BandDuder?",
+    ], 'lanes:bandduder', 'BandDuder'],
+    ['BandDuder status?', ['  BandDuder   status?  ', '  BandDuder   status   ?  '],
+      'lanes:bandduder', 'BandDuder'],
+    ['What’s ConsoleIQ’s status?', ['  What’s   ConsoleIQ’s status?  ', 'What’s   ConsoleIQ   ’s status?'],
+      'lanes:consoleiq', 'ConsoleIQ'],
+  ]) {
+    const { ask, calls, services } = fixture();
+    const reading = rows.find(row => row.startsWith(project + ' '));
+    assert.ok(reading);
+    const text = `${heading}\n${reading}`;
+    services.readAndreaStatus = async key => {
+      calls.push(key);
+      return text;
+    };
+    const reply = await ask(base);
+    assert.deepEqual(reply, { handled: true, text }, base);
+    assert.deepEqual(calls, [topic], base);
+    for (const question of padded) {
+      calls.length = 0;
+      assert.deepEqual(await ask(question), reply, question);
+      assert.deepEqual(calls, [topic], question);
+    }
+  }
 });
 
 test('definitions and specific status lookups stay on their existing routes', () => {

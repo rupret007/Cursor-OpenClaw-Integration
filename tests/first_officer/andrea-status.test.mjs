@@ -167,6 +167,22 @@ test('status questions keep the private, standalone, opt-in boundary', async () 
   assert.deepEqual(calls, []);
 });
 
+for (const question of ['Andrea status?', 'Andrea Nano status?', 'Andrea Nano’s status?']) {
+  test(`“${question}” reads only the Andrea project`, async () => {
+    const { ask, calls } = fixture();
+    assert.deepEqual(await ask(question), { handled: true, text: 'Read lanes:andrea-nano' });
+    assert.deepEqual(calls, ['lanes:andrea-nano']);
+  });
+}
+
+test('explicit Andrea greetings leave the status request intact', () => {
+  for (const question of ['Andrea, status?', 'Andrea Nano: status?', 'Hey Andrea status?',
+    '@Andrea Nano status?', 'Andrea what’s the status?']) {
+    assert.equal(andreaStatusTopic(question), 'status', question);
+  }
+  assert.equal(andreaStatusTopic('Andrea, BandDuder status?'), 'lanes:bandduder');
+});
+
 test('a named project status question reads only that project', async () => {
   for (const [question, topic] of [
     ["What's the status of BandDuder?", 'lanes:bandduder'],

@@ -4,7 +4,10 @@
 `status` or ask “What’s the status?” in a new message. The dispatcher uses
 the same fixed reader for both, even when chat is paused. It skips the model
 and its quota check. Each of the four blocks can also be requested separately.
-Letter case doesn't matter.
+Letter case doesn't matter. A question naming one project, such as “What’s the
+status of BandDuder?”, returns only that project's lane and current work.
+Only the fixed project names BandDuder, Bands, Andrea and ConsoleIQ are
+accepted; other names and extra instructions stay on their existing routes.
 
 If a full status check has no readings or the reader fails, the entire reply
 is “Status checks are paused right now.” Partial results keep their Central
@@ -13,6 +16,7 @@ times and mark missing readings as unavailable.
 | Command | What Jeff sees |
 | --- | --- |
 | `lanes` | Project counts, current items by worker and a timestamped list of idle workers when available. ConsoleIQ shows only counts and running or stopped. |
+| `lanes:<project>` | One named project only: its counts and current work, with no idle-worker lines. Canonical project keys are `bandduder`, `bands`, `andrea-nano` and `consoleiq`. |
 | `PRs` | Open PR counts including drafts for StoryBoard, RadDadSite, StalemateSite, Cursor-OpenClaw-Integration and ConsoleIQ. |
 | `health` | BandDuder's live health and release SHA from its [health endpoint](https://bandduder.com/api/health). |
 | `usage` | Grok/Cursor weekly percentage used, MiniMax weekly percentage left and the latest active Claude cooldown. |
@@ -23,14 +27,14 @@ to stdout. It has no send path or mutation commands.
 
 ## How to read the reply
 
-- The five project counts come from `jarvis-ctl status`. The generated
-  Jarvis snapshot in `~/.openclaw/workspace/MEMORY.md` supplies in-progress
-  IDs and a fallback if that command fails. The reader never runs the snapshot
-  writer. It marks project evidence over five minutes old stale.
-- A status record whose timestamp cannot be read is not a reading of the
-  project. The reader skips it, so a malformed timestamp can never displace a
-  validly dated record. Only the counts that belong to the chosen record are
-  reported.
+- The reader compares the first valid record from `jarvis-ctl status` with
+  the first valid record in the generated Jarvis snapshot in
+  `~/.openclaw/workspace/MEMORY.md`. It never runs the snapshot writer.
+  It skips records with unreadable timestamps. Only the newer record supplies
+  project counts, even when its completion count is lower. At equal times,
+  the higher revision in a `Jarvis status (…, revision N):` header wins.
+  The snapshot supplies in-progress IDs. The reader marks project evidence
+  over five minutes old stale.
 - An active Codex or MiniMax assignment can precede a change to the project
   counts. The reader checks unexpired building or repair assignments against
   running services. Completed work awaiting review is excluded. Andrea has
@@ -62,7 +66,7 @@ to stdout. It has no send path or mutation commands.
    `/usr/local/libexec/andrea-status` as a root-owned file in a root-controlled
    directory, readable by the existing service account. The adapter uses
    `/usr/bin/python3 -I -B` with that fixed file and one of the five command
-   names. The service account needs its existing status sources, user service
+   names or a canonical `lanes:<project>` token. The service account needs its existing status sources, user service
    manager, curl and read access through its local GitHub CLI.
 2. Place the [exact skill](../skills/andrea_status/SKILL.md) in the trusted
    private owner's `andrea_status/` skill directory. Merge only the
@@ -85,6 +89,8 @@ superseded the 5% pacing sample from 4:49 PM CT.
 The [Dec 28 replay](../tests/first_officer/fixtures/andrea_status/dec28-starts.json)
 checks the 2:34 AM CT starts after the 2:33 AM CT report. Jeff 1 has a
 confirmed item. Jeff 2 and Jeff 3 are running with no confirmed item.
+The [three-project replay](../tests/first_officer/fixtures/andrea_status/three-projects.json)
+checks each named-project lookup returns only the requested project.
 
 ```sh
 python3 -B -m pytest -q -p no:cacheprovider tests/first_officer/test_andrea_status.py

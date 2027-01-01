@@ -321,3 +321,84 @@ def test_empty_day_evening_summary_claims_no_accomplishments(digest, tmp_path, c
     assert saved.stat().st_mode & 0o777 == 0o600
     assert invoke(digest, directory, "evening", source=source) == 0
     assert "Already saved" in capsys.readouterr().out
+
+
+def test_noon_preview_includes_completion_exactly_at_preview_time(digest, tmp_path, capsys):
+    status = sample("evening")
+    noon = datetime.fromisoformat("2026-12-26T18:00:00+00:00")  # Noon CST.
+    at_noon = int(noon.timestamp())
+    status["completions"] = [
+        {"repository": "rupret007/cursor-openclaw-integration", "issue": 41,
+         "summary": "Noon fix", "completed": at_noon},
+        {"repository": "rupret007/cursor-openclaw-integration", "issue": 42,
+         "summary": "One second later", "completed": at_noon + 1},
+    ]
+    source = tmp_path / "reading.json"
+    source.write_text(json.dumps(status))
+    directory = tmp_path / "digests"
+    assert invoke(digest, directory, "evening", dry=True, at=noon.isoformat(), source=source) == 0
+    out = capsys.readouterr().out
+    assert "12:00 PM CT · #41 · Noon fix" in out
+    assert "One second later" not in out and "#42" not in out
+    assert invoke(digest, directory, "evening", at=noon.isoformat(), source=source) == 0
+    saved = (directory / f"evening-{HEAD}.txt").read_text(encoding="utf-8")
+    assert "12:00 PM CT · #41 · Noon fix" in saved
+    assert "One second later" not in saved and "#42" not in saved
+
+
+@pytest.mark.parametrize("private_summary", [
+    "Console IQ handoff",
+    "C\u043ensoleIQ private summary",  # Cyrillic small o
+    "\u0421\u03bfn\u0455ol\u0435-\u0406Q private summary",  # Mixed Cyrillic, Greek and Latin
+    "CónsoleIQ private summary",
+    "C\u0585nsoleIQ private summary",  # Armenian small oh
+    "Con\u0455soleIQ handoff",  # Inserted letter, not a substitution
+])
+def test_consoleiq_completions_show_only_count_through_preview_time(
+        digest, tmp_path, capsys, private_summary):
+    status = sample("evening")
+    noon = "2026-12-26T12:00:00-06:00"
+    cutoff = int(datetime.fromisoformat(noon).timestamp())
+    status["completions"] = [
+        {"repository": "example/consoleiq", "issue": 913,
+         "summary": "Private change", "completed": cutoff - 120},
+        {"repository": "example/console-iq", "issue": 914,
+         "summary": "Private follow-up", "completed": cutoff - 60},
+        {"repository": digest.INTEGRATION, "issue": 915,
+         "summary": private_summary, "completed": cutoff},
+        {"repository": "example/consoleiq", "issue": 916,
+         "summary": "Future change", "completed": cutoff + 1},
+        {"repository": digest.INTEGRATION, "issue": 41,
+         "summary": "Noon fix", "completed": cutoff},
+    ]
+    source = tmp_path / "reading.json"
+    source.write_text(json.dumps(status))
+    directory = tmp_path / "digests"
+    expected = (TEXT["evening"] + f"Completed · {digest.INTEGRATION}\n"
+                "- 12:00 PM CT · #41 · Noon fix\n"
+                "ConsoleIQ · 3 completed\n")
+
+    assert invoke(digest, directory, "evening", dry=True, at=noon, source=source) == 0
+    out, err = capsys.readouterr()
+    assert not err and out == expected + "Would push only with Jeff’s approval. Preview only.\n"
+    assert invoke(digest, directory, "evening", at=noon, source=source) == 0
+    assert (directory / f"evening-{HEAD}.txt").read_text(encoding="utf-8") == expected
+
+
+def test_finished_consoleiq_tasks_share_the_private_completion_count(digest):
+    status = sample("evening")
+    status["tasks"] = [
+        {"title": "C\u043ensoleIQ private task", "status": "finished"},
+        {"title": "Private change", "status": "completed", "repository": "example/consoleiq"},
+        {"title": "Private update", "status": "finished", "project": "Console IQ"},
+        {"title": "ConsoleIQ cancelled task", "status": "cancelled"},
+        {"title": "Résumé formatting", "status": "completed"},
+        {"title": "修正了预览中的显示错误", "status": "finished"},
+    ]
+    status["completions"] = [
+        {"repository": "example/consoleiq", "issue": 917,
+         "summary": "Private summary", "completed": status["observed"]},
+    ]
+    _, text = digest.render("evening", status)
+    assert text == (TEXT["evening"] + "Completed:\n- Résumé formatting\n- 修正了预览中的显示错误\n"
+                    "ConsoleIQ · 4 completed\n")

@@ -5,16 +5,21 @@ from datetime import datetime
 import json
 import os
 from pathlib import Path
+import re
 import runpy
 import stat
 import sys
 import tempfile
+import unicodedata
 from zoneinfo import ZoneInfo
 
 
 CENTRAL = ZoneInfo("America/Chicago")
 INTEGRATION = "rupret007/cursor-openclaw-integration"
 TITLES = {"morning": "Morning plan", "evening": "Evening proof"}
+COMPLETION_REPOSITORY = re.compile(r"[a-z0-9][a-z0-9_.-]{0,99}/[a-z0-9_-][a-z0-9_.-]{0,99}")
+# Each position includes common lookalikes left distinct by Unicode normalization.
+CONSOLEIQ_LETTERS = ("cсσ", "oоοø", "nոпν", "sѕ", "oоοø", "lӏіι", "eеε", "iіιıӏ", "qԛ")
 # Use the same snapshot validator as the broker, without opening Captain state.
 validate_snapshot = runpy.run_path(
     str(Path(__file__).resolve().parent / "segment1/captain-state.py")
@@ -25,13 +30,86 @@ class ObservationTimeError(ValueError):
     """A fixed, user-facing explanation for a mismatched observation."""
 
 
-def completed_task_titles(records):
-    """Return only finished task titles; open and cancelled work stays out."""
+def mentions_consoleiq(text):
+    normalized = unicodedata.normalize("NFKC", text).casefold()
+    # Keep catching insertions as well as substitutions such as Cyrillic о for o.
+    direct = "consoleiq" in re.sub(r"[^a-z]", "", normalized)
+    if direct or normalized.isascii():
+        return direct
+    letters = "".join(ch for ch in unicodedata.normalize("NFKD", normalized) if ch.isalpha())
+    # Unknown non-ASCII letters can also be stand-ins. Require a majority of
+    # recognizable letters to avoid classifying unrelated non-Latin prose as ConsoleIQ.
+    width = len(CONSOLEIQ_LETTERS)
+    for start in range(len(letters) - width + 1):
+        matches = 0
+        for char, variants in zip(letters[start:start + width], CONSOLEIQ_LETTERS):
+            if char in variants:
+                matches += 1
+            elif char.isascii():
+                break
+        else:
+            if matches > width // 2:
+                return True
+    return False
+
+
+def completed_sections(records, preview_time=None, *, tasks=None):
+    """Group finished work, omitting timed completions after the preview."""
     if records is None:
-        return []
+        records = []
+    if not isinstance(records, list) or len(records) > 100:
+        raise ValueError("Invalid completion records")
+    cutoff = None if preview_time is None else preview_time.timestamp()
+    groups = {}
+    titles, consoleiq_count = completed_task_titles(tasks)
+    for record in records:
+        if (not isinstance(record, dict)
+                or not {"repository", "summary", "completed"} <= record.keys()
+                or not record.keys() <= {"repository", "issue", "summary", "completed"}
+                or not isinstance(record["repository"], str)
+                or not COMPLETION_REPOSITORY.fullmatch(record["repository"])
+                or not isinstance(record["summary"], str)
+                or type(record["completed"]) is not int
+                or ("issue" in record and (type(record["issue"]) is not int
+                                           or not 1 <= record["issue"] <= 99_999_999))):
+            raise ValueError("Invalid completion record")
+        summary = " ".join(record["summary"].split())
+        if not 1 <= len(summary) <= 200:
+            raise ValueError("Invalid completion summary")
+        try:
+            finished = datetime.fromtimestamp(record["completed"], CENTRAL)
+        except (OSError, OverflowError, ValueError):
+            raise ValueError("Invalid completion time") from None
+        # A preview must not reveal work finished after the requested time.
+        if cutoff is not None and record["completed"] > cutoff:
+            continue
+        if mentions_consoleiq(record["repository"]) or mentions_consoleiq(summary):
+            consoleiq_count += 1
+            continue
+        issue = f"#{record['issue']} · " if "issue" in record else ""
+        groups.setdefault(record["repository"], []).append(
+            (record["completed"], f"{finished.strftime('%-I:%M %p CT')} · {issue}{summary}"))
+    sections = []
+    if titles:
+        sections.append("Completed:\n" + "".join(f"- {title}\n" for title in titles))
+    sections.extend(
+        f"Completed · {repository}\n"
+        + "".join(f"- {line}\n" for _, line in sorted(items, key=lambda item: item[0]))
+        for repository, items in groups.items()
+    )
+    if consoleiq_count:
+        sections.append(f"ConsoleIQ · {consoleiq_count} completed\n")
+    return sections
+
+
+def completed_task_titles(records):
+    """Return visible finished titles and the count of private finished tasks."""
+    if records is None:
+        return [], 0
     if not isinstance(records, list) or len(records) > 100:
         raise ValueError("Invalid task list")
     completed = []
+    consoleiq_count = 0
     for record in records:
         if not isinstance(record, dict):
             raise ValueError("Invalid task record")
@@ -44,11 +122,15 @@ def completed_task_titles(records):
         if status not in ("active", "finished", "completed", "cancelled"):
             raise ValueError("Invalid task status")
         if status in ("finished", "completed"):
-            completed.append(title)
-    return completed
+            fields = (title, record.get("repository"), record.get("project"))
+            if any(isinstance(field, str) and mentions_consoleiq(field) for field in fields):
+                consoleiq_count += 1
+            else:
+                completed.append(title)
+    return completed, consoleiq_count
 
 
-def render(kind, receipt):
+def render(kind, receipt, preview_time=None):
     """Return the full deduplication SHA and a short, evidence-only text."""
     if not isinstance(receipt, dict) or type(receipt.get("observed")) is not int:
         raise ValueError("Missing observation time")
@@ -92,9 +174,8 @@ def render(kind, receipt):
             f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
             f"{detail}\n")
     if kind == "evening":
-        completed = completed_task_titles(receipt.get("tasks"))
-        if completed:
-            text += "Completed:\n" + "".join(f"- {title}\n" for title in completed)
+        text += "".join(completed_sections(
+            receipt.get("completions"), preview_time, tasks=receipt.get("tasks")))
     return head, text
 
 
@@ -119,9 +200,10 @@ def main(argv=None, *, now=None):
     parser.add_argument("--out-dir", required=True, type=Path, help="Local digest directory")
     parser.add_argument("--dry-run", action="store_true", help="Preview without writing anything")
     args = parser.parse_args(argv)
+    local = datetime.now(CENTRAL) if now is None else now.astimezone(CENTRAL)
     try:
         receipt = json.loads(args.status.read_text(encoding="utf-8"))
-        head, text = render(args.kind, receipt)
+        head, text = render(args.kind, receipt, preview_time=local)
     except ObservationTimeError as error:
         print(error, file=sys.stderr)
         return 1
@@ -152,7 +234,6 @@ def main(argv=None, *, now=None):
         print(text, end="")
     else:
         print(f"Saved {target} locally. Nothing sent.")
-    local = datetime.now(CENTRAL) if now is None else now.astimezone(CENTRAL)
     if 7 <= local.hour < 22:
         print("Would push only with Jeff’s approval. Preview only.")
     return 0

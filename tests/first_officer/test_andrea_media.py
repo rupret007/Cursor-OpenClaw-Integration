@@ -433,6 +433,14 @@ def test_installed_video_reader_fetches_the_preview(tmp_path, installed_video):
     ]
 
 
+def test_installed_video_passes_requested_seconds_to_generation(tmp_path, installed_video):
+    result = installed_video("video", "a bird", duration="1.5 minutes")
+    assert [json.loads(line) for line in (tmp_path / "calls").read_text().splitlines()] == [
+        ["video", "--project=general", "--model=MiniMax-H3", "--duration=90", "--", "a bird"],
+    ]
+    assert result["description"].endswith("(90 seconds)")
+
+
 def test_slow_video_resumes_in_a_later_process_without_generation(tmp_path, installed_video):
     (tmp_path / "slow").touch()
     pending = installed_video("video", "a bird")
@@ -520,8 +528,8 @@ def test_consistent_video_duration_reaches_the_tool(media, tool, tmp_path):
     assert same["path"] == str(path) and "90 seconds" in same["description"]
     assert len(same["description"]) <= 140
     assert tool.calls == [
-        ["video", "--project=general", "--model=MiniMax-H3", "--", prompt],
-        ["video", "--project=general", "--model=MiniMax-H3", "--", "A canoe at dawn"],
+        ["video", "--project=general", "--model=MiniMax-H3", "--duration=15", "--", prompt],
+        ["video", "--project=general", "--model=MiniMax-H3", "--duration=90", "--", "A canoe at dawn"],
     ]
     for fields in ({"kind": "image", "duration": 15}, {"kind": "video", "duration": True},
                    {"kind": "video", "duration": 0}, {"kind": "video", "duration": "10 hours"}):

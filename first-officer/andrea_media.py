@@ -35,7 +35,11 @@ QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
 
 
 CAPTION_LABEL = re.compile(r"\b(captions?|captioned)\b(?:[ \t]+it\b)?[ \t]*([:=])?[ \t]*", re.I)
-CAPTION_STYLE = re.compile(r"(?:in|with|on|at|above|below)\b", re.I)
+# Lowercase prepositions can describe styling. Preserve titles such as "In Bloom".
+CAPTION_STYLE = re.compile(r"(?:in|with|on|at|above|below)\b")
+CAPTION_INSTRUCTION = re.compile(
+    r"(?:use|add|make|keep|put|place|include|set|show)\b[^\r\n]*[.!?][ \t]*\r?$", re.I | re.M
+)
 QUOTED_CAPTION = re.compile(r'''"[^"\n]+"|'[^'\n]+'|“[^”\n]+”|‘[^’\n]+’''')
 LIST_DELIMITER = r"[,/&]|\b(?:and|or)\b"
 CAPTION_SEPARATOR = re.compile(rf"\s*({LIST_DELIMITER})\s*", re.I)
@@ -80,12 +84,15 @@ def conflicting_captions(text):
 
             separator = CAPTION_SEPARATOR.match(text, pos)
             if not separator:
-                # A plain instruction after bullets or quoted lines ends that list.
-                plain_list = not quoted and not (line and line[1])
-                line = CAPTION_LINE.match(text, pos) if list_label else None
-                if not line or not (plain_list or line[1] or QUOTED_CAPTION.match(text, line.end())):
+                next_line = CAPTION_LINE.match(text, pos) if list_label else None
+                if not next_line:
                     break
-                pos = line.end()
+                pos = next_line.end()
+                # Quotes can vary between entries. Stop at a new instruction or the end of a bullet list.
+                if not next_line[1] and not QUOTED_CAPTION.match(text, pos):
+                    if (line and line[1]) or CAPTION_INSTRUCTION.match(text, pos):
+                        break
+                line = next_line
                 continue
             pos = separator.end()
             if CAPTION_LABEL.match(text, pos):

@@ -30,7 +30,7 @@ BLOCKED_NAME = re.compile(r"\b(?:" + "|".join(" ?".join(name) for name in BLOCKE
 BLOCKED_IDENTIFIER = re.compile("|".join(BLOCKED), re.I)
 # An aspect ratio: two numbers around a colon, with optional spaces on either side.
 # The guards keep a decimal or a word-prefixed pair from reading as a ratio.
-RATIO = re.compile(r"(?<![\w.])(\d{1,5})[ \t]*:[ \t]*(\d{1,5})(?![\w.])")
+RATIO = re.compile(r"(?<![\w.])(\d{1,5})[ \t]*:[ \t]*(\d{1,5})(?!\w|\.\d)")
 PROTECTED = "I can't use MiniMax for ConsoleIQ, Cisco, AdoptIQ or TACTrack work."
 UNAVAILABLE = "I couldn't verify a saved preview. Please have setup check before resubmitting."
 NO_READER = "Video previews are unavailable until setup connects the result reader."

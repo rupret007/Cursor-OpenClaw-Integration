@@ -219,14 +219,18 @@ def lanes(status, snap, now, units, leases, report, project_filter=None):
             continue
         observed = True
         state, todo, doing, released, done, blocked = counts.groups()
-        if project in JOBS:
-            state = "running" if work or state == "running" else "idle"
-            if doing != "0" and snap_at and state == "running":
-                for item in snapshot_items(snap, project, doing):
-                    if not any(w.endswith(" · " + item) for w in work):
-                        work.append(f"{item} ({reading(snap_at, now, 5)})")
-        rows.append(f"{name} {state} · {todo} waiting, {doing} in progress, "
-                    f"{released} released, {done} done, {blocked} blocked")
+        summary = (f"{todo} waiting, {doing} in progress, {released} released, "
+                   f"{done} done, {blocked} blocked")
+        if project not in JOBS:
+            # ConsoleIQ is counts-only, even when named alongside another project.
+            rows.append(f"{name} · {summary}")
+            continue
+        state = "running" if work or state == "running" else "idle"
+        if doing != "0" and snap_at and state == "running":
+            for item in snapshot_items(snap, project, doing):
+                if not any(w.endswith(" · " + item) for w in work):
+                    work.append(f"{item} ({reading(snap_at, now, 5)})")
+        rows.append(f"{name} {state} · {summary}")
         if blocked != "0":
             reason = blocker(project)
             if reason:

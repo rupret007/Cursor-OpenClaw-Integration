@@ -255,6 +255,22 @@ def test_repeated_completion_records_appear_once_in_evening_summary(digest):
     assert text.count("Completed:") == 1
 
 
+def test_evening_completions_require_the_integration_repository(digest):
+    status = sample("evening")
+    status["completions"] = [
+        {"repository": "rupret007/consoleiq", "issue": 913, "summary": "Private project detail."},
+        {"repository": "example/cursor-openclaw-integration", "summary": "Unrelated fork."},
+        {"summary": "Unassigned detail."},
+    ]
+    assert digest.render("evening", status) == (HEAD, TEXT["evening"])
+
+    status["completions"].extend(sample("evening-duplicate-completions")["completions"])
+    assert digest.render("evening", status) == (HEAD, TEXT["evening"] + (
+        "Completed:\n"
+        "- rupret007/cursor-openclaw-integration#40: Evening proof verified for Integration #40.\n"
+    ))
+
+
 def test_empty_day_evening_summary_claims_no_accomplishments(digest, tmp_path, capsys):
     status = sample("evening")
     status.update(projects=[], recommended=None)

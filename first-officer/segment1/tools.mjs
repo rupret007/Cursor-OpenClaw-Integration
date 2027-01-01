@@ -24,7 +24,8 @@ const formatLoad = (loads) => loads.map((value) => value.toFixed(2)).join(' / ')
 
 const statusTopics = new Set(['status', 'lanes', 'prs', 'health', 'usage']);
 // Only these fixed project aliases may be named in a lookup, mapped to the
-// canonical key passed to the reader. Chat text never passes through.
+// canonical key passed to the reader. Extra spaces around a project name and
+// letter case do not change the result.
 const statusProjects = new Map([
   ['bandduder', 'bandduder'], ['bands', 'bands'],
   ['andrea', 'andrea-nano'], ['andrea nano', 'andrea-nano'], ['andrea-nano', 'andrea-nano'],
@@ -98,10 +99,10 @@ function unknownStatusProject(ask, projects) {
 
 export function andreaStatusTopic(text, projects = statusProjects) {
   const topic = text.trim().toLowerCase();
-  if (statusTopics.has(topic)) return topic;
+  if (validStatusTopic(topic, projects)) return topic;
   // Match the whole question. Never pass chat text or additional instructions to the reader.
-  if (topic.length > 160 || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(topic)) return;
-  const question = topic.replace(/’/g, "'").replace(/ +/g, ' ').replace(/[?!.]+$/, '')
+  if (topic.length > 160) return;
+  const question = topic.replace(/’/g, "'").replace(/ +/g, ' ').replace(/[?!.]+$/, '').trim()
     .replace(/,? (?:please|pls)$/, '');
   const ask = question.replace(/^(?:hey|hi|hello),? /, '')
     .replace(/^@?andrea(?: nano)?(?:[,:] *| )/, '')
@@ -109,9 +110,30 @@ export function andreaStatusTopic(text, projects = statusProjects) {
     .replace(/^(?:please|pls) /, '')
     .replace(/^(?:what(?:'?s| is) |check |(?:(?:give|show|tell) me|can i get) (?:a )?)/, '');
 
-  const projectName = (value) => projects.get(value.trim()
-    .replace(/^(?:the|our|your|my) /, '')
-    .replace(/ (?:right now|today)$/, ''));
+  // Whitespace before punctuation can include tabs or newlines in a blank filter.
+  if (/^(?:(?:the|our|your|my) )?(?:current |latest |overall )?(?:status|lanes)(?: update| report| check)?(?: (?:of|for|on)|[ ,:]+)$/.test(ask)) {
+    return 'empty-project';
+  }
+  // Keep the original control-character check for every request that could read data.
+  if (/[\p{Cc}\p{Zl}\p{Zp}]/u.test(topic)) return;
+
+  // Exact aliases win. A shorter shorthand may resolve to one project, but a
+  // shorthand matching more than one project must not pick either of them.
+  const projectName = (value) => {
+    const name = value.trim()
+      .replace(/^(?:the|our|your|my) /, '')
+      .replace(/ (?:right now|today)$/, '');
+    const exact = projects.get(name);
+    if (exact) return exact;
+    if (name.length < 2 || name.length > 24 || !/^[a-z0-9][a-z0-9 -]*$/.test(name)) return;
+    const matches = new Set();
+    for (const [alias, key] of projects) {
+      // A shorthand must never fill in missing digits (Studio2 vs Studio20).
+      if (alias.startsWith(name) && !/\d/.test(alias.slice(name.length))) matches.add(key);
+    }
+    if (matches.size === 1) return [...matches][0];
+    if (matches.size > 1) return 'ambiguous-project';
+  };
   // One or two distinct explicitly named projects only. A repeated name is
   // read once. Anything else leaves the request off the project route.
   const projectTopic = (value) => {
@@ -121,6 +143,7 @@ export function andreaStatusTopic(text, projects = statusProjects) {
     let unknown = false;
     for (const part of parts) {
       const key = projectName(part);
+      if (key === 'ambiguous-project') return key;
       if (key) {
         if (!keys.includes(key)) keys.push(key);
       } else if (unknownProjectName(part, projects)) {
@@ -138,6 +161,7 @@ export function andreaStatusTopic(text, projects = statusProjects) {
     for (const pattern of projectStatusPatterns) {
       const match = pattern.exec(question);
       const key = match && projectName(match[1]);
+      if (key === 'ambiguous-project') return key;
       if (key) return 'lanes:' + key;
     }
   }

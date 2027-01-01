@@ -38,7 +38,8 @@ DURATION_UNITS = {"s": 1, "sec": 1, "secs": 1, "second": 1, "seconds": 1,
 DURATION_NUMBER = r"(?:[-+−]\s*)?(?:\d+(?:\.\d+)?|\.\d+)"
 DURATION_UNIT = r"(?:seconds?|secs?|s|minutes?|mins?)\b"
 DURATION_MENTION = re.compile(
-    rf"(?<![\w.])(?:(?P<first>{DURATION_NUMBER})(?:[\s-]*(?P<first_unit>{DURATION_UNIT}))?"
+    r"(?<![\w.])(?:(?:(?P<prefix>between|from)\s+)?"
+    rf"(?P<first>{DURATION_NUMBER})(?:[\s-]*(?P<first_unit>{DURATION_UNIT}))?"
     r"\s*(?:(?P<range>[-–—]|\bto\b)|\band\b|\bor\b)\s*)?"
     rf"(?P<amount>{DURATION_NUMBER})[\s-]*(?P<unit>{DURATION_UNIT})",
     re.I,
@@ -115,7 +116,7 @@ def duration_range(values):
 
 def mentions_duration_range(value):
     if isinstance(value, str):
-        return any(match["range"] for match in DURATION_MENTION.finditer(value))
+        return any(match["prefix"] or match["range"] for match in DURATION_MENTION.finditer(value))
     if isinstance(value, list):
         return any(mentions_duration_range(item) for item in value)
     return False

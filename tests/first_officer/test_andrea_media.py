@@ -621,8 +621,10 @@ def test_equivalent_repeated_text_duration_needs_no_clarification(media, tool, t
     ]]
 
 
-@pytest.mark.parametrize("length", ["10–15 seconds", "10—15 seconds", "10 seconds-15 seconds",
-                                    "10 seconds to 0.25 minutes"])
+@pytest.mark.parametrize("length", [
+    "10–15 seconds", "10—15 seconds", "10 seconds-15 seconds", "10 seconds to 0.25 minutes",
+    "between 10 and 15 seconds", "Between 10 seconds and 15 seconds", "from 10 to 15 seconds",
+])
 def test_duration_range_prompts_for_one_definite_length(media, tool, length):
     assert media.parse_duration(length) == [10, 15]
     for fields in (

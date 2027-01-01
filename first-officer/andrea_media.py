@@ -238,7 +238,7 @@ def preview(request, *, video_get=None, video_submits_only=False):
     try:
         result = subprocess.run(
             [str(tool), kind, "--project=" + project, "--model=" + model, "--", text],
-            stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", timeout=90, umask=0o077,
+            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=90, umask=0o077,
         )
         if result.returncode == 3:
             return {"error": "MiniMax paused media to protect Andrea's chat reserve. Please try later."}

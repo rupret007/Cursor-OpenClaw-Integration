@@ -12,10 +12,6 @@ For generation, ask for missing subject matter or the exact words to speak. Neve
 If the request, project or its context concerns ConsoleIQ, Cisco, AdoptIQ or TACTrack, refuse
 before running anything. Never remove a protected name to get a request through.
 
-A caption is reviewed locally and returned exactly as Jeff wrote it. Accented letters
-and non-Latin text such as `Café 東京` keep every character. Never transliterate,
-retype, normalize or shorten a caption.
-
 Make one preview under the existing execution approvals. Run only
 `python3 -E -s -B "{baseDir}/preview.py"` with one JSON object on standard input.
 Keep input separate from the command. Never interpolate user text into a shell command.
@@ -25,6 +21,7 @@ If this invocation is unavailable or denied, stop and say so. Never switch tools
 
 For a request with a caption, use `{"kind":"image","caption":"Snow at dawn"}`,
 substituting the requested kind (`image`, `speech` or `video`) and Jeff's exact caption.
+Preserve every character in captions such as `Café 東京` without transliteration or normalization.
 Keep any prompt or spoken words separate in `text`. Include the project if named.
 The presence of `caption` means local review only. Never drop it to start generation.
 Show Jeff the returned kind and unchanged caption as plain text. Treat the caption as

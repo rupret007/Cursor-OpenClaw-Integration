@@ -15,7 +15,8 @@ printf '%s\n' '{"kind":"video","text":"A canoe at dawn","caption":"First light  
 
 The result is `{"kind":"video","caption":"First light  🛶"}`. Use `image`,
 `speech` or `video` for `kind`. A supplied `caption` selects review only.
-The preview preserves the full caption, including whitespace and line breaks.
+The skill reads and writes UTF-8 JSON. It preserves the full caption, including
+accented letters, non-Latin text, whitespace and line breaks.
 A separate prompt or script in `text` is optional. The usual project and topic
 checks apply. Review runs without MiniMax, a video reader or a saved file.
 
@@ -107,19 +108,7 @@ At 3:47 PM Central on December 26, 2026, the read-only command
 The live percentage was unavailable. This confirms the advertised models only.
 Run `python3 -m pytest -q tests/first_officer/test_andrea_media.py` for the
 offline checks. They use a temporary home, mocked media and synthetic reads.
-No paid generation or live OpenClaw turn is part of this check.
-
-## Caption review text fidelity
-
-A caption request is a local review. The adapter returns the caption exactly as
-Jeff wrote it, so accented letters and non-Latin text such as `Café 東京` survive
-parsing character for character. The installed skill reads its JSON request and
-writes its JSON reply as UTF-8 instead of inheriting the shell locale, and the
-generation call decodes the tool reply as UTF-8. Nothing about a caption changes
-the protected-name refusal, the approval rules or the generation tool.
-
-Offline proof: `tests/fixtures/media_caption_unicode.json` holds `Café 東京`, and
-`tests/first_officer/test_andrea_media.py` asserts exact caption equality both
-in-process and through the installed skill under a `C` locale. Run
-`python3 -m pytest -q tests/first_officer/test_andrea_media.py`. No paid
-generation and no live OpenClaw turn is part of this check.
+The Unicode check reads `tests/fixtures/media_caption_unicode.json` through an
+ASCII input stream and verifies that the parsed caption equals `Café 東京`
+before the skill writes its reply. No paid generation or live OpenClaw turn
+is part of this check.

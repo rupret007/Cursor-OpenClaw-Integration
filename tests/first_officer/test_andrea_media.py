@@ -63,6 +63,7 @@ def test_saved_preview_is_text_only(media, tool, tmp_path, kind, quality, model,
     ("image", "The Golden Gate Bridge in San Francisco at sunset"),
     ("image", "A banner for SanFranciscoBay"),
     ("speech", "The music is cool"),
+    ("speech", "Divide 12.5 by 5."),
     ("video", "An intact rack of plates"),
 ])
 def test_ordinary_words_reach_the_tool_unchanged(media, tool, kind, text):
@@ -492,6 +493,8 @@ def test_resume_ignores_linked_or_shared_receipts(media, tool, tmp_path):
     "A canoe at 640.5x480",
     "A canoe at 640.5x480.",
     "A canoe at 640x480.5.",
+    "A canoe at 640.5 by 480 pixels.",
+    "A canoe at 640.5px x 480px.",
 ])
 def test_fractional_pixel_dimensions_prompt_for_whole_numbers(media, tool, text):
     result = media.preview({"kind": "video", "text": text})

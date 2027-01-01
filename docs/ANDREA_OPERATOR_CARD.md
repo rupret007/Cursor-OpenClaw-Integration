@@ -203,6 +203,10 @@ the Integration line. An evening receipt may also carry a top-level
 heading for each project, even when the records are interleaved. Invalid
 records fail before preview or save, and morning plans omit completions.
 
+A receipt with no projects and no recommendation renders a brief empty-day
+summary (`<kind>-empty-<date>.txt`) that reports no recorded Integration work
+and makes no completion, CI or deployment claim.
+
 Use a reading from before noon CT for a morning plan. Evening proof requires
 a reading from 6 PM CT or later, when the overnight progress window begins.
 Both use the receipt's Central date. A reading outside the requested window

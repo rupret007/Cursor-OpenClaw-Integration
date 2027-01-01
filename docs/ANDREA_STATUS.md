@@ -9,6 +9,13 @@ A question naming one project, such as “What’s the status of BandDuder?”,
 returns only that project's lane and current work.
 Only the fixed project names BandDuder, Bands, Andrea and ConsoleIQ are
 accepted. Other names and extra instructions stay on their existing routes.
+A unique project shorthand, such as “bandd”, selects that project. A shorthand
+that matches more than one project, such as “band”, prompts a clarification
+without calling the reader or selecting a project. An exact project name always
+wins over longer project names sharing its prefix, so “Atlas” selects only
+Atlas even when Atlas Blue also exists. A status or lanes filter with no
+project after it, such as “lanes:   ” or “What’s the status of   ?”, prompts
+for a project name without calling the reader.
 
 If a full status check has no readings or the reader fails, the entire reply
 is “Status checks are paused right now.” Partial results keep their Central

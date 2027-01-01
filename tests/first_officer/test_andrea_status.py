@@ -59,6 +59,7 @@ def sample(tmp_path, monkeypatch):
 
     monkeypatch.setattr(subprocess, "run", offline)
     reply = runpy.run_path(str(TOOL))["reply"]
+    s.reply = reply
     s.ask = lambda topic: reply(topic, s.now)
     return s
 
@@ -289,27 +290,49 @@ def test_named_project_status_returns_only_that_project(sample):
     sample.data["units"] = "\n".join(data["units"])
     sample.data["leases"] = data["leases"]
     expected = {
-        "lanes:bandduder": ("BandDuder", "progress-events", "fan-and-booker"),
-        "lanes:bands": ("Bands", "fan-and-booker", "progress-events"),
-        "lanes:consoleiq": ("ConsoleIQ", None, None),
+        "lanes:bandduder": [
+            "BandDuder running · 27 waiting, 0 in progress, 10 released, 14 done, 4 blocked",
+            "Jeff 4 · progress-events",
+        ],
+        "lanes:bands": [
+            "Bands running · 4 waiting, 0 in progress, 1 released, 5 done, 2 blocked",
+            "MiniMax · fan-and-booker",
+        ],
+        "lanes:consoleiq": [
+            "ConsoleIQ · 32 waiting, 1 in progress, 0 released, 8 done, 1 blocked",
+        ],
     }
     labels = ("BandDuder", "Bands", "ConsoleIQ", "Andrea")
-    for topic, (label, item, absent) in expected.items():
+    for topic, rows in expected.items():
         text = sample.ask(topic)
-        assert text.startswith("Lanes · ")
-        if label == "ConsoleIQ":
-            assert text == "Lanes · 11:42 PM CT\nConsoleIQ · 32 waiting, 1 in progress, 0 released, 8 done, 1 blocked"
-        else:
-            assert f"{label} running · " in text
-        assert [name for name in labels if name in text] == [label]
-        if item:
-            assert item in text and absent not in text
+        assert text.splitlines() == ["Lanes · 11:42 PM CT", *rows]
+        assert [name for name in labels if name in text] == [rows[0].split(" ")[0]]
         assert "Idle" not in text and "never-show" not in text
     calls = len(sample.calls)
     for bad in ("lanes:nope", "lanes:andrea", "lanes:bandduder;stop"):
         with pytest.raises(ValueError):
             sample.ask(bad)
     assert len(sample.calls) == calls
+
+
+def test_exact_project_name_returns_only_its_own_fixture(sample):
+    data = json.loads((DATA / "atlas-projects.json").read_text())
+    sample.now = datetime.fromisoformat(data["at"])
+    sample.status = "\n".join(data["status"])
+    sample.reply.__globals__["PROJECTS"] = data["projects"]
+    sample.reply.__globals__["JOBS"] = {}
+    labels = ("Atlas", "Atlas Blue")
+
+    atlas = sample.ask("lanes:atlas")
+    assert atlas.startswith("Lanes · ")
+    assert "Atlas running · 3 waiting, 0 in progress, 0 released, 1 done, 0 blocked" in atlas
+    assert [name for name in labels if name in atlas] == ["Atlas"]
+    assert "7 waiting" not in atlas
+
+    blue = sample.ask("lanes:atlas-blue")
+    assert blue.startswith("Lanes · ")
+    assert "Atlas Blue running · 7 waiting, 0 in progress, 0 released, 2 done, 0 blocked" in blue
+    assert "3 waiting" not in blue
 
 
 @pytest.mark.parametrize("state", ["running", "stopped"])

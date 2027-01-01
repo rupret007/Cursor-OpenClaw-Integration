@@ -105,7 +105,9 @@ def status_record(text):
 
 def protected(value):
     if isinstance(value, dict):
-        return bool(value.get("countsOnly")) or any(protected(field) for field in value.values())
+        return bool(value.get("countsOnly")) or any(
+            protected(key) or protected(field) for key, field in value.items()
+        )
     if isinstance(value, list):
         return any(protected(field) for field in value)
     if not isinstance(value, str):

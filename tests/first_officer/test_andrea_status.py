@@ -454,8 +454,9 @@ def test_blocker_sentence_including_punctuation_fits_status_reply(sample, note):
     {"id": "console_iq-1234", "blocked_reason": "Waiting on Northwind."},
     {"project": "Console IQ", "note": "Northwind needs ticket 1234 closed."},
     {"labels": ["ConsoleIQ"], "note": "Waiting on Northwind."},
+    {"labels": {"ConsoleIQ": True}, "note": "Northwind needs ticket 1234 closed."},
     {"countsOnly": True, "note": "Waiting on Northwind."},
-], ids=["board-note", "second-sentence", "item-id", "project", "labels", "counts-only"])
+], ids=["board-note", "second-sentence", "item-id", "project", "labels", "label-key", "counts-only"])
 def test_protected_blocker_on_bands_board_keeps_counts_only(sample, fields):
     expected = sample.ask("lanes:bands")
     assert "Bands running" in expected and "2 blocked" in expected

@@ -55,22 +55,16 @@ const projectStatusPatterns = [
   /^how(?:'s| is) (.+?) (?:doing|going)$/,
 ];
 
-function unknownStatusProject(ask) {
-  for (const pattern of projectStatusPatterns) {
-    const match = pattern.exec(ask);
-    if (!match) continue;
-    const name = match[1].trim()
-      .replace(/ (?:right now|today|for me|please|pls)$/, '')
-      .replace(/^(?:the|our|your|my) /, '');
-    if (!name || name.length > 60) continue;
-    const words = name.split(' ');
-    if (words.length > 3 || !words.every((word) => /^[a-z0-9][a-z0-9._-]{0,23}$/.test(word))) continue;
-    if (statusProjects.has(name)) continue;
-    if (words.length === 1 ? genericProjectWords.has(words[0])
-        : words.some((word) => word !== 'project' && genericProjectWords.has(word))) continue;
-    return true;
+function looksLikeProject(name) {
+  // An explicit project label removes the ambiguity of long names and words like “Drive”.
+  if (name.startsWith('project ')) {
+    return !/ (?:and|then) (?:send|show|give|tell|stop)\b/.test(name) &&
+      name.split(' ').every((word) => /^[a-z0-9][a-z0-9._-]*$/.test(word));
   }
-  return false;
+  const words = name.split(' ');
+  return name.length <= 60 && words.length <= 3 &&
+    words.every((word) => /^[a-z0-9][a-z0-9._-]{0,23}$/.test(word) &&
+      (!genericProjectWords.has(word) || (word === 'project' && words.length > 1)));
 }
 
 export function andreaStatusTopic(text) {
@@ -86,17 +80,19 @@ export function andreaStatusTopic(text) {
     .replace(/^(?:please|pls) /, '')
     .replace(/^(?:what(?:'?s| is) |check |(?:(?:give|show|tell) me|can i get) (?:a )?)/, '');
 
-  const projectName = (value) => statusProjects.get(value.trim()
-    .replace(/^(?:the|our|your|my) /, '')
-    .replace(/ (?:right now|today)$/, ''));
+  let unfamiliarProject = false;
   // Try the whole question first: “Andrea status?” names the project,
   // while “Andrea, status?” addresses the assistant.
   for (const candidate of new Set([question, ask])) {
     for (const pattern of projectStatusPatterns) {
       const match = pattern.exec(candidate);
       if (!match) continue;
-      const key = projectName(match[1]);
+      const name = match[1].trim()
+        .replace(/ (?:right now|today|for me|please|pls)$/, '')
+        .replace(/^(?:the|our|your|my) /, '');
+      const key = statusProjects.get(name.replace(/^project /, ''));
       if (key) return 'lanes:' + key;
+      if (candidate === ask && looksLikeProject(name)) unfamiliarProject = true;
     }
   }
 
@@ -109,7 +105,7 @@ export function andreaStatusTopic(text) {
     .replace(/^(?:current|latest|overall) /, '');
   if (/^(?:project )?status(?: update| report| check)?$/.test(subject) ||
       /^any (?:project )?status updates?$/.test(subject)) return 'status';
-  if (unknownStatusProject(ask)) return 'unknown-project';
+  if (unfamiliarProject) return 'unknown-project';
 }
 
 // Fixed owner-installed reader. No chat text, model tool, shell or gateway secrets.

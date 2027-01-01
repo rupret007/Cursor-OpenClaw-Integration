@@ -489,8 +489,9 @@ def test_resume_ignores_linked_or_shared_receipts(media, tool, tmp_path):
 
 
 @pytest.mark.parametrize("kind", ["image", "video"])
-def test_conflicting_aspect_ratios_prompt_for_clarification(media, tool, kind):
-    result = media.preview({"kind": kind, "text": "A wide poster, 16:9 and 4:3"})
+@pytest.mark.parametrize("ending", ["", "."], ids=["bare", "period"])
+def test_conflicting_aspect_ratios_prompt_for_clarification(media, tool, kind, ending):
+    result = media.preview({"kind": kind, "text": "A wide poster, 16:9 and 4:3" + ending})
     assert set(result) == {"error"}
     assert "clarify" in result["error"].lower()
     assert "16:9" in result["error"] and "4:3" in result["error"]
@@ -500,4 +501,5 @@ def test_conflicting_aspect_ratios_prompt_for_clarification(media, tool, kind):
 def test_single_or_equivalent_aspect_ratios_are_not_conflicts(media):
     assert media.conflicting_aspect_ratios("A 16:9 frame, 16:9 again") == []
     assert media.conflicting_aspect_ratios("A 16:9 frame, also 32:18") == []
+    assert media.conflicting_aspect_ratios("A 16:9 frame, also 4:3.5") == []
     assert media.conflicting_aspect_ratios("A 16:9 and 4:3 frame") == ["16:9", "4:3"]

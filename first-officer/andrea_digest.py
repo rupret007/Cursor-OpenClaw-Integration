@@ -25,6 +25,27 @@ class ObservationTimeError(ValueError):
     """A fixed, user-facing explanation for a mismatched observation."""
 
 
+def completed_task_titles(records):
+    """Return only completed task titles; cancelled tasks stay out of completed work."""
+    if not isinstance(records, list) or len(records) > 100:
+        raise ValueError("Invalid task list")
+    completed = []
+    for record in records:
+        if not isinstance(record, dict):
+            raise ValueError("Invalid task record")
+        title, status = record.get("title"), record.get("status")
+        if type(title) is not str or type(status) is not str:
+            raise ValueError("Invalid task record")
+        title = " ".join(title.split())
+        if not title or len(title) > 200:
+            raise ValueError("Invalid task title")
+        if status not in ("completed", "cancelled"):
+            raise ValueError("Invalid task status")
+        if status == "completed":
+            completed.append(title)
+    return completed
+
+
 def render(kind, receipt):
     """Return the full deduplication SHA and a short, evidence-only text."""
     if not isinstance(receipt, dict) or type(receipt.get("observed")) is not int:
@@ -69,14 +90,16 @@ def render(kind, receipt):
             f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
             f"{detail}\n")
     if kind == "evening":
-        text += completions_section(receipt.get("completions"))
+        completed = completed_task_titles(receipt["tasks"]) if "tasks" in receipt else []
+        if receipt.get("completions") is not None:
+            completed.extend(completion_entries(receipt["completions"]))
+        if completed:
+            text += "Completed:\n" + "".join(f"- {entry}\n" for entry in completed)
     return head, text
 
 
-def completions_section(records):
+def completion_entries(records):
     """List completed tasks, labeling blank titles with a readable fallback."""
-    if records is None:
-        return ""
     if not isinstance(records, list):
         raise ValueError("Invalid completions")
     entries, seen = [], set()
@@ -100,10 +123,8 @@ def completions_section(records):
         if len(title) > 200:
             raise ValueError("Invalid completion title")
         seen.add(task_id)
-        entries.append(f"- {task_id} · {title or 'Untitled task'}")
-    if not entries:
-        return ""
-    return "Completed:\n" + "\n".join(entries) + "\n"
+        entries.append(f"{task_id} · {title or 'Untitled task'}")
+    return entries
 
 
 def save_once(target, text):

@@ -33,10 +33,11 @@ PROTECTED = "I can't use MiniMax for ConsoleIQ, Cisco, AdoptIQ or TACTrack work.
 UNAVAILABLE = "I couldn't verify a saved preview. Please have setup check before resubmitting."
 NO_READER = "Video previews are unavailable until setup connects the result reader."
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
+DURATION_NUMBER = r"(?:\d*\.)?\d+"
 DURATION_MENTION = re.compile(
     r"(?<![\w.])(?P<negative>[-−]\s*)?"
-    r"(?:(?P<first>(?:\d*\.)?\d+)\s*(?:[-–]|\band\b|\bor\b|\bto\b)\s*)?"
-    r"(?P<amount>(?:\d*\.)?\d+)[\s-]*(?P<unit>seconds?|secs?|s|minutes?|mins?)\b",
+    rf"(?P<amounts>{DURATION_NUMBER}(?:\s*(?:[-–/]|\band\b|\bor\b|\bto\b)\s*{DURATION_NUMBER})*)"
+    r"[\s-]*(?P<unit>seconds?|secs?|s|minutes?|mins?)\b",
     re.I,
 )
 
@@ -67,9 +68,8 @@ def duration_mentions(value, *, field=False):
         if field and gap and (not found or gap not in {",", "and", "or", "to", "–", "-", "/"}):
             raise ValueError("Invalid duration")
         scale = 60 if match["unit"].lower().startswith("m") else 1
-        for part in (match["first"], match["amount"]):
-            if part is not None:
-                found.append(whole_seconds(Fraction(part) * scale))
+        for part in re.findall(DURATION_NUMBER, match["amounts"]):
+            found.append(whole_seconds(Fraction(part) * scale))
         end = match.end()
     if field and (not found or value[end:].strip()):
         raise ValueError("Invalid duration")

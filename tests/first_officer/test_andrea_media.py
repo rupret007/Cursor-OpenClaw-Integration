@@ -650,6 +650,9 @@ def test_video_preview_without_orientation_claims_no_portrait_or_landscape(media
 @pytest.mark.parametrize("fields", [
     {"kind": "video", "text": "A canoe at dawn, 15 seconds or 30 seconds"},
     {"kind": "video", "text": "A canoe at dawn, 15-30 seconds"},
+    {"kind": "video", "text": "A canoe at dawn, 15/30 seconds"},
+    {"kind": "video", "text": "A canoe at dawn, 15/30/30 seconds"},
+    {"kind": "video", "text": "A canoe at dawn", "duration": "15 / 30 seconds"},
     {"kind": "video", "text": "A canoe at dawn, 15 seconds - 30 seconds"},
     {"kind": "video", "text": "A canoe at dawn", "duration": "15 seconds and 30 seconds"},
     {"kind": "video", "text": "A canoe at dawn", "duration": [15, 30]},
@@ -658,6 +661,7 @@ def test_video_preview_without_orientation_claims_no_portrait_or_landscape(media
 ])
 def test_conflicting_video_durations_ask_without_selecting(media, tool, fields):
     result = media.preview(fields)
+    assert tool.calls == []
     assert set(result) == {"error"}
     error = result["error"]
     assert "duration" in error and error.endswith("?")
@@ -665,7 +669,6 @@ def test_conflicting_video_durations_ask_without_selecting(media, tool, fields):
     assert not re.search(
         r"\b(?:using|chose|chosen|choose|pick|picked|selected|made|default)\b", error, re.I
     )
-    assert tool.calls == []
 
 
 def test_consistent_video_duration_reaches_the_tool(media, tool, tmp_path):

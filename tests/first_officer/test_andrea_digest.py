@@ -193,6 +193,29 @@ def test_evening_completions_show_only_leap_day_on_february_29(digest):
         assert present in other and absent not in other
 
 
+@pytest.mark.parametrize("repository,summary", [
+    ("example/consoleiq", "Private milestone"),
+    ("example/consoleIQ", "Private milestone"),
+    ("example/console-iq", "Private milestone"),
+    ("example/tools", "Private Console IQ milestone"),
+])
+def test_consoleiq_completions_are_counts_only(digest, tmp_path, capsys, repository, summary):
+    receipt = sample("evening-leap-day")
+    expected = digest.render("evening", receipt)[1] + "ConsoleIQ · 2 completed\n"
+    # Only the two middle records fall on February 29 in Chicago.
+    for completed in (1835416740, 1835463660, 1835467260, 1835503260):
+        receipt["completions"].append({
+            "repository": repository, "summary": summary, "issue": 913, "completed": completed,
+        })
+    source = tmp_path / "receipt.json"
+    source.write_text(json.dumps(receipt))
+    directory = tmp_path / "digests"
+    assert invoke(digest, directory, "evening", dry=True, source=source, at="2028-03-01T05:00+00:00") == 0
+    assert capsys.readouterr() == (expected, "")
+    assert invoke(digest, directory, "evening", source=source) == 0
+    assert (directory / f"evening-{HEAD}.txt").read_text() == expected
+
+
 @pytest.mark.parametrize("kind", ["morning", "evening"])
 def test_saved_sha_still_previews_input_without_rewriting_or_push_hint(digest, tmp_path, capsys, kind):
     directory = tmp_path / "digests"

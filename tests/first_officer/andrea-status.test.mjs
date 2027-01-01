@@ -430,6 +430,8 @@ test('a status question naming a known and an unknown project keeps both outcome
     ["What's the status of BandDuder and Zephyr?", 'lanes:bandduder+unknown'],
     ['status for Zephyr and Bands', 'lanes:bands+unknown'],
     ['status of Bands and Project Restart', 'lanes:bands+unknown'],
+    ['status of Bands and Blue Sky', 'lanes:bands+unknown'],
+    ['status of Bands and Project Email', 'lanes:bands+unknown'],
     ["What's the status of Andrea and Project Zephyr?", 'lanes:andrea-nano+unknown'],
     ['BandDuder and nope status?', 'lanes:bandduder+unknown'],
   ]) {
@@ -465,6 +467,12 @@ test('extra instructions stay on their existing route without a status read', as
     'status of BandDuder and restart gateway',
     'status of Bands, BandDuder, and stop workers',
     'status of Bands and deploy',
+    'status of Bands and email Jeff',
+    'status of Bands, BandDuder, and text Jeff',
+    'status of Bands and notify Jeff',
+    'status of Bands and run tests',
+    'status of Bands and email',
+    'status of band and email Jeff',
   ]) {
     const { ask, calls } = fixture();
     const reply = await ask(question);

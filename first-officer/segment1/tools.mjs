@@ -41,6 +41,11 @@ const genericProjectWords = new Set([
   'send', 'show', 'status', 'statuses', 'tasks', 'tell', 'texts', 'that', 'the', 'then', 'this',
   'today', 'update', 'updates', 'usage', 'weather', 'work', 'your',
 ]);
+// Only a leading verb indicates an instruction. “Project Restart” is still a name.
+const statusCommandVerbs = new Set([
+  'start', 'stop', 'restart', 'reboot', 'pause', 'resume', 'deploy', 'run',
+  'email', 'e-mail', 'mail', 'text', 'message', 'notify', 'call', 'ping', 'forward', 'share',
+]);
 const projectStatusPatterns = [
   /^(?:(?:the|our|your|my) )?(?:current |latest |overall )?(?:status|lanes)(?: update| report| check)? (?:of|for|on) (.+)$/,
   /^(?:(?:the|our|your|my) )?(?:current |latest |overall )?(?:status|lanes)(?: update| report| check)?[ ,:]+(.+)$/,
@@ -81,9 +86,7 @@ function unknownProjectName(value, projects) {
   if (!name || name.length > 60) return false;
   const words = name.split(' ');
   if (words.length > 3 || !words.every((word) => /^[a-z0-9][a-z0-9._-]{0,23}$/.test(word))) return false;
-  if (projects.has(name)) return false;
-  // Leave clauses starting with a control verb on the existing command route.
-  if (/^(?:start|stop|restart|reboot|pause|resume|deploy)$/.test(words[0])) return false;
+  if (projects.has(name) || statusCommandVerbs.has(words[0])) return false;
   if (words.length === 1 ? genericProjectWords.has(words[0])
       : words.some((word) => word !== 'project' && genericProjectWords.has(word))) return false;
   return true;
@@ -142,10 +145,12 @@ export function andreaStatusTopic(text, projects = statusProjects) {
     if (!parts.length) return;
     const keys = [];
     let unknown = false;
+    let ambiguous = false;
     for (const part of parts) {
       const key = projectName(part);
-      if (key === 'ambiguous-project') return key;
-      if (key) {
+      if (key === 'ambiguous-project') {
+        ambiguous = true;
+      } else if (key) {
         if (!keys.includes(key)) keys.push(key);
       } else if (unknownProjectName(part, projects)) {
         unknown = true;
@@ -153,6 +158,7 @@ export function andreaStatusTopic(text, projects = statusProjects) {
         return;
       }
     }
+    if (ambiguous) return 'ambiguous-project';
     if (!keys.length || keys.length > 2) return;
     return 'lanes:' + keys.join(',') + (unknown ? '+unknown' : '');
   };

@@ -283,7 +283,9 @@ def preview(request, *, video_get=None, video_submits_only=False):
         if kind != "video" or orientation is None:
             return {"error": "Only video takes portrait, landscape or square orientation."}
     if kind == "video":
-        orientations = {name for name, cue in ORIENTATION.items() if cue.search(text)}
+        # Normalize numeric separators for matching only. Send the original prompt unchanged.
+        cue_text = re.sub(r"(?<=\d)\s*:\s*(?=\d)", ":", text)
+        orientations = {name for name, cue in ORIENTATION.items() if cue.search(cue_text)}
         if orientation is not None:
             orientations.add(orientation)
         if len(orientations) > 1:

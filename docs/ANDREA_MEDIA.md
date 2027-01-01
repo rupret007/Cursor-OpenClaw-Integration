@@ -46,9 +46,24 @@ missing file is never shown as a saved preview. When the tool times out or a
 successful generation cannot be saved, warn Jeff that quota may already
 have been used. Never return or retain an image download URL for a retry.
 
-A video request may include `"duration"` as whole seconds from 1 to 600. The
-saved preview description then states that duration, for example `8 seconds`.
-Other kinds and invalid values are refused before the tool runs.
+For video, `"duration"` accepts seconds such as `2.5` or `"2.5 seconds"`,
+minutes such as `"1.5 minutes"`, combined units such as `"1 minute 15 seconds"`,
+a clock time such as `"01:30"` (90 seconds), or a list of these values.
+The adapter checks every length in the field and the description before
+generation. Each must be between 1 and 600 seconds inclusive. Invalid
+lengths and duration fields on other media kinds are refused. If distinct
+valid lengths remain, the adapter asks Jeff which one he meant.
+
+In video prompts, common aspect ratios such as `16:9` and `9:16` describe
+the frame. Use `09:16` in the prompt or `"duration":"9:16"` to request
+nine minutes and sixteen seconds. The entire duration field must be valid.
+For example, `"1 hour 15 seconds"` is refused before generation.
+
+If the prompt omits the length, the adapter appends the requested duration
+in seconds to the same literal prompt. For example, a request for `2.5`
+adds “Make the video 2.5 seconds long.” The preview description shows the
+requested length as `(2.5 seconds)`. The adapter does not measure the
+saved clip’s playback time.
 
 For a submitted video the adapter saves the decimal task ID in an owner-only
 `.video-<reference>.pending` file in the media directory. If requested, the

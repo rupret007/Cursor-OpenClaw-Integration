@@ -107,8 +107,12 @@ def test_no_delivery_or_model_options(media, tool):
 
 
 @pytest.mark.parametrize("kind", ["image", "video"])
-def test_portrait_request_with_landscape_dimensions_asks_for_clarification(media, tool, kind):
-    result = media.preview({"kind": kind, "text": "A portrait lighthouse at 1280x720"})
+@pytest.mark.parametrize("prompt", [
+    "A portrait lighthouse at 1280x720",
+    "Make a portrait {kind} at 1280x720.",
+])
+def test_portrait_request_with_landscape_dimensions_asks_for_clarification(media, tool, kind, prompt):
+    result = media.preview({"kind": kind, "text": prompt.format(kind=kind)})
     assert set(result) == {"error"}
     assert "clarify" in result["error"]
     assert "portrait" in result["error"] and "landscape" in result["error"]

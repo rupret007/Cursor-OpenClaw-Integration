@@ -1,5 +1,9 @@
 {
   "at": "2026-12-26T23:42:30-06:00",
+  "repeatedProject": {
+    "question": "What's the status of ConsoleIQ and ConsoleIQ?",
+    "topic": "lanes:consoleiq"
+  },
   "status": [
     "Jarvis status (2026-12-26 23:42 CT):",
     "- Shared Grok/Cursor week: ALLOW: 51.2% is within today's line 55.0% (read 2026-12-26T18:55:37-06:00)",

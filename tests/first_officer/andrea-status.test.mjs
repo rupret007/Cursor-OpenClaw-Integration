@@ -250,6 +250,14 @@ test('a status question repeating a project name returns it only once', async ()
   assert.deepEqual(calls, ['lanes:bandduder']);
 });
 
+test('a private question naming ConsoleIQ twice reads its status once', async () => {
+  const { repeatedProject } = JSON.parse(readFileSync(
+    new URL('./fixtures/andrea_status/three-projects.json', import.meta.url)));
+  const { ask, calls } = fixture();
+  assert.deepEqual(await ask(repeatedProject.question), { handled: true, text: 'Read ' + repeatedProject.topic });
+  assert.deepEqual(calls, [repeatedProject.topic]);
+});
+
 test('definitions and specific status lookups stay on their existing routes', () => {
   for (const question of ['What is a status update?', 'What is the gate status?', 'Quota status',
     'Captain status', 'Repo status', 'What is the status of my order?', 'Any status updates on my order?',

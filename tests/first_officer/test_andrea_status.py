@@ -340,6 +340,19 @@ def test_repeated_project_name_returns_its_status_once(sample):
     assert len(sample.calls) == calls
 
 
+def test_repeated_consoleiq_returns_identical_counts_for_both_states(sample):
+    data = json.loads((DATA / "three-projects.json").read_text())
+    sample.now = datetime.fromisoformat(data["at"])
+    sample.status = "\n".join(data["status"])
+    topic = data["repeatedProject"]["topic"]
+    assert "consoleiq: running |" in sample.status
+    running = sample.ask(topic)
+    sample.status = sample.status.replace("consoleiq: running |", "consoleiq: stopped |")
+    stopped = sample.ask(topic)
+    assert running == stopped == f"Lanes · 11:42 PM CT\n{CONSOLEIQ_COUNTS}"
+    assert sample.ask("lanes:consoleiq,consoleiq") == stopped
+
+
 def test_workers_started_after_the_idle_report_stay_visible_without_guessing_items(sample):
     data = json.loads((DATA / "dec28-starts.json").read_text())
     sample.now = datetime.fromisoformat(data["at"])

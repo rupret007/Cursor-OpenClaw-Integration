@@ -525,6 +525,28 @@ def test_installed_video_keeps_requested_duration(tmp_path, installed_video, res
     assert len((tmp_path / "calls").read_text().splitlines()) == 1
 
 
+@pytest.mark.parametrize("orientation", ["portrait", "landscape"])
+def test_installed_video_shows_duration_and_orientation(tmp_path, installed_video, orientation):
+    prompt = "A canoe glides across a lake at dawn " * 6
+    result = installed_video("video", prompt, duration=600, orientation=orientation)
+    assert result["description"].endswith(f"(600 seconds) ({orientation})")
+    assert "canoe" in result["description"] and len(result["description"]) <= 140
+    assert json.loads((tmp_path / "calls").read_text()) == [
+        "video", "--project=general", "--model=MiniMax-H3", "--", prompt,
+    ]
+
+
+def test_pending_video_keeps_only_task_and_duration(tmp_path, installed_video):
+    (tmp_path / "slow").touch()
+    pending = installed_video("video", "A canoe at dawn", duration=8, orientation="portrait")
+    code = re.search(r"check video ([a-z]{12})\b", pending["error"]).group(1)
+    receipt = tmp_path / f"work/setup/jarvis/media/.video-{code}.pending"
+    assert receipt.read_text() == "42\n8"
+    result = installed_video("video", resume=code)
+    assert result["description"] == "Local video preview from MiniMax-H3 (8 seconds)"
+    assert len((tmp_path / "calls").read_text().splitlines()) == 1
+
+
 def test_resume_never_accepts_raw_ids_paths_or_new_requests(media, tool):
     def unexpected(_path):
         pytest.fail("invalid resume reached setup")

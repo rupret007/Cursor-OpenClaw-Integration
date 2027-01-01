@@ -35,6 +35,7 @@ QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
 
 
 CAPTION_LABEL = re.compile(r"\b(captions?|captioned)\b(?:[ \t]+it\b)?[ \t]*([:=])?[ \t]*", re.I)
+CAPTION_STYLE = re.compile(r"(?:in|with|on|at|above|below)\b", re.I)
 QUOTED_CAPTION = re.compile(r'''"[^"\n]+"|'[^'\n]+'|“[^”\n]+”|‘[^’\n]+’''')
 LIST_DELIMITER = r"[,/&]|\b(?:and|or)\b"
 CAPTION_SEPARATOR = re.compile(rf"\s*({LIST_DELIMITER})\s*", re.I)
@@ -54,15 +55,14 @@ def conflicting_captions(text):
         pos = label.end()
         plural = label[1].lower() == "captions"
         # Ignore styling instructions like "captions in white and a border".
-        if (plural and not label[2] and not text[pos:pos + 1].isupper()
-                and not QUOTED_CAPTION.match(text, pos)):
+        if plural and not label[2] and CAPTION_STYLE.match(text, pos):
             continue
 
-        # A "Captions:" heading can introduce a list instead of an inline value.
+        # A "Captions:" list can start on the same line or the next one.
         list_label = plural and label[2] is not None
-        first_line = CAPTION_LINE.match(text, pos) if list_label else None
-        if first_line:
-            pos = first_line.end()
+        line = CAPTION_LINE.match(text, pos) if list_label else None
+        if line:
+            pos = line.end()
         while pos < len(text):
             # Read each alternative separately so a quoted title can contain separators.
             if quoted := QUOTED_CAPTION.match(text, pos):
@@ -80,12 +80,10 @@ def conflicting_captions(text):
 
             separator = CAPTION_SEPARATOR.match(text, pos)
             if not separator:
-                line = CAPTION_LINE.match(text, pos) if list_label else None
-                if not line:
-                    break
                 # A plain instruction after bullets or quoted lines ends that list.
-                plain_list = first_line and not first_line[1] and not quoted
-                if not (plain_list or line[1] or QUOTED_CAPTION.match(text, line.end())):
+                plain_list = not quoted and not (line and line[1])
+                line = CAPTION_LINE.match(text, pos) if list_label else None
+                if not line or not (plain_list or line[1] or QUOTED_CAPTION.match(text, line.end())):
                     break
                 pos = line.end()
                 continue

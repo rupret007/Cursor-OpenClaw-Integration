@@ -47,6 +47,7 @@ def completion_labels(records):
         if not isinstance(task_id, str) or not task_id.strip() or len(task_id) > 64:
             raise ValueError("Invalid completion record")
         title = task_title(record)
+        # Deduplicate on the exact ID: whitespace inside an ID keeps two tasks apart.
         if task_id in seen:
             continue
         seen.add(task_id)

@@ -345,6 +345,21 @@ def test_evening_deduplicates_only_exact_completion_ids(digest):
     ]
 
 
+def test_completion_ids_keep_surrounding_whitespace_distinct(digest):
+    status = sample("evening")
+    status["completions"] = [
+        {"id": "task 1", "title": "Fix the failing check"},
+        {"id": " task 1", "title": "Fix the failing check"},
+        {"id": "task 1 ", "title": "Fix the failing check"},
+    ]
+    _, text = digest.render("evening", status)
+    assert text.split("Completed:\n")[-1].splitlines() == [
+        "- task 1 · Fix the failing check",
+        "-  task 1 · Fix the failing check",
+        "- task 1  · Fix the failing check",
+    ]
+
+
 def test_evening_preview_keeps_exact_ids_alongside_completed_tasks(digest, tmp_path, capsys):
     status = sample("evening-tasks-mixed")
     status["completions"] = [

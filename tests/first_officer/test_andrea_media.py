@@ -473,6 +473,15 @@ def test_installed_video_reader_fetches_the_preview(tmp_path, installed_video):
     ]
 
 
+@pytest.mark.parametrize("duration,seconds", [("15 seconds", "15"), ("1500 ms", "1.5")])
+def test_installed_video_passes_requested_seconds_to_tool(tmp_path, installed_video, duration, seconds):
+    result = installed_video("video", "a bird", duration=duration)
+    assert [json.loads(line) for line in (tmp_path / "calls").read_text().splitlines()] == [
+        ["video", "--project=general", "--model=MiniMax-H3", f"--duration={seconds}", "--", "a bird"],
+    ]
+    assert result["description"].endswith(f"({seconds} seconds)")
+
+
 def test_slow_video_resumes_in_a_later_process_without_generation(tmp_path, installed_video):
     (tmp_path / "slow").touch()
     pending = installed_video("video", "a bird")

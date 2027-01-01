@@ -751,6 +751,10 @@ def test_redacted_video_description_identifies_requested_duration(media, tool, t
     {"duration": "-15 seconds"},
     {"duration": ["-2.5 seconds", 2.5]},
     {"duration": "-1 minute 15 seconds"},
+    {"duration": ["2.5 seconds", "2.5 seconds 500 milliseconds"]},
+    {"duration": "15 seconds plus 2 frames"},
+    {"duration": "1 hour 15 seconds"},
+    {"text": "A canoe at dawn for 1 hr and 15 seconds"},
     {"text": "A canoe at dawn, -15 seconds"},
     {"text": "A canoe at dawn, −2.5 seconds"},
     {"text": "A canoe at dawn, 0 seconds"},
@@ -771,6 +775,8 @@ def test_invalid_video_length_stops_before_generation(media, tool, fields):
 @pytest.mark.parametrize("fields", [
     {"duration": "-15 seconds"},
     {"text": "A canoe at dawn for 601 seconds"},
+    {"duration": "1 hour 15 seconds"},
+    {"text": "A canoe at dawn for 1 hour 15 seconds"},
 ])
 def test_installed_video_refuses_invalid_length_without_submission(tmp_path, installed_video, fields):
     result = installed_video("video", **{"text": "A canoe at dawn", **fields})

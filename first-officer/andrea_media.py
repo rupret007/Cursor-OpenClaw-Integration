@@ -40,6 +40,7 @@ DURATION_MENTION = re.compile(
     r"(?:(?P<hours>\d+):)?(?P<clock_minutes>\d{1,2}):(?P<clock_seconds>[0-5]\d)(?![\w:])"
     r"|(?:(?P<minutes>\d+(?:\.\d+)?)\s*(?:minutes?|mins?|m)(?:\s*,\s*|\s+)(?:and\s+)?"
     r"(?P<seconds>\d+(?:\.\d+)?)\s*(?:seconds?|secs?|s)\b)"
+    r"|(?P<unsupported>(?:\d*\.)?\d+[\s-]*(?:hours?|hrs?|h|milliseconds?|ms)\b)"
     r"|(?:(?P<first>\d+(?:\.\d+)?)\s*(?:[-–]|\band\b|\bor\b|\bto\b)\s*)?"
     r"(?P<amount>(?:\d*\.)?\d+)[\s-]*(?P<unit>seconds?|secs?|s|minutes?|mins?)\b)",
     re.I,
@@ -63,11 +64,17 @@ def checked_seconds(seconds):
     return seconds
 
 
-def duration_mentions(value):
-    """Collect durations in seconds, rejecting any invalid length before submission."""
+def duration_mentions(value, *, field=False):
+    """A duration field must be consumed in full. Prompts can include other prose."""
     found = []
+    end = 0
     for match in DURATION_MENTION.finditer(value):
-        if match.group("negative"):
+        if field:
+            gap = value[end:match.start()].strip().lower()
+            if gap and (not found or gap not in (",", "and", "or", "to", "-", "–")):
+                raise ValueError("Invalid duration")
+            end = match.end()
+        if match.group("negative") or match.group("unsupported"):
             raise ValueError("Invalid duration")
         if match.group("clock_minutes") is not None:
             hours = Decimal(match.group("hours") or 0)
@@ -81,6 +88,8 @@ def duration_mentions(value):
         for part in (match.group("first"), match.group("amount")):
             if part is not None:
                 found.append(Decimal(part) * scale)
+    if field and (not found or value[end:].strip()):
+        raise ValueError("Invalid duration")
     return [checked_seconds(seconds) for seconds in found]
 
 
@@ -91,8 +100,8 @@ def parse_duration(value):
     for item in items:
         if isinstance(item, (int, float)) and not isinstance(item, bool):
             durations.append(checked_seconds(Decimal(str(item))))
-        elif isinstance(item, str) and (mentions := duration_mentions(item)):
-            durations.extend(mentions)
+        elif isinstance(item, str):
+            durations.extend(duration_mentions(item, field=True))
         else:
             raise ValueError("Invalid duration")
     if not durations:

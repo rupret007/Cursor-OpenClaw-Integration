@@ -211,9 +211,12 @@ December 31 and January 1.
 
 An evening receipt may include an optional `completions` list. Each entry
 needs a `repository`, a single-line bounded `summary`, and an integer
-`completed` epoch time. The `issue` is optional. Entries that mention ConsoleIQ
-in the repository or summary contribute only to a single ConsoleIQ count.
-Other entries appear under alphabetically sorted `Completed · <repository>`
+`completed` epoch time. The `issue` is optional. ConsoleIQ entries contribute
+only to a single count across `completions` and completed `tasks`. The digest
+checks the repository and the completion summary or task title. Cancelled
+tasks contribute neither titles nor counts.
+
+Other completions appear under alphabetically sorted `Completed · <repository>`
 headings, ordered by completion time, then issue number, then summary.
 Reversing equal-time records produces the same digest.
 

@@ -32,12 +32,18 @@ def mentions_consoleiq(text):
     return "consoleiq" in re.sub(r"[^a-z]", "", normalized)
 
 
-def completion_section(records):
+def is_consoleiq_work(record, description):
+    repository = record.get("repository")
+    return mentions_consoleiq(description) or (
+        isinstance(repository, str) and mentions_consoleiq(repository)
+    )
+
+
+def completion_section(records, *, consoleiq_count=0):
     """Return completed work in a stable order, including equal timestamps."""
     if not isinstance(records, list):
         raise ValueError("Invalid completions")
     rows = []
-    consoleiq_count = 0
     for record in records:
         if not isinstance(record, dict):
             raise ValueError("Invalid completion")
@@ -58,7 +64,7 @@ def completion_section(records):
         completed = record.get("completed")
         if type(completed) is not int or completed < 0:
             raise ValueError("Invalid completion time")
-        if mentions_consoleiq(repository) or mentions_consoleiq(summary):
+        if is_consoleiq_work(record, summary):
             consoleiq_count += 1
             continue
         rows.append((completed, repository, issue or 0, summary))
@@ -78,11 +84,12 @@ def completion_section(records):
     return "\n".join(lines) + ("\n" if lines else "")
 
 
-def completed_task_titles(records):
-    """Return only completed task titles; cancelled tasks stay out of completed work."""
+def completed_tasks(records):
+    """Return visible titles and the ConsoleIQ count, excluding cancelled tasks."""
     if not isinstance(records, list) or len(records) > 100:
         raise ValueError("Invalid task list")
     completed = []
+    consoleiq_count = 0
     for record in records:
         if not isinstance(record, dict):
             raise ValueError("Invalid task record")
@@ -94,9 +101,13 @@ def completed_task_titles(records):
             raise ValueError("Invalid task title")
         if status not in ("completed", "cancelled"):
             raise ValueError("Invalid task status")
-        if status == "completed":
+        if status == "cancelled":
+            continue
+        if is_consoleiq_work(record, title):
+            consoleiq_count += 1
+        else:
             completed.append(title)
-    return completed
+    return completed, consoleiq_count
 
 
 def render(kind, receipt):
@@ -142,10 +153,11 @@ def render(kind, receipt):
     text = (f"{TITLES[kind]} · {stamp}\n"
             f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
             f"{detail}\n")
-    if kind == "evening" and receipt.get("completions") is not None:
-        text += completion_section(receipt["completions"])
-    if kind == "evening" and "tasks" in receipt:
-        completed = completed_task_titles(receipt["tasks"])
+    if kind == "evening":
+        completed, consoleiq_count = completed_tasks(receipt.get("tasks", []))
+        records = receipt.get("completions")
+        text += completion_section(records if records is not None else [],
+                                   consoleiq_count=consoleiq_count)
         if completed:
             text += "Completed:\n" + "".join(f"- {title}\n" for title in completed)
     return head, text

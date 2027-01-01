@@ -488,3 +488,105 @@ def test_multiword_project_name_returns_only_that_project(sample):
         with pytest.raises(ValueError):
             sample.ask(bad)
     assert len(sample.calls) == calls
+
+
+def test_newest_project_record_wins_regardless_of_input_order(sample):
+    older_active = (
+        "Jarvis status (2026-12-26 22:00 CT):\n"
+        "- bandduder: running | todo=1 doing=1 released=0 done=0 blocked=0\n"
+        "- bands: running | todo=1 doing=1 released=0 done=0 blocked=0\n"
+        "- consoleiq: running | todo=1 doing=1 released=0 done=0 blocked=0"
+    )
+    newer_completed = (
+        "Jarvis status (2026-12-26 23:00 CT):\n"
+        "- bandduder: stopped | todo=0 doing=0 released=0 done=1 blocked=0\n"
+        "- bands: stopped | todo=0 doing=0 released=0 done=1 blocked=0\n"
+        "- consoleiq: stopped | todo=0 doing=0 released=0 done=1 blocked=0"
+    )
+    snapshot = sample.state.parents[1] / ".openclaw/workspace/MEMORY.md"
+    sample.now = datetime.fromisoformat("2026-12-26T23:02:30-06:00")
+    sample.data["units"] = ""
+    sample.data["leases"] = {"bandduder-1224": "", "bands": "", "andrea-nano": ""}
+
+    # Older active status, newer completed snapshot.
+    sample.status = older_active
+    snapshot.write_text("## Live Jarvis Project Snapshot (test)\n\n" + newer_completed + "\n")
+    first = sample.ask("lanes")
+
+    # Older active snapshot, newer completed status.
+    sample.status = newer_completed
+    snapshot.write_text("## Live Jarvis Project Snapshot (test)\n\n" + older_active + "\n")
+    second = sample.ask("lanes")
+
+    assert first == second
+    for project, state in (("BandDuder", "idle"), ("Bands", "idle"), ("ConsoleIQ", "stopped")):
+        assert f"{project} {state} · 0 waiting, 0 in progress, 0 released, 1 done, 0 blocked" in first.splitlines()
+    assert "1 in progress" not in first
+
+
+def test_equal_time_status_records_prefer_latest_revision_in_either_order(sample):
+    older_revision = (
+        "Jarvis status (2026-12-26 23:00 CT, revision 2):\n"
+        "- bandduder: running | todo=2 doing=2 released=0 done=0 blocked=0\n"
+        "- bands: running | todo=2 doing=2 released=0 done=0 blocked=0\n"
+        "- consoleiq: running | todo=2 doing=2 released=0 done=0 blocked=0"
+    )
+    latest_revision = (
+        "Jarvis status (2026-12-26 23:00 CT, revision 10):\n"
+        "- bandduder: stopped | todo=0 doing=0 released=0 done=2 blocked=0\n"
+        "- bands: stopped | todo=0 doing=0 released=0 done=2 blocked=0\n"
+        "- consoleiq: stopped | todo=0 doing=0 released=0 done=2 blocked=0"
+    )
+    snapshot = sample.state.parents[1] / ".openclaw/workspace/MEMORY.md"
+    sample.now = datetime.fromisoformat("2026-12-26T23:02:30-06:00")
+    sample.data["units"] = ""
+    sample.data["leases"] = {"bandduder-1224": "", "bands": "", "andrea-nano": ""}
+
+    # Latest revision in the status record, older revision in the snapshot.
+    sample.status = latest_revision
+    snapshot.write_text("## Live Jarvis Project Snapshot (test)\n\n" + older_revision + "\n")
+    first = sample.ask("lanes")
+
+    # Latest revision in the snapshot, older revision in the status record.
+    sample.status = older_revision
+    snapshot.write_text("## Live Jarvis Project Snapshot (test)\n\n" + latest_revision + "\n")
+    second = sample.ask("lanes")
+
+    assert first == second
+    for project, state in (("BandDuder", "idle"), ("Bands", "idle"), ("ConsoleIQ", "stopped")):
+        assert f"{project} {state} · 0 waiting, 0 in progress, 0 released, 2 done, 0 blocked" in first.splitlines()
+    assert "2 in progress" not in first
+
+
+def test_newer_lower_completion_count_supersedes_older_higher_count(sample):
+    older_eight = (
+        "Jarvis status (2026-12-26 22:00 CT):\n"
+        "- bandduder: stopped | todo=0 doing=0 released=0 done=8 blocked=0\n"
+        "- bands: stopped | todo=0 doing=0 released=0 done=8 blocked=0\n"
+        "- consoleiq: stopped | todo=0 doing=0 released=0 done=8 blocked=0"
+    )
+    newer_six = (
+        "Jarvis status (2026-12-26 23:00 CT):\n"
+        "- bandduder: stopped | todo=0 doing=0 released=0 done=6 blocked=0\n"
+        "- bands: stopped | todo=0 doing=0 released=0 done=6 blocked=0\n"
+        "- consoleiq: stopped | todo=0 doing=0 released=0 done=6 blocked=0"
+    )
+    snapshot = sample.state.parents[1] / ".openclaw/workspace/MEMORY.md"
+    sample.now = datetime.fromisoformat("2026-12-26T23:02:30-06:00")
+    sample.data["units"] = ""
+    sample.data["leases"] = {"bandduder-1224": "", "bands": "", "andrea-nano": ""}
+
+    # Older eight-completion record first, then the newer six-completion record.
+    sample.status = older_eight
+    snapshot.write_text("## Live Jarvis Project Snapshot (test)\n\n" + newer_six + "\n")
+    first = sample.ask("lanes")
+
+    # Newer six-completion status record, older eight-completion snapshot.
+    sample.status = newer_six
+    snapshot.write_text("## Live Jarvis Project Snapshot (test)\n\n" + older_eight + "\n")
+    second = sample.ask("lanes")
+
+    assert first == second
+    for project, state in (("BandDuder", "idle"), ("Bands", "idle"), ("ConsoleIQ", "stopped")):
+        assert f"{project} {state} · 0 waiting, 0 in progress, 0 released, 6 done, 0 blocked" in first.splitlines()
+    assert "8 done" not in first

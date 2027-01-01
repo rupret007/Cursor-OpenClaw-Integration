@@ -52,6 +52,7 @@ def protected(value):
 
 
 def conflicting_orientation(text):
+    text = re.sub(r"(?<=\d)\s*:\s*(?=\d)", ":", text)
     return all(cue.search(text) for cue in ORIENTATION.values())
 
 

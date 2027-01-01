@@ -306,10 +306,21 @@ test('definitions and specific status lookups stay on their existing routes', ()
   }
 });
 
+test('an extra instruction after a project stays off the status route', async () => {
+  const { ask, calls } = fixture();
+  for (const question of ['status of Bands and restart gateway', 'status of Bands and stop gateway',
+    'status of Bands, deploy changes', 'status of Andrea and Bands and restart workers']) {
+    assert.equal(andreaStatusTopic(question), undefined, question);
+    await ask(question);
+    assert.deepEqual(calls, [], question);
+  }
+});
+
 test('a status question naming a known and an unknown project keeps both outcomes', async () => {
   for (const [question, topic] of [
     ["What's the status of BandDuder and Zephyr?", 'lanes:bandduder+unknown'],
     ['status for Zephyr and Bands', 'lanes:bands+unknown'],
+    ['status of Bands and Project Restart', 'lanes:bands+unknown'],
     ["What's the status of Andrea and Project Zephyr?", 'lanes:andrea-nano+unknown'],
     ['BandDuder and nope status?', 'lanes:bandduder+unknown'],
   ]) {

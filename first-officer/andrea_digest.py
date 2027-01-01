@@ -5,16 +5,24 @@ from datetime import datetime
 import json
 import os
 from pathlib import Path
+import re
 import runpy
 import stat
 import sys
 import tempfile
+import unicodedata
 from zoneinfo import ZoneInfo
 
 
 CENTRAL = ZoneInfo("America/Chicago")
 INTEGRATION = "rupret007/cursor-openclaw-integration"
 TITLES = {"morning": "Morning plan", "evening": "Evening proof"}
+COMPLETION_REPOSITORY = re.compile(r"[a-z0-9][a-z0-9_.-]{0,99}/[a-z0-9_-][a-z0-9_.-]{0,99}")
+# Normalization alone leaves cross-script lookalikes distinct. Match them
+# by position because the same glyph can stand for both L and I.
+CONSOLEIQ = re.compile(
+    r"[cсσᴄ][oоοᴏ0][nνпոɴ][sѕտꜱ][oоοᴏ0][liіιӏʟ1][eеεᴇ][ilіιӏıɪ1][qԛզꞯ]"
+)
 # Use the same snapshot validator as the broker, without opening Captain state.
 validate_snapshot = runpy.run_path(
     str(Path(__file__).resolve().parent / "segment1/captain-state.py")
@@ -25,13 +33,68 @@ class ObservationTimeError(ValueError):
     """A fixed, user-facing explanation for a mismatched observation."""
 
 
-def completed_task_titles(records):
-    """Return only finished task titles; open and cancelled work stays out."""
+def mentions_consoleiq(text):
+    normalized = unicodedata.normalize("NFKD", text).casefold()
+    return CONSOLEIQ.search(re.sub(r"[\W_]+", "", normalized)) is not None
+
+
+def completed_sections(records, preview_time=None, *, tasks=None):
+    """Group completions through the preview time, counting ConsoleIQ work only."""
     if records is None:
-        return []
+        records = []
+    if not isinstance(records, list) or len(records) > 100:
+        raise ValueError("Invalid completion records")
+    cutoff = None if preview_time is None else preview_time.timestamp()
+    public_titles, consoleiq_count = completed_tasks(tasks, cutoff)
+    groups = {}
+    for record in records:
+        if (not isinstance(record, dict)
+                or not {"repository", "summary", "completed"} <= record.keys()
+                or not record.keys() <= {"repository", "issue", "summary", "completed"}
+                or not isinstance(record["repository"], str)
+                or not COMPLETION_REPOSITORY.fullmatch(record["repository"])
+                or not isinstance(record["summary"], str)
+                or type(record["completed"]) is not int
+                or ("issue" in record and (type(record["issue"]) is not int
+                                           or not 1 <= record["issue"] <= 99_999_999))):
+            raise ValueError("Invalid completion record")
+        summary = " ".join(record["summary"].split())
+        if not 1 <= len(summary) <= 200:
+            raise ValueError("Invalid completion summary")
+        try:
+            finished = datetime.fromtimestamp(record["completed"], CENTRAL)
+        except (OSError, OverflowError, ValueError):
+            raise ValueError("Invalid completion time") from None
+        # A preview must not reveal work finished after the requested time.
+        if cutoff is not None and record["completed"] > cutoff:
+            continue
+        if mentions_consoleiq(record["repository"]) or mentions_consoleiq(summary):
+            consoleiq_count += 1
+            continue
+        issue = f"#{record['issue']} · " if "issue" in record else ""
+        groups.setdefault(record["repository"], []).append(
+            (record["completed"], f"{finished.strftime('%-I:%M %p CT')} · {issue}{summary}"))
+    sections = []
+    if public_titles:
+        sections.append("Completed:\n" + "".join(f"- {title}\n" for title in public_titles))
+    sections.extend(
+        f"Completed · {repository}\n"
+        + "".join(f"- {line}\n" for _, line in sorted(items, key=lambda item: item[0]))
+        for repository, items in groups.items()
+    )
+    if consoleiq_count:
+        sections.append(f"ConsoleIQ · {consoleiq_count} completed\n")
+    return sections
+
+
+def completed_tasks(records, cutoff):
+    """Return public titles and the count of protected tasks finished by the cutoff."""
+    if records is None:
+        return [], 0
     if not isinstance(records, list) or len(records) > 100:
         raise ValueError("Invalid task list")
     completed = []
+    consoleiq_count = 0
     for record in records:
         if not isinstance(record, dict):
             raise ValueError("Invalid task record")
@@ -43,12 +106,24 @@ def completed_task_titles(records):
             raise ValueError("Invalid task title")
         if status not in ("active", "finished", "completed", "cancelled"):
             raise ValueError("Invalid task status")
-        if status in ("finished", "completed"):
+        if status not in ("finished", "completed"):
+            continue
+        if "completed" in record:
+            if type(record["completed"]) is not int:
+                raise ValueError("Invalid task completion time")
+            if cutoff is not None and record["completed"] > cutoff:
+                continue
+        repository = record.get("repository", "")
+        if not isinstance(repository, str):
+            raise ValueError("Invalid task repository")
+        if mentions_consoleiq(repository) or mentions_consoleiq(title):
+            consoleiq_count += 1
+        else:
             completed.append(title)
-    return completed
+    return completed, consoleiq_count
 
 
-def render(kind, receipt):
+def render(kind, receipt, preview_time=None):
     """Return the full deduplication SHA and a short, evidence-only text."""
     if not isinstance(receipt, dict) or type(receipt.get("observed")) is not int:
         raise ValueError("Missing observation time")
@@ -92,9 +167,8 @@ def render(kind, receipt):
             f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
             f"{detail}\n")
     if kind == "evening":
-        completed = completed_task_titles(receipt.get("tasks"))
-        if completed:
-            text += "Completed:\n" + "".join(f"- {title}\n" for title in completed)
+        text += "".join(completed_sections(
+            receipt.get("completions"), preview_time, tasks=receipt.get("tasks")))
     return head, text
 
 
@@ -119,9 +193,10 @@ def main(argv=None, *, now=None):
     parser.add_argument("--out-dir", required=True, type=Path, help="Local digest directory")
     parser.add_argument("--dry-run", action="store_true", help="Preview without writing anything")
     args = parser.parse_args(argv)
+    local = datetime.now(CENTRAL) if now is None else now.astimezone(CENTRAL)
     try:
         receipt = json.loads(args.status.read_text(encoding="utf-8"))
-        head, text = render(args.kind, receipt)
+        head, text = render(args.kind, receipt, preview_time=local)
     except ObservationTimeError as error:
         print(error, file=sys.stderr)
         return 1
@@ -152,7 +227,6 @@ def main(argv=None, *, now=None):
         print(text, end="")
     else:
         print(f"Saved {target} locally. Nothing sent.")
-    local = datetime.now(CENTRAL) if now is None else now.astimezone(CENTRAL)
     if 7 <= local.hour < 22:
         print("Would push only with Jeff’s approval. Preview only.")
     return 0

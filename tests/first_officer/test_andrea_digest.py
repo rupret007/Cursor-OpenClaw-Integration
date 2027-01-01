@@ -14,6 +14,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 SAMPLES = ROOT / "tests/fixtures/andrea_digest"
 HEAD = "abcd1234567890abcdef1234567890abcdef1234"
+NOON = datetime.fromisoformat("2026-12-26T12:00:00-06:00")
 TEXT = {
     "morning": (
         "Morning plan · Dec 26, 2026 · 7:15 AM CT\n"
@@ -281,6 +282,30 @@ def test_directory_collision_is_not_a_saved_digest(digest, tmp_path, capsys):
     assert target.is_dir() and not capsys.readouterr().out
 
 
+def test_noon_preview_omits_completions_after_the_preview_time(digest, tmp_path, capsys):
+    status = sample("evening")
+    noon = datetime.fromisoformat("2026-12-26T18:00:00+00:00")  # Noon CST.
+    status["completions"] = [
+        {"repository": "rupret007/cursor-openclaw-integration", "issue": 41,
+         "summary": "Afternoon fix",
+         "completed": int(datetime.fromisoformat("2026-12-26T20:00:00+00:00").timestamp())},
+        {"repository": "rupret007/cursor-openclaw-integration", "issue": 40,
+         "summary": "Morning fix",
+         "completed": int(datetime.fromisoformat("2026-12-26T17:00:00+00:00").timestamp())},
+    ]
+    source = tmp_path / "reading.json"
+    source.write_text(json.dumps(status))
+    directory = tmp_path / "digests"
+    assert invoke(digest, directory, "evening", dry=True, at=noon.isoformat(), source=source) == 0
+    out = capsys.readouterr().out
+    assert "11:00 AM CT · #40 · Morning fix" in out
+    assert "Afternoon fix" not in out and "2:00 PM CT" not in out
+    assert invoke(digest, directory, "evening", at=noon.isoformat(), source=source) == 0
+    saved = (directory / f"evening-{HEAD}.txt").read_text(encoding="utf-8")
+    assert "11:00 AM CT · #40 · Morning fix" in saved
+    assert "Afternoon fix" not in saved
+
+
 def test_open_work_stays_out_of_completed_section(digest, tmp_path, capsys):
     status = json.loads((SAMPLES / "evening-tasks-open-work.json").read_text(encoding="utf-8"))
     source = tmp_path / "tasks.json"
@@ -321,3 +346,65 @@ def test_empty_day_evening_summary_claims_no_accomplishments(digest, tmp_path, c
     assert saved.stat().st_mode & 0o777 == 0o600
     assert invoke(digest, directory, "evening", source=source) == 0
     assert "Already saved" in capsys.readouterr().out
+
+
+def noon_digest(digest, tmp_path, capsys, status, dry):
+    source = tmp_path / "reading.json"
+    source.write_text(json.dumps(status))
+    directory = tmp_path / "digests"
+    assert invoke(digest, directory, "evening", dry=dry, at=NOON.isoformat(), source=source) == 0
+    if dry:
+        assert not directory.exists()
+        return capsys.readouterr().out.removesuffix("Would push only with Jeff’s approval. Preview only.\n")
+    return (directory / f"evening-{HEAD}.txt").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("dry", [True, False], ids=["preview", "saved"])
+@pytest.mark.parametrize("name", [
+    "Console IQ",
+    "Console\u0406Q",  # Cyrillic capital I
+    "\u0421\u03bf n\u0455\u043el\u0435-\u0399\u051a",  # Cyrillic and Greek lookalikes
+    "Co\u0301nsole\u200bIQ",  # Combining accent and zero-width space
+])
+def test_consoleiq_completions_show_only_the_count_at_noon(digest, tmp_path, capsys, dry, name):
+    status = sample("evening")
+    cutoff = int(NOON.timestamp())
+    status["completions"] = [
+        {"repository": "example/consoleiq", "issue": 913,
+         "summary": "Private fix", "completed": cutoff - 3600},
+        {"repository": "example/console-iq", "issue": 914,
+         "summary": "Private review", "completed": cutoff},
+        {"repository": digest.INTEGRATION, "issue": 915,
+         "summary": f"{name} follow-up", "completed": cutoff - 60},
+        {"repository": "example/consoleiq", "issue": 916,
+         "summary": "Afternoon fix", "completed": cutoff + 7200},
+        {"repository": digest.INTEGRATION, "issue": 42,
+         "summary": "Public fix", "completed": cutoff - 1800},
+    ]
+    text = noon_digest(digest, tmp_path, capsys, status, dry)
+    assert text == (
+        TEXT["evening"] + f"Completed · {digest.INTEGRATION}\n"
+        "- 11:30 AM CT · #42 · Public fix\n"
+        "ConsoleIQ · 3 completed\n"
+    )
+
+
+@pytest.mark.parametrize("dry", [True, False], ids=["preview", "saved"])
+def test_finished_consoleiq_tasks_contribute_only_to_the_count(digest, tmp_path, capsys, dry):
+    status = sample("evening")
+    cutoff = int(NOON.timestamp())
+    status["tasks"] = [
+        {"title": "Console\u0406Q private title", "status": "finished"},
+        {"title": "Private ConsoleIQ review", "status": "completed"},
+        {"title": "ConsoleIQ open work", "status": "active"},
+        {"title": "ConsoleIQ cancelled work", "status": "cancelled"},
+        {"title": "Update café hours", "status": "finished", "completed": cutoff},
+        {"title": "Afternoon fix", "status": "finished", "completed": cutoff + 7200},
+        {"title": "Private fix", "status": "completed", "repository": "example/consoleiq"},
+        {"title": "ConsoleIQ later", "status": "finished", "completed": cutoff + 1},
+    ]
+    status["completions"] = [
+        {"repository": "example/consoleiq", "summary": "Private fix", "completed": cutoff},
+    ]
+    text = noon_digest(digest, tmp_path, capsys, status, dry)
+    assert text == TEXT["evening"] + "Completed:\n- Update café hours\nConsoleIQ · 4 completed\n"

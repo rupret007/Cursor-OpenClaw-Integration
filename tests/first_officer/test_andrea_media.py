@@ -622,6 +622,13 @@ def test_partial_duration_field_stops_before_generation(media, tool, duration):
     assert set(result) == {"error"} and "duration" in result["error"]
 
 
+@pytest.mark.parametrize("expression", ["1 hour 15 seconds", "15 seconds or 30", "1/2 minute"])
+def test_partial_duration_in_description_stops_before_generation(media, tool, expression):
+    result = media.preview({"kind": "video", "text": f"A canoe, {expression}"})
+    assert tool.calls == []
+    assert set(result) == {"error"} and "duration" in result["error"]
+
+
 def test_consistent_video_duration_reaches_the_tool(media, tool, tmp_path):
     path = tmp_path / "work/setup/jarvis/media/clip.mp4"
     path.parent.mkdir(parents=True)

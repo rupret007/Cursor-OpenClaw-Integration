@@ -36,8 +36,9 @@ QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
 DURATION_UNITS = {"": 1, "s": 1, "sec": 1, "secs": 1, "second": 1, "seconds": 1,
                   "m": 60, "min": 60, "mins": 60, "minute": 60, "minutes": 60}
 DURATION_MENTION = re.compile(
-    r"(?:(?P<minus>[-−])|(?<![\w.:]))(?:"
-    r"(?:(?P<hours>\d+):)?(?P<clock_minutes>\d{1,2}):(?P<clock_seconds>[0-5]\d)(?![\w:])"
+    r"(?:(?P<minus>[-−])|(?<![\w.:]))(?P<fraction>\d+\s*/\s*)?(?:"
+    r"(?P<hour_unit>\d+(?:\.\d+)?\s*(?:hours?|hrs?|h)\b)"
+    r"|(?:(?P<hours>\d+):)?(?P<clock_minutes>\d{1,2}):(?P<clock_seconds>[0-5]\d)(?![\w:])"
     r"|(?:(?P<minutes>\d+(?:\.\d+)?)\s*(?:minutes?|mins?|m)(?:\s*,\s*|\s+)(?:and\s+)?"
     r"(?P<seconds>\d+(?:\.\d+)?)\s*(?:seconds?|secs?|s)\b)"
     r"|(?:(?P<first>\d+(?:\.\d+)?)\s*(?:[-–]|\band\b|\bor\b|\bto\b)\s*)?"
@@ -45,6 +46,7 @@ DURATION_MENTION = re.compile(
     re.I,
 )
 DURATION_SEPARATOR = re.compile(r"\s*(?:,|and|or|to)\s*", re.I)
+DURATION_ALTERNATIVE = re.compile(r"\s*(?:\bor\b|\bto\b|[-–/])\s*(?=\d)", re.I)
 CLOCK_CANDIDATE = re.compile(r"(?<![\w.:])(?:(\d+):)?(\d{1,2}):(\d+)(?![\w:])")
 # Quoted caption text is user content, never a duration or format instruction.
 QUOTED_TEXT = re.compile(
@@ -86,11 +88,19 @@ def duration_field_matches(value):
 
 def duration_mentions(value, *, whole_field=False):
     """Allow surrounding prose only when reading a description."""
-    matches = duration_field_matches(value.strip()) if whole_field else DURATION_MENTION.finditer(value)
+    if whole_field:
+        value = value.strip()
+        matches = duration_field_matches(value)
+    else:
+        matches = DURATION_MENTION.finditer(value)
     found = []
     for match in matches:
-        if match.group("minus"):
+        if match.group("minus") or match.group("fraction") or match.group("hour_unit"):
             raise ValueError("Invalid duration")
+        # A trailing alternative like "or 30" must itself be a complete duration.
+        alternative = DURATION_ALTERNATIVE.match(value, match.end())
+        if alternative and not DURATION_MENTION.match(value, alternative.end()):
+            raise ValueError("Incomplete duration")
         if match.group("clock_minutes") is not None:
             hours = Decimal(match.group("hours") or 0)
             found.append(hours * 3600 + Decimal(match.group("clock_minutes")) * 60

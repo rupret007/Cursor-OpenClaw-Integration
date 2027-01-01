@@ -53,9 +53,7 @@ export function andreaStatusTopic(text) {
   // Exact aliases win. A shorter shorthand may resolve to one project, but a
   // shorthand matching more than one project must not pick either of them.
   const projectTopic = (value) => {
-    const name = value.trim()
-      .replace(/^(?:the|our|your|my) /, '')
-      .replace(/ (?:right now|today)$/, '');
+    const name = value.trim().replace(/^(?:the|our|your|my) /, '');
     const exact = statusProjects.get(name);
     if (exact) return 'lanes:' + exact;
     if (name.length < 2 || name.length > 24 || !/^[a-z0-9][a-z0-9 -]*$/.test(name)) return;
@@ -75,7 +73,8 @@ export function andreaStatusTopic(text) {
   ];
   // Try the whole question first: “Andrea status?” names the project,
   // while “Andrea, status?” addresses the assistant.
-  for (const candidate of new Set([question, ask])) {
+  for (const request of new Set([question, ask])) {
+    const candidate = request.replace(/ (?:right now|today)$/, '');
     for (const pattern of projectPatterns) {
       const match = pattern.exec(candidate);
       if (!match) continue;

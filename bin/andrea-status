@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""Read-only bobserver status. Only fixed labels, counts, times and public item IDs leave here."""
+"""Read-only bobserver status with public item IDs and short public blocker summaries."""
 import json
 import re
 import subprocess
@@ -17,6 +17,9 @@ REPOS = ("StoryBoard", "RadDadSite", "StalemateSite", "Cursor-OpenClaw-Integrati
 PROJECTS = {"bandduder": "BandDuder", "bands": "Bands", "andrea-nano": "Andrea", "consoleiq": "ConsoleIQ"}
 # Only these projects may contribute item IDs. Never request ConsoleIQ leases.
 JOBS = {"bandduder": "bandduder-1224", "bands": "bands", "andrea-nano": "andrea-nano"}
+# Only public project boards may supply a recorded blocker sentence. ConsoleIQ
+# is never read beyond jarvis-ctl counts.
+BOARDS = {"bandduder": "work/bandduder-1224", "bands": "work/bands-1224/day"}
 MINIMAX_WORKERS = {
     "m4-bandduder": "BandDuder 1", "m4-bandduder-2": "BandDuder 2",
     "m4-bands": "Bands", "m4-andrea-nano": "Andrea",
@@ -148,6 +151,37 @@ def snapshot_items(snap, project, doing):
     return items
 
 
+def blocker(project):
+    board = BOARDS.get(project)
+    if not board:
+        return None
+    data = object_from(HOME / board / "items.json")
+    items = data.get("items") if data else None
+    if not isinstance(items, list):
+        return None
+    reasons = []
+    for item in items:
+        if not isinstance(item, dict) or item.get("status") != "blocked":
+            continue
+        note = item.get("blocker") or item.get("blocked_reason") or item.get("note")
+        if isinstance(note, str):
+            reason = " ".join(note.split())
+            if reason and reason not in reasons:
+                reasons.append(reason)
+    if not reasons:
+        return None
+    # One short sentence from the most recent recorded blocked item.
+    reason = reasons[-1]
+    match = re.match(r"(.+?[.!?])(?:\s|$)", reason)
+    if match:
+        reason = match[1]
+    elif reason[-1] not in ".!?":
+        reason += "."
+    if len(reason) > 120:
+        reason = reason[:117].rstrip() + "..."
+    return reason
+
+
 def lanes(status, snap, now, units, leases, report, project_filter=None):
     status_at, status_rev = status_record(status)
     snap_at, snap_rev = status_record(snap)
@@ -162,7 +196,7 @@ def lanes(status, snap, now, units, leases, report, project_filter=None):
     running = {line.split()[0] for line in (units or "").splitlines() if line.strip()}
     busy = set()
     for project, name in PROJECTS.items():
-        if project_filter is not None and project != project_filter:
+        if project_filter is not None and project not in project_filter:
             continue
         work = []
         if project in JOBS and units is not None and leases[project] is not None:
@@ -192,7 +226,7 @@ def lanes(status, snap, now, units, leases, report, project_filter=None):
         state, todo, doing, released, done, blocked = counts.groups()
         if project in JOBS:
             state = "running" if work or state == "running" else "idle"
-            if doing != "0" and snap_at:
+            if doing != "0" and snap_at and state == "running":
                 for item in snapshot_items(snap, project, doing):
                     if not any(w.endswith(" · " + item) for w in work):
                         work.append(f"{item} ({reading(snap_at, now, 5)})")
@@ -200,6 +234,10 @@ def lanes(status, snap, now, units, leases, report, project_filter=None):
         heading = name if project == "consoleiq" else f"{name} {state}"
         rows.append(f"{heading} · {todo} waiting, {doing} in progress, "
                     f"{released} released, {done} done, {blocked} blocked")
+        if blocked != "0" and project in BOARDS:
+            reason = blocker(project)
+            if reason:
+                rows.append(f"{name} blocked · {reason}")
         if work:
             rows.append(", ".join(work[:6]))
     if project_filter is None and None not in leases.values():
@@ -314,9 +352,11 @@ def reply(topic, now):
     topic = topic.strip().lower()
     project = None
     if topic.startswith("lanes:"):
-        project = topic.split(":", 1)[1].strip()
-        if project not in PROJECTS:
+        projects = [key.strip() for key in topic.split(":", 1)[1].split(",")]
+        if (not 1 <= len(projects) <= 2 or len(set(projects)) != len(projects)
+                or any(project not in PROJECTS for project in projects)):
             raise ValueError("Unknown status command")
+        project = set(projects)
         topic = "lanes"
     if topic not in (*TOPICS, "status"):
         raise ValueError("Unknown status command")

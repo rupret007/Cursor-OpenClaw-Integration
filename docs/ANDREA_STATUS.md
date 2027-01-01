@@ -5,10 +5,11 @@
 the same fixed reader for both, even when chat is paused. It skips the model
 and its quota check. Each of the four blocks can also be requested separately.
 Letter case and extra spaces around project names do not affect the reply.
-A question naming one project, such as “What’s the status of BandDuder?”,
-returns only that project's lane and current work.
-Only the fixed project names BandDuder, Bands, Andrea and ConsoleIQ are
-accepted. Other names and extra instructions stay on their existing routes.
+A question naming one or two projects, such as
+“What’s the status of BandDuder?” or “What’s the status of BandDuder and
+Bands?”, returns only those projects' lanes and current work. Only the fixed
+project names BandDuder, Bands, Andrea and ConsoleIQ are accepted. More than
+two names, other names and extra instructions stay on their existing routes.
 A unique project shorthand, such as “bandd”, selects that project. A shorthand
 that matches more than one project, such as “band”, prompts a clarification
 without calling the reader or selecting a project. An exact project name always
@@ -25,6 +26,7 @@ times and mark missing readings as unavailable.
 | --- | --- |
 | `lanes` | Project counts, current items by worker and a timestamped list of idle workers when available. ConsoleIQ shows counts only. |
 | `lanes:<project>` | Counts and current work for one named project, with no idle-worker lines. ConsoleIQ shows counts only. Canonical project keys are `bandduder`, `bands`, `andrea-nano` and `consoleiq`. |
+| `lanes:<project>,<project>` | Up to two named projects, in canonical order, with no idle-worker lines. |
 | `PRs` | Open PR counts including drafts for StoryBoard, RadDadSite, StalemateSite, Cursor-OpenClaw-Integration and ConsoleIQ. |
 | `health` | BandDuder's live health and release SHA from its [health endpoint](https://bandduder.com/api/health). |
 | `usage` | Grok/Cursor weekly percentage used, MiniMax weekly percentage left and the latest active Claude cooldown. |
@@ -56,6 +58,9 @@ to stdout. It has no send path or mutation commands.
   verify the assignments. A worker can start between reports. If its service
   is running but neither an assignment nor an idle reading is confirmed,
   “Running, item unknown” shows the time of the live service check.
+- For BandDuder and Bands, a blocked item with a recorded note adds one
+  sentence of up to 120 characters under its own project. The reader never
+  opens a ConsoleIQ board.
 - Each GitHub lookup uses a fixed repository and a GET search count.
   An incomplete search is unavailable. The release comes from the live
   service, never from GitHub's most recent merge.
@@ -100,7 +105,10 @@ The [Dec 28 replay](../tests/first_officer/fixtures/andrea_status/dec28-starts.j
 checks the 2:34 AM CT starts after the 2:33 AM CT report. Jeff 1 has a
 confirmed item. Jeff 2 and Jeff 3 are running with no confirmed item.
 The [three-project replay](../tests/first_officer/fixtures/andrea_status/three-projects.json)
-checks each named-project lookup returns only the requested project.
+checks each named-project lookup returns only the requested project, and
+two-name lookups return only those two projects.
+The [two-blocker replay](../tests/first_officer/fixtures/andrea_status/two-blockers.json)
+checks that each reason appears once under its own project in a combined reply.
 
 ```sh
 python3 -B -m pytest -q -p no:cacheprovider tests/first_officer/test_andrea_status.py

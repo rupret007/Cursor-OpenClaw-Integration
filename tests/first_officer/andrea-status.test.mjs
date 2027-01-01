@@ -183,6 +183,18 @@ test('explicit Andrea greetings leave the status request intact', () => {
   assert.equal(andreaStatusTopic('Andrea, BandDuder status?'), 'lanes:bandduder');
 });
 
+test('Andrea followed by “and” counts toward the two-project limit', async () => {
+  const { ask, calls } = fixture();
+  for (const name of ['Andrea', 'Andrea Nano', 'Hey Andrea']) {
+    const question = `${name} and Bands and ConsoleIQ status?`;
+    assert.equal(andreaStatusTopic(question), undefined, question);
+    await ask(question);
+    assert.equal(andreaStatusTopic(`${name} and Bands status?`), 'lanes:andrea-nano,bands');
+  }
+  assert.deepEqual(calls, []);
+  assert.equal(andreaStatusTopic('Andrea, Bands and ConsoleIQ status?'), 'lanes:bands,consoleiq');
+});
+
 test('a named project status question reads only that project', async () => {
   for (const [question, topic] of [
     ["What's the status of BandDuder?", 'lanes:bandduder'],
@@ -203,6 +215,30 @@ test('a named project status question reads only that project', async () => {
     { handled: true, text: 'Read lanes:bandduder' });
   assert.deepEqual(calls, ['lanes:bandduder']);
   for (const topic of ['lanes:nope', 'lanes:andrea', 'lanes:bandduder;stop']) {
+    await assert.rejects(readAndreaStatus(topic), /Invalid status request/);
+  }
+});
+
+test('a status question naming two projects reads only those two', async () => {
+  for (const [question, topic] of [
+    ["What's the status of BandDuder and Bands?", 'lanes:bandduder,bands'],
+    ['BandDuder and ConsoleIQ status?', 'lanes:bandduder,consoleiq'],
+    ['status for Bands, ConsoleIQ', 'lanes:bands,consoleiq'],
+    ['lanes Andrea and BandDuder', 'lanes:andrea-nano,bandduder'],
+  ]) {
+    assert.equal(andreaStatusTopic(question), topic, question);
+  }
+  for (const question of ["What's the status of BandDuder, Bands and ConsoleIQ?",
+    'status of BandDuder and Bands and send it', 'status of BandDuder and Bands; stop',
+    'status of BandDuder and nope']) {
+    assert.equal(andreaStatusTopic(question), undefined, question);
+  }
+  const { ask, calls } = fixture();
+  assert.deepEqual(await ask("What's the status of BandDuder and Bands?"),
+    { handled: true, text: 'Read lanes:bandduder,bands' });
+  assert.deepEqual(calls, ['lanes:bandduder,bands']);
+  for (const topic of ['lanes:bandduder,bands,consoleiq', 'lanes:bandduder,bandduder',
+    'lanes:bandduder,nope', 'lanes:bandduder,']) {
     await assert.rejects(readAndreaStatus(topic), /Invalid status request/);
   }
 });

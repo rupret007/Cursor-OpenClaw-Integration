@@ -34,20 +34,24 @@ const statusProjects = new Map([
 
 export function validStatusTopic(topic, projects = statusProjects) {
   if (statusTopics.has(topic)) return true;
-  const match = /^lanes:([a-z]+(?:-[a-z]+)?)$/.exec(topic);
-  return Boolean(match && projects.get(match[1]) === match[1]);
+  const match = /^lanes:([a-z]+(?:-[a-z]+)?(?:,[a-z]+(?:-[a-z]+)?)?)$/.exec(topic);
+  if (!match) return false;
+  const keys = match[1].split(',');
+  return keys.length <= 2 && new Set(keys).size === keys.length &&
+    keys.every((key) => projects.get(key) === key);
 }
 
 export function andreaStatusTopic(text, projects = statusProjects) {
   const topic = text.trim().toLowerCase();
   if (statusTopics.has(topic)) return topic;
-  if (validStatusTopic(topic)) return topic;
+  if (validStatusTopic(topic, projects)) return topic;
   // Match the whole question. Never pass chat text or additional instructions to the reader.
   if (topic.length > 160) return;
   const question = topic.replace(/’/g, "'").replace(/ +/g, ' ').replace(/[?!.]+$/, '').trim()
     .replace(/,? (?:please|pls)$/, '');
   const ask = question.replace(/^(?:hey|hi|hello),? /, '')
-    .replace(/^@?andrea(?: nano)?(?:[,:] *| )/, '')
+    // “Andrea [Nano] and …” starts a project list, even on the greeting fallback.
+    .replace(/^@?andrea(?!(?: nano)? and\b)(?: nano)?(?:[,:] *| )/, '')
     .replace(/^(?:can|could|would) you /, '')
     .replace(/^(?:please|pls) /, '')
     .replace(/^(?:what(?:'?s| is) |check |(?:(?:give|show|tell) me|can i get) (?:a )?)/, '');
@@ -61,19 +65,33 @@ export function andreaStatusTopic(text, projects = statusProjects) {
 
   // Exact aliases win. A shorter shorthand may resolve to one project, but a
   // shorthand matching more than one project must not pick either of them.
-  const projectTopic = (value) => {
+  const projectKey = (value) => {
     const name = value.trim()
       .replace(/^(?:the|our|your|my) /, '')
       .replace(/ (?:right now|today)$/, '');
     const exact = projects.get(name);
-    if (exact) return 'lanes:' + exact;
+    if (exact) return exact;
     if (name.length < 2 || name.length > 24 || !/^[a-z0-9][a-z0-9 -]*$/.test(name)) return;
     const matches = new Set();
     for (const [alias, key] of projects) {
       if (alias.startsWith(name)) matches.add(key);
     }
-    if (matches.size === 1) return 'lanes:' + [...matches][0];
+    if (matches.size === 1) return [...matches][0];
     if (matches.size > 1) return 'ambiguous-project';
+  };
+  // One or two explicitly named projects only. Anything else leaves the
+  // request off the project route instead of guessing.
+  const projectTopic = (value) => {
+    const parts = value.split(/\s*(?:,|\band\b)\s*/).filter(Boolean);
+    if (parts.length < 1 || parts.length > 2) return;
+    const keys = [];
+    for (const part of parts) {
+      const key = projectKey(part);
+      if (key === 'ambiguous-project') return key;
+      if (!key || keys.includes(key)) return;
+      keys.push(key);
+    }
+    return 'lanes:' + keys.join(',');
   };
   const projectPatterns = [
     /^(?:(?:the|our|your|my) )?(?:current |latest |overall )?(?:status|lanes)(?: update| report| check)? (?:of|for|on) (.+)$/,
@@ -82,9 +100,10 @@ export function andreaStatusTopic(text, projects = statusProjects) {
     /^(.+?) (?:current |latest )?status(?: update| report| check)?$/,
     /^how(?:'s| is) (.+?) (?:doing|going)$/,
   ];
-  // Try the whole question first: “Andrea status?” names the project,
-  // while “Andrea, status?” addresses the assistant.
-  for (const candidate of new Set([question, ask])) {
+  // “Andrea, Bands status?” addresses the assistant. “Andrea and Bands
+  // status?” names both projects, so try the full question unless greeted.
+  const greeting = /^andrea(?: nano)?[,:]/.test(question);
+  for (const candidate of new Set(greeting ? [ask] : [question, ask])) {
     for (const pattern of projectPatterns) {
       const match = pattern.exec(candidate);
       if (!match) continue;

@@ -315,6 +315,46 @@ def test_named_project_status_returns_only_that_project(sample):
     assert len(sample.calls) == calls
 
 
+@pytest.mark.parametrize("state", ["running", "stopped"])
+@pytest.mark.parametrize("topic", ["lanes:consoleiq", "lanes:consoleiq,bandduder"])
+def test_named_consoleiq_shows_only_counts_alone_or_with_another_project(sample, state, topic):
+    sample.status = sample.status.replace("consoleiq: running", f"consoleiq: {state}")
+    counts = "ConsoleIQ · 32 waiting, 1 in progress, 0 released, 8 done, 1 blocked"
+    prefix = sample.ask("lanes:bandduder") if "bandduder" in topic else "Lanes · 11:42 PM CT"
+    assert sample.ask(topic) == prefix + "\n" + counts
+
+
+def test_two_named_projects_status_returns_only_those_projects(sample):
+    data = json.loads((DATA / "three-projects.json").read_text())
+    sample.now = datetime.fromisoformat(data["at"])
+    sample.status = "\n".join(data["status"])
+    sample.data["units"] = "\n".join(data["units"])
+    sample.data["leases"] = data["leases"]
+    labels = ("BandDuder", "Bands", "ConsoleIQ", "Andrea")
+    expected = {
+        "lanes:bandduder,bands": (("BandDuder", "Bands"), "ConsoleIQ",
+                                  ("progress-events", "fan-and-booker")),
+        "lanes:consoleiq,bandduder": (("BandDuder", "ConsoleIQ"), "Bands",
+                                      ("progress-events",)),
+    }
+    for topic, (present, absent, items) in expected.items():
+        text = sample.ask(topic)
+        assert text.startswith("Lanes · ")
+        assert [name for name in labels if name in text] == list(present)
+        assert absent not in text
+        for item in items:
+            assert item in text
+        if topic == "lanes:consoleiq,bandduder":
+            assert "fan-and-booker" not in text
+        assert "Idle" not in text
+    calls = len(sample.calls)
+    for bad in ("lanes:bandduder,bands,consoleiq", "lanes:bandduder,bandduder",
+                "lanes:bandduder,nope", "lanes:bandduder,"):
+        with pytest.raises(ValueError):
+            sample.ask(bad)
+    assert len(sample.calls) == calls
+
+
 def test_exact_project_name_returns_only_its_own_fixture(sample):
     data = json.loads((DATA / "atlas-projects.json").read_text())
     sample.now = datetime.fromisoformat(data["at"])
@@ -378,6 +418,80 @@ def test_workers_started_after_the_idle_report_stay_visible_without_guessing_ite
     assert "Jeff 4" not in lanes and "Travis" not in lanes
     assert "codex-unknown" not in lanes and "m4-consoleiq" not in lanes
     assert sample.ask("status").split("\n\n")[0] == lanes
+
+
+def test_blocked_project_explains_recorded_blocker_once_without_active_work(sample):
+    data = json.loads((DATA / "blocked-task.json").read_text())
+    sample.now = datetime.fromisoformat(data["at"])
+    sample.status = "\n".join(data["status"])
+    snapshot = sample.state.parents[1] / ".openclaw/workspace/MEMORY.md"
+    snapshot.write_text("\n".join(data["snapshot"]) + "\n")
+    board = sample.state.parents[1] / "work/bandduder-1224"
+    board.mkdir(parents=True)
+    (board / "items.json").write_text(json.dumps(data["board"]))
+    sample.data["leases"]["bandduder-1224"] = ""
+
+    lanes = sample.ask("lanes")
+    reason = "Waiting for review on the PR."
+    assert lanes.count(reason) == 1
+    assert "BandDuder blocked · " + reason in lanes.splitlines()
+    assert "BandDuder idle · 2 waiting, 0 in progress, 1 released, 2 done, 1 blocked" in lanes.splitlines()
+    assert "BandDuder running" not in lanes and "old-task" not in lanes
+    assert "previous work" not in lanes
+
+
+@pytest.mark.parametrize(("note", "expected"), [
+    ("x" * 9000 + ".", "x" * 117 + "..."),
+    ("x" * 120, "x" * 117 + "..."),
+    ("x" * 119 + "!", "x" * 119 + "!"),
+    ("Waiting for review. " + "x" * 9000, "Waiting for review."),
+], ids=["oversize-sentence", "needs-period", "exact-limit", "first-sentence"])
+def test_blocker_sentence_fits_the_status_reply(sample, note, expected):
+    board = sample.state.parents[1] / "work/bandduder-1224"
+    board.mkdir(parents=True)
+    (board / "items.json").write_text(json.dumps({"items": [{"status": "blocked", "note": note}]}))
+
+    reply = sample.ask("lanes:bandduder,bands")
+    assert len((reply + "\n").encode()) <= 8192  # readAndreaStatus maxBuffer
+    assert "BandDuder blocked · " + expected in reply.splitlines()
+
+
+def test_combined_reply_keeps_each_projects_own_blocker(sample):
+    data = json.loads((DATA / "two-blockers.json").read_text())
+    sample.now = datetime.fromisoformat(data["at"])
+    sample.status = "\n".join(data["status"])
+    home = sample.state.parents[1]
+    for project, board in (("bandduder", "work/bandduder-1224"), ("bands", "work/bands-1224/day")):
+        path = home / board
+        path.mkdir(parents=True)
+        (path / "items.json").write_text(json.dumps(data["boards"][project]))
+    sample.data["leases"]["bandduder-1224"] = ""
+    sample.data["leases"]["bands"] = ""
+
+    lanes = sample.ask("lanes:bandduder,bands")
+    lines = lanes.splitlines()
+    # Each project row starts a section that owns the lines that follow it.
+    sections = {}
+    current = None
+    for line in lines:
+        parts = line.split(" ")
+        if len(parts) > 1 and parts[1] in ("running", "idle", "stopped", "unavailable"):
+            current = parts[0]
+            sections[current] = []
+        elif current is not None:
+            sections[current].append(line)
+    bandduder = "Waiting on the review from Candace."
+    bands = "Waiting on the sign-off from Jeff."
+    assert "BandDuder" in sections and "Bands" in sections
+    assert bandduder in "\n".join(sections["BandDuder"])
+    assert bands not in "\n".join(sections["BandDuder"])
+    assert bands in "\n".join(sections["Bands"])
+    assert bandduder not in "\n".join(sections["Bands"])
+    # Each recorded reason is named exactly once in the combined reply.
+    assert lanes.count(bandduder) == 1
+    assert lanes.count(bands) == 1
+    assert "BandDuder blocked · " + bandduder in lines
+    assert "Bands blocked · " + bands in lines
 
 
 def test_newest_project_record_wins_regardless_of_input_order(sample):

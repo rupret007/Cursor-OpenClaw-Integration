@@ -300,6 +300,36 @@ def test_each_project_heading_shows_its_own_completion_count(digest):
     assert "Completed · " not in digest.render("morning", morning)[1]
 
 
+def test_consoleiq_details_stay_out_of_evening_preview_and_file(digest, tmp_path, capsys):
+    status = sample("evening-counts")
+    # Protected details can also appear in an Integration summary or a separate task list.
+    status["completions"][0]["summary"] = "Console-IQ #913 · List idle lanes"
+    status["tasks"] = sample("evening-tasks-mixed")["tasks"] + [
+        {"status": "completed", "repository": "example/consoleiq", "title": "#913 · List idle lanes"},
+        {"status": "completed", "project": "ConsoleIQ", "title": "#914 · Document release steps"},
+        {"status": "completed", "title": "Console IQ #915 · Trim status wording"},
+    ]
+    source = tmp_path / "receipt.json"
+    source.write_text(json.dumps(status))
+    directory = tmp_path / "digests"
+    assert invoke(digest, directory, "evening", dry=True, source=source) == 0
+    preview = capsys.readouterr().out
+    assert invoke(digest, directory, "evening", source=source) == 0
+    saved = (directory / f"evening-{HEAD}.txt").read_text(encoding="utf-8")
+    assert preview.startswith(saved)
+    for text in (preview, saved):
+        assert "Completed:\n- Write digest replay test\n" in text
+        assert "Add cancelled-task filter" not in text
+        assert "Completed · rupret007/cursor-openclaw-integration · 2 completions\n" in text
+        assert "- #40 · " not in text
+        assert "- #41 · Add retry coverage\n" in text
+        assert "Completed · example/consoleiq · 3 completions\n" in text
+        for record in status["completions"]:
+            if record["repository"] == "example/consoleiq":
+                assert str(record["issue"]) not in text
+                assert record["summary"] not in text
+
+
 def test_empty_day_evening_summary_claims_no_accomplishments(digest, tmp_path, capsys):
     status = sample("evening")
     status.update(projects=[], recommended=None)

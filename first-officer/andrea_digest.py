@@ -1,6 +1,7 @@
 """Prepare local morning plans and evening proof from recorded Captain project status."""
 
 import argparse
+from collections import Counter, defaultdict
 from datetime import datetime
 import json
 import os
@@ -10,6 +11,7 @@ import runpy
 import stat
 import sys
 import tempfile
+import unicodedata
 from zoneinfo import ZoneInfo
 
 
@@ -27,13 +29,25 @@ class ObservationTimeError(ValueError):
     """A fixed, user-facing explanation for a mismatched observation."""
 
 
+def counts_only(record):
+    """Keep ConsoleIQ details out of both completion summaries and task titles."""
+    for field in ("repository", "project", "summary", "title"):
+        value = record.get(field)
+        if isinstance(value, str):
+            normalized = unicodedata.normalize("NFKC", value).casefold()
+            if "consoleiq" in re.sub(r"[^a-z]", "", normalized):
+                return True
+    return False
+
+
 def completed_sections(records):
     """Group validated completion records by repository with per-project counts."""
     if records is None:
         return []
     if not isinstance(records, list) or len(records) > 100:
         raise ValueError("Invalid completion records")
-    groups = {}
+    counts = Counter()
+    details = defaultdict(list)
     for record in records:
         if (not isinstance(record, dict)
                 or record.keys() not in ({"repository", "summary"},
@@ -47,16 +61,17 @@ def completed_sections(records):
         summary = " ".join(record["summary"].split())
         if not 1 <= len(summary) <= 200:
             raise ValueError("Invalid completion summary")
+        repository = record["repository"]
+        counts[repository] += 1
+        if counts_only(record):
+            continue
         issue = f"#{record['issue']} · " if "issue" in record else ""
-        groups.setdefault(record["repository"], []).append(issue + summary)
+        details[repository].append(f"- {issue}{summary}\n")
     sections = []
-    for repository, items in groups.items():
-        noun = "completion" if len(items) == 1 else "completions"
-        section = f"Completed · {repository} · {len(items)} {noun}\n"
-        # ConsoleIQ is counts-only, including repository names like console-iq.
-        if "consoleiq" not in re.sub(r"[^a-z]", "", repository):
-            section += "".join(f"- {item}\n" for item in items)
-        sections.append(section)
+    for repository, count in counts.items():
+        noun = "completion" if count == 1 else "completions"
+        heading = f"Completed · {repository} · {count} {noun}\n"
+        sections.append(heading + "".join(details[repository]))
     return sections
 
 
@@ -76,7 +91,7 @@ def completed_task_titles(records):
             raise ValueError("Invalid task title")
         if status not in ("completed", "cancelled"):
             raise ValueError("Invalid task status")
-        if status == "completed":
+        if status == "completed" and not counts_only(record):
             completed.append(title)
     return completed
 

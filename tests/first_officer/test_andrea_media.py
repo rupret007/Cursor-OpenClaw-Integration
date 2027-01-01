@@ -531,6 +531,7 @@ def test_consistent_video_duration_reaches_the_tool(media, tool, tmp_path):
 
 @pytest.mark.parametrize("fields", [
     {"kind": "video", "text": "A canoe at dawn", "duration": 0},
+    {"kind": "video", "text": "A canoe at dawn", "duration": 0.0},
     {"kind": "video", "text": "A canoe at dawn", "duration": "0 seconds"},
     {"kind": "video", "text": "A canoe at dawn", "duration": "0"},
     {"kind": "video", "text": "A canoe at dawn", "duration": [0]},
@@ -560,7 +561,9 @@ def test_installed_zero_duration_asks_before_creating_a_draft(tmp_path, installe
 
 
 @pytest.mark.parametrize("fields", [
+    {"duration": "-15"},
     {"duration": "-15 seconds"},
+    {"duration": "- 15 seconds"},
     {"duration": ["1.5 minutes", "-1.5 minutes"]},
     {"text": "A canoe at dawn, -15 seconds"},
     {"text": "A canoe at dawn, −15 seconds", "duration": 15},

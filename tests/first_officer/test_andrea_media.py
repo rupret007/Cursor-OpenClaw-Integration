@@ -581,6 +581,8 @@ def test_resume_ignores_linked_or_shared_receipts(media, tool, tmp_path):
 @pytest.mark.parametrize("text", [
     "A poster at 1920x1080, also 1080x1920",
     "1920x1080px or 1080x1920px",
+    "1920x1080 or 1080x1920px",
+    "1920X1080PX and 1080x1920px",
 ])
 def test_conflicting_pixel_dimensions_prompt_for_clarification(media, tool, kind, text):
     result = media.preview({"kind": kind, "text": text})

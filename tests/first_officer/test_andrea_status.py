@@ -345,6 +345,27 @@ def test_two_named_projects_status_returns_only_those_projects(three_projects):
     assert len(sample.calls) == calls
 
 
+def test_no_status_route_reports_consoleiq_running_or_stopped(three_projects):
+    # ConsoleIQ is counts only. Whatever the record says, no route may report
+    # it as running, stopped or idle: not the single-project route, not a pair
+    # and not the full lanes or status replies.
+    sample = three_projects
+    routes = ("lanes:consoleiq", "  lanes: consoleiq ", "lanes:bandduder,consoleiq",
+              "lanes:consoleiq,bands", "lanes:bands,consoleiq", "lanes", "status")
+    records = [sample.status]
+    # The same holds when the snapshot is the only record.
+    snapshot = sample.state.parents[1] / ".openclaw/workspace/MEMORY.md"
+    sample.status = None
+    snapshot.write_text("## Live Jarvis Project Snapshot (test)\n\n" + records[0] + "\n")
+    records.append(None)
+    for record in records:
+        for topic in routes:
+            text = sample.ask(topic)
+            assert [line for line in text.splitlines() if line.startswith("ConsoleIQ")] == [CONSOLEIQ_COUNTS], topic
+            for state in ("running", "stopped", "idle"):
+                assert f"ConsoleIQ {state}" not in text, topic
+
+
 def test_exact_project_name_returns_only_its_own_fixture(sample):
     data = json.loads((DATA / "atlas-projects.json").read_text())
     sample.now = datetime.fromisoformat(data["at"])

@@ -321,6 +321,27 @@ def test_consoleiq_completions_show_only_a_same_day_count(digest):
     )
 
 
+def test_finished_task_titles_cannot_reveal_protected_completions(digest):
+    status = sample("evening")
+    status["completions"] = [
+        {"repository": "example/ConsoleIQ", "issue": 42, "summary": "Update report",
+         "completed": status["observed"]},
+    ]
+    status["tasks"] = [
+        {"title": "ConsoleIQ #42 Update report", "status": "finished"},
+        {"title": "Review report", "project": "Console IQ", "status": "completed"},
+        {"title": "Update charts", "repository": "example/console-iq", "status": "completed"},
+        {"title": "ConsoleIQ draft", "status": "active"},
+        {"title": "Write public docs", "status": "finished"},
+    ]
+    _, text = digest.render("evening", status)
+    assert text == TEXT["evening"] + (
+        "1 completion on 2026-12-26\n"
+        "1 protected completion\n"
+        "Completed:\n- Write public docs\n- 3 protected tasks\n"
+    )
+
+
 def test_open_work_stays_out_of_completed_section(digest, tmp_path, capsys):
     status = json.loads((SAMPLES / "evening-tasks-open-work.json").read_text(encoding="utf-8"))
     source = tmp_path / "tasks.json"

@@ -36,9 +36,13 @@ def _bounded_text(value, limit):
     return text
 
 
-def _mentions_consoleiq(text):
-    normalized = unicodedata.normalize("NFKC", text).casefold()
-    return "consoleiq" in re.sub(r"[\W_]+", "", normalized)
+def _mentions_consoleiq(record):
+    for field in ("repository", "project", "summary", "title"):
+        text = record.get(field) or ""
+        normalized = unicodedata.normalize("NFKC", text).casefold()
+        if "consoleiq" in re.sub(r"[\W_]+", "", normalized):
+            return True
+    return False
 
 
 def completed_sections(records, day):
@@ -65,8 +69,7 @@ def completed_sections(records, day):
         when = datetime.fromtimestamp(completed, CENTRAL)
         if when.date().isoformat() != day:
             continue
-        fields = (repository, summary, record.get("project") or "")
-        if any(_mentions_consoleiq(field) for field in fields):
+        if _mentions_consoleiq(record):
             protected += 1
             continue
         dated.append((completed, repository, issue, summary, when))
@@ -88,12 +91,13 @@ def completed_sections(records, day):
 
 
 def completed_task_titles(records):
-    """Return only finished task titles; open and cancelled work stays out."""
+    """List finished tasks, grouping protected titles into a single count."""
     if records is None:
         return []
     if not isinstance(records, list) or len(records) > 100:
         raise ValueError("Invalid task list")
     completed = []
+    protected = 0
     for record in records:
         if not isinstance(record, dict):
             raise ValueError("Invalid task record")
@@ -105,8 +109,14 @@ def completed_task_titles(records):
             raise ValueError("Invalid task title")
         if status not in ("active", "finished", "completed", "cancelled"):
             raise ValueError("Invalid task status")
-        if status in ("finished", "completed"):
+        if status not in ("finished", "completed"):
+            continue
+        if _mentions_consoleiq(record):
+            protected += 1
+        else:
             completed.append(title)
+    if protected:
+        completed.append(f"{protected} protected task{'s' if protected != 1 else ''}")
     return completed
 
 

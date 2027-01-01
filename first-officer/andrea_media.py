@@ -65,10 +65,6 @@ def normalize_orientation(value):
     return ASPECT_RATIO.get("".join(value.split()).casefold())
 
 
-def conflicting_orientation(text):
-    return sum(bool(cue.search(text)) for cue in ORIENTATION.values()) > 1
-
-
 def media_directory():
     return Path.home() / "work/setup/jarvis/media"
 
@@ -266,10 +262,13 @@ def preview(request, *, video_get=None, video_submits_only=False):
         return {"kind": kind, "caption": request["caption"]}
 
     text = request["text"]
-    if kind == "video" and orientation is None:
-        if conflicting_orientation(text):
-            return {"error": ORIENTATION_CONFLICT}
-        orientation = next((name for name, cue in ORIENTATION.items() if cue.search(text)), None)
+    if kind == "video":
+        for name, cue in ORIENTATION.items():
+            if not cue.search(text):
+                continue
+            if orientation is not None and orientation != name:
+                return {"error": ORIENTATION_CONFLICT}
+            orientation = name
     if kind == "video" and video_submits_only and not callable(video_get):
         return {"error": NO_READER}
     model = "speech-2.8-turbo" if quality == "turbo" else MODELS[kind]

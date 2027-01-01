@@ -509,6 +509,9 @@ def test_explicit_aspect_ratio_matches_orientation_word(media, tool, tmp_path, r
     assert field_result == word_field_result
     assert field_result["description"].endswith(f"({expected})")
     assert tool.calls[-1] == tool.calls[-2] and len(tool.calls) == 4
+    combined = media.preview({"kind": "video", "text": f"A canoe at dawn, {ratio}", "orientation": word})
+    assert combined == ratio_result
+    assert tool.calls[-1] == ratio_call and len(tool.calls) == 5
 
 
 @pytest.mark.parametrize("request_fields", [
@@ -527,3 +530,15 @@ def test_conflicting_aspect_ratio_and_orientation_ask(media, tool):
         assert set(result) == {"error"} and "orientation" in result["error"]
         assert result["error"].endswith("?")
     assert not tool.calls
+
+
+@pytest.mark.parametrize("orientation,text", [
+    ("portrait", "A 16:9 canoe video"),
+    ("16:9", "A portrait canoe video"),
+    ("9:16", "A portrait canoe video in 16:9"),
+])
+def test_video_orientation_field_conflicts_with_text(media, tool, orientation, text):
+    result = media.preview({"kind": "video", "orientation": orientation, "text": text})
+    assert tool.calls == []
+    assert set(result) == {"error"} and "orientation" in result["error"]
+    assert result["error"].endswith("?")

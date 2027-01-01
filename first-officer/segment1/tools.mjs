@@ -150,13 +150,13 @@ export function andreaStatusTopic(text, projects = statusProjects) {
     if (!keys.length || keys.length > 2) return;
     return 'lanes:' + keys.join(',') + (unknown ? '+unknown' : '');
   };
-  // Before stripping an address, accept a whole project alias only.
-  // “Andrea status?” names the project, “Andrea, Bands status?” addresses Andrea.
+  // “Andrea and Bands” starts a project list. “Andrea, Bands” addresses Andrea.
   if (question !== ask) {
     for (const pattern of projectStatusPatterns) {
       const match = pattern.exec(question);
-      const key = match && projects.get(match[1].trim());
-      if (key) return 'lanes:' + key;
+      if (!match) continue;
+      const [first] = match[1].split(' and ', 1);
+      if (projects.has(first.trim())) return projectTopic(match[1]);
     }
   }
   for (const pattern of projectStatusPatterns) {

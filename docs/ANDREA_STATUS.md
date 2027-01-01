@@ -22,8 +22,8 @@ times and mark missing readings as unavailable.
 
 | Command | What Jeff sees |
 | --- | --- |
-| `lanes` | Project counts, current items by worker and a timestamped list of idle workers when available. ConsoleIQ shows only counts and running or stopped. |
-| `lanes:<project>` | One named project only: its counts and current work, with no idle-worker lines. Canonical project keys are `bandduder`, `bands`, `andrea-nano` and `consoleiq`. |
+| `lanes` | Project counts, current items by worker and a timestamped list of idle workers when available. ConsoleIQ shows counts only. |
+| `lanes:<project>` | One project’s counts and current work, with no idle-worker lines. ConsoleIQ shows counts only. Canonical project keys are `bandduder`, `bands`, `andrea-nano` and `consoleiq`. |
 | `PRs` | Open PR counts including drafts for StoryBoard, RadDadSite, StalemateSite, Cursor-OpenClaw-Integration and ConsoleIQ. |
 | `health` | BandDuder's live health and release SHA from its [health endpoint](https://bandduder.com/api/health). |
 | `usage` | Grok/Cursor weekly percentage used, MiniMax weekly percentage left and the latest active Claude cooldown. |

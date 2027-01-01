@@ -310,17 +310,36 @@ for (const [query, topic] of [
   ['Andrea, status', 'status'],
 ]) {
   test(`trailing punctuation leaves “${query}” on ${topic}`, async () => {
-    for (const suffix of ['', '?', '.', '!']) {
-      assert.equal(andreaStatusTopic(query + suffix), topic, query + suffix);
-    }
     const { ask, calls } = fixture();
     const plain = await ask(query);
-    const punctuated = await ask(query + '?');
-    assert.deepEqual(punctuated, plain);
+    assert.equal(andreaStatusTopic(query), topic, query);
+    for (const suffix of ['?', '.', '!']) {
+      assert.equal(andreaStatusTopic(query + suffix), topic, query + suffix);
+      assert.deepEqual(await ask(query + suffix), plain, query + suffix);
+    }
     assert.deepEqual(plain, { handled: true, text: 'Read ' + topic });
-    assert.deepEqual(calls, [topic, topic]);
+    assert.deepEqual(calls, [topic, topic, topic, topic]);
   });
 }
+
+test('Andrea project queries match before any greeting is stripped', async () => {
+  for (const query of ['Andrea status', 'Andrea Nano status', 'andrea-nano status', 'the Andrea status',
+    'Andrea status report', 'Andrea current status', 'status bands']) {
+    const topic = query === 'status bands' ? 'lanes:bands' : 'lanes:andrea-nano';
+    for (const suffix of ['', '?', '.', '!', ' ?', '  !']) {
+      const question = query + suffix;
+      const { ask, calls } = fixture();
+      assert.equal(andreaStatusTopic(question), topic, question);
+      assert.deepEqual(await ask(question), { handled: true, text: 'Read ' + topic }, question);
+      assert.deepEqual(calls, [topic], question);
+    }
+  }
+  // An explicit greeting still addresses the assistant and returns the full status.
+  for (const question of ['Andrea, status?', 'Andrea Nano: status?', 'Hey Andrea status?',
+    '@Andrea Nano status?', 'Andrea what’s the status?', '@Andrea status?']) {
+    assert.equal(andreaStatusTopic(question), 'status', question);
+  }
+});
 
 test('definitions and specific status lookups stay on their existing routes', () => {
   for (const question of ['What is a status update?', 'What is the gate status?', 'Quota status',

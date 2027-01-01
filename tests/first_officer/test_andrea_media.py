@@ -628,3 +628,19 @@ def test_video_preview_without_orientation_claims_no_portrait_or_landscape(media
         "portrait", "landscape", "vertical", "horizontal", "16:9", "9:16", "orientation"
     ))
     assert tool.calls == [["video", "--project=general", "--model=MiniMax-H3", "--", prompt]]
+
+
+def test_caption_numbers_do_not_set_duration(media, tool):
+    result = media.preview({"kind": "video", "caption": "Wait 30 seconds"})
+    assert result == {"kind": "video", "caption": "Wait 30 seconds"}
+    assert "duration" not in result
+    assert tool.calls == []
+
+
+def test_caption_numbers_do_not_set_duration_through_installed_skill(tmp_path, installed_skill):
+    _, ask = installed_skill
+    result = ask("video", caption="Wait 30 seconds")
+    assert result == {"kind": "video", "caption": "Wait 30 seconds"}
+    assert "duration" not in result
+    assert not (tmp_path / "calls").exists()
+    assert not (tmp_path / "work/setup/jarvis/media").exists()

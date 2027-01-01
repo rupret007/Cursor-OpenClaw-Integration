@@ -34,7 +34,7 @@ NO_READER = "Video previews are unavailable until setup connects the result read
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
 
 
-DIMENSION = re.compile(r"(?<![\w])(\d{2,5})\s*[x\u00d7]\s*(\d{2,5})(?![\w])", re.I)
+DIMENSION = re.compile(r"\b(\d{2,5})(?:\s*px)?\s*[x×]\s*(\d{2,5})(?:\s*px)?\b", re.I)
 
 
 def pixel_sizes(text):

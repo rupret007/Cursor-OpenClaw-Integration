@@ -489,12 +489,17 @@ def test_resume_ignores_linked_or_shared_receipts(media, tool, tmp_path):
 
 
 @pytest.mark.parametrize("kind", ["image", "video"])
-def test_conflicting_pixel_dimensions_prompt_for_clarification(media, tool, kind):
-    result = media.preview({"kind": kind, "text": "A poster at 1920x1080, also 1080x1920"})
+@pytest.mark.parametrize("text", [
+    "A poster at 1920x1080, also 1080x1920",
+    "A poster at 1920x1080px and 1080x1920px",
+    "A poster at 1920px × 1080px and 1080x1920",
+])
+def test_conflicting_pixel_dimensions_prompt_for_clarification(media, tool, kind, text):
+    result = media.preview({"kind": kind, "text": text})
+    assert tool.calls == []
     assert set(result) == {"error"}
     assert "clarify" in result["error"].lower()
     assert "1920x1080" in result["error"] and "1080x1920" in result["error"]
-    assert tool.calls == []
 
 
 def test_repeated_same_pixel_dimensions_reach_the_tool(media, tool):
@@ -503,8 +508,11 @@ def test_repeated_same_pixel_dimensions_reach_the_tool(media, tool):
                            "A 1920 x 1080 banner, 16:9, 1920X1080"]]
 
 
-def test_repeated_1280x720_parses_to_one_size_without_clarification(media, tool, tmp_path):
-    text = "A lake at 1280x720 and again at 1280 x 720"
+@pytest.mark.parametrize("text", [
+    "A lake at 1280x720 and again at 1280 x 720",
+    "A lake at 1280x720px and again at 1280x720PX",
+])
+def test_repeated_1280x720_parses_to_one_size_without_clarification(media, tool, tmp_path, text):
     assert media.pixel_sizes(text) == ["1280x720"]
     assert media.conflicting_dimensions(text) == []
     path = tmp_path / "work/setup/jarvis/media" / "lake.mp4"

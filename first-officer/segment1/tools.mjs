@@ -39,6 +39,13 @@ const genericProjectWords = new Set([
   'quotas', 'repo', 'repos', 'repository', 'repositories', 'report', 'reports', 'right', 'schedule',
   'send', 'show', 'status', 'statuses', 'tasks', 'tell', 'texts', 'that', 'the', 'then', 'this',
   'today', 'update', 'updates', 'usage', 'weather', 'work', 'your',
+  // Short instructions such as "restart gateway" also fit the name pattern.
+  // Exact aliases are resolved first, so reserve action words in unfamiliar names.
+  'approve', 'call', 'cancel', 'clear', 'close', 'create', 'delete', 'deploy', 'disable', 'draft',
+  'edit', 'email', 'enable', 'execute', 'fix', 'forward', 'ignore', 'install', 'kill', 'launch',
+  'merge', 'message', 'move', 'open', 'pause', 'ping', 'post', 'publish', 'push', 'reboot', 'rebuild',
+  'reload', 'remove', 'rename', 'rerun', 'reset', 'restart', 'resume', 'roll', 'rollback', 'run',
+  'share', 'shut', 'shutdown', 'start', 'stop', 'switch', 'text', 'write',
 ]);
 const projectStatusPatterns = [
   /^(?:(?:the|our|your|my) )?(?:current |latest |overall )?(?:status|lanes)(?: update| report| check)? (?:of|for|on) (.+)$/,

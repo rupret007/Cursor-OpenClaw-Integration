@@ -465,3 +465,37 @@ def test_protected_blocker_on_bands_board_keeps_counts_only(sample, fields):
 
     assert sample.ask("lanes:bands") == expected
     assert "Bands blocked ·" not in sample.ask("status")
+
+
+def test_newer_lower_completion_count_supersedes_older_higher_count(sample):
+    older_eight = (
+        "Jarvis status (2026-12-26 22:00 CT):\n"
+        "- bandduder: stopped | todo=0 doing=0 released=0 done=8 blocked=0\n"
+        "- bands: stopped | todo=0 doing=0 released=0 done=8 blocked=0\n"
+        "- consoleiq: stopped | todo=0 doing=0 released=0 done=8 blocked=0"
+    )
+    newer_six = (
+        "Jarvis status (2026-12-26 23:00 CT):\n"
+        "- bandduder: stopped | todo=0 doing=0 released=0 done=6 blocked=0\n"
+        "- bands: stopped | todo=0 doing=0 released=0 done=6 blocked=0\n"
+        "- consoleiq: stopped | todo=0 doing=0 released=0 done=6 blocked=0"
+    )
+    snapshot = sample.state.parents[1] / ".openclaw/workspace/MEMORY.md"
+    sample.now = datetime.fromisoformat("2026-12-26T23:02:30-06:00")
+    sample.data["units"] = ""
+    sample.data["leases"] = {"bandduder-1224": "", "bands": "", "andrea-nano": ""}
+
+    # Older eight-completion record first, then the newer six-completion record.
+    sample.status = older_eight
+    snapshot.write_text("## Live Jarvis Project Snapshot (test)\n\n" + newer_six + "\n")
+    first = sample.ask("lanes")
+
+    # Newer six-completion status record, older eight-completion snapshot.
+    sample.status = newer_six
+    snapshot.write_text("## Live Jarvis Project Snapshot (test)\n\n" + older_eight + "\n")
+    second = sample.ask("lanes")
+
+    assert first == second
+    for project, state in (("BandDuder", "idle"), ("Bands", "idle"), ("ConsoleIQ", "stopped")):
+        assert f"{project} {state} · 0 waiting, 0 in progress, 0 released, 6 done, 0 blocked" in first.splitlines()
+    assert "8 done" not in first

@@ -28,10 +28,12 @@ to stdout. It has no send path or mutation commands.
 ## How to read the reply
 
 - The five project counts come from the newest record in `jarvis-ctl status`
-  or the Jarvis snapshot in `~/.openclaw/workspace/MEMORY.md`. A higher
-  revision breaks a timestamp tie. The snapshot also supplies in-progress
-  IDs. The reader never runs the snapshot writer. It marks project evidence
-  over five minutes old stale.
+  or the Jarvis snapshot in `~/.openclaw/workspace/MEMORY.md`. A newer
+  timestamp wins even when reopening a task lowers the completion count.
+  For matching timestamps, the higher revision wins. The optional revision
+  appears in `Jarvis status (…, revision N):`. The snapshot also supplies
+  in-progress IDs. The reader never runs the snapshot writer. It marks
+  project evidence over five minutes old stale.
 - An active Codex or MiniMax assignment can precede a change to the project
   counts. The reader checks unexpired building or repair assignments against
   running services. Completed work awaiting review is excluded. Andrea has

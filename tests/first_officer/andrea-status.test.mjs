@@ -196,6 +196,19 @@ for (const question of ['Andrea status?', 'Andrea Nano status?', 'Andrea Nano’
   });
 }
 
+test('Andrea and Bands status reads both projects while a comma addresses Andrea', async () => {
+  for (const [question, topic] of [
+    ['Andrea and Bands status?', 'lanes:andrea-nano,bands'],
+    ['Andrea Nano and Bands status?', 'lanes:andrea-nano,bands'],
+    ['Andrea, Bands status?', 'lanes:bands'],
+    ['Andrea, Bands and ConsoleIQ status?', 'lanes:bands,consoleiq'],
+  ]) {
+    const { ask, calls } = fixture();
+    assert.deepEqual(await ask(question), { handled: true, text: 'Read ' + topic }, question);
+    assert.deepEqual(calls, [topic], question);
+  }
+});
+
 test('explicit Andrea greetings leave the status request intact', () => {
   for (const question of ['Andrea, status?', 'Andrea Nano: status?', 'Hey Andrea status?',
     '@Andrea Nano status?', 'Andrea what’s the status?']) {
@@ -446,6 +459,16 @@ test('a restart instruction after a project stays on its existing route', async 
   const { ask, calls } = fixture();
   for (const question of ['Status of BandDuder and restart workers',
     'Status of BandDuder and start workers', 'Status of BandDuder, Bands, and stop workers']) {
+    assert.equal(await ask(question), undefined, question);
+    assert.equal(andreaStatusTopic(question), undefined, question);
+  }
+  assert.deepEqual(calls, []);
+});
+
+test('worker instructions after a project bypass status and clarification', async () => {
+  const { ask, calls } = fixture();
+  for (const question of ['Status of Bands and pause workers', 'Status of Bands and resume',
+    'Status of Bands and drain workers', 'Status of band and pause workers']) {
     assert.equal(await ask(question), undefined, question);
     assert.equal(andreaStatusTopic(question), undefined, question);
   }

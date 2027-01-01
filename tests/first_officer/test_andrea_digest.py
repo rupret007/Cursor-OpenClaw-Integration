@@ -331,7 +331,11 @@ def test_empty_day_still_counts_finished_tasks(digest):
     status.update(projects=[], recommended=None)
     key, text = digest.render("evening", status)
     assert key == "empty-2026-12-26"
-    assert "No Integration work recorded for this day.\n" in text
+    assert "No Integration work recorded" not in text
+    assert text.splitlines()[:2] == [
+        "Evening proof · Dec 26, 2026 · 6:30 PM CT",
+        "3 completions:",
+    ]
     listed = [line[2:] for line in text.splitlines() if line.startswith("- ")]
     assert listed == [
         "Fix the failing Integration check",

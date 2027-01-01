@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One approved MiniMax request in, one local preview or plain explanation out."""
+"""Review a caption locally or make one approved MiniMax preview."""
 
 from http.client import HTTPException
 from ipaddress import ip_address
@@ -243,13 +243,14 @@ def preview(request, *, video_get=None, video_submits_only=False):
         if not callable(video_get):
             return {"error": NO_READER}
         return finish_video(video_get, code=request["resume"])
-    if not isinstance(request, dict) or request.keys() - {"kind", "text", "project", "quality", "orientation"}:
+    if not isinstance(request, dict) or request.keys() - {"kind", "text", "caption", "project", "quality", "orientation"}:
         return {"error": "I can only make a local preview. I can't send or upload it."}
-    kind, text = request.get("kind"), request.get("text")
+    kind = request.get("kind")
     project = request.get("project", "general")
-    if not all(isinstance(s, str) and s.strip() and "\0" not in s for s in (kind, text, project)):
-        return {"error": "Please give me a media type and a description or the words to speak."}
-    if protected(project) or protected(text):
+    content = [request[key] for key in ("text", "caption") if key in request]
+    if not content or not all(isinstance(s, str) and s.strip() and "\0" not in s for s in (kind, project, *content)):
+        return {"error": "Please give me a media type and a caption, description or words to speak."}
+    if protected(project) or any(protected(value) for value in content):
         return {"error": PROTECTED}
     quality = request.get("quality", "hd")
     if (kind not in MODELS or quality not in ("hd", "turbo")
@@ -260,7 +261,12 @@ def preview(request, *, video_get=None, video_submits_only=False):
         orientation = normalize_orientation(request["orientation"])
         if kind != "video" or orientation is None:
             return {"error": "Only video takes portrait, landscape or square orientation."}
-    elif kind == "video":
+    # A caption asks for a request review only, even when a prompt is present.
+    if "caption" in request:
+        return {"kind": kind, "caption": request["caption"]}
+
+    text = request["text"]
+    if kind == "video" and orientation is None:
         if conflicting_orientation(text):
             return {"error": ORIENTATION_CONFLICT}
         orientation = next((name for name, cue in ORIENTATION.items() if cue.search(text)), None)

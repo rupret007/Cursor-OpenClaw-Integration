@@ -102,8 +102,6 @@ def parse_duration(value):
     for item in items:
         if isinstance(item, (int, float)) and not isinstance(item, bool):
             result.append(checked_seconds(Decimal(str(item))))
-        elif isinstance(item, str) and re.fullmatch(r"\s*\d+(?:\.\d+)?\s*", item):
-            result.append(checked_seconds(Decimal(item.strip())))
         elif isinstance(item, str):
             mentions = duration_mentions(item)
             if not mentions:
@@ -244,9 +242,13 @@ def video_url(task_id, get):
     return None
 
 
+def duration_label(seconds):
+    return "1 second" if seconds == 1 else f"{format_seconds(seconds)} seconds"
+
+
 def preview_result(kind, model, text, path, duration=None):
+    suffix = f" ({duration_label(duration)})" if duration is not None else ""
     summary = " ".join(text.split())
-    suffix = f" ({format_seconds(duration)} seconds)" if duration else ""
     # OpenClaw can treat text as an attachment directive, even inside a quote.
     if not summary or re.search(r"media\s*:|\[\[|://", summary, re.I):
         return {"path": str(path), "description": f"Local {kind} preview from {model}{suffix}"}
@@ -265,10 +267,15 @@ def read_pending_task(receipt):
         info = os.fstat(source.fileno())
         if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
             raise ValueError("Invalid receipt")
-        return source.read(41).decode("ascii")
+        # Bound the read above the longest ID and normalized decimal duration.
+        match = re.fullmatch(rb"([0-9]{1,40})(?:\n([1-9][0-9]{0,2}(?:\.[0-9]{1,27})?))?", source.read(80))
+        if not match:
+            raise ValueError("Invalid receipt")
+        duration = checked_seconds(Decimal(match[2].decode("ascii"))) if match[2] else None
+        return match[1].decode("ascii"), duration
 
 
-def finish_video(get, *, task_id=None, text="", code=None, duration=None):
+def finish_video(get, *, task_id=None, text="", duration=None, code=None):
     """Only a local receipt can authorize a later status check."""
     if task_id is not None:
         if not re.fullmatch(r"[0-9]{1,40}", str(task_id)):
@@ -279,6 +286,8 @@ def finish_video(get, *, task_id=None, text="", code=None, duration=None):
             fd = os.open(receipt, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             with os.fdopen(fd, "w") as out:
                 out.write(str(task_id))
+                if duration is not None:
+                    out.write(f"\n{format_seconds(duration)}")
         except (OSError, ValueError):
             return {"error": f"MiniMax accepted the video, but I couldn't save its receipt. {QUOTA_WARNING}"}
     else:
@@ -286,7 +295,7 @@ def finish_video(get, *, task_id=None, text="", code=None, duration=None):
             return {"error": "Please use the local reference from the pending video."}
         receipt = media_directory() / f".video-{code}.pending"
         try:
-            task_id = read_pending_task(receipt)
+            task_id, duration = read_pending_task(receipt)
         except (OSError, ValueError):
             return {"error": "I couldn't find that pending video. Don't resubmit it."}
 
@@ -351,8 +360,7 @@ def preview(request, *, video_get=None, video_submits_only=False):
     if "caption" in request:
         result = {"kind": kind, "caption": request["caption"]}
         if duration is not None:
-            result["duration"] = (int(duration) if duration == duration.to_integral_value()
-                                  else float(duration))
+            result["duration"] = duration_label(duration)
         return result
     text = request["text"]
     if kind == "video" and video_submits_only and not callable(video_get):

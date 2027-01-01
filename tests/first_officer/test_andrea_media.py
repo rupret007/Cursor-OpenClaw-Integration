@@ -215,6 +215,25 @@ def test_tool_timeout_warns_generation_may_have_run(media, monkeypatch):
     run.assert_called_once()
 
 
+def test_video_preview_without_duration_claims_no_length(media, tool, tmp_path):
+    path = tmp_path / "work/setup/jarvis/media/sample.mp4"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"fixture")
+    tool.reply = {"status": "ok", "model": "MiniMax-H3", "file": str(path)}
+    result = media.preview({"kind": "video", "text": "A canoe glides across a lake at dawn"})
+    assert set(result) == {"path", "description"}
+    assert result["path"] == str(path)
+    assert not re.search(
+        r"\b\d+\s*(?:s|sec|secs|second|seconds|min|mins|minute|minutes)\b",
+        result["description"], re.I,
+    )
+    assert not re.search(r"\b(?:duration|length)\b", result["description"], re.I)
+    assert tool.calls == [[
+        "video", "--project=general", "--model=MiniMax-H3", "--",
+        "A canoe glides across a lake at dawn",
+    ]]
+
+
 def test_submitted_video_is_not_a_file_or_a_second_request(media, tool):
     tool.reply = {"status": "submitted", "task_id": "12345", "model": "MiniMax-H3",
                   "base_resp": {"status_code": 0}}
@@ -340,6 +359,16 @@ def test_caption_review_is_local(tmp_path, installed_skill, kind, fields, captio
     assert not (tmp_path / "work/setup/jarvis/media").exists()
 
 
+@pytest.mark.parametrize("duration,label", [(8, "8 seconds"), (1, "1 second")])
+def test_video_duration_is_visible_without_generation(tmp_path, installed_skill, duration, label):
+    skill, ask = installed_skill
+    (skill / "minimax_video_reader.py").write_text('raise SystemExit("unexpected reader import")')
+    result = ask("video", "A canoe at dawn", caption="First light  🛶", duration=duration)
+    assert result == {"kind": "video", "caption": "First light  🛶", "duration": label}
+    assert not (tmp_path / "calls").exists()
+    assert not (tmp_path / "work/setup/jarvis/media").exists()
+
+
 @pytest.mark.parametrize("fields", [
     {"kind": "other"}, {"caption": None}, {"caption": ["Hello"]},
     {"caption": "ConsoleIQ"}, {"project": "Cisco"}, {"text": "TACTrack"},
@@ -366,6 +395,27 @@ def test_cli_with_installed_skill_and_fake_executable(tmp_path, installed_skill)
         ["image", "--project=general", "--model=MiniMax-H3-Image", "--", "quota"],
         ["speech", "--project=general", "--model=speech-2.8-hd", "--", words],
     ]
+
+
+@pytest.mark.parametrize("caption", [
+    "30 seconds!",
+    'He said "wait 30 seconds!"',
+    "\u201c30 seconds!\u201d",
+    "Jeff's clip: 2 of 3 \u2014 30 seconds!",
+], ids=["proof", "straight-quotes", "curly-quotes", "mixed"])
+def test_quoted_caption_preserves_text_without_duration(media, tool, caption):
+    result = media.preview({"kind": "video", "caption": caption})
+    assert result == {"kind": "video", "caption": caption}
+    assert "duration" not in result
+    assert tool.calls == []
+
+
+def test_caption_review_is_local_through_installed_skill(tmp_path, installed_skill):
+    _, ask = installed_skill
+    result = ask("video", caption="30 seconds!")
+    assert result == {"kind": "video", "caption": "30 seconds!"}
+    assert "duration" not in result
+    assert not (tmp_path / "calls").exists()
 
 
 def test_summary_cannot_instruct_openclaw_to_attach_media(media, tool, tmp_path):
@@ -468,6 +518,27 @@ def test_slow_video_resumes_in_a_later_process_without_generation(tmp_path, inst
     assert "error" in installed_video("video", resume=code)
     assert (tmp_path / "reads").read_text().splitlines() == [query] * 13 + ["/v1/files/retrieve?file_id=77"]
     assert len((tmp_path / "calls").read_text().splitlines()) == 1
+
+
+@pytest.mark.parametrize("resume", [False, True], ids=["submitted", "resumed"])
+@pytest.mark.parametrize("duration", [8, 2.5])
+def test_installed_video_keeps_requested_duration(tmp_path, installed_video, resume, duration):
+    if resume:
+        (tmp_path / "slow").touch()
+    result = installed_video("video", "A canoe at dawn", duration=duration)
+    if resume:
+        code = re.search(r"check video ([a-z]{12})\b", result["error"]).group(1)
+        receipt = tmp_path / f"work/setup/jarvis/media/.video-{code}.pending"
+        assert receipt.stat().st_mode & 0o077 == 0
+        assert "canoe" not in receipt.read_text()
+        result = installed_video("video", resume=code)
+        assert not receipt.exists()
+        assert "canoe" not in result["description"]
+    assert Path(result["path"]).read_bytes() == b"\x00\x00\x00\x18ftypmp42fixture"
+    assert result["description"].endswith(f"({duration} seconds)")
+    assert json.loads((tmp_path / "calls").read_text()) == [
+        "video", "--project=general", "--model=MiniMax-H3", f"--duration={duration}", "--", "A canoe at dawn",
+    ]
 
 
 def test_resume_never_accepts_raw_ids_paths_or_new_requests(media, tool):
@@ -635,7 +706,7 @@ def test_fractional_seconds_preview_keeps_2_5_precision(media, tool, tmp_path):
 def test_caption_clock_preserves_requested_seconds_offline(installed_skill, tmp_path):
     _, ask = installed_skill
     caption = "Meet at 01:30"
-    expected = {"kind": "video", "caption": caption, "duration": 12}
+    expected = {"kind": "video", "caption": caption, "duration": "12 seconds"}
     assert ask("video", caption=caption, duration=12) == expected
     assert ask("video", '12 seconds, captioned "Meet at 01:30"', caption=caption) == expected
     assert not (tmp_path / "calls").exists()
@@ -643,7 +714,8 @@ def test_caption_clock_preserves_requested_seconds_offline(installed_skill, tmp_
 
 def test_quoted_caption_colon_leaves_twelve_second_duration(media, tool, tmp_path):
     result = media.preview({"kind": "video", "caption": "Meet at 01:30", "duration": 12})
-    assert result == {"kind": "video", "caption": "Meet at 01:30", "duration": 12}
+    assert result == {"kind": "video", "caption": "Meet at 01:30", "duration": "12 seconds"}
+    assert media.parse_duration(result["duration"]) == [12]
     assert tool.calls == []
 
     path = tmp_path / "work/setup/jarvis/media/clip.mp4"
@@ -658,3 +730,56 @@ def test_quoted_caption_colon_leaves_twelve_second_duration(media, tool, tmp_pat
         assert caption in described["description"]
         assert "90 seconds" not in described["description"]
     assert len(tool.calls) == 3
+
+
+@pytest.mark.parametrize("contents", ["42\n0", "42\n601", "42\n8\n9", "9" * 40 + "\n6000"])
+def test_invalid_pending_duration_stops_before_lookup(media, tool, contents):
+    receipt = media.prepare_directory() / ".video-abcdefghijkl.pending"
+    receipt.write_text(contents)
+    receipt.chmod(0o600)
+    result = media.preview({"kind": "video", "resume": "abcdefghijkl"},
+                           video_get=lambda _: pytest.fail("invalid receipt reached setup"))
+    assert set(result) == {"error"}
+    assert not tool.calls
+
+
+def test_video_preview_shows_requested_duration(media, tool, tmp_path):
+    path = tmp_path / "work/setup/jarvis/media/clip.mp4"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"fixture")
+    tool.reply = {"status": "ok", "model": "MiniMax-H3", "file": str(path)}
+    request = {"kind": "video", "text": "A canoe glides across a lake at dawn", "duration": 8}
+    result = media.preview(request)
+    assert set(result) == {"path", "description"}
+    assert result["path"] == str(path)
+    assert "8 seconds" in result["description"] and "canoe" in result["description"]
+    assert len(result["description"]) <= 140
+    assert tool.calls == [["video", "--project=general", "--model=MiniMax-H3", "--duration=8", "--",
+                           "A canoe glides across a lake at dawn"]]
+
+
+@pytest.mark.parametrize("fields", [
+    {"kind": "image", "duration": 8}, {"kind": "video", "duration": 0},
+    {"kind": "video", "duration": "8"}, {"kind": "video", "duration": True},
+    {"kind": "video", "duration": 600.5},
+])
+def test_invalid_duration_stays_local(media, tool, fields):
+    result = media.preview({"text": "A canoe at dawn", **fields})
+    assert set(result) == {"error"} and tool.calls == []
+
+
+def test_video_preview_without_orientation_claims_no_portrait_or_landscape(media, tool, tmp_path):
+    path = tmp_path / "work/setup/jarvis/media/sample.mp4"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"fixture")
+    tool.reply = {"status": "ok", "model": "MiniMax-H3", "file": str(path)}
+    prompt = "A canoe glides across a lake at dawn"
+    result = media.preview({"kind": "video", "text": prompt})
+    assert set(result) == {"path", "description"}
+    assert result["path"] == str(path)
+    assert "canoe" in result["description"]
+    description = result["description"].casefold()
+    assert not any(word in description for word in (
+        "portrait", "landscape", "vertical", "horizontal", "16:9", "9:16", "orientation"
+    ))
+    assert tool.calls == [["video", "--project=general", "--model=MiniMax-H3", "--", prompt]]

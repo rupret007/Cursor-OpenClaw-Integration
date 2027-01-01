@@ -9,12 +9,13 @@ or callback URL and never attaches, uploads, sends or automatically retries medi
 From the repository root, pass one JSON request on standard input.
 
 ```sh
-printf '%s\n' '{"kind":"video","text":"A canoe at dawn","caption":"First light  🛶"}' |
+printf '%s\n' '{"kind":"video","text":"A canoe at dawn","caption":"First light  🛶","duration":8}' |
   PYTHONPATH=first-officer python3 -s -B skills/andrea_media/preview.py
 ```
 
-The result is `{"kind":"video","caption":"First light  🛶"}`. Use `image`,
-`speech` or `video` for `kind`. A supplied `caption` selects review only.
+The result is `{"kind":"video","caption":"First light  🛶","duration":"8 seconds"}`.
+Only video requests with a duration include that field in the result.
+Use `image`, `speech` or `video` for `kind`. A supplied `caption` selects review only.
 The preview preserves the full caption, including whitespace and line breaks.
 A separate prompt or script in `text` is optional. The usual project and topic
 checks apply. Review runs without MiniMax, a video reader or a saved file.
@@ -64,9 +65,11 @@ running the tool. Clock text such as `"Meet at 01:30"` inside a quoted caption
 does not change or conflict with the requested duration, and quoted caption
 text in a description is not parsed as a duration either.
 
-For a submitted video the adapter saves just the decimal task ID in an
-owner-only `.video-<reference>.pending` file in the media directory. If the
-bounded checks run out or retrieval fails, the reply gives Jeff a random
+For a submitted video the adapter saves the decimal task ID in an owner-only
+`.video-<reference>.pending` file in the media directory. If requested, the
+duration in seconds goes on a second line so a later check can show it.
+Receipts with only a task ID still work. If the bounded checks run out or
+retrieval fails, the reply gives Jeff a random
 12-letter local reference. On his explicit follow-up, the [skill](../skills/andrea_media/SKILL.md)
 passes only `{"kind":"video","resume":"<reference>"}`. This checks the
 existing job without running the generation tool. A missing or invalid

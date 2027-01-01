@@ -45,10 +45,10 @@ export function andreaStatusTopic(text) {
   if (statusTopics.has(topic)) return topic;
   // Match the whole question. Never pass chat text or additional instructions to the reader.
   if (topic.length > 160 || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(topic)) return;
-  const ask = topic.replace(/’/g, "'").replace(/ +/g, ' ').replace(/[?!.]+$/, '')
-    .replace(/^(?:hey|hi|hello),? /, '')
+  const question = topic.replace(/’/g, "'").replace(/ +/g, ' ').replace(/[?!.]+$/, '')
+    .replace(/,? (?:please|pls)$/, '');
+  const ask = question.replace(/^(?:hey|hi|hello),? /, '')
     .replace(/^@?andrea(?: nano)?(?:[,:] *| )/, '')
-    .replace(/,? (?:please|pls)$/, '')
     .replace(/^(?:can|could|would) you /, '')
     .replace(/^(?:please|pls) /, '')
     .replace(/^(?:what(?:'?s| is) |check |(?:(?:give|show|tell) me|can i get) (?:a )?)/, '');
@@ -76,11 +76,16 @@ export function andreaStatusTopic(text) {
     /^(.+?) (?:current |latest )?status(?: update| report| check)?$/,
     /^how(?:'s| is) (.+?) (?:doing|going)$/,
   ];
-  for (const pattern of projectPatterns) {
-    const match = pattern.exec(ask);
-    if (!match) continue;
-    const topic = projectTopic(match[1]);
-    if (topic) return topic;
+  // “Andrea, Bands status?” addresses the assistant. “Andrea and Bands
+  // status?” names both projects, so try the full question unless greeted.
+  const greeting = /^andrea(?: nano)?[,:]/.test(question);
+  for (const candidate of new Set(greeting ? [ask] : [question, ask])) {
+    for (const pattern of projectPatterns) {
+      const match = pattern.exec(candidate);
+      if (!match) continue;
+      const topic = projectTopic(match[1]);
+      if (topic) return topic;
+    }
   }
 
   // Strip only whole-request qualifiers. Named lookups and extra instructions

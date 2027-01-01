@@ -85,9 +85,11 @@ def snapshot():
     return ""
 
 
-def status_time(text):
-    match = re.search(r"^Jarvis status \(([0-9-]+ [0-9:]+) CT\):$", text, re.M)
-    return timestamp(match[1]) if match else None
+def status_record(text):
+    match = re.search(r"^Jarvis status \(([0-9-]+ [0-9:]+) CT(?:, revision ([0-9]{1,6}))?\):$", text, re.M)
+    if not match:
+        return None, 0
+    return timestamp(match[1]), int(match[2]) if match[2] is not None else 0
 
 
 def safe_id(item):
@@ -181,8 +183,14 @@ def blocker(project):
 
 
 def lanes(status, snap, now, units, leases, report, project_filter=None):
-    source = status if status_time(status) else snap
-    at, snap_at = status_time(source), status_time(snap)
+    status_at, status_rev = status_record(status)
+    snap_at, snap_rev = status_record(snap)
+    # Use the newest record, breaking equal times by the latest revision.
+    if status_at and snap_at:
+        source = status if (status_at, status_rev) >= (snap_at, snap_rev) else snap
+    else:
+        source = status if status_at else snap
+    at, _ = status_record(source)
     rows = ["Lanes · " + reading(at or now, now, 5)]
     observed = False
     running = {line.split()[0] for line in (units or "").splitlines() if line.strip()}

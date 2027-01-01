@@ -345,6 +345,17 @@ print(json.dumps({"status":"ok", "model":"speech-2.8-hd", "file":str(path)}))
     return skill, ask
 
 
+@pytest.mark.parametrize("prompt,size", [
+    ("A lighthouse poster 1920x", "1920x"),
+    ("A lighthouse icon 64x", "64x"),
+])
+def test_cli_asks_for_height_before_generation(tmp_path, installed_skill, prompt, size):
+    _, ask = installed_skill
+    result = ask("image", prompt)
+    assert not (tmp_path / "calls").exists()
+    assert size in result["error"] and "height" in result["error"]
+
+
 @pytest.mark.parametrize("kind,fields,caption", [
     ("image", {}, "  Bluejay  in the snow ❄️  "),
     ("speech", {"text": "Good morning.", "quality": "turbo"}, "Jeff’s intro\nTake  2"),

@@ -30,7 +30,7 @@ BLOCKED_NAME = re.compile(r"\b(?:" + "|".join(" ?".join(name) for name in BLOCKE
 BLOCKED_IDENTIFIER = re.compile("|".join(BLOCKED), re.I)
 # A pixel size names a width, a separator and a height. Only the trailing
 # half can be missing, and only a plausible pixel width counts as a size.
-UNFINISHED_DIMENSIONS = re.compile(r"(?<![\w.])(\d{3,5})[ \t]*[x×](?![ \t]*\d)(?![\w])", re.I)
+UNFINISHED_DIMENSIONS = re.compile(r"(?<![\w.])(\d{2,5})[ \t]*[x×](?![ \t]*\d)(?![\w])", re.I)
 # A quoted caption is Jeff's own words, not a size he asked for.
 QUOTED_TEXT = re.compile(r'"(?:[^"\\]|\\.)*"')
 PROTECTED = "I can't use MiniMax for ConsoleIQ, Cisco, AdoptIQ or TACTrack work."

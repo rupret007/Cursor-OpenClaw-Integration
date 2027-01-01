@@ -40,7 +40,7 @@ def is_consoleiq_work(record, description):
 
 
 def completed_sections(records, *, consoleiq_count=0):
-    """Group validated completion records by repository in one stable order."""
+    """Group validated completion records by repository, earliest first, in one order."""
     if records is None:
         records = []
     if not isinstance(records, list) or len(records) > 100:
@@ -48,36 +48,35 @@ def completed_sections(records, *, consoleiq_count=0):
     rows = []
     for record in records:
         if (not isinstance(record, dict)
-                or record.keys() not in ({"repository", "summary"},
-                                         {"repository", "issue", "summary"},
-                                         {"repository", "summary", "completed"},
-                                         {"repository", "issue", "summary", "completed"})
+                or not {"repository", "summary", "completed"} <= record.keys()
+                or not record.keys() <= {"repository", "issue", "summary", "completed"}
                 or not isinstance(record["repository"], str)
                 or not COMPLETION_REPOSITORY.fullmatch(record["repository"])
                 or not isinstance(record["summary"], str)
+                or type(record["completed"]) is not int
+                or record["completed"] < 0
                 or ("issue" in record and (type(record["issue"]) is not int
-                                           or not 1 <= record["issue"] <= 99_999_999))
-                or ("completed" in record and (type(record["completed"]) is not int
-                                               or record["completed"] < 0))):
+                                           or not 1 <= record["issue"] <= 99_999_999))):
             raise ValueError("Invalid completion record")
         summary = " ".join(record["summary"].split())
         if not 1 <= len(summary) <= 200:
             raise ValueError("Invalid completion summary")
+        try:
+            finished = datetime.fromtimestamp(record["completed"], CENTRAL)
+        except (OSError, OverflowError, ValueError):
+            raise ValueError("Invalid completion time") from None
         if is_consoleiq_work(record, summary):
             # Count ConsoleIQ work without storing or rendering any of its details.
             consoleiq_count += 1
             continue
         repository = record["repository"]
         issue = record.get("issue")
-        if "completed" in record:
-            # Simultaneous completions tie-break on issue, then summary, then project.
-            order = (0, record["completed"], issue or 0, summary, repository)
-        else:
-            # Work without a recorded time keeps its recorded order, after timed work.
-            order = (1, 0, 0, "", "")
+        # Simultaneous completions tie-break on issue, then summary, then project,
+        # so the rendered order never depends on the order the records arrived in.
+        order = (record["completed"], issue or 0, summary, repository)
         ref = f"#{issue} · " if issue else ""
-        rows.append((order, repository, ref + summary))
-    rows.sort(key=lambda row: row[0])  # Stable: untimed work keeps its recorded order.
+        rows.append((order, repository, f"{finished.strftime('%-I:%M %p CT')} · {ref}{summary}"))
+    rows.sort(key=lambda row: row[0])
     groups = {}
     for _, repository, item in rows:
         groups.setdefault(repository, []).append(item)

@@ -207,17 +207,24 @@ test('a named project status question reads only that project', async () => {
   }
 });
 
-test('trailing punctuation leaves a project status lookup unchanged', async () => {
-  for (const question of ['status bands', 'status bands?', 'status bands.', 'status bands!']) {
-    assert.equal(andreaStatusTopic(question), 'lanes:bands', question);
-  }
-  const { ask, calls } = fixture();
-  const plain = await ask('status bands');
-  const punctuated = await ask('status bands?');
-  assert.deepEqual(punctuated, plain);
-  assert.deepEqual(plain, { handled: true, text: 'Read lanes:bands' });
-  assert.deepEqual(calls, ['lanes:bands', 'lanes:bands']);
-});
+for (const [query, topic] of [
+  ['status bands', 'lanes:bands'],
+  ['Andrea status', 'lanes:andrea-nano'],
+  ['Andrea Nano status', 'lanes:andrea-nano'],
+  ['Andrea, status', 'status'],
+]) {
+  test(`trailing punctuation leaves “${query}” on ${topic}`, async () => {
+    for (const suffix of ['', '?', '.', '!']) {
+      assert.equal(andreaStatusTopic(query + suffix), topic, query + suffix);
+    }
+    const { ask, calls } = fixture();
+    const plain = await ask(query);
+    const punctuated = await ask(query + '?');
+    assert.deepEqual(punctuated, plain);
+    assert.deepEqual(plain, { handled: true, text: 'Read ' + topic });
+    assert.deepEqual(calls, [topic, topic]);
+  });
+}
 
 test('definitions and specific status lookups stay on their existing routes', () => {
   for (const question of ['What is a status update?', 'What is the gate status?', 'Quota status',

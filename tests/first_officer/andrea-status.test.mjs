@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { andreaStatusTopic, readAndreaStatus, validStatusTopic } from '../../first-officer/segment1/tools.mjs';
+import { andreaStatusTopic, mixedStatusTopic, readAndreaStatus, validStatusTopic } from '../../first-officer/segment1/tools.mjs';
 import { registerSegmentOne } from '../../first-officer/segment1/register.mjs';
 
 function fixture() {
@@ -152,6 +152,27 @@ for (const question of ['whats the status', "Hey Andrea, what's the status?", 'H
   });
 }
 
+test('replay: a fictional project gets a short clarification with no project summary', async () => {
+  for (const question of ['What’s the status of Project Zephyr?', 'Zephyr status?',
+    'How is Project Zephyr doing?', 'Status for Project Zephyr', 'lanes Zephyr',
+    'What’s Zephyr’s status?']) {
+    const { ask, calls, services } = fixture();
+    services.readAndreaStatus = async (topic) => {
+      calls.push(topic);
+      return dec25.readerReply;
+    };
+    const reply = await ask(question);
+    assert.equal(andreaStatusTopic(question), 'unknown-project', question);
+    assert.deepEqual(reply, { handled: true,
+      text: 'I don’t recognize that project. Which project do you mean?' }, question);
+    assert.deepEqual(calls, [], question);
+    assert.doesNotMatch(reply.text, /Lanes|BandDuder|ConsoleIQ|Open PRs|running|waiting|unavailable/i, question);
+  }
+  for (const name of ['BandDuder', 'Bands', 'Andrea', 'ConsoleIQ']) {
+    assert.notEqual(andreaStatusTopic(`What is the status of ${name}?`), 'unknown-project', name);
+  }
+});
+
 test('status questions keep the private, standalone, opt-in boundary', async () => {
   const { ask, config, calls } = fixture();
   await ask(dec25.question, { senderId: '8' });
@@ -175,6 +196,19 @@ for (const question of ['Andrea status?', 'Andrea Nano status?', 'Andrea Nano’
   });
 }
 
+test('Andrea and Bands status reads both projects while a comma addresses Andrea', async () => {
+  for (const [question, topic] of [
+    ['Andrea and Bands status?', 'lanes:andrea-nano,bands'],
+    ['Andrea Nano and Bands status?', 'lanes:andrea-nano,bands'],
+    ['Andrea, Bands status?', 'lanes:bands'],
+    ['Andrea, Bands and ConsoleIQ status?', 'lanes:bands,consoleiq'],
+  ]) {
+    const { ask, calls } = fixture();
+    assert.deepEqual(await ask(question), { handled: true, text: 'Read ' + topic }, question);
+    assert.deepEqual(calls, [topic], question);
+  }
+});
+
 test('explicit Andrea greetings leave the status request intact', () => {
   for (const question of ['Andrea, status?', 'Andrea Nano: status?', 'Hey Andrea status?',
     '@Andrea Nano status?', 'Andrea what’s the status?']) {
@@ -195,9 +229,10 @@ test('a named project status question reads only that project', async () => {
     assert.equal(andreaStatusTopic(question), topic, question);
   }
   for (const question of ["What's the status of BandDuder and send it?", 'status of BandDuder; stop',
-    'status of my order', 'status of nope', 'status of \tBands?', 'lanes:\nBandDuder?']) {
+    'status of my order', 'status of \tBands?', 'lanes:\nBandDuder?']) {
     assert.equal(andreaStatusTopic(question), undefined, question);
   }
+  assert.equal(andreaStatusTopic('status of nope'), 'unknown-project');
   const { ask, calls } = fixture();
   assert.deepEqual(await ask("What's the status of BandDuder?"),
     { handled: true, text: 'Read lanes:bandduder' });
@@ -205,6 +240,62 @@ test('a named project status question reads only that project', async () => {
   for (const topic of ['lanes:nope', 'lanes:andrea', 'lanes:bandduder;stop']) {
     await assert.rejects(readAndreaStatus(topic), /Invalid status request/);
   }
+});
+
+test('a status question naming two projects reads only those two', async () => {
+  for (const [question, topic] of [
+    ["What's the status of BandDuder and Bands?", 'lanes:bandduder,bands'],
+    ['BandDuder and ConsoleIQ status?', 'lanes:bandduder,consoleiq'],
+    ['status for Bands, ConsoleIQ', 'lanes:bands,consoleiq'],
+    ['lanes Andrea and BandDuder', 'lanes:andrea-nano,bandduder'],
+  ]) {
+    assert.equal(andreaStatusTopic(question), topic, question);
+  }
+  for (const question of ["What's the status of BandDuder, Bands and ConsoleIQ?",
+    'status of BandDuder and Bands and send it', 'status of BandDuder and Bands; stop']) {
+    assert.equal(andreaStatusTopic(question), undefined, question);
+  }
+  const { ask, calls } = fixture();
+  assert.deepEqual(await ask("What's the status of BandDuder and Bands?"),
+    { handled: true, text: 'Read lanes:bandduder,bands' });
+  assert.deepEqual(calls, ['lanes:bandduder,bands']);
+  for (const topic of ['lanes:bandduder,bands,consoleiq',
+    'lanes:bandduder,nope', 'lanes:bandduder,']) {
+    await assert.rejects(readAndreaStatus(topic), /Invalid status request/);
+  }
+});
+
+test('a status question naming two projects keeps the requested order', async () => {
+  const forward = "What's the status of BandDuder and ConsoleIQ?";
+  const reverse = "What's the status of ConsoleIQ and BandDuder?";
+  assert.equal(andreaStatusTopic(forward), 'lanes:bandduder,consoleiq');
+  assert.equal(andreaStatusTopic(reverse), 'lanes:consoleiq,bandduder');
+  const first = fixture();
+  const firstReply = await first.ask(forward);
+  assert.deepEqual(firstReply, { handled: true, text: 'Read lanes:bandduder,consoleiq' });
+  const second = fixture();
+  const secondReply = await second.ask(reverse);
+  assert.deepEqual(secondReply, { handled: true, text: 'Read lanes:consoleiq,bandduder' });
+  assert.deepEqual(first.calls, ['lanes:bandduder,consoleiq']);
+  assert.deepEqual(second.calls, ['lanes:consoleiq,bandduder']);
+});
+
+test('a status question repeating a project name returns it only once', async () => {
+  for (const [question, topic] of [
+    ["What's the status of BandDuder and BandDuder?", 'lanes:bandduder'],
+    ['BandDuder, BandDuder status?', 'lanes:bandduder'],
+    ["What's the status of Andrea and Andrea Nano?", 'lanes:andrea-nano'],
+    ['status of BandDuder, Bands and BandDuder', 'lanes:bandduder,bands'],
+    ['lanes Bands and Bands', 'lanes:bands'],
+  ]) {
+    assert.equal(andreaStatusTopic(question), topic, question);
+  }
+  assert.equal(andreaStatusTopic("What's the status of BandDuder, Bands and ConsoleIQ?"), undefined);
+  assert.equal(validStatusTopic('lanes:bandduder,bandduder'), true);
+  const { ask, calls } = fixture();
+  assert.deepEqual(await ask("What's the status of BandDuder and BandDuder?"),
+    { handled: true, text: 'Read lanes:bandduder' });
+  assert.deepEqual(calls, ['lanes:bandduder']);
 });
 
 test('replay: a shorthand matching two fixture projects asks which one without selecting either', async () => {
@@ -311,4 +402,102 @@ test('definitions and specific status lookups stay on their existing routes', ()
     'Hi Andrea, whats the status of my order today?', 'Could you check quota status for me?']) {
     assert.equal(andreaStatusTopic(question), undefined, question);
   }
+});
+
+test('a hyphenated project name stays intact as one project in status lookups', async () => {
+  for (const [question, topic] of [
+    ['status of andrea-nano', 'lanes:andrea-nano'],
+    ['andrea-nano status?', 'lanes:andrea-nano'],
+    ['How is andrea-nano doing?', 'lanes:andrea-nano'],
+    ["What's the status of Andrea-Nano and Bands?", 'lanes:andrea-nano,bands'],
+  ]) {
+    assert.equal(andreaStatusTopic(question), topic, question);
+  }
+  assert.equal(validStatusTopic('lanes:andrea-nano'), true);
+  assert.equal(validStatusTopic('lanes:andrea-nano,bands'), true);
+  assert.equal(mixedStatusTopic('lanes:andrea-nano+unknown'), 'lanes:andrea-nano');
+  const { ask, calls, services } = fixture();
+  services.readAndreaStatus = async (topic) => {
+    calls.push(topic);
+    return 'Read ' + topic;
+  };
+  assert.deepEqual(await ask('status of andrea-nano'),
+    { handled: true, text: 'Read lanes:andrea-nano' });
+  assert.deepEqual(calls, ['lanes:andrea-nano']);
+});
+
+test('a status question naming a known and an unknown project keeps both outcomes', async () => {
+  for (const [question, topic] of [
+    ["What's the status of BandDuder and Zephyr?", 'lanes:bandduder+unknown'],
+    ['status for Zephyr and Bands', 'lanes:bands+unknown'],
+    ["What's the status of Andrea and Project Zephyr?", 'lanes:andrea-nano+unknown'],
+    ['BandDuder and nope status?', 'lanes:bandduder+unknown'],
+  ]) {
+    assert.equal(andreaStatusTopic(question), topic, question);
+  }
+  assert.equal(mixedStatusTopic('lanes:bandduder+unknown'), 'lanes:bandduder');
+  assert.equal(mixedStatusTopic('lanes:bandduder,nope+unknown'), undefined);
+  const { ask, calls } = fixture();
+  const reply = await ask("What's the status of BandDuder and Zephyr?");
+  assert.equal(reply.handled, true);
+  assert.match(reply.text, /Read lanes:bandduder/);
+  assert.match(reply.text, /I don’t recognize that project\. Which project do you mean\?/);
+  assert.deepEqual(calls, ['lanes:bandduder']);
+});
+
+test('a serial comma keeps both known readings before the unknown project clarification', async () => {
+  const { ask, calls } = fixture();
+  const question = 'Status of BandDuder, Bands, and Zephyr';
+  assert.deepEqual(await ask(question), {
+    handled: true,
+    text: 'Read lanes:bandduder,bands\n\nI don’t recognize that project. Which project do you mean?',
+  });
+  assert.deepEqual(calls, ['lanes:bandduder,bands']);
+});
+
+test('a restart instruction after a project stays on its existing route', async () => {
+  const { ask, calls } = fixture();
+  for (const question of ['Status of BandDuder and restart workers',
+    'Status of BandDuder and start workers', 'Status of BandDuder, Bands, and stop workers']) {
+    assert.equal(await ask(question), undefined, question);
+    assert.equal(andreaStatusTopic(question), undefined, question);
+  }
+  assert.deepEqual(calls, []);
+});
+
+test('worker instructions after a project bypass status and clarification', async () => {
+  const { ask, calls } = fixture();
+  for (const question of ['Status of Bands and pause workers', 'Status of Bands and resume',
+    'Status of Bands and drain workers', 'Status of band and pause workers']) {
+    assert.equal(await ask(question), undefined, question);
+    assert.equal(andreaStatusTopic(question), undefined, question);
+  }
+  assert.deepEqual(calls, []);
+});
+
+test('a project name inside another word does not match a known project', async () => {
+  const data = JSON.parse(readFileSync(new URL('./fixtures/andrea_status/bands-only.json', import.meta.url)));
+  const bandsRow = data.status.find(line => line.startsWith('- bands:'));
+  assert.ok(bandsRow);
+  for (const question of ["What's the status of headbands?", 'headbands status?',
+    'How is headbands doing?', 'status for headbands', 'lanes headbands']) {
+    assert.equal(andreaStatusTopic(question), 'unknown-project', question);
+  }
+  assert.equal(validStatusTopic('lanes:headbands'), false);
+  assert.equal(validStatusTopic('lanes:headbands,bands'), false);
+  assert.equal(validStatusTopic('lanes:bands'), true);
+  const { ask, calls, services } = fixture();
+  services.readAndreaStatus = async (topic) => {
+    calls.push(topic);
+    if (topic !== 'lanes:bands') throw Error('unexpected topic');
+    return 'Lanes · 11:42 PM CT\n' + bandsRow.slice(2);
+  };
+  assert.deepEqual(await ask("What's the status of headbands?"), {
+    handled: true, text: 'I don’t recognize that project. Which project do you mean?',
+  });
+  assert.deepEqual(calls, []);
+  const matched = await ask('status for bands');
+  assert.equal(matched.handled, true);
+  assert.match(matched.text, /^Lanes · 11:42 PM CT\nbands: running/);
+  assert.deepEqual(calls, ['lanes:bands']);
 });

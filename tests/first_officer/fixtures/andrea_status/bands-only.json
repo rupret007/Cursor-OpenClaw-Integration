@@ -1,0 +1,17 @@
+{
+  "at": "2026-12-26T23:42:30-06:00",
+  "status": [
+    "Jarvis status (2026-12-26 23:42 CT):",
+    "- Shared Grok/Cursor week: ALLOW: 51.2% is within today's line 55.0% (read 2026-12-26T18:55:37-06:00)",
+    "- bands: running | todo=4 doing=0 released=1 done=5 blocked=2",
+    "- Plans: 0 total | Grok Bot outbox queued: 0"
+  ],
+  "units": [
+    "m4-bands.service"
+  ],
+  "leases": {
+    "bandduder-1224": "",
+    "bands": "bands fan-and-booker m4-bands held until 2026-12-27T01:42:17 | working on it",
+    "andrea-nano": ""
+  }
+}

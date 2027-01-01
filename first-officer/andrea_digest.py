@@ -45,8 +45,8 @@ def completed_sections(records, preview_time=None, *, tasks=None):
     if not isinstance(records, list) or len(records) > 100:
         raise ValueError("Invalid completion records")
     cutoff = None if preview_time is None else preview_time.timestamp()
+    public_titles, consoleiq_count = completed_tasks(tasks, cutoff)
     groups = {}
-    consoleiq_count = 0
     for record in records:
         if (not isinstance(record, dict)
                 or not {"repository", "summary", "completed"} <= record.keys()
@@ -75,12 +75,6 @@ def completed_sections(records, preview_time=None, *, tasks=None):
         groups.setdefault(record["repository"], []).append(
             (record["completed"], f"{finished.strftime('%-I:%M %p CT')} · {issue}{summary}"))
     sections = []
-    public_titles = []
-    for title in completed_task_titles(tasks):
-        if mentions_consoleiq(title):
-            consoleiq_count += 1
-        else:
-            public_titles.append(title)
     if public_titles:
         sections.append("Completed:\n" + "".join(f"- {title}\n" for title in public_titles))
     sections.extend(
@@ -93,13 +87,14 @@ def completed_sections(records, preview_time=None, *, tasks=None):
     return sections
 
 
-def completed_task_titles(records):
-    """Return only finished task titles; open and cancelled work stays out."""
+def completed_tasks(records, cutoff):
+    """Return public titles and the count of protected tasks finished by the cutoff."""
     if records is None:
-        return []
+        return [], 0
     if not isinstance(records, list) or len(records) > 100:
         raise ValueError("Invalid task list")
     completed = []
+    consoleiq_count = 0
     for record in records:
         if not isinstance(record, dict):
             raise ValueError("Invalid task record")
@@ -111,9 +106,21 @@ def completed_task_titles(records):
             raise ValueError("Invalid task title")
         if status not in ("active", "finished", "completed", "cancelled"):
             raise ValueError("Invalid task status")
-        if status in ("finished", "completed"):
+        if status not in ("finished", "completed"):
+            continue
+        if "completed" in record:
+            if type(record["completed"]) is not int:
+                raise ValueError("Invalid task completion time")
+            if cutoff is not None and record["completed"] > cutoff:
+                continue
+        repository = record.get("repository", "")
+        if not isinstance(repository, str):
+            raise ValueError("Invalid task repository")
+        if mentions_consoleiq(repository) or mentions_consoleiq(title):
+            consoleiq_count += 1
+        else:
             completed.append(title)
-    return completed
+    return completed, consoleiq_count
 
 
 def render(kind, receipt, preview_time=None):

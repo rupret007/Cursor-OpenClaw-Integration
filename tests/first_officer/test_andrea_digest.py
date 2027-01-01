@@ -14,6 +14,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 SAMPLES = ROOT / "tests/fixtures/andrea_digest"
 HEAD = "abcd1234567890abcdef1234567890abcdef1234"
+NOON = datetime.fromisoformat("2026-12-26T12:00:00-06:00")
 TEXT = {
     "morning": (
         "Morning plan · Dec 26, 2026 · 7:15 AM CT\n"
@@ -347,6 +348,17 @@ def test_empty_day_evening_summary_claims_no_accomplishments(digest, tmp_path, c
     assert "Already saved" in capsys.readouterr().out
 
 
+def noon_digest(digest, tmp_path, capsys, status, dry):
+    source = tmp_path / "reading.json"
+    source.write_text(json.dumps(status))
+    directory = tmp_path / "digests"
+    assert invoke(digest, directory, "evening", dry=dry, at=NOON.isoformat(), source=source) == 0
+    if dry:
+        assert not directory.exists()
+        return capsys.readouterr().out.removesuffix("Would push only with Jeff’s approval. Preview only.\n")
+    return (directory / f"evening-{HEAD}.txt").read_text(encoding="utf-8")
+
+
 @pytest.mark.parametrize("dry", [True, False], ids=["preview", "saved"])
 @pytest.mark.parametrize("name", [
     "Console IQ",
@@ -356,8 +368,7 @@ def test_empty_day_evening_summary_claims_no_accomplishments(digest, tmp_path, c
 ])
 def test_consoleiq_completions_show_only_the_count_at_noon(digest, tmp_path, capsys, dry, name):
     status = sample("evening")
-    noon = datetime.fromisoformat("2026-12-26T12:00:00-06:00")
-    cutoff = int(noon.timestamp())
+    cutoff = int(NOON.timestamp())
     status["completions"] = [
         {"repository": "example/consoleiq", "issue": 913,
          "summary": "Private fix", "completed": cutoff - 3600},
@@ -370,15 +381,7 @@ def test_consoleiq_completions_show_only_the_count_at_noon(digest, tmp_path, cap
         {"repository": digest.INTEGRATION, "issue": 42,
          "summary": "Public fix", "completed": cutoff - 1800},
     ]
-    source = tmp_path / "reading.json"
-    source.write_text(json.dumps(status))
-    directory = tmp_path / "digests"
-    assert invoke(digest, directory, "evening", dry=dry, at=noon.isoformat(), source=source) == 0
-    if dry:
-        assert not directory.exists()
-        text = capsys.readouterr().out.removesuffix("Would push only with Jeff’s approval. Preview only.\n")
-    else:
-        text = (directory / f"evening-{HEAD}.txt").read_text(encoding="utf-8")
+    text = noon_digest(digest, tmp_path, capsys, status, dry)
     assert text == (
         TEXT["evening"] + f"Completed · {digest.INTEGRATION}\n"
         "- 11:30 AM CT · #42 · Public fix\n"
@@ -389,23 +392,19 @@ def test_consoleiq_completions_show_only_the_count_at_noon(digest, tmp_path, cap
 @pytest.mark.parametrize("dry", [True, False], ids=["preview", "saved"])
 def test_finished_consoleiq_tasks_contribute_only_to_the_count(digest, tmp_path, capsys, dry):
     status = sample("evening")
-    noon = datetime.fromisoformat("2026-12-26T12:00:00-06:00")
+    cutoff = int(NOON.timestamp())
     status["tasks"] = [
         {"title": "Console\u0406Q private title", "status": "finished"},
         {"title": "Private ConsoleIQ review", "status": "completed"},
         {"title": "ConsoleIQ open work", "status": "active"},
         {"title": "ConsoleIQ cancelled work", "status": "cancelled"},
-        {"title": "Update café hours", "status": "finished"},
+        {"title": "Update café hours", "status": "finished", "completed": cutoff},
+        {"title": "Afternoon fix", "status": "finished", "completed": cutoff + 7200},
+        {"title": "Private fix", "status": "completed", "repository": "example/consoleiq"},
+        {"title": "ConsoleIQ later", "status": "finished", "completed": cutoff + 1},
     ]
     status["completions"] = [
-        {"repository": "example/consoleiq", "summary": "Private fix", "completed": int(noon.timestamp())},
+        {"repository": "example/consoleiq", "summary": "Private fix", "completed": cutoff},
     ]
-    source = tmp_path / "reading.json"
-    source.write_text(json.dumps(status))
-    directory = tmp_path / "digests"
-    assert invoke(digest, directory, "evening", dry=dry, at=noon.isoformat(), source=source) == 0
-    if dry:
-        text = capsys.readouterr().out.removesuffix("Would push only with Jeff’s approval. Preview only.\n")
-    else:
-        text = (directory / f"evening-{HEAD}.txt").read_text(encoding="utf-8")
-    assert text == TEXT["evening"] + "Completed:\n- Update café hours\nConsoleIQ · 3 completed\n"
+    text = noon_digest(digest, tmp_path, capsys, status, dry)
+    assert text == TEXT["evening"] + "Completed:\n- Update café hours\nConsoleIQ · 4 completed\n"

@@ -17,7 +17,9 @@ The result is `{"kind":"video","caption":"First light  🛶"}`. Use `image`,
 `speech` or `video` for `kind`. A supplied `caption` selects review only.
 The preview preserves the full caption, including whitespace and line breaks.
 A separate prompt or script in `text` is optional. The usual project and topic
-checks apply. Review runs without MiniMax, a video reader or a saved file.
+checks apply. A range in the separate video prompt or duration field still
+prompts for clarification. A range inside the caption stays literal.
+Review runs without MiniMax, a video reader or a saved file.
 
 ## Host contract for generation
 

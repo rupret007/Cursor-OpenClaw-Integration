@@ -638,3 +638,14 @@ def test_duration_range_prompts_for_one_definite_length(media, tool, length):
             r"\b(?:using|chose|chosen|choose|pick|picked|selected|made|default)\b", error, re.I
         )
     assert tool.calls == []
+
+
+def test_caption_review_clarifies_only_a_separate_video_range(tmp_path, installed_skill):
+    _, ask = installed_skill
+    caption = "Wait 10–15 seconds!"
+    assert ask("video", caption=caption) == {"kind": "video", "caption": caption}
+    for fields in ({"duration": "10–15 seconds"}, {"text": "A canoe for 10—15 seconds"}):
+        result = ask("video", caption="First light", **fields)
+        assert set(result) == {"error"}
+        assert result["error"].endswith("Which single duration did you mean?")
+    assert not (tmp_path / "calls").exists()

@@ -309,11 +309,8 @@ def preview(request, *, video_get=None, video_submits_only=False):
     if (kind not in MODELS or quality not in ("hd", "turbo")
             or ("quality" in request and kind != "speech")):
         return {"error": "Choose image, video or speech. Only speech takes hd or turbo."}
-    # A caption asks for a request review only, even when a prompt is present.
-    if "caption" in request:
-        return {"kind": kind, "caption": request["caption"]}
-
-    text = request["text"]
+    # Only the prompt and duration field can specify a length. Captions are literal.
+    text = request.get("text", "")
     duration = None
     if "duration" in request and kind != "video":
         return {"error": "Only video takes a duration."}
@@ -331,6 +328,8 @@ def preview(request, *, video_get=None, video_submits_only=False):
                 return {"error": duration_range(ordered)}
             return {"error": duration_conflict(ordered)}
         duration = next(iter(requested), None)
+    if "caption" in request:
+        return {"kind": kind, "caption": request["caption"]}
     if kind == "video" and video_submits_only and not callable(video_get):
         return {"error": NO_READER}
     model = "speech-2.8-turbo" if quality == "turbo" else MODELS[kind]

@@ -25,25 +25,56 @@ class ObservationTimeError(ValueError):
     """A fixed, user-facing explanation for a mismatched observation."""
 
 
-def completed_task_titles(records):
-    """Return only completed task titles; cancelled tasks stay out of completed work."""
+def integration_records(records):
+    """A verified project in the snapshot does not establish ownership of every task."""
     if not isinstance(records, list) or len(records) > 100:
         raise ValueError("Invalid task list")
-    completed = []
     for record in records:
         if not isinstance(record, dict):
             raise ValueError("Invalid task record")
-        title, status = record.get("title"), record.get("status")
-        if type(title) is not str or type(status) is not str:
-            raise ValueError("Invalid task record")
-        title = " ".join(title.split())
-        if not title or len(title) > 200:
-            raise ValueError("Invalid task title")
+        if record.get("repository") == INTEGRATION:
+            yield record
+
+
+def task_title(record):
+    title = record.get("title")
+    if title is None:
+        title = ""
+    if not isinstance(title, str):
+        raise ValueError("Invalid task title")
+    title = " ".join(title.split())
+    if len(title) > 200:
+        raise ValueError("Invalid task title")
+    return title or "Untitled task"
+
+
+def completed_entries(receipt):
+    """Tasks carry a status. Completions carry an ID and imply completed status."""
+    entries = []
+    for record in integration_records(receipt.get("tasks", [])):
+        status = record.get("status")
         if status not in ("completed", "cancelled"):
             raise ValueError("Invalid task status")
         if status == "completed":
-            completed.append(title)
-    return completed
+            entries.append(task_title(record))
+
+    if receipt.get("completions") is None:
+        return entries
+    seen = set()
+    for record in integration_records(receipt["completions"]):
+        if record.get("status", "completed") != "completed":
+            continue
+        task_id = record.get("id")
+        if not isinstance(task_id, str):
+            raise ValueError("Invalid completion id")
+        task_id = " ".join(task_id.split())
+        if not task_id or len(task_id) > 64:
+            raise ValueError("Invalid completion id")
+        if task_id in seen:
+            continue
+        seen.add(task_id)
+        entries.append(f"{task_id} · {task_title(record)}")
+    return entries
 
 
 def render(kind, receipt):
@@ -90,41 +121,10 @@ def render(kind, receipt):
             f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
             f"{detail}\n")
     if kind == "evening":
-        completed = completed_task_titles(receipt["tasks"]) if "tasks" in receipt else []
-        if receipt.get("completions") is not None:
-            completed.extend(completion_entries(receipt["completions"]))
+        completed = completed_entries(receipt)
         if completed:
             text += "Completed:\n" + "".join(f"- {entry}\n" for entry in completed)
     return head, text
-
-
-def completion_entries(records):
-    """List completed tasks, labeling blank titles with a readable fallback."""
-    if not isinstance(records, list):
-        raise ValueError("Invalid completions")
-    entries, seen = [], set()
-    for record in records:
-        if not isinstance(record, dict):
-            raise ValueError("Invalid completion")
-        task_id = record.get("id")
-        title = record.get("title")
-        if not isinstance(task_id, str):
-            raise ValueError("Invalid completion id")
-        task_id = " ".join(task_id.split())
-        if not task_id or len(task_id) > 64:
-            raise ValueError("Invalid completion id")
-        if task_id in seen:
-            continue
-        if title is None:
-            title = ""
-        if not isinstance(title, str):
-            raise ValueError("Invalid completion title")
-        title = " ".join(title.split())
-        if len(title) > 200:
-            raise ValueError("Invalid completion title")
-        seen.add(task_id)
-        entries.append(f"{task_id} · {title or 'Untitled task'}")
-    return entries
 
 
 def save_once(target, text):

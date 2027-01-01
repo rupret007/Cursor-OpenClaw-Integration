@@ -310,6 +310,30 @@ def test_consoleiq_completions_render_only_one_total(digest):
     assert digest.render("evening", status) == (HEAD, TEXT["evening"] + "ConsoleIQ · 2 completed\n")
 
 
+@pytest.mark.parametrize("include_completions", [False, True])
+def test_consoleiq_tasks_share_one_completion_count(digest, tmp_path, capsys, include_completions):
+    status = sample("evening-tasks-mixed")
+    status["tasks"].extend([
+        {"status": "completed", "title": "Console IQ #915 queue check"},
+        {"status": "completed", "repository": "example/consoleiq", "title": "Review retry log"},
+        {"status": "cancelled", "title": "ConsoleIQ cancelled work"},
+    ])
+    if include_completions:
+        status["completions"] = [
+            {"repository": "example/ConsoleIQ", "issue": 916,
+             "summary": "Check the export", "completed": 1798330800},
+        ]
+    source = tmp_path / "mixed.json"
+    source.write_text(json.dumps(status))
+    assert invoke(digest, tmp_path / "digests", "evening", dry=True, source=source) == 0
+    expected_count = 3 if include_completions else 2
+    assert capsys.readouterr().out == TEXT["evening"] + (
+        f"ConsoleIQ · {expected_count} completed\n"
+        "Completed:\n- Write digest replay test\n"
+        "Would push only with Jeff’s approval. Preview only.\n"
+    )
+
+
 def test_empty_day_evening_summary_claims_no_accomplishments(digest, tmp_path, capsys):
     status = sample("evening")
     status.update(projects=[], recommended=None)

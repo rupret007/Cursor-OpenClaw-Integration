@@ -489,25 +489,30 @@ def test_resume_ignores_linked_or_shared_receipts(media, tool, tmp_path):
 
 
 @pytest.mark.parametrize("kind", ["image", "video"])
-def test_conflicting_aspect_ratios_prompt_for_clarification(media, tool, kind):
-    result = media.preview({"kind": kind, "text": "A wide poster, 16:9 and 4:3"})
+@pytest.mark.parametrize("text", ["A wide poster, 16:9 and 4:3", "A poster in 16:9 and 4:3."])
+def test_conflicting_aspect_ratios_prompt_for_clarification(media, tool, kind, text):
+    result = media.preview({"kind": kind, "text": text})
+    assert tool.calls == []
     assert set(result) == {"error"}
     assert "clarify" in result["error"].lower()
     assert "16:9" in result["error"] and "4:3" in result["error"]
-    assert tool.calls == []
 
 
 def test_single_or_equivalent_aspect_ratios_are_not_conflicts(media):
     assert media.conflicting_aspect_ratios("A 16:9 frame, 16:9 again") == []
     assert media.conflicting_aspect_ratios("A 16:9 frame, also 32:18") == []
+    assert media.conflicting_aspect_ratios("A 16:9 and 4:3.5 frame") == []
     assert media.conflicting_aspect_ratios("A 16:9 and 4:3 frame") == ["16:9", "4:3"]
 
 
-@pytest.mark.parametrize("kind,ratio", [("image", "0:9"), ("video", "16:0")])
+@pytest.mark.parametrize("kind,ratio", [
+    ("image", "0:9"), ("video", "16:0"),
+    ("image", "00:9"), ("video", "16:00"),
+])
 def test_zero_component_aspect_ratios_prompt_for_clarification(media, tool, tmp_path, kind, ratio):
     result = media.preview({"kind": kind, "text": f"A poster in {ratio}"})
+    assert tool.calls == []
     assert set(result) == {"error"}
     assert "clarify" in result["error"].lower() and "positive" in result["error"].lower()
     assert ratio in result["error"]
-    assert tool.calls == []
     assert not (tmp_path / "work/setup/jarvis/media").exists()

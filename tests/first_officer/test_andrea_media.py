@@ -433,7 +433,10 @@ def test_installed_video_reader_fetches_the_preview(tmp_path, installed_video):
     ]
 
 
-@pytest.mark.parametrize("length", ["601 seconds", "1.5 seconds", ".5 seconds", "11 minutes"])
+@pytest.mark.parametrize("length", [
+    "601 seconds", "1.5 seconds", ".5 seconds", "11 minutes",
+    "1.00000000000000000000000000001 seconds", "0.50000000000000000000000000001 minutes",
+])
 def test_invalid_video_description_stops_before_generation(tmp_path, installed_video, length):
     result = installed_video("video", f"A canoe at dawn for {length}")
     assert not (tmp_path / "calls").exists()

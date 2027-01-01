@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Review a caption locally or make one approved MiniMax preview."""
 
-from decimal import Decimal
+from fractions import Fraction
 from http.client import HTTPException
 from ipaddress import ip_address
 import json
@@ -87,7 +87,8 @@ def duration_mentions(value):
         for amount in (match["first"], match["amount"]):
             if amount is not None:
                 signed = re.sub("^" + NEGATIVE_SIGN, "-", amount)
-                found.append(Decimal(signed) * scale)
+                # Scaling must not round a fractional second into a valid length.
+                found.append(Fraction(signed) * scale)
     return found
 
 
@@ -101,9 +102,9 @@ def video_durations(request):
             raise ValueError("Empty duration")
         for item in items:
             if isinstance(item, int) and not isinstance(item, bool):
-                values.append(Decimal(item))
+                values.append(item)
             elif isinstance(item, str) and re.fullmatch(r"\s*[-+]?\d+\s*", item):
-                values.append(Decimal(item.strip()))
+                values.append(int(item))
             elif isinstance(item, str) and (mentions := duration_mentions(item)):
                 values.extend(mentions)
             else:
@@ -111,7 +112,7 @@ def video_durations(request):
 
     if any(seconds <= 0 for seconds in values):
         raise DurationNotPositive
-    if any(seconds > 600 or seconds != seconds.to_integral_value() for seconds in values):
+    if any(seconds > 600 or seconds.denominator != 1 for seconds in values):
         raise ValueError("Invalid duration")
     return sorted({int(seconds) for seconds in values})
 

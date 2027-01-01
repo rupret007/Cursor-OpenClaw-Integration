@@ -35,11 +35,12 @@ NO_READER = "Video previews are unavailable until setup connects the result read
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
 DURATION_UNITS = {"": 1, "s": 1, "sec": 1, "secs": 1, "second": 1, "seconds": 1,
                   "m": 60, "min": 60, "mins": 60, "minute": 60, "minutes": 60}
-# Keep alternatives sharing a unit together so "10 or 15 seconds" can't
-# be mistaken for a single request for 15 seconds.
+# Read the full number so the 600-second limit applies to all of "1,200".
+DURATION_NUMBER = r"\d+(?:,\d{3})*(?:\.\d+)?"
+# Alternatives can share a unit, as in "10 or 15 seconds" or "10- or 15-second".
 DURATION_MENTION = re.compile(
-    r"(?<![\w.])(\d+(?:\.\d+)?)"
-    r"(?:\s*(?:or|and|to|[-–—/])\s*(\d+(?:\.\d+)?))?"
+    rf"(?<![\w.])({DURATION_NUMBER})"
+    rf"(?:-?\s*(?:or|and|to|[-–—/])\s*({DURATION_NUMBER}))?"
     r"(?:\s*|-)(seconds?|secs?|s|minutes?|mins?)\b", re.I)
 # A percentage is a rate, never a length. It is removed before any duration
 # is read, so "50% speed" can never name a duration.
@@ -168,7 +169,7 @@ def duration_mentions(value):
         if alternative is not None:
             return set()
         try:
-            seconds = Decimal(amount) * DURATION_UNITS[unit.lower()]
+            seconds = Decimal(amount.replace(",", "")) * DURATION_UNITS[unit.lower()]
         except InvalidOperation:
             return set()
         if seconds != seconds.to_integral_value() or not 1 <= seconds <= 600:

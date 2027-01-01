@@ -309,6 +309,47 @@ def test_consoleiq_completions_show_only_the_days_count(digest):
     assert text == public_text + "Completed · ConsoleIQ · 3\n"
 
 
+def test_consoleiq_tasks_and_completions_share_one_count(digest, tmp_path, capsys):
+    status = sample("evening-tasks-mixed")
+    status["tasks"].extend([
+        {"status": "completed", "repository": "example/consoleiq", "title": "Private #913"},
+        {"status": "completed", "title": "Console IQ private #914"},
+        {"status": "cancelled", "title": "ConsoleIQ private #915"},
+    ])
+    status["completions"] = [
+        {"repository": "example/consoleiq", "issue": 916, "summary": "Private checklist",
+         "completed": status["observed"] - 60},
+    ]
+    source = tmp_path / "mixed.json"
+    source.write_text(json.dumps(status))
+    expected = (TEXT["evening"] + "Completed:\n- Write digest replay test\n"
+                "Completed · ConsoleIQ · 3\n")
+
+    assert invoke(digest, tmp_path, "evening", source=source, dry=True) == 0
+    assert capsys.readouterr().out == expected + "Would push only with Jeff’s approval. Preview only.\n"
+    assert invoke(digest, tmp_path, "evening", source=source) == 0
+    assert (tmp_path / f"evening-{HEAD}.txt").read_text() == expected
+
+
+def test_mixed_case_consoleiq_repository_is_counted(digest):
+    status = sample("evening")
+    status["completions"] = [
+        {"repository": "example/ConsoleIQ", "issue": 913, "summary": "Private checklist",
+         "completed": status["observed"]},
+    ]
+    assert digest.render("evening", status)[1] == TEXT["evening"] + "Completed · ConsoleIQ · 1\n"
+
+
+def test_completion_details_are_limited_to_integration(digest):
+    status = sample("evening-rescheduled-tuesday")
+    _, expected = digest.render("evening", status)
+    unrelated = "other/cursor-openclaw-integration"
+    status["completions"].append(dict(status["completions"][0], repository=unrelated,
+                                      issue=917, summary="Unrelated checklist"))
+    status["tasks"] = [{"status": "completed", "repository": unrelated, "title": "Other task"}]
+    assert digest.render("evening", status)[1] == expected
+
+
 def test_empty_day_evening_summary_claims_no_accomplishments(digest, tmp_path, capsys):
     status = sample("evening")
     status.update(projects=[], recommended=None)

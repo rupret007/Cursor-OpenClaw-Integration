@@ -551,3 +551,13 @@ def test_invalid_prompt_duration_never_reaches_generation(media, tool, text):
     result = media.preview({"kind": "video", "text": text})
     assert "1 to 600 seconds" in result["error"]
     assert not tool.calls
+
+
+def test_tool_without_duration_support_never_retries_at_default_length(media, tool):
+    tool.code = 2
+    tool.error = "minimax-media: error: unrecognized arguments: --duration=10"
+    result = media.preview({"kind": "video", "text": "A sprint", "duration": 10})
+    assert set(result) == {"error"} and "duration" in result["error"]
+    assert tool.calls == [
+        ["video", "--project=general", "--model=MiniMax-H3", "--duration=10", "--", "A sprint"],
+    ]

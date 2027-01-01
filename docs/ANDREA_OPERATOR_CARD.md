@@ -209,9 +209,11 @@ The daily pilot saves only one observation per day, so it cannot supply both.
 
 An evening receipt may include an optional `completions` list. Each entry
 needs a `repository`, a single-line bounded `summary`, and an integer
-`completed` epoch time; `issue` is optional. Entries render under
-`Completed · <repository>` headings in a stable order (time, repository,
-issue, summary), so reversing equal-time records produces the same summary.
+`completed` epoch time. The `issue` is optional. Entries that mention ConsoleIQ
+in the repository or summary contribute only to a single ConsoleIQ count.
+Other entries appear under alphabetically sorted `Completed · <repository>`
+headings, ordered by completion time, then issue number, then summary.
+Reversing equal-time records produces the same digest.
 
 Each mode-0600 file is named `morning-<full SHA>.txt` or `evening-<full SHA>.txt`.
 Keep the files in place to suppress repeats across restarts and dates.

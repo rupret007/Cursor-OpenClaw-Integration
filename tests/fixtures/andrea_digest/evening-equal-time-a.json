@@ -26,6 +26,12 @@
       "completed": 1798330500
     },
     {
+      "repository": "rupret007/cursor-openclaw-integration",
+      "issue": 39,
+      "summary": "Check the saved digest",
+      "completed": 1798330500
+    },
+    {
       "repository": "example/consoleiq",
       "issue": 913,
       "summary": "Stabilize queue retry",

@@ -245,20 +245,32 @@ def test_directory_collision_is_not_a_saved_digest(digest, tmp_path, capsys):
 
 
 def test_reversed_equal_time_completions_render_the_same_summary(digest):
-    first = json.loads((SAMPLES / "evening-equal-time-a.json").read_text(encoding="utf-8"))
-    second = json.loads((SAMPLES / "evening-equal-time-b.json").read_text(encoding="utf-8"))
+    first = sample("evening-equal-time-a")
+    second = sample("evening-equal-time-b")
     assert first["completions"] == list(reversed(second["completions"]))
+    assert len({row["completed"] for row in first["completions"]}) == 1
 
     first_head, first_text = digest.render("evening", first)
     second_head, second_text = digest.render("evening", second)
     assert first_head == second_head == HEAD
     assert first_text == second_text
-    assert first_text.endswith(
-        "Completed · example/consoleiq\n"
-        "- 6:15 PM CT · #913 · Stabilize queue retry\n"
+    assert first_text == TEXT["evening"] + (
+        "ConsoleIQ · 1 completed\n"
         "Completed · rupret007/cursor-openclaw-integration\n"
+        "- 6:15 PM CT · #39 · Check the saved digest\n"
         "- 6:15 PM CT · #40 · Refresh checks after CI fix\n"
     )
+
+
+def test_consoleiq_completions_render_only_one_total(digest):
+    status = sample("evening")
+    status["completions"] = [
+        {"repository": "example/Console-IQ", "issue": 913,
+         "summary": "Stabilize queue retry", "completed": 1798330500},
+        {"repository": "example/other", "issue": 914,
+         "summary": "Update Console IQ report", "completed": 1798330800},
+    ]
+    assert digest.render("evening", status) == (HEAD, TEXT["evening"] + "ConsoleIQ · 2 completed\n")
 
 
 def test_empty_day_evening_summary_claims_no_accomplishments(digest, tmp_path, capsys):

@@ -27,6 +27,12 @@
     },
     {
       "repository": "rupret007/cursor-openclaw-integration",
+      "issue": 39,
+      "summary": "Check the saved digest",
+      "completed": 1798330500
+    },
+    {
+      "repository": "rupret007/cursor-openclaw-integration",
       "issue": 40,
       "summary": "Refresh checks after CI fix",
       "completed": 1798330500

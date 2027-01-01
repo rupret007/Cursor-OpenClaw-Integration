@@ -10,6 +10,7 @@ import runpy
 import stat
 import sys
 import tempfile
+import unicodedata
 from zoneinfo import ZoneInfo
 
 
@@ -26,11 +27,17 @@ class ObservationTimeError(ValueError):
     """A fixed, user-facing explanation for a mismatched observation."""
 
 
+def mentions_consoleiq(text):
+    normalized = unicodedata.normalize("NFKC", text).casefold()
+    return "consoleiq" in re.sub(r"[^a-z]", "", normalized)
+
+
 def completion_section(records):
     """Return completed work in a stable order, including equal timestamps."""
     if not isinstance(records, list):
         raise ValueError("Invalid completions")
     rows = []
+    consoleiq_count = 0
     for record in records:
         if not isinstance(record, dict):
             raise ValueError("Invalid completion")
@@ -51,12 +58,17 @@ def completion_section(records):
         completed = record.get("completed")
         if type(completed) is not int or completed < 0:
             raise ValueError("Invalid completion time")
+        if mentions_consoleiq(repository) or mentions_consoleiq(summary):
+            consoleiq_count += 1
+            continue
         rows.append((completed, repository, issue or 0, summary))
     rows.sort()
     grouped = {}
     for completed, repository, issue, summary in rows:
         grouped.setdefault(repository, []).append((completed, issue, summary))
     lines = []
+    if consoleiq_count:
+        lines.append(f"ConsoleIQ · {consoleiq_count} completed")
     for repository in sorted(grouped):
         lines.append(f"Completed · {repository}")
         for completed, issue, summary in grouped[repository]:

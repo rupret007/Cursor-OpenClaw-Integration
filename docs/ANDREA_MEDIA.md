@@ -49,9 +49,10 @@ A video request may include `"duration"` as seconds (1 to 600, fractions kept,
 for example `2.5` or `"2.5 seconds"`), a string
 with `seconds` or `minutes` units such as `"90 seconds"` or `"1.5 minutes"`,
 a combined minutes-and-seconds phrase such as `"1 minute 15 seconds"`, a clock form such as `"01:30"` (90 seconds), or
-a list of those values. Equivalent values normalize to the same seconds
-and the saved preview description states them without truncating fractions,
-for example `(90 seconds)` or `(2.5 seconds)`.
+a list of those values. The adapter passes the requested length in seconds
+to `minimax-media` before the literal prompt, for example `--duration=90` or
+`--duration=2.5`. It omits the option when no length was requested. The preview
+description shows the same requested length, for example `(2.5 seconds)`.
 If the request names two or more different durations, in the field or in the
 description, the adapter asks which duration Jeff meant before running the tool
 and chooses neither. Other kinds and invalid values are refused before the tool

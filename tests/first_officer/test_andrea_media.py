@@ -433,6 +433,19 @@ def test_installed_video_reader_fetches_the_preview(tmp_path, installed_video):
     ]
 
 
+@pytest.mark.parametrize("prompt,fields,seconds", [
+    ("A canoe at dawn", {"duration": "01:30"}, "90"),
+    ("A canoe at dawn, 2.5 seconds", {}, "2.5"),
+    ('Captioned "Meet at 01:30"', {"duration": 12}, "12"),
+])
+def test_installed_video_submits_requested_seconds(tmp_path, installed_video, prompt, fields, seconds):
+    result = installed_video("video", prompt, **fields)
+    assert result["description"].endswith(f"({seconds} seconds)")
+    assert json.loads((tmp_path / "calls").read_text()) == [
+        "video", "--project=general", "--model=MiniMax-H3", f"--duration={seconds}", "--", prompt,
+    ]
+
+
 def test_slow_video_resumes_in_a_later_process_without_generation(tmp_path, installed_video):
     (tmp_path / "slow").touch()
     pending = installed_video("video", "a bird")
@@ -520,8 +533,8 @@ def test_consistent_video_duration_reaches_the_tool(media, tool, tmp_path):
     assert same["path"] == str(path) and "90 seconds" in same["description"]
     assert len(same["description"]) <= 140
     assert tool.calls == [
-        ["video", "--project=general", "--model=MiniMax-H3", "--", prompt],
-        ["video", "--project=general", "--model=MiniMax-H3", "--", "A canoe at dawn"],
+        ["video", "--project=general", "--model=MiniMax-H3", "--duration=15", "--", prompt],
+        ["video", "--project=general", "--model=MiniMax-H3", "--duration=90", "--", "A canoe at dawn"],
     ]
     for fields in ({"kind": "image", "duration": 15}, {"kind": "video", "duration": True},
                    {"kind": "video", "duration": 0}, {"kind": "video", "duration": "10 hours"}):

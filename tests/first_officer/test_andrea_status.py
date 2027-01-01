@@ -263,7 +263,8 @@ def test_missing_snapshot_labels_project_unavailable_and_keeps_other_results(sam
     assert "Bands running · 4 waiting, 1 in progress, 1 released, 5 done, 2 blocked" in text
     assert "current-bandduder-task (2:10 PM CT)" in text
     assert "MiniMax · current-bands-task" in text
-    assert "ConsoleIQ stopped · 32 waiting, 0 in progress, 0 released, 8 done, 1 blocked" in text
+    counts = "ConsoleIQ · 32 waiting, 0 in progress, 0 released, 8 done, 1 blocked"
+    assert [line for line in text.splitlines() if line.startswith("ConsoleIQ")] == [counts]
 
     missing = json.loads((DATA / "projects-missing-snapshot.json").read_text())
     sample.now = datetime.fromisoformat(missing["at"])
@@ -279,6 +280,8 @@ def test_missing_snapshot_labels_project_unavailable_and_keeps_other_results(sam
     assert "waiting-bands-task" not in text and "never-show" not in text
     for block in ("Open PRs · ", "Health · ", "Usage · "):
         assert block in text
+
+
 def test_named_project_status_returns_only_that_project(sample):
     data = json.loads((DATA / "three-projects.json").read_text())
     sample.now = datetime.fromisoformat(data["at"])

@@ -543,8 +543,8 @@ def test_millisecond_duration_converts_to_seconds(media, tool, tmp_path):
     assert result["description"].endswith("(1.5 seconds)")
     assert "(1500 seconds)" not in result["description"]
     assert len(result["description"]) <= 140
-    assert tool.calls == [["video", "--project=general", "--model=MiniMax-H3", "--",
-                           "A canoe glides across a lake at dawn"]]
+    assert tool.calls == [["video", "--project=general", "--model=MiniMax-H3", "--duration=1.5",
+                           "--", "A canoe glides across a lake at dawn"]]
 
 
 def test_video_preview_without_orientation_claims_no_portrait_or_landscape(media, tool, tmp_path):

@@ -48,11 +48,11 @@ have been used. Never return or retain an image download URL for a retry.
 A video request may include `"duration"` as a number of seconds or as a value
 with `milliseconds`, `seconds`, `minutes` or `hours` units, such as
 `"1500 ms"`, `"90 seconds"` or `"1.5 minutes"`. The unit decides the scale, so
-`"1500 ms"` is 1.5 seconds and never 1500 seconds. A fraction of a second is
-kept, so milliseconds never lose their part of a second by truncation. The
-saved preview description states the length in seconds, for example
-`(1.5 seconds)`. A length outside 1 to 600 seconds, an unknown unit, a
-non-positive value and every other kind are refused before the tool runs.
+`"1500 ms"` passes `--duration=1.5` to `minimax-media` before the prompt
+separator `--`. The preview description shows the requested length as
+`(1.5 seconds)`. Without an explicit duration, the adapter omits both the
+flag and the length in the description. It rejects durations outside 1 to
+600 seconds, unknown units and durations for other media before generation.
 
 For a submitted video the adapter saves just the decimal task ID in an
 owner-only `.video-<reference>.pending` file in the media directory. If the

@@ -246,19 +246,46 @@ def test_directory_collision_is_not_a_saved_digest(digest, tmp_path, capsys):
 
 @pytest.mark.parametrize("case", [1, 2, 3])
 def test_shuffled_completions_render_chronologically_within_each_project(digest, case):
-    status = json.loads((SAMPLES / f"evening-chronology-{case}.json").read_text())
+    status = sample(f"evening-chronology-{case}")
     _, text = digest.render("evening", status)
     lines = text.splitlines()
-    for repository in {record["repository"] for record in status["completions"]}:
+    repositories = {record["repository"] for record in status["completions"]}
+    assert repositories == {digest.INTEGRATION, "example/docs", "example/consoleiq"}
+    for repository in repositories - {"example/consoleiq"}:
         heading = lines.index(f"Completed · {repository}")
         expected = sorted((r for r in status["completions"] if r["repository"] == repository),
                           key=lambda r: r["completed"])
-        times = [datetime.fromtimestamp(r["completed"], digest.CENTRAL).strftime("%-I:%M %p CT")
-                 for r in expected]
-        assert times == sorted(times, key=lambda t: datetime.strptime(t, "%I:%M %p CT"))
-        for line, record, time in zip(lines[heading + 1:], expected, times):
-            assert line.startswith(f"- {time} · ")
-            assert record["summary"] in line
+        actual = lines[heading + 1:heading + 1 + len(expected)]
+        assert len(actual) == len(expected) >= 2
+        times = [datetime.strptime(line.split(" · ")[0], "- %I:%M %p CT") for line in actual]
+        assert times == sorted(times)
+        for line, record in zip(actual, expected):
+            time = datetime.fromtimestamp(record["completed"], digest.CENTRAL).strftime("%-I:%M %p CT")
+            assert line == f"- {time} · #{record['issue']} · {record['summary']}"
+
+
+@pytest.mark.parametrize("case", [1, 2, 3])
+def test_consoleiq_completions_are_counts_only_in_preview_and_file(digest, tmp_path, capsys, case):
+    source = SAMPLES / f"evening-chronology-{case}.json"
+    status = sample(f"evening-chronology-{case}")
+    status["completions"] = [r for r in status["completions"] if r["repository"] != "example/consoleiq"]
+    _, public = digest.render("evening", status)
+    expected = public + "ConsoleIQ · 2 completed\n"
+
+    assert invoke(digest, tmp_path, "evening", source=source, dry=True) == 0
+    assert capsys.readouterr().out == expected + "Would push only with Jeff’s approval. Preview only.\n"
+    assert invoke(digest, tmp_path, "evening", source=source) == 0
+    assert (tmp_path / f"evening-{HEAD}.txt").read_text() == expected
+
+
+def test_consoleiq_aliases_and_mentions_share_one_count(digest):
+    status = sample("evening")
+    status["completions"] = [
+        {"repository": "example/console-iq", "completed": 1798330200, "summary": "Private update"},
+        {"repository": "example/docs", "completed": 1798330800, "summary": "Console IQ checklist"},
+        {"repository": "other/consoleiq", "completed": 1798331100, "summary": "Release", "issue": 97},
+    ]
+    assert digest.render("evening", status) == (HEAD, TEXT["evening"] + "ConsoleIQ · 3 completed\n")
 
 
 def test_empty_day_evening_summary_claims_no_accomplishments(digest, tmp_path, capsys):

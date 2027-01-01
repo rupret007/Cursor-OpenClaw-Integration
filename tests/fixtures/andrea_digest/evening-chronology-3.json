@@ -20,6 +20,12 @@
   },
   "completions": [
     {
+      "repository": "example/docs",
+      "issue": 72,
+      "summary": "Updated the index",
+      "completed": 1798330920
+    },
+    {
       "repository": "example/consoleiq",
       "issue": 913,
       "summary": "Verified release notes",
@@ -36,6 +42,12 @@
       "issue": 41,
       "summary": "Added offline proof",
       "completed": 1798331100
+    },
+    {
+      "repository": "example/docs",
+      "issue": 71,
+      "summary": "Checked the links",
+      "completed": 1798330020
     },
     {
       "repository": "rupret007/cursor-openclaw-integration",

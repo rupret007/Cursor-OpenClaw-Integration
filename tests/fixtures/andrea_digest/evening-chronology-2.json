@@ -26,6 +26,12 @@
       "completed": 1798330200
     },
     {
+      "repository": "example/docs",
+      "issue": 71,
+      "summary": "Checked the links",
+      "completed": 1798330020
+    },
+    {
       "repository": "rupret007/cursor-openclaw-integration",
       "issue": 42,
       "summary": "Updated operator card",
@@ -42,6 +48,12 @@
       "issue": 40,
       "summary": "Fixed digest grouping",
       "completed": 1798329900
+    },
+    {
+      "repository": "example/docs",
+      "issue": 72,
+      "summary": "Updated the index",
+      "completed": 1798330920
     },
     {
       "repository": "example/consoleiq",

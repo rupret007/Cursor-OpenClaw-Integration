@@ -26,6 +26,12 @@
       "completed": 1798330500
     },
     {
+      "repository": "example/docs",
+      "issue": 72,
+      "summary": "Updated the index",
+      "completed": 1798330920
+    },
+    {
       "repository": "rupret007/cursor-openclaw-integration",
       "issue": 40,
       "summary": "Fixed digest grouping",
@@ -42,6 +48,12 @@
       "issue": 914,
       "summary": "Patched calendar sync",
       "completed": 1798330800
+    },
+    {
+      "repository": "example/docs",
+      "issue": 71,
+      "summary": "Checked the links",
+      "completed": 1798330020
     },
     {
       "repository": "example/consoleiq",

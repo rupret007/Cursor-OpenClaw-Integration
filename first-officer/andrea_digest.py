@@ -10,6 +10,7 @@ import runpy
 import stat
 import sys
 import tempfile
+import unicodedata
 from zoneinfo import ZoneInfo
 
 
@@ -27,6 +28,11 @@ class ObservationTimeError(ValueError):
     """A fixed, user-facing explanation for a mismatched observation."""
 
 
+def mentions_consoleiq(value):
+    normalized = unicodedata.normalize("NFKC", value).casefold()
+    return "consoleiq" in re.sub(r"[\W_]+", "", normalized)
+
+
 def completed_sections(records):
     """Group completion records by repository and sort each project by completion time."""
     if records is None:
@@ -34,6 +40,7 @@ def completed_sections(records):
     if not isinstance(records, list) or len(records) > 100:
         raise ValueError("Invalid completion records")
     groups = {}
+    consoleiq_count = 0
     for record in records:
         if (not isinstance(record, dict)
                 or not {"repository", "summary", "completed"} <= record.keys()
@@ -52,12 +59,21 @@ def completed_sections(records):
             finished = datetime.fromtimestamp(record["completed"], CENTRAL)
         except (OSError, OverflowError, ValueError):
             raise ValueError("Invalid completion time") from None
+        # Keep protected details out of both the headings and the sorted lines.
+        if mentions_consoleiq(record["repository"]) or mentions_consoleiq(summary):
+            consoleiq_count += 1
+            continue
         issue = f"#{record['issue']} · " if "issue" in record else ""
         groups.setdefault(record["repository"], []).append(
             (record["completed"], f"{finished.strftime('%-I:%M %p CT')} · {issue}{summary}"))
-    return [f"Completed · {repository}\n"
-            + "".join(f"- {line}\n" for _, line in sorted(items, key=lambda item: item[0]))
-            for repository, items in groups.items()]
+    sections = [
+        f"Completed · {repository}\n"
+        + "".join(f"- {line}\n" for _, line in sorted(items, key=lambda item: item[0]))
+        for repository, items in groups.items()
+    ]
+    if consoleiq_count:
+        sections.append(f"ConsoleIQ · {consoleiq_count} completed\n")
+    return sections
 
 
 def render(kind, receipt):

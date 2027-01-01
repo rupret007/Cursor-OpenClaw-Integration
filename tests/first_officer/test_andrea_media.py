@@ -596,6 +596,8 @@ def test_installed_skill_reviews_portrait_caption_with_aspect_ratio_offline(tmp_
     assert result == {"kind": "video", "caption": "Try 16:9", "orientation": "portrait"}
     assert not (tmp_path / "calls").exists()
     assert not (tmp_path / "work/setup/jarvis/media").exists()
+
+
 @pytest.mark.parametrize("contents", ["42\n0", "42\n601", "42\n8\n9", "9" * 40 + "\n6000"])
 def test_invalid_pending_duration_stops_before_lookup(media, tool, contents):
     receipt = media.prepare_directory() / ".video-abcdefghijkl.pending"
@@ -647,6 +649,22 @@ def test_video_preview_without_orientation_claims_no_portrait_or_landscape(media
         "portrait", "landscape", "vertical", "horizontal", "16:9", "9:16", "orientation"
     ))
     assert tool.calls == [["video", "--project=general", "--model=MiniMax-H3", "--", prompt]]
+
+
+def test_caption_numbers_do_not_set_duration(media, tool):
+    result = media.preview({"kind": "video", "caption": "Wait 30 seconds"})
+    assert result == {"kind": "video", "caption": "Wait 30 seconds"}
+    assert "duration" not in result
+    assert tool.calls == []
+
+
+def test_caption_numbers_do_not_set_duration_through_installed_skill(tmp_path, installed_skill):
+    _, ask = installed_skill
+    result = ask("video", caption="Wait 30 seconds")
+    assert result == {"kind": "video", "caption": "Wait 30 seconds"}
+    assert "duration" not in result
+    assert not (tmp_path / "calls").exists()
+    assert not (tmp_path / "work/setup/jarvis/media").exists()
 
 
 def test_portrait_caption_review_keeps_orientation_and_duration(media, tool):

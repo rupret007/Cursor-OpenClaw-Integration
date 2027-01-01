@@ -19,6 +19,9 @@ Use `image`, `speech` or `video` for `kind`. A supplied `caption` selects review
 The preview preserves the full caption, including whitespace and line breaks.
 A separate prompt or script in `text` is optional. The usual project and topic
 checks apply. Review runs without MiniMax, a video reader or a saved file.
+Without an explicit `duration`, the result is just `{"kind": kind, "caption": caption}`:
+the adapter returns the caption verbatim, runs no generation tool, and numbers
+inside the caption never set a video duration.
 
 ## Host contract for generation
 

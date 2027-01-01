@@ -121,9 +121,39 @@ def test_restored_cancelled_task_returns_to_open_work(digest, kind):
     assert open_entries(text) == ["- task-7 · Restore the cancelled migration"]
 
     # An unusable event is ignored instead of changing the open entries.
-    status["events"] = events["events"] + [{"task": "task-7", "state": "paused", "at": 1798297200}]
+    status["events"] = events["events"] + [
+        {"repository": digest.INTEGRATION, "task": "task-7", "state": "paused", "at": 1798297200}
+    ]
     _, text = digest.render(kind, status)
     assert open_entries(text) == ["- task-7 · Restore the cancelled migration"]
+
+
+@pytest.mark.parametrize("kind", ["morning", "evening"])
+def test_only_integration_events_affect_open_work(digest, kind):
+    status = sample(kind)
+    status.update(sample("work-events-restored"))
+    status["events"].extend([
+        {"repository": "example/consoleiq", "task": "private-id", "state": "open",
+         "at": 1798294000, "title": "Private work"},
+        # Matching IDs must neither replace the restored title nor reopen a cancelled task.
+        {"repository": "example/consoleiq", "task": "task-7", "state": "restored",
+         "at": 1798294100, "title": "Private title"},
+        {"repository": "other/cursor-openclaw-integration", "task": "task-9",
+         "state": "restored", "at": 1798294200},
+        {"task": "unscoped", "state": "open", "at": 1798294300},
+    ])
+    assert digest.render(kind, status) == (
+        HEAD, TEXT[kind] + "Open work:\n- task-7 · Restore the cancelled migration\n"
+    )
+
+
+def test_evening_omits_other_repositories_completed_tasks(digest):
+    status = sample("evening-tasks-mixed")
+    status["tasks"].append({"repository": "example/consoleiq", "status": "completed",
+                            "title": "Private completion"})
+    assert digest.render("evening", status) == (
+        HEAD, TEXT["evening"] + "Completed:\n- Write digest replay test\n"
+    )
 
 
 def invoke(digest, directory, kind="morning", *, dry=False, at="2026-12-26T14:00+00:00", source=None):

@@ -1,28 +1,33 @@
 {
   "events": [
     {
+      "repository": "rupret007/cursor-openclaw-integration",
       "task": "task-7",
       "state": "open",
       "at": 1798290000,
       "title": "Restore the cancelled migration"
     },
     {
+      "repository": "rupret007/cursor-openclaw-integration",
       "task": "task-9",
       "state": "open",
       "at": 1798290300,
       "title": "Stays cancelled"
     },
     {
+      "repository": "rupret007/cursor-openclaw-integration",
       "task": "task-9",
       "state": "cancelled",
       "at": 1798290600
     },
     {
+      "repository": "rupret007/cursor-openclaw-integration",
       "task": "task-7",
       "state": "cancelled",
       "at": 1798291800
     },
     {
+      "repository": "rupret007/cursor-openclaw-integration",
       "task": "task-7",
       "state": "restored",
       "at": 1798293600

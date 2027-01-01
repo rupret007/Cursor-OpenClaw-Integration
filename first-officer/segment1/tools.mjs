@@ -23,19 +23,75 @@ const validLoads = (loads) => loads.length === 3 && loads.every((value) => Numbe
 const formatLoad = (loads) => loads.map((value) => value.toFixed(2)).join(' / ');
 
 const statusTopics = new Set(['status', 'lanes', 'prs', 'health', 'usage']);
+// Only these fixed project aliases may be named in a lookup, mapped to the
+// canonical key passed to the reader. Extra spaces around a project name and
+// letter case do not change the result.
+const statusProjects = new Map([
+  ['bandduder', 'bandduder'], ['bands', 'bands'],
+  ['andrea', 'andrea-nano'], ['andrea nano', 'andrea-nano'], ['andrea-nano', 'andrea-nano'],
+  ['consoleiq', 'consoleiq'], ['console iq', 'consoleiq'],
+]);
 
-export function andreaStatusTopic(text) {
+export function validStatusTopic(topic, projects = statusProjects) {
+  if (statusTopics.has(topic)) return true;
+  const match = /^lanes:([a-z]+(?:-[a-z]+)?)$/.exec(topic);
+  return Boolean(match && projects.get(match[1]) === match[1]);
+}
+
+export function andreaStatusTopic(text, projects = statusProjects) {
   const topic = text.trim().toLowerCase();
   if (statusTopics.has(topic)) return topic;
+  if (validStatusTopic(topic)) return topic;
   // Match the whole question. Never pass chat text or additional instructions to the reader.
-  if (topic.length > 160 || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(topic)) return;
-  const ask = topic.replace(/’/g, "'").replace(/ +/g, ' ').replace(/[?!.]+$/, '')
-    .replace(/^(?:hey|hi|hello),? /, '')
+  if (topic.length > 160) return;
+  const question = topic.replace(/’/g, "'").replace(/ +/g, ' ').replace(/[?!.]+$/, '').trim()
+    .replace(/,? (?:please|pls)$/, '');
+  const ask = question.replace(/^(?:hey|hi|hello),? /, '')
     .replace(/^@?andrea(?: nano)?(?:[,:] *| )/, '')
-    .replace(/,? (?:please|pls)$/, '')
     .replace(/^(?:can|could|would) you /, '')
     .replace(/^(?:please|pls) /, '')
     .replace(/^(?:what(?:'?s| is) |check |(?:(?:give|show|tell) me|can i get) (?:a )?)/, '');
+
+  // Whitespace before punctuation can include tabs or newlines in a blank filter.
+  if (/^(?:(?:the|our|your|my) )?(?:current |latest |overall )?(?:status|lanes)(?: update| report| check)?(?: (?:of|for|on)|[ ,:]+)$/.test(ask)) {
+    return 'empty-project';
+  }
+  // Keep the original control-character check for every request that could read data.
+  if (/[\p{Cc}\p{Zl}\p{Zp}]/u.test(topic)) return;
+
+  // Exact aliases win. A shorter shorthand may resolve to one project, but a
+  // shorthand matching more than one project must not pick either of them.
+  const projectTopic = (value) => {
+    const name = value.trim()
+      .replace(/^(?:the|our|your|my) /, '')
+      .replace(/ (?:right now|today)$/, '');
+    const exact = projects.get(name);
+    if (exact) return 'lanes:' + exact;
+    if (name.length < 2 || name.length > 24 || !/^[a-z0-9][a-z0-9 -]*$/.test(name)) return;
+    const matches = new Set();
+    for (const [alias, key] of projects) {
+      if (alias.startsWith(name)) matches.add(key);
+    }
+    if (matches.size === 1) return 'lanes:' + [...matches][0];
+    if (matches.size > 1) return 'ambiguous-project';
+  };
+  const projectPatterns = [
+    /^(?:(?:the|our|your|my) )?(?:current |latest |overall )?(?:status|lanes)(?: update| report| check)? (?:of|for|on) (.+)$/,
+    /^(?:(?:the|our|your|my) )?(?:current |latest |overall )?(?:status|lanes)(?: update| report| check)?[ ,:]+(.+)$/,
+    /^(.+?)'s (?:current |latest )?status(?: update| report| check)?$/,
+    /^(.+?) (?:current |latest )?status(?: update| report| check)?$/,
+    /^how(?:'s| is) (.+?) (?:doing|going)$/,
+  ];
+  // Try the whole question first: “Andrea status?” names the project,
+  // while “Andrea, status?” addresses the assistant.
+  for (const candidate of new Set([question, ask])) {
+    for (const pattern of projectPatterns) {
+      const match = pattern.exec(candidate);
+      if (!match) continue;
+      const topic = projectTopic(match[1]);
+      if (topic) return topic;
+    }
+  }
 
   // Strip only whole-request qualifiers. Named lookups and extra instructions
   // must leave words behind so they cannot match the general status request.
@@ -50,7 +106,7 @@ export function andreaStatusTopic(text) {
 
 // Fixed owner-installed reader. No chat text, model tool, shell or gateway secrets.
 export async function readAndreaStatus(topic, signal) {
-  if (!statusTopics.has(topic)) throw new Error('Invalid status request');
+  if (!validStatusTopic(topic)) throw new Error('Invalid status request');
   const { stdout } = await exec('/usr/bin/python3', ['-I', '-B', '/usr/local/libexec/andrea-status', topic], {
     signal, timeout: 12_000, killSignal: 'SIGKILL', maxBuffer: 8192,
     env: {

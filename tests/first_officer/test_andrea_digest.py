@@ -348,7 +348,13 @@ def test_empty_day_evening_summary_claims_no_accomplishments(digest, tmp_path, c
 
 
 @pytest.mark.parametrize("dry", [True, False], ids=["preview", "saved"])
-def test_consoleiq_completions_show_only_the_count_at_noon(digest, tmp_path, capsys, dry):
+@pytest.mark.parametrize("name", [
+    "Console IQ",
+    "Console\u0406Q",  # Cyrillic capital I
+    "\u0421\u03bf n\u0455\u043el\u0435-\u0399\u051a",  # Cyrillic and Greek lookalikes
+    "Co\u0301nsole\u200bIQ",  # Combining accent and zero-width space
+])
+def test_consoleiq_completions_show_only_the_count_at_noon(digest, tmp_path, capsys, dry, name):
     status = sample("evening")
     noon = datetime.fromisoformat("2026-12-26T12:00:00-06:00")
     cutoff = int(noon.timestamp())
@@ -358,7 +364,7 @@ def test_consoleiq_completions_show_only_the_count_at_noon(digest, tmp_path, cap
         {"repository": "example/console-iq", "issue": 914,
          "summary": "Private review", "completed": cutoff},
         {"repository": digest.INTEGRATION, "issue": 915,
-         "summary": "Console IQ follow-up", "completed": cutoff - 60},
+         "summary": f"{name} follow-up", "completed": cutoff - 60},
         {"repository": "example/consoleiq", "issue": 916,
          "summary": "Afternoon fix", "completed": cutoff + 7200},
         {"repository": digest.INTEGRATION, "issue": 42,

@@ -34,14 +34,15 @@ const statusProjects = new Map([
 
 export function validStatusTopic(topic, projects = statusProjects) {
   if (statusTopics.has(topic)) return true;
-  const match = /^lanes:([a-z]+(?:-[a-z]+)?)$/.exec(topic);
-  return Boolean(match && projects.get(match[1]) === match[1]);
+  if (typeof topic !== 'string' || !topic.startsWith('lanes:')) return false;
+  const keys = topic.slice('lanes:'.length).split(',');
+  return keys.length <= 2 && new Set(keys).size === keys.length &&
+    keys.every(key => projects.get(key) === key);
 }
 
 export function andreaStatusTopic(text, projects = statusProjects) {
   const topic = text.trim().toLowerCase();
-  if (statusTopics.has(topic)) return topic;
-  if (validStatusTopic(topic)) return topic;
+  if (validStatusTopic(topic, projects)) return topic;
   // Match the whole question. Never pass chat text or additional instructions to the reader.
   if (topic.length > 160) return;
   const question = topic.replace(/’/g, "'").replace(/ +/g, ' ').replace(/[?!.]+$/, '').trim()
@@ -62,11 +63,15 @@ export function andreaStatusTopic(text, projects = statusProjects) {
   // Exact aliases win. A shorter shorthand may resolve to one project, but a
   // shorthand matching more than one project must not pick either of them.
   const projectTopic = (value) => {
-    const name = value.trim()
+    const names = value.split(/,|\band\b/).map(part => part.trim()
       .replace(/^(?:the|our|your|my) /, '')
-      .replace(/ (?:right now|today)$/, '');
-    const exact = projects.get(name);
-    if (exact) return 'lanes:' + exact;
+      .replace(/ (?:right now|today)$/, ''));
+    if (names.length > 2) return;
+    const keys = names.map(name => projects.get(name));
+    if (keys.every(Boolean) && new Set(keys).size === keys.length) return 'lanes:' + keys.join(',');
+    // A pair must name both projects explicitly. Only single lookups allow shorthand.
+    if (names.length !== 1) return;
+    const [name] = names;
     if (name.length < 2 || name.length > 24 || !/^[a-z0-9][a-z0-9 -]*$/.test(name)) return;
     const matches = new Set();
     for (const [alias, key] of projects) {
@@ -82,9 +87,11 @@ export function andreaStatusTopic(text, projects = statusProjects) {
     /^(.+?) (?:current |latest )?status(?: update| report| check)?$/,
     /^how(?:'s| is) (.+?) (?:doing|going)$/,
   ];
-  // Try the whole question first: “Andrea status?” names the project,
-  // while “Andrea, status?” addresses the assistant.
-  for (const request of new Set([question, ask])) {
+  // “Andrea and Bands status?” names two projects. A comma or colon
+  // immediately after Andrea addresses the assistant instead.
+  const candidates = /^andrea(?: nano)?[,:]/.test(question) ? [ask] : new Set([question, ask]);
+  for (const request of candidates) {
+    // A qualifier on the whole request does not change which projects it names.
     const candidate = request.replace(/ (?:right now|today)$/, '');
     for (const pattern of projectPatterns) {
       const match = pattern.exec(candidate);

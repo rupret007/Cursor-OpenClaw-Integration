@@ -209,6 +209,34 @@ test('a named project status question reads only that project', async () => {
   }
 });
 
+test('a status question naming two projects reads only those two', async () => {
+  for (const [question, topic] of [
+    ["What's the status of BandDuder and Bands?", 'lanes:bandduder,bands'],
+    ['BandDuder and ConsoleIQ status?', 'lanes:bandduder,consoleiq'],
+    ['What’s the status of   Console IQ and BandDuder   ?', 'lanes:consoleiq,bandduder'],
+    ['status for Bands, ConsoleIQ', 'lanes:bands,consoleiq'],
+    ['Andrea and Bands status?', 'lanes:andrea-nano,bands'],
+    ['Andrea, BandDuder and Bands status?', 'lanes:bandduder,bands'],
+    ['lanes Andrea and BandDuder', 'lanes:andrea-nano,bandduder'],
+  ]) {
+    assert.equal(andreaStatusTopic(question), topic, question);
+    assert.equal(validStatusTopic(topic), true, question);
+    const { ask, calls } = fixture();
+    assert.deepEqual(await ask(question), { handled: true, text: 'Read ' + topic }, question);
+    assert.deepEqual(calls, [topic], question);
+  }
+  for (const question of ["What's the status of BandDuder, Bands and ConsoleIQ?",
+    'status of BandDuder and Bands and send it', 'status of BandDuder and Bands; stop',
+    'Andrea and Bands and ConsoleIQ status?', 'status of BandDuder and nope',
+    'status of ConsoleIQ and Console IQ', 'status of band and ConsoleIQ']) {
+    assert.equal(andreaStatusTopic(question), undefined, question);
+  }
+  for (const topic of ['lanes:bandduder,bands,consoleiq', 'lanes:bandduder,bandduder',
+    'lanes:bandduder,nope', 'lanes:bandduder,']) {
+    await assert.rejects(readAndreaStatus(topic), /Invalid status request/);
+  }
+});
+
 test('replay: a shorthand matching two fixture projects asks which one without selecting either', async () => {
   const three = JSON.parse(readFileSync(
     new URL('./fixtures/andrea_status/three-projects.json', import.meta.url)));

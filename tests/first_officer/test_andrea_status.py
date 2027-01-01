@@ -11,6 +11,15 @@ import pytest
 HERE = Path(__file__).parent
 DATA = HERE / "fixtures/andrea_status"
 TOOL = HERE.parents[1] / "bin/andrea-status"
+BANDDUDER_LANE = (
+    "BandDuder running · 27 waiting, 0 in progress, 10 released, 14 done, 4 blocked\n"
+    "Jeff 4 · progress-events"
+)
+BANDS_LANE = (
+    "Bands running · 4 waiting, 0 in progress, 1 released, 5 done, 2 blocked\n"
+    "MiniMax · fan-and-booker"
+)
+CONSOLEIQ_COUNTS = "ConsoleIQ · 32 waiting, 1 in progress, 0 released, 8 done, 1 blocked"
 
 
 @pytest.fixture
@@ -71,7 +80,7 @@ def test_status_is_four_short_individually_addressable_blocks(sample):
         "Jeff 4 · progress-events\n"
         "Bands running · 4 waiting, 0 in progress, 1 released, 5 done, 2 blocked\n"
         "Andrea running · Jeff 1 · an-status-bridge\n"
-        "ConsoleIQ · 32 waiting, 1 in progress, 0 released, 8 done, 1 blocked",
+        f"{CONSOLEIQ_COUNTS}",
         "Open PRs · 11:42 PM CT\nStoryBoard 22 · RadDadSite 5 · StalemateSite 281\n"
         "Cursor-OpenClaw-Integration 7 · ConsoleIQ 18",
         "Health · 11:42 PM CT\nBandDuder healthy · release 7c554c1a",
@@ -89,7 +98,7 @@ def test_fresh_snapshot_does_not_refresh_old_reading(sample):
     assert not any(Path(c[0]).name in ("gh", "curl", "lease") for c in sample.calls)
     lanes = sample.ask("lanes")
     assert "Bands idle" in lanes
-    assert "ConsoleIQ · 32 waiting, 1 in progress, 0 released, 8 done, 1 blocked" in lanes.splitlines()
+    assert CONSOLEIQ_COUNTS in lanes.splitlines()
     assert "progress-events" in lanes and "stale" not in lanes
     assert "never-show" not in lanes and "note" not in lanes
     sample.now = datetime.fromisoformat("2026-12-26T13:20:00-06:00")
@@ -283,36 +292,78 @@ def test_missing_snapshot_labels_project_unavailable_and_keeps_other_results(sam
         assert block in text
 
 
-def test_named_project_status_returns_only_that_project(sample):
+@pytest.fixture(params=["running", "stopped"])
+def three_projects(sample, request):
     data = json.loads((DATA / "three-projects.json").read_text())
     sample.now = datetime.fromisoformat(data["at"])
-    sample.status = "\n".join(data["status"])
+    sample.status = "\n".join(data["status"]).replace("consoleiq: running", f"consoleiq: {request.param}")
     sample.data["units"] = "\n".join(data["units"])
     sample.data["leases"] = data["leases"]
+    return sample
+
+
+def test_named_project_status_returns_only_that_project(three_projects):
+    sample = three_projects
     expected = {
-        "lanes:bandduder": [
-            "BandDuder running · 27 waiting, 0 in progress, 10 released, 14 done, 4 blocked",
-            "Jeff 4 · progress-events",
-        ],
-        "lanes:bands": [
-            "Bands running · 4 waiting, 0 in progress, 1 released, 5 done, 2 blocked",
-            "MiniMax · fan-and-booker",
-        ],
-        "lanes:consoleiq": [
-            "ConsoleIQ · 32 waiting, 1 in progress, 0 released, 8 done, 1 blocked",
-        ],
+        "lanes:bandduder": BANDDUDER_LANE,
+        "lanes:bands": BANDS_LANE,
+        "lanes:consoleiq": CONSOLEIQ_COUNTS,
     }
     labels = ("BandDuder", "Bands", "ConsoleIQ", "Andrea")
-    for topic, rows in expected.items():
+    for topic, lane in expected.items():
         text = sample.ask(topic)
-        assert text.splitlines() == ["Lanes · 11:42 PM CT", *rows]
-        assert [name for name in labels if name in text] == [rows[0].split(" ")[0]]
+        assert text == f"Lanes · 11:42 PM CT\n{lane}"
+        assert [name for name in labels if name in text] == [lane.split(" ")[0]]
         assert "Idle" not in text and "never-show" not in text
     calls = len(sample.calls)
     for bad in ("lanes:nope", "lanes:andrea", "lanes:bandduder;stop"):
         with pytest.raises(ValueError):
             sample.ask(bad)
     assert len(sample.calls) == calls
+
+
+def test_two_named_projects_status_returns_only_those_projects(three_projects):
+    sample = three_projects
+    expected = {
+        "lanes:bandduder,bands": (BANDDUDER_LANE, BANDS_LANE),
+        "lanes:consoleiq,bandduder": (BANDDUDER_LANE, CONSOLEIQ_COUNTS),
+        "lanes:bands,consoleiq": (BANDS_LANE, CONSOLEIQ_COUNTS),
+        "  lanes:  bands  ,  consoleiq  ": (BANDS_LANE, CONSOLEIQ_COUNTS),
+    }
+    labels = ("BandDuder", "Bands", "ConsoleIQ", "Andrea")
+    for topic, (first, second) in expected.items():
+        text = sample.ask(topic)
+        assert text == f"Lanes · 11:42 PM CT\n{first}\n{second}"
+        # Only the two requested projects appear, in canonical order.
+        assert [name for name in labels if name in text] == [first.split(" ")[0], second.split(" ")[0]]
+        assert "Idle" not in text and "never-show" not in text
+    calls = len(sample.calls)
+    for bad in ("lanes:bandduder,bands,consoleiq", "lanes:bandduder,bandduder",
+                "lanes:bandduder,nope", "lanes:bandduder,"):
+        with pytest.raises(ValueError):
+            sample.ask(bad)
+    assert len(sample.calls) == calls
+
+
+def test_no_status_route_reports_consoleiq_running_or_stopped(three_projects):
+    # ConsoleIQ is counts only. Whatever the record says, no route may report
+    # it as running, stopped or idle: not the single-project route, not a pair
+    # and not the full lanes or status replies.
+    sample = three_projects
+    routes = ("lanes:consoleiq", "  lanes: consoleiq ", "lanes:bandduder,consoleiq",
+              "lanes:consoleiq,bands", "lanes:bands,consoleiq", "lanes", "status")
+    records = [sample.status]
+    # The same holds when the snapshot is the only record.
+    snapshot = sample.state.parents[1] / ".openclaw/workspace/MEMORY.md"
+    sample.status = None
+    snapshot.write_text("## Live Jarvis Project Snapshot (test)\n\n" + records[0] + "\n")
+    records.append(None)
+    for record in records:
+        for topic in routes:
+            text = sample.ask(topic)
+            assert [line for line in text.splitlines() if line.startswith("ConsoleIQ")] == [CONSOLEIQ_COUNTS], topic
+            for state in ("running", "stopped", "idle"):
+                assert f"ConsoleIQ {state}" not in text, topic
 
 
 def test_exact_project_name_returns_only_its_own_fixture(sample):
@@ -338,7 +389,7 @@ def test_exact_project_name_returns_only_its_own_fixture(sample):
 @pytest.mark.parametrize("state", ["running", "stopped"])
 def test_consoleiq_shows_only_counts(sample, state):
     sample.status = sample.status.replace("consoleiq: running", f"consoleiq: {state}")
-    counts = "ConsoleIQ · 32 waiting, 1 in progress, 0 released, 8 done, 1 blocked"
+    counts = CONSOLEIQ_COUNTS
     for topic in ("lanes:consoleiq", "  lanes:  consoleiq  "):
         assert sample.ask(topic) == f"Lanes · 11:42 PM CT\n{counts}"
     for topic in ("lanes", "status"):

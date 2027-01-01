@@ -30,6 +30,12 @@ and prompt locally before calling the tool. It passes an explicit model and
 one literal prompt after `--`. The setup tool owns quota and credentials.
 Exit 3 means media is on hold for the chat reserve. Do not retry or fall back.
 
+For video, an optional `orientation` such as `"portrait"` or `"32:18"` and
+format cues in `text` determine one format instruction in that prompt.
+For example, `16:9 and 32:18` requests landscape once. Conflicting orientations
+require clarification before submission. The description records the requested
+format. The adapter does not inspect the saved video's dimensions.
+
 | Request | Model | Receipt |
 | --- | --- | --- |
 | Image | `MiniMax-H3-Image` | Save the single [image result](https://platform.minimax.io/docs/api-reference/image-generation-t2i) from `data.image_urls` locally. |

@@ -4,6 +4,7 @@
 from http.client import HTTPException
 from ipaddress import ip_address
 import json
+from math import gcd
 import os
 from pathlib import Path
 import re
@@ -61,32 +62,30 @@ def protected(value):
     return bool(BLOCKED_IDENTIFIER.search(identifiers) or BLOCKED_NAME.search(words.casefold()))
 
 
-def ratio_format(width, height):
-    from math import gcd
-    if width <= 0 or height <= 0:
-        return None
-    divisor = gcd(width, height)
-    return RATIO_FORMAT.get((width // divisor, height // divisor))
-
-
 def normalize_orientation(value):
+    """Return the orientation and any explicit ratio in lowest terms."""
     if not isinstance(value, str):
-        return None
+        return None, None
     compact = "".join(value.split()).casefold()
-    if compact in FORMAT_WORDS:
-        return FORMAT_WORDS[compact]
-    match = re.fullmatch(r"(\d+):(\d+)", compact)
-    if match:
-        return ratio_format(int(match.group(1)), int(match.group(2)))
-    return None
+    match = RATIO_TOKEN.fullmatch(compact)
+    if not match:
+        return FORMAT_WORDS.get(compact), None
+    width, height = map(int, match.groups())
+    if not width or not height:
+        return None, None
+    divisor = gcd(width, height)
+    ratio = width // divisor, height // divisor
+    return RATIO_FORMAT.get(ratio), f"{ratio[0]}:{ratio[1]}"
 
 
-def text_orientation(text):
+def text_orientation(text, explicit=None):
     formats = {
         FORMAT_WORDS[word.casefold()] for word in FORMAT_WORDS_RE.findall(text)
     }
+    if explicit:
+        formats.add(explicit)
     for match in RATIO_TOKEN.finditer(text):
-        format_name = ratio_format(int(match.group(1)), int(match.group(2)))
+        format_name, _ = normalize_orientation(match.group())
         if format_name:
             formats.add(format_name)
     if len(formats) > 1:
@@ -282,9 +281,9 @@ def preview(request, *, video_get=None, video_submits_only=False):
     if (kind not in MODELS or quality not in ("hd", "turbo")
             or ("quality" in request and kind != "speech")):
         return {"error": "Choose image, video or speech. Only speech takes hd or turbo."}
-    orientation = None
+    orientation = ratio = None
     if "orientation" in request:
-        orientation = normalize_orientation(request["orientation"])
+        orientation, ratio = normalize_orientation(request["orientation"])
         if kind != "video" or orientation is None:
             return {"error": "Only video takes portrait, landscape or square orientation."}
     # A caption asks for a request review only, even when a prompt is present.
@@ -292,17 +291,22 @@ def preview(request, *, video_get=None, video_submits_only=False):
         return {"kind": kind, "caption": request["caption"]}
 
     text = request["text"]
-    if kind == "video" and orientation is None:
-        orientation, conflict = text_orientation(text)
+    prompt = text
+    if kind == "video":
+        orientation, conflict = text_orientation(text, orientation)
         if conflict:
             return {"error": ORIENTATION_CONFLICT}
-    if kind == "video" and video_submits_only and not callable(video_get):
-        return {"error": NO_READER}
+        if video_submits_only and not callable(video_get):
+            return {"error": NO_READER}
+        if orientation:
+            # The setup CLI takes one literal prompt after --.
+            format_name = f"{orientation} ({ratio})" if ratio else orientation
+            prompt = f"{text}\nVideo format: {format_name}."
     model = "speech-2.8-turbo" if quality == "turbo" else MODELS[kind]
     tool = Path.home() / "work/setup/tools/minimax-media"
     try:
         result = subprocess.run(
-            [str(tool), kind, "--project=" + project, "--model=" + model, "--", text],
+            [str(tool), kind, "--project=" + project, "--model=" + model, "--", prompt],
             stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=90, umask=0o077,
         )
         if result.returncode == 3:

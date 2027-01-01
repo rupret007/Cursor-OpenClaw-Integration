@@ -4,11 +4,20 @@
 `status` or ask “What’s the status?” in a new message. The dispatcher uses
 the same fixed reader for both, even when chat is paused. It skips the model
 and its quota check. Each of the four blocks can also be requested separately.
-Letter case doesn't matter. A question naming one or two projects, such as
-“What’s the status of BandDuder?” or “What’s the status of BandDuder and
-Bands?”, returns only the requested lanes. ConsoleIQ shows counts only in
-every reply. The accepted names are BandDuder, Bands, Andrea and ConsoleIQ.
-More than two names, other names and extra instructions stay on their existing routes.
+Letter case and extra spaces around project names do not affect the reply.
+A question naming one or two projects returns only the requested lanes.
+For example, “What’s the status of Bands and ConsoleIQ?” shows Bands with
+its current work and ConsoleIQ with counts only. Choose from BandDuder,
+Bands, Andrea and ConsoleIQ. More than two names, unknown names and extra
+instructions stay on their existing routes.
+
+For a single project, a unique shorthand such as “bandd” selects BandDuder.
+A shorthand that matches more than one project, such as “band”, prompts
+for clarification without calling the reader or selecting a project. An exact project name always
+wins over longer project names sharing its prefix, so “Atlas” selects only
+Atlas even when Atlas Blue also exists. A status or lanes filter with no
+project after it, such as “lanes:   ” or “What’s the status of   ?”, prompts
+for a project name without calling the reader.
 
 If a full status check has no readings or the reader fails, the entire reply
 is “Status checks are paused right now.” Partial results keep their Central
@@ -16,9 +25,9 @@ times and mark missing readings as unavailable.
 
 | Command | What Jeff sees |
 | --- | --- |
-| `lanes` | Project counts, current items by worker and a timestamped list of idle workers when available. |
-| `lanes:<project>` | One named project with no idle-worker lines. Canonical project keys are `bandduder`, `bands`, `andrea-nano` and `consoleiq`. |
-| `lanes:<project>,<project>` | Two named projects, in canonical order, with no idle-worker lines. |
+| `lanes` | Project counts, current items by worker and a timestamped list of idle workers when available. ConsoleIQ shows counts only. |
+| `lanes:<project>` | Counts and current work for one named project, with no idle-worker lines. ConsoleIQ shows counts only. Canonical project keys are `bandduder`, `bands`, `andrea-nano` and `consoleiq`. |
+| `lanes:<project>,<project>` | Two named projects in canonical order, with no idle-worker lines. ConsoleIQ shows counts only. |
 | `PRs` | Open PR counts including drafts for StoryBoard, RadDadSite, StalemateSite, Cursor-OpenClaw-Integration and ConsoleIQ. |
 | `health` | BandDuder's live health and release SHA from its [health endpoint](https://bandduder.com/api/health). |
 | `usage` | Grok/Cursor weekly percentage used, MiniMax weekly percentage left and the latest active Claude cooldown. |

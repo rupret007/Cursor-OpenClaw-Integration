@@ -231,17 +231,6 @@ def finish_video(get, *, task_id=None, text="", code=None):
 
 
 def preview(request, *, video_get=None, video_submits_only=False):
-    if isinstance(request, dict) and request.keys() == {"kind", "caption"}:
-        # A caption review is local only. The caption comes back exactly as
-        # Jeff wrote it, apostrophes and double quotes included.
-        kind, words = request.get("kind"), request.get("caption")
-        if kind not in MODELS:
-            return {"error": "Choose image, video or speech."}
-        if not isinstance(words, str) or not words.strip() or "\0" in words:
-            return {"error": "Please give me the caption exactly as you want it."}
-        if protected(words):
-            return {"error": PROTECTED}
-        return {"kind": kind, "caption": words}
     if isinstance(request, dict) and request.keys() == {"kind", "resume"} and request["kind"] == "video":
         if not callable(video_get):
             return {"error": NO_READER}
@@ -255,14 +244,6 @@ def preview(request, *, video_get=None, video_submits_only=False):
         return {"error": "Please give me a media type and a caption, description or words to speak."}
     if protected(project) or any(protected(value) for value in content):
         return {"error": PROTECTED}
-    if kind in ("image", "video"):
-        # A caption is only usable when its double quotes are balanced. Never
-        # guess the missing half and never shorten one at an apostrophe.
-        value, closed = caption(text)
-        if not closed:
-            return {"error": "Please close the caption with a double quote so I can use your words exactly."}
-        if value is not None and not value.strip():
-            return {"error": "Please give the caption some words."}
     quality = request.get("quality", "hd")
     if (kind not in MODELS or quality not in ("hd", "turbo")
             or ("quality" in request and kind != "speech")):
@@ -272,6 +253,14 @@ def preview(request, *, video_get=None, video_submits_only=False):
         return {"kind": kind, "caption": request["caption"]}
 
     text = request["text"]
+    if kind in ("image", "video"):
+        # A caption is only usable when its double quotes are balanced. Never
+        # guess the missing half and never shorten one at an apostrophe.
+        value, closed = caption(text)
+        if not closed:
+            return {"error": "Please close the caption with a double quote so I can use your words exactly."}
+        if value is not None and not value.strip():
+            return {"error": "Please give the caption some words."}
     if kind == "video" and video_submits_only and not callable(video_get):
         return {"error": NO_READER}
     model = "speech-2.8-turbo" if quality == "turbo" else MODELS[kind]

@@ -98,15 +98,16 @@ def status_records(text):
 
 
 def project_status(records, project):
-    """Return the newest recorded status for one project."""
+    """Select the newest row before validating counts so bad data cannot revive old work."""
     newest = None
     for key, body in records:
-        match = re.search(
-            rf"^- {re.escape(project)}: (running|stopped) \| todo=(\d+) doing=(\d+) "
-            rf"released=(\d+) done=(\d+) blocked=(\d+)$", body, re.M)
-        if match and (newest is None or key >= newest[0]):
-            newest = (key, match.groups())
-    return newest
+        row = re.search(rf"^- {re.escape(project)}:(.*)$", body, re.M)
+        if row and (newest is None or key >= newest[0]):
+            newest = (key, row[1])
+    if newest is None:
+        return None
+    return re.fullmatch(r" (running|stopped) \| todo=(\d+) doing=(\d+) "
+                        r"released=(\d+) done=(\d+) blocked=(\d+)", newest[1])
 
 
 def safe_id(item):
@@ -200,7 +201,7 @@ def lanes(status, snap, now, units, leases, report, project_filter=None):
             rows.append(name + " unavailable")
             continue
         observed = True
-        state, todo, doing, released, done, blocked = counts[1]
+        state, todo, doing, released, done, blocked = counts.groups()
         if project in JOBS:
             state = "running" if work or state == "running" else "idle"
             if doing != "0" and snap_key:

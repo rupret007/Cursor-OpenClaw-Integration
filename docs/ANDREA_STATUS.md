@@ -35,7 +35,8 @@ to stdout. It has no send path or mutation commands.
   reader uses the newest record naming it across both sources, in either
   order. At equal times, the higher optional revision in
   `Jarvis status (…, revision N):` wins. A reopened project shows as running
-  even if its new completion count is lower.
+  even if its new completion count is lower. If its newest counts are
+  malformed, the reader shows the project as unavailable.
 - An active Codex or MiniMax assignment can precede a change to the project
   counts. The reader checks unexpired building or repair assignments against
   running services. Completed work awaiting review is excluded. Andrea has

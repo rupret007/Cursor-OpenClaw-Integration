@@ -341,6 +341,18 @@ def test_unrelated_update_cannot_hide_a_reopened_project(sample, reopened_in_sna
         assert "Bands running · 7 waiting, 2 in progress, 0 released, 2 done, 0 blocked" in rows
 
 
+def test_malformed_reopening_cannot_make_an_old_idle_reading_current(sample):
+    sample.now = datetime.fromisoformat("2026-12-31T00:08:00-06:00")
+    sample.data["units"] = ""
+    sample.status = (
+        "Jarvis status (2026-12-30 23:56 CT):\n"
+        "- bands: stopped | todo=0 doing=0 released=0 done=2 blocked=0\n"
+        "Jarvis status (2026-12-31 00:03 CT):\n"
+        "- bands: running | todo=7 doing=? released=0 done=2 blocked=0"
+    )
+    assert sample.ask("lanes:bands").splitlines() == ["Lanes · 12:03 AM CT", "Bands unavailable"]
+
+
 def test_newest_project_record_wins_regardless_of_input_order(sample):
     older_active = (
         "Jarvis status (2026-12-26 22:00 CT):\n"

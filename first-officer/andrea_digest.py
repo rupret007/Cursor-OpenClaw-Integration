@@ -26,7 +26,7 @@ class ObservationTimeError(ValueError):
 
 
 def finished_task_section(records):
-    """Return the evening completion count and finished task lines."""
+    """Count and list only finished tasks explicitly attributed to Integration."""
     if records is None:
         return ""
     if not isinstance(records, list) or len(records) > 100:
@@ -34,15 +34,14 @@ def finished_task_section(records):
     finished = []
     for record in records:
         if (not isinstance(record, dict)
-                or not {"title", "status"} <= record.keys()
-                or not record.keys() <= {"title", "status"}
+                or record.keys() not in ({"title", "status"}, {"repository", "title", "status"})
                 or record["status"] not in ("finished", "pending")
                 or not isinstance(record["title"], str)):
             raise ValueError("Invalid task record")
         title = " ".join(record["title"].split())
         if not 1 <= len(title) <= 200:
             raise ValueError("Invalid task title")
-        if record["status"] == "finished":
+        if record.get("repository") == INTEGRATION and record["status"] == "finished":
             finished.append(title)
     if not finished:
         return ""

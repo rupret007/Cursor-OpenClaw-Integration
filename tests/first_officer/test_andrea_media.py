@@ -605,10 +605,31 @@ def test_installed_video_sends_requested_format(tmp_path, installed_video, orien
     ]
 
 
-def test_conflicting_video_orientation_stops_before_generation(media, tool):
-    result = media.preview({"kind": "video", "text": "A canoe at dawn, 16:9", "orientation": "portrait"})
+@pytest.mark.parametrize("ratio", ["16:9", "16 : 9", "21:9"])
+def test_conflicting_video_orientation_stops_before_generation(media, tool, ratio):
+    result = media.preview({"kind": "video", "text": f"A canoe at dawn, {ratio}", "orientation": "portrait"})
     assert not tool.calls
     assert "Which orientation" in result["error"]
+
+
+@pytest.mark.parametrize("fields", [
+    {"text": "A canoe at dawn, 16:9 and 21:9"},
+    {"text": "A canoe at dawn, 4 : 3", "orientation": "32:18"},
+])
+def test_distinct_landscape_ratios_stop_before_generation(media, tool, fields):
+    result = media.preview({"kind": "video", **fields})
+    assert tool.calls == []
+    assert "Which aspect ratio" in result["error"]
+
+
+def test_spaced_equivalent_ratios_send_one_widescreen_format(tmp_path, installed_video):
+    text = "A canoe at dawn, 16 : 9 and 32: 18"
+    result = installed_video("video", text, duration=8)
+    assert result["description"].count("(landscape)") == 1
+    assert "8 seconds" in result["description"]
+    assert [json.loads(line) for line in (tmp_path / "calls").read_text().splitlines()] == [
+        ["video", "--project=general", "--model=MiniMax-H3", "--", f"{text}\nVideo format: landscape."],
+    ]
 
 
 @pytest.mark.parametrize("contents", ["42\n0", "42\n601", "42\n8\n9", "9" * 40 + "\n6000"])

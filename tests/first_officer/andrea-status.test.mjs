@@ -238,6 +238,7 @@ test('a status question repeating a project name returns it only once', async ()
     ["What's the status of Andrea and Andrea Nano?", 'lanes:andrea-nano'],
     ['status of BandDuder, Bands and BandDuder', 'lanes:bandduder,bands'],
     ['lanes Bands and Bands', 'lanes:bands'],
+    ['ConsoleIQ and Console IQ status?', 'lanes:consoleiq'],
   ]) {
     assert.equal(andreaStatusTopic(question), topic, question);
   }

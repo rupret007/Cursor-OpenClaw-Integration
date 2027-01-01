@@ -1,6 +1,6 @@
 ## Live Jarvis Project Snapshot (auto-refreshed every 2 min by systemd)
 Updated: 2026-12-26 12:50 CT
-ConsoleIQ is intentionally counts + running/stopped only.
+Show only counts for ConsoleIQ.
 
 Jarvis status (2026-12-26 12:50 CT):
 - Shared Grok/Cursor week: ALLOW: 48.5% is within today's line 55.0% (read 2026-12-26T07:33:00-06:00)

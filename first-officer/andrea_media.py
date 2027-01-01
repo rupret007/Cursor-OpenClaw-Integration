@@ -33,7 +33,7 @@ UNAVAILABLE = "I couldn't verify a saved preview. Please have setup check before
 NO_READER = "Video previews are unavailable until setup connects the result reader."
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
 FRACTIONAL_DIMENSIONS = "Please give whole-number pixel dimensions, such as 640x480."
-PIXEL_DIMENSION = re.compile(r"(?<![\d.])(\d+(?:\.\d+)?)\s*[xX×]\s*(\d+(?:\.\d+)?)(?![\d.])")
+PIXEL_DIMENSION = re.compile(r"(?<![\d.])(\d+(?:\.\d+)?)\s*[xX×]\s*(\d+(?:\.\d+)?)(?!\d|\.\d)")
 
 
 def fractional_dimensions(text):

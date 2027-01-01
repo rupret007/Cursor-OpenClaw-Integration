@@ -556,6 +556,82 @@ def test_resume_ignores_linked_or_shared_receipts(media, tool, tmp_path):
     assert not tool.calls
 
 
+def test_equivalent_aspect_ratios_produce_the_same_video_preview_format(media, tool, tmp_path):
+    path = tmp_path / "work/setup/jarvis/media/sample.mp4"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"fixture")
+    tool.reply = {"status": "ok", "model": "MiniMax-H3", "file": str(path)}
+    wide = media.preview({"kind": "video", "text": "A canoe at dawn", "orientation": "16:9"})
+    equivalent = media.preview({"kind": "video", "text": "A canoe at dawn", "orientation": "32:18"})
+    assert equivalent == wide
+    assert wide["description"].endswith("(landscape)")
+    text_wide = media.preview({"kind": "video", "text": "A canoe at dawn, 16:9"})
+    text_equivalent = media.preview({"kind": "video", "text": "A canoe at dawn, 32:18"})
+    assert text_wide["description"].endswith("(landscape)")
+    assert text_equivalent["description"].endswith("(landscape)")
+    assert len(text_equivalent["description"]) <= 140
+
+
+def test_repeated_equivalent_aspect_ratios_produce_one_widescreen_preview(media, tool, tmp_path):
+    path = tmp_path / "work/setup/jarvis/media/sample.mp4"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"fixture")
+    tool.reply = {"status": "ok", "model": "MiniMax-H3", "file": str(path)}
+    result = media.preview({"kind": "video", "text": "A canoe at dawn, 16:9 and 32:18"})
+    assert "error" not in result
+    assert result["description"].endswith("(landscape)")
+    assert result["description"].count("(landscape)") == 1
+    assert "Which" not in result["description"]
+    assert len(tool.calls) == 1
+    assert tool.calls[0] == [
+        "video", "--project=general", "--model=MiniMax-H3", "--",
+        "A canoe at dawn, 16:9 and 32:18\nVideo format: landscape.",
+    ]
+
+
+@pytest.mark.parametrize("orientation,expected_format", [
+    ("portrait", "portrait"),
+    ("16:9", "landscape (16:9)"),
+    ("32:18", "landscape (16:9)"),
+    ("8:10", "portrait (4:5)"),
+    ("square", "square"),
+])
+def test_installed_video_sends_requested_format(tmp_path, installed_video, orientation, expected_format):
+    result = installed_video("video", "A canoe at dawn", orientation=orientation)
+    assert "error" not in result
+    assert [json.loads(line) for line in (tmp_path / "calls").read_text().splitlines()] == [
+        ["video", "--project=general", "--model=MiniMax-H3", "--",
+         f"A canoe at dawn\nVideo format: {expected_format}."],
+    ]
+
+
+@pytest.mark.parametrize("ratio", ["16:9", "16 : 9", "21:9"])
+def test_conflicting_video_orientation_stops_before_generation(media, tool, ratio):
+    result = media.preview({"kind": "video", "text": f"A canoe at dawn, {ratio}", "orientation": "portrait"})
+    assert not tool.calls
+    assert "Which orientation" in result["error"]
+
+
+@pytest.mark.parametrize("fields", [
+    {"text": "A canoe at dawn, 16:9 and 21:9"},
+    {"text": "A canoe at dawn, 4 : 3", "orientation": "32:18"},
+])
+def test_distinct_landscape_ratios_stop_before_generation(media, tool, fields):
+    result = media.preview({"kind": "video", **fields})
+    assert tool.calls == []
+    assert "Which aspect ratio" in result["error"]
+
+
+def test_spaced_equivalent_ratios_send_one_widescreen_format(tmp_path, installed_video):
+    text = "A canoe at dawn, 16 : 9 and 32: 18"
+    result = installed_video("video", text, duration=8)
+    assert result["description"].count("(landscape)") == 1
+    assert "8 seconds" in result["description"]
+    assert [json.loads(line) for line in (tmp_path / "calls").read_text().splitlines()] == [
+        ["video", "--project=general", "--model=MiniMax-H3", "--", f"{text}\nVideo format: landscape."],
+    ]
+
+
 @pytest.mark.parametrize("contents", ["42\n0", "42\n601", "42\n8\n9", "9" * 40 + "\n6000"])
 def test_invalid_pending_duration_stops_before_lookup(media, tool, contents):
     receipt = media.prepare_directory() / ".video-abcdefghijkl.pending"

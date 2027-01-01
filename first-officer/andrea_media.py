@@ -4,6 +4,7 @@
 from http.client import HTTPException
 from ipaddress import ip_address
 import json
+from math import gcd
 import os
 from pathlib import Path
 import re
@@ -32,6 +33,18 @@ PROTECTED = "I can't use MiniMax for ConsoleIQ, Cisco, AdoptIQ or TACTrack work.
 UNAVAILABLE = "I couldn't verify a saved preview. Please have setup check before resubmitting."
 NO_READER = "Video previews are unavailable until setup connects the result reader."
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
+FORMAT_WORDS = {
+    "portrait": "portrait", "vertical": "portrait", "upright": "portrait",
+    "landscape": "landscape", "horizontal": "landscape", "widescreen": "landscape",
+    "square": "square",
+}
+RATIO_TOKEN = re.compile(r"(?<![\d:])(\d+)\s*:\s*(\d+)(?![\d:])")
+FORMAT_WORDS_RE = re.compile(
+    r"\b(?:" + "|".join(sorted(FORMAT_WORDS, key=len, reverse=True)) + r")\b", re.I)
+ORIENTATION_CONFLICT = (
+    "Your request asks for more than one orientation. "
+    "Which orientation should I use?"
+)
 
 
 def protected(value):
@@ -40,6 +53,44 @@ def protected(value):
     # Allow SanFranciscoBay without hiding a separate camel-case segment (franCisco).
     identifiers = re.sub("Francisco|francisco|FRANCISCO", " ", words)
     return bool(BLOCKED_IDENTIFIER.search(identifiers) or BLOCKED_NAME.search(words.casefold()))
+
+
+def normalize_orientation(value):
+    """Return the orientation and any explicit ratio in lowest terms."""
+    if not isinstance(value, str):
+        return None, None
+    compact = "".join(value.split()).casefold()
+    match = RATIO_TOKEN.fullmatch(compact)
+    if not match:
+        return FORMAT_WORDS.get(compact), None
+    width, height = map(int, match.groups())
+    if not width or not height:
+        return None, None
+    if width == height:
+        return "square", "1:1"
+    orientation = "landscape" if width > height else "portrait"
+    divisor = gcd(width, height)
+    return orientation, f"{width // divisor}:{height // divisor}"
+
+
+def text_orientation(text, explicit=None, explicit_ratio=None):
+    """Resolve orientation words and exact ratios, or return a clarification."""
+    formats = {
+        FORMAT_WORDS[word.casefold()] for word in FORMAT_WORDS_RE.findall(text)
+    }
+    if explicit:
+        formats.add(explicit)
+    ratios = {explicit_ratio} if explicit_ratio else set()
+    for match in RATIO_TOKEN.finditer(text):
+        format_name, ratio = normalize_orientation(match.group())
+        if format_name:
+            formats.add(format_name)
+            ratios.add(ratio)
+    if len(formats) > 1:
+        return None, ORIENTATION_CONFLICT
+    if len(ratios) > 1:
+        return None, "Your request includes different aspect ratios. Which aspect ratio should I use?"
+    return next(iter(formats), None), None
 
 
 def media_directory():
@@ -149,8 +200,10 @@ def duration_label(seconds):
     return "1 second" if seconds == 1 else f"{seconds} seconds"
 
 
-def preview_result(kind, model, text, path, duration=None):
+def preview_result(kind, model, text, path, duration=None, orientation=None):
     suffix = f" ({duration_label(duration)})" if duration is not None else ""
+    if orientation:
+        suffix += f" ({orientation})"
     summary = " ".join(text.split())
     # OpenClaw can treat text as an attachment directive, even inside a quote.
     if not summary or re.search(r"media\s*:|\[\[|://", summary, re.I):
@@ -182,7 +235,7 @@ def read_pending_task(receipt):
         return match[1].decode("ascii"), duration
 
 
-def finish_video(get, *, task_id=None, text="", duration=None, code=None):
+def finish_video(get, *, task_id=None, text="", duration=None, code=None, orientation=None):
     """Only a local receipt can authorize a later status check."""
     if task_id is not None:
         if not re.fullmatch(r"[0-9]{1,40}", str(task_id)):
@@ -212,7 +265,7 @@ def finish_video(get, *, task_id=None, text="", duration=None, code=None):
         if not url:
             return {"error": f"MiniMax accepted the video, but there's no saved preview yet. {followup}"}
         path = saved_path("video", save_download("video", url))
-        result = preview_result("video", MODELS["video"], text, path, duration)
+        result = preview_result("video", MODELS["video"], text, path, duration=duration, orientation=orientation)
     except VideoFailed:
         result = {"error": f"MiniMax couldn't finish the video. {QUOTA_WARNING}"}
     except Exception:
@@ -231,7 +284,8 @@ def preview(request, *, video_get=None, video_submits_only=False):
         if not callable(video_get):
             return {"error": NO_READER}
         return finish_video(video_get, code=request["resume"])
-    if not isinstance(request, dict) or request.keys() - {"kind", "text", "caption", "project", "quality", "duration"}:
+    allowed = {"kind", "text", "caption", "project", "quality", "orientation", "duration"}
+    if not isinstance(request, dict) or request.keys() - allowed:
         return {"error": "I can only make a local preview. I can't send or upload it."}
     kind = request.get("kind")
     project = request.get("project", "general")
@@ -244,6 +298,11 @@ def preview(request, *, video_get=None, video_submits_only=False):
     if (kind not in MODELS or quality not in ("hd", "turbo")
             or ("quality" in request and kind != "speech")):
         return {"error": "Choose image, video or speech. Only speech takes hd or turbo."}
+    orientation = ratio = None
+    if "orientation" in request:
+        orientation, ratio = normalize_orientation(request["orientation"])
+        if kind != "video" or orientation is None:
+            return {"error": "Only video takes portrait, landscape or square orientation."}
     duration = request.get("duration")
     if "duration" in request and (kind != "video" or not valid_duration(duration)):
         return {"error": "Only video takes a whole duration of 1 to 600 seconds."}
@@ -255,13 +314,22 @@ def preview(request, *, video_get=None, video_submits_only=False):
         return review
 
     text = request["text"]
-    if kind == "video" and video_submits_only and not callable(video_get):
-        return {"error": NO_READER}
+    prompt = text
+    if kind == "video":
+        orientation, conflict = text_orientation(text, orientation, ratio)
+        if conflict:
+            return {"error": conflict}
+        if video_submits_only and not callable(video_get):
+            return {"error": NO_READER}
+        if orientation:
+            # The setup CLI takes one literal prompt after --.
+            format_name = f"{orientation} ({ratio})" if ratio else orientation
+            prompt = f"{text}\nVideo format: {format_name}."
     model = "speech-2.8-turbo" if quality == "turbo" else MODELS[kind]
     tool = Path.home() / "work/setup/tools/minimax-media"
     try:
         result = subprocess.run(
-            [str(tool), kind, "--project=" + project, "--model=" + model, "--", text],
+            [str(tool), kind, "--project=" + project, "--model=" + model, "--", prompt],
             stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=90, umask=0o077,
         )
         if result.returncode == 3:
@@ -275,7 +343,8 @@ def preview(request, *, video_get=None, video_submits_only=False):
                 or reply.get("base_resp", {}).get("status_code", 0) != 0):
             return {"error": UNAVAILABLE}
         if kind == "video" and reply.get("status") == "submitted" and reply.get("task_id"):
-            return finish_video(video_get, task_id=reply["task_id"], text=text, duration=duration)
+            return finish_video(video_get, task_id=reply["task_id"], text=text,
+                                duration=duration, orientation=orientation)
         elif reply.get("status") != "ok":
             return {"error": UNAVAILABLE}
     except subprocess.TimeoutExpired:
@@ -292,4 +361,4 @@ def preview(request, *, video_get=None, video_submits_only=False):
         path = saved_path(kind, reply["file"])
     except (OSError, ValueError, TypeError, KeyError, AttributeError, HTTPException):
         return {"error": f"MiniMax reported success, but I couldn't save or verify the {kind} locally. {QUOTA_WARNING}"}
-    return preview_result(kind, model, text, path, duration)
+    return preview_result(kind, model, text, path, duration=duration, orientation=orientation)

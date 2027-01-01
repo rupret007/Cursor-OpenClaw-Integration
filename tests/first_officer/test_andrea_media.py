@@ -64,6 +64,10 @@ def test_saved_preview_is_text_only(media, tool, tmp_path, kind, quality, model,
     ("image", "A banner for SanFranciscoBay"),
     ("speech", "The music is cool"),
     ("video", "An intact rack of plates"),
+    ("image", "Draw a stopwatch showing 0:09 in a square 1:1 image."),
+    ("video", "Make a 16:9 video of a sleepy fox. At 0:04 it yawns."),
+    ("video", "Make a 16:9 video. At 1:05 the lights fade."),
+    ("video", "Make a 16:9 video of a fox yawning at 0:04."),
 ])
 def test_ordinary_words_reach_the_tool_unchanged(media, tool, kind, text):
     assert not media.protected(text)
@@ -516,3 +520,17 @@ def test_zero_component_aspect_ratios_prompt_for_clarification(media, tool, tmp_
     assert "clarify" in result["error"].lower() and "positive" in result["error"].lower()
     assert ratio in result["error"]
     assert not (tmp_path / "work/setup/jarvis/media").exists()
+
+
+@pytest.mark.parametrize("kind,text,ratio", [
+    ("image", "Make a poster at 16:00.", "16:00"),
+    ("image", "At 16:00 aspect ratio, draw a fox.", "16:00"),
+    ("video", "At 16:00 aspect ratio, animate a fox.", "16:00"),
+    ("image", "Draw a stopwatch showing 0:09 with an aspect ratio of 00:09.", "00:09"),
+])
+def test_zero_ratio_still_needs_clarification(media, tool, kind, text, ratio):
+    result = media.preview({"kind": kind, "text": text})
+    assert tool.calls == []
+    assert set(result) == {"error"}
+    assert "clarify" in result["error"].lower() and "positive" in result["error"].lower()
+    assert ratio in result["error"]

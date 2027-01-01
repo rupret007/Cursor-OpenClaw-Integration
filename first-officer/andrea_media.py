@@ -34,6 +34,16 @@ UNAVAILABLE = "I couldn't verify a saved preview. Please have setup check before
 NO_READER = "Video previews are unavailable until setup connects the result reader."
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
 ASPECT_RATIO = re.compile(r"(?<![\w.])(\d{1,5})\s*:\s*(\d{1,5})(?!\w|\.\w)")
+# Only exclude clock readings and video cues from the text used for ratio checks.
+# A bare "16:00" or an explicit "16:00 aspect ratio" still needs clarification.
+CLOCK_READING = re.compile(
+    r"\b(?:stopwatch|timer|clock)\s+(?:(?:showing|shows|reading|reads|set to|at)\s+)?"
+    r"\d{1,2}:[0-5]\d\b(?!\s+(?:aspect\s+)?ratio\b)", re.I,
+)
+VIDEO_CUE = re.compile(
+    r"(?:(?:^|[.!?,;])\s*at\s+\d{1,2}|\bat\s+0{1,2}):[0-5]\d\b"
+    r"(?!\s+(?:aspect\s+)?ratio\b)", re.I,
+)
 
 
 def zero_aspect_ratios(text):
@@ -261,11 +271,14 @@ def preview(request, *, video_get=None, video_submits_only=False):
         return {"kind": kind, "caption": request["caption"]}
 
     text = request["text"]
-    zero_ratios = zero_aspect_ratios(text) if kind in ("image", "video") else []
+    ratio_text = CLOCK_READING.sub(" ", text) if kind in ("image", "video") else ""
+    if kind == "video":
+        ratio_text = VIDEO_CUE.sub(" ", ratio_text)
+    zero_ratios = zero_aspect_ratios(ratio_text)
     if zero_ratios:
         return {"error": "Please clarify which aspect ratio you want; " + " and ".join(zero_ratios)
                 + " has a zero side. Use two positive numbers like 16:9."}
-    ratios = conflicting_aspect_ratios(text) if kind in ("image", "video") else []
+    ratios = conflicting_aspect_ratios(ratio_text)
     if ratios:
         return {"error": "Please clarify which aspect ratio you want: " + " or ".join(ratios) + "."}
     if kind == "video" and video_submits_only and not callable(video_get):

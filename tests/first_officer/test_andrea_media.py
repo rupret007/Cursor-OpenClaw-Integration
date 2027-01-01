@@ -481,6 +481,16 @@ def test_video_submits_duration_in_seconds(tmp_path, installed_video):
     ]
 
 
+@pytest.mark.parametrize("duration", [
+    "600.0000000000000000000000000001 seconds",
+    "0.10000000000000000000000000001 hours",
+])
+def test_fractional_seconds_never_reach_generation(tmp_path, installed_video, duration):
+    result = installed_video("video", "A canoe at dawn", duration=duration)
+    assert not (tmp_path / "calls").exists()
+    assert "whole seconds" in result["error"]
+
+
 def test_slow_video_resumes_in_a_later_process_without_generation(tmp_path, installed_video):
     (tmp_path / "slow").touch()
     pending = installed_video("video", "a bird")

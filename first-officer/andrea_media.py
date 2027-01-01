@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Review a caption locally or make one approved MiniMax preview."""
 
-from decimal import Decimal, InvalidOperation
+from fractions import Fraction
 from http.client import HTTPException
 from ipaddress import ip_address
 import json
@@ -175,13 +175,11 @@ def parse_duration(value):
     scale = DURATION_UNITS.get(unit.lower())
     if scale is None:
         raise ValueError("Invalid duration")
-    try:
-        seconds = Decimal(amount) * scale
-    except InvalidOperation:
-        raise ValueError("Invalid duration") from None
-    if seconds != seconds.to_integral_value() or seconds < 1:
+    # Keep every decimal digit when checking for fractional seconds.
+    seconds = Fraction(amount) * scale
+    if seconds.denominator != 1 or seconds < 1:
         raise ValueError("Invalid duration")
-    return int(seconds)
+    return seconds.numerator
 
 
 def preview_result(kind, model, text, path, duration=None):

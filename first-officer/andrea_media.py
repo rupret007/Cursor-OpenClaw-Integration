@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One approved MiniMax request in, one local preview or plain explanation out."""
+"""Review a caption locally or make one approved MiniMax preview."""
 
 from decimal import Decimal, InvalidOperation
 from http.client import HTTPException
@@ -335,7 +335,7 @@ def preview(request, *, video_get=None, video_submits_only=False):
     content = [request[key] for key in ("text", "caption") if key in request]
     if not content or not all(isinstance(s, str) and s.strip() and "\0" not in s
                               for s in (kind, project, *content)):
-        return {"error": "Please give me a media type and a description or the words to speak."}
+        return {"error": "Please give me a media type and a caption, description or words to speak."}
     if protected(project) or any(protected(value) for value in content):
         return {"error": PROTECTED}
     quality = request.get("quality", "hd")

@@ -33,9 +33,10 @@ PROTECTED = "I can't use MiniMax for ConsoleIQ, Cisco, AdoptIQ or TACTrack work.
 UNAVAILABLE = "I couldn't verify a saved preview. Please have setup check before resubmitting."
 NO_READER = "Video previews are unavailable until setup connects the result reader."
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
-ASPECT_RATIO = re.compile(r"(?<![\w.])(\d{1,5})\s*:\s*(\d{1,5})(?![\w.])")
+# Allow a sentence-ending period, but never match the integer prefix of a decimal.
+ASPECT_RATIO = re.compile(r"(?<![\w.])(\d{1,5})\s*:\s*(\d{1,5})(?!\.?\w)")
 # A width and a colon with no height is an unfinished ratio, not a clock time.
-INCOMPLETE_RATIO = re.compile(r"(?<![\w.])(\d{1,5})\s*:(?!\s*\d)(?![\w.])")
+INCOMPLETE_RATIO = re.compile(r"(?<![\w.])(\d{1,5})\s*:(?!\s*\d)(?!\.?\w)")
 
 
 def explicit_aspect_ratios(text):

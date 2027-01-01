@@ -529,22 +529,29 @@ def test_resume_ignores_linked_or_shared_receipts(media, tool, tmp_path):
 
 
 @pytest.mark.parametrize("kind", ["image", "video"])
-def test_conflicting_aspect_ratios_prompt_for_clarification(media, tool, kind):
-    result = media.preview({"kind": kind, "text": "A wide poster, 16:9 and 4:3"})
+@pytest.mark.parametrize("text", ["A wide poster, 16:9 and 4:3", "A poster in 16:9 or 4:3."])
+def test_conflicting_aspect_ratios_prompt_for_clarification(media, tool, kind, text):
+    result = media.preview({"kind": kind, "text": text})
     assert set(result) == {"error"}
     assert "clarify" in result["error"].lower()
     assert "16:9" in result["error"] and "4:3" in result["error"]
     assert tool.calls == []
+    assert not media.media_directory().exists()
 
 
 def test_single_or_equivalent_aspect_ratios_are_not_conflicts(media):
     assert media.conflicting_aspect_ratios("A 16:9 frame, 16:9 again") == []
     assert media.conflicting_aspect_ratios("A 16:9 frame, also 32:18") == []
     assert media.conflicting_aspect_ratios("A 16:9 and 4:3 frame") == ["16:9", "4:3"]
+    assert media.conflicting_aspect_ratios("A 16:9 or 4:3.5 frame") == []
 
 
-@pytest.mark.parametrize("kind,text", [("image", "A poster in 16:"), ("video", "A clip in 16:"),
-                                        ("image", "A poster in 16 :")])
+@pytest.mark.parametrize("kind,text", [
+    ("image", "A poster in 16:"),
+    ("video", "A clip in 16:"),
+    ("image", "A poster in 16 :"),
+    ("image", "A poster in 16:."),
+])
 def test_incomplete_aspect_ratio_prompts_for_clarification(media, tool, tmp_path, kind, text):
     result = media.preview({"kind": kind, "text": text})
     assert set(result) == {"error"}
@@ -560,4 +567,3 @@ def test_complete_aspect_ratio_is_not_asked_about(media, tool, ratio):
     media.preview({"kind": "image", "text": text})
     assert len(tool.calls) == 1
     assert tool.calls[0][-1] == text
-

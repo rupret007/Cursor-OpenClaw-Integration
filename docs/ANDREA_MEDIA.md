@@ -45,15 +45,14 @@ missing file is never shown as a saved preview. When the tool times out or a
 successful generation cannot be saved, warn Jeff that quota may already
 have been used. Never return or retain an image download URL for a retry.
 
-A video request may include `"duration"` as a number of seconds or as a value
-with `milliseconds`, `seconds`, `minutes` or `hours` units, such as
-`"1500 ms"`, `"90 seconds"` or `"1.5 minutes"`. The unit decides the scale, so
-`"1500 ms"` is 1.5 seconds and never 1500 seconds. A fraction of a second is
-kept, so milliseconds never lose their part of a second by truncation. A bare
-number carries no scale, so it asks Jeff which unit he meant and no length is
-inferred. The saved preview description states the length in seconds, for
-example `(15 seconds)`. A length outside 1 to 600 seconds, an unknown unit, a
-non-positive value and every other kind are refused before the tool runs.
+An optional video `duration` must include a unit (milliseconds, seconds,
+minutes or hours). A bare `15` asks Jeff which unit he meant and stops before
+generation. The adapter converts explicit durations to seconds and passes
+`--duration=<seconds>` before `--`. For example, `"15 seconds"` becomes
+`--duration=15` and `"1500 ms"` becomes `--duration=1.5`. The description
+shows the same requested length. Without a duration, the adapter omits the
+flag and makes no length claim. It rejects durations outside 1 to 600 seconds,
+unknown units and durations for other media types before calling the tool.
 
 For a submitted video the adapter saves just the decimal task ID in an
 owner-only `.video-<reference>.pending` file in the media directory. If the

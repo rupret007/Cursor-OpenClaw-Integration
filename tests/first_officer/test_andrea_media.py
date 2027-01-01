@@ -614,3 +614,12 @@ def test_caption_numbers_do_not_set_duration(media, tool):
     assert result == {"kind": "video", "caption": "Wait 30 seconds"}
     assert "duration" not in result
     assert tool.calls == []
+
+
+def test_caption_numbers_do_not_set_duration_through_installed_skill(tmp_path, installed_skill):
+    _, ask = installed_skill
+    result = ask("video", caption="Wait 30 seconds")
+    assert result == {"kind": "video", "caption": "Wait 30 seconds"}
+    assert "duration" not in result
+    assert not (tmp_path / "calls").exists()
+    assert not (tmp_path / "work/setup/jarvis/media").exists()

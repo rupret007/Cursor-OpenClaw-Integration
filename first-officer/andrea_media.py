@@ -35,7 +35,7 @@ NO_READER = "Video previews are unavailable until setup connects the result read
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
 DURATION_UNITS = {"s": 1, "sec": 1, "secs": 1, "second": 1, "seconds": 1,
                   "min": 60, "mins": 60, "minute": 60, "minutes": 60}
-DURATION_SEPARATOR = r"(?:[-–]|\band\b|\bor\b|\bto\b)"
+DURATION_SEPARATOR = r"(?:[-–&/]|(?:-\s*)?\b(?:and|or|to)\b)"
 DURATION_MENTION = re.compile(
     rf"(?<![\w.])(?:(?P<first>\d+(?:\.\d+)?)\s*{DURATION_SEPARATOR}\s*)?"
     r"(?P<amount>\d+(?:\.\d+)?)\s*(?:-\s*)?(?P<unit>seconds?|secs?|s|minutes?|mins?)\b",
@@ -62,8 +62,12 @@ def duration_mentions(value, *, field=False):
     """Allow prose around durations only in a prompt, never in the duration field."""
     found = []
     end = 0
+    minimum = 1
     for match in DURATION_MENTION.finditer(value):
         gap = value[end:match.start()].strip()
+        if field and not found and gap.lower() == "both":
+            minimum = 2
+            gap = ""
         # A dash between durations can be a range. A leading minus is a sign.
         if found and (gap == "," or re.fullmatch(DURATION_SEPARATOR, gap, re.I)):
             gap = ""
@@ -74,7 +78,7 @@ def duration_mentions(value, *, field=False):
             if part is not None:
                 found.append(whole_seconds(part, scale))
         end = match.end()
-    if field and (not found or value[end:].strip()):
+    if field and (len(found) < minimum or value[end:].strip()):
         raise ValueError("Invalid duration")
     return found
 

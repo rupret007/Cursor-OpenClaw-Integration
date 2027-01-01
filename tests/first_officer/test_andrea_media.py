@@ -491,6 +491,8 @@ def test_resume_ignores_linked_or_shared_receipts(media, tool, tmp_path):
 @pytest.mark.parametrize("fields", [
     {"kind": "video", "text": "A canoe at dawn, 15 seconds or 30 seconds"},
     {"kind": "video", "text": "A canoe at dawn, 15-30 seconds"},
+    {"kind": "video", "text": "Make a 15- or 30-second video of a canoe"},
+    {"kind": "video", "text": "A canoe at dawn", "duration": "both 15 and 30 seconds"},
     {"kind": "video", "text": "A canoe at dawn", "duration": "15 seconds and 30 seconds"},
     {"kind": "video", "text": "A canoe at dawn", "duration": [15, 30]},
     {"kind": "video", "text": "A canoe at dawn", "duration": ["15 seconds", "0.5 minutes"]},
@@ -534,6 +536,7 @@ def test_consistent_video_duration_reaches_the_tool(media, tool, tmp_path):
     {"duration": ["15 seconds", "-15 seconds"]},
     {"duration": "15 seconds and -15 seconds"},
     {"duration": "15 seconds plus junk"},
+    {"duration": "both 15 seconds"},
     {"duration": "1 hour and 15 seconds"},
     {"duration": "15.00000000000000000000000000001 seconds"},
     {"text": "A canoe at dawn, -15 seconds"},
@@ -547,8 +550,9 @@ def test_invalid_video_duration_stops_before_generation(media, tool, fields):
     assert set(result) == {"error"} and "duration" in result["error"]
 
 
-def test_installed_skill_asks_about_shared_unit_without_submitting(tmp_path, installed_video):
-    result = installed_video("video", "Make a canoe video, both 15 and 30 seconds")
+@pytest.mark.parametrize("lengths", ["both 15 and 30 seconds", "both 15 & 30 seconds", "15/30 seconds"])
+def test_installed_skill_asks_about_shared_unit_without_submitting(tmp_path, installed_video, lengths):
+    result = installed_video("video", f"A red balloon above a market, {lengths}")
     assert result == {"error": "Your video request asks for both 15 seconds and 30 seconds. Which duration did you mean?"}
     assert not (tmp_path / "calls").exists()
     assert not (tmp_path / "reads").exists()

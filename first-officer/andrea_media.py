@@ -33,13 +33,13 @@ PROTECTED = "I can't use MiniMax for ConsoleIQ, Cisco, AdoptIQ or TACTrack work.
 UNAVAILABLE = "I couldn't verify a saved preview. Please have setup check before resubmitting."
 NO_READER = "Video previews are unavailable until setup connects the result reader."
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
-ASPECT_RATIO = re.compile(r"(?<![\w.])(\d{1,5})\s*:\s*(\d{1,5})(?![\w.])")
+ASPECT_RATIO = re.compile(r"(?<![\w.])(\d{1,5})\s*:\s*(\d{1,5})(?!\w|\.\w)")
 
 
 def zero_aspect_ratios(text):
     labels = []
     for width, height in ASPECT_RATIO.findall(text):
-        if width == "0" or height == "0":
+        if int(width) == 0 or int(height) == 0:
             label = f"{width}:{height}"
             if label not in labels:
                 labels.append(label)

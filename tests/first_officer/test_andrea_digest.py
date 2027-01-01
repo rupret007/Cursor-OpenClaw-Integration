@@ -316,6 +316,39 @@ def test_move_identified_by_issue_leaves_other_work_in_its_project(digest):
     assert "Total · 2 completions" in text
 
 
+@pytest.mark.parametrize("gamma_first", [True, False], ids=["before-move", "after-move"])
+def test_move_preserves_same_issue_in_unrelated_project(digest, gamma_first):
+    status = sample("evening")
+    gamma = {"repository": "Gamma", "issue": 42, "summary": "Review the invoice"}
+    move = {"repository": "Beta", "issue": 42, "summary": "Draft the checklist",
+            "moved_from": "Alpha"}
+    status["completions"] = [gamma, move] if gamma_first else [move, gamma]
+    # A late copy from the source must still stay out of the digest.
+    status["completions"].append({"repository": "Alpha", "issue": 42, "summary": "Old draft"})
+
+    _, text = digest.render("evening", status)
+    assert "Completed · Alpha" not in text
+    assert "Completed · Gamma\n- Review the invoice (#42)\n" in text
+    assert "Completed · Beta\n- Draft the checklist (#42)\n" in text
+    assert "Total · 2 completions" in text
+
+
+def test_move_coalesces_existing_source_and_destination(digest):
+    status = sample("evening")
+    status["completions"] = [
+        {"repository": "Alpha", "issue": 42, "summary": "Original draft"},
+        {"repository": "Beta", "issue": 42, "summary": "Earlier copy"},
+        {"repository": "Beta", "issue": 42, "summary": "Final checklist", "moved_from": "Alpha"},
+    ]
+
+    _, text = digest.render("evening", status)
+    assert text == TEXT["evening"] + (
+        "Completed · Beta\n"
+        "- Final checklist (#42)\n"
+        "Total · 1 completion\n"
+    )
+
+
 def test_directory_collision_is_not_a_saved_digest(digest, tmp_path, capsys):
     target = tmp_path / f"morning-{HEAD}.txt"
     target.mkdir()

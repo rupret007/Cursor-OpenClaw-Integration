@@ -110,6 +110,8 @@ def test_no_delivery_or_model_options(media, tool):
 @pytest.mark.parametrize("prompt", [
     "A portrait lighthouse at 1280x720",
     "Make a portrait {kind} at 1280x720.",
+    "Paper boat in portrait orientation, 1280x720px",
+    "Paper boat in portrait orientation, 1280px × 720px",
 ])
 def test_portrait_request_with_landscape_dimensions_asks_for_clarification(media, tool, kind, prompt):
     result = media.preview({"kind": kind, "text": prompt.format(kind=kind)})

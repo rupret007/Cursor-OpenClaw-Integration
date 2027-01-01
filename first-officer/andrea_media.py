@@ -32,7 +32,9 @@ PROTECTED = "I can't use MiniMax for ConsoleIQ, Cisco, AdoptIQ or TACTrack work.
 UNAVAILABLE = "I couldn't verify a saved preview. Please have setup check before resubmitting."
 NO_READER = "Video previews are unavailable until setup connects the result reader."
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
-PIXEL_SIZE = re.compile(r"(?<![\w.])(\d{2,5})\s*[xX\u00d7]\s*(\d{2,5})(?!\w|\.\w)")
+PIXEL_SIZE = re.compile(
+    r"(?<![\w.])(\d{2,5})(?:\s*px)?\s*[x×]\s*(\d{2,5})(?:px)?(?!\w|\.\w)", re.I
+)
 ORIENTATION_WORDS = {
     "portrait": "portrait", "vertical": "portrait", "upright": "portrait",
     "landscape": "landscape", "horizontal": "landscape", "widescreen": "landscape",

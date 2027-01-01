@@ -34,6 +34,7 @@ def completed_sections(records):
     if not isinstance(records, list) or len(records) > 100:
         raise ValueError("Invalid completion records")
     groups = {}
+    consoleiq_count = 0
     for record in records:
         if (not isinstance(record, dict)
                 or record.keys() not in ({"repository", "summary"},
@@ -47,8 +48,17 @@ def completed_sections(records):
         summary = " ".join(record["summary"].split())
         if not 1 <= len(summary) <= 200:
             raise ValueError("Invalid completion summary")
+        repository = record["repository"]
+        if "consoleiq" in re.sub(r"[-_.]", "", repository):
+            # Reserve the first-seen position without storing any task details.
+            groups.setdefault("ConsoleIQ", [])
+            consoleiq_count += 1
+            continue
         issue = f"#{record['issue']} · " if "issue" in record else ""
-        groups.setdefault(record["repository"], []).append(issue + summary)
+        groups.setdefault(repository, []).append(issue + summary)
+    if consoleiq_count:
+        unit = "task" if consoleiq_count == 1 else "tasks"
+        groups["ConsoleIQ"].append(f"{consoleiq_count} {unit}")
     return [f"Completed · {repository}\n"
             + "".join(f"- {item}\n" for item in items)
             for repository, items in groups.items()]

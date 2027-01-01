@@ -55,7 +55,7 @@ def test_recorded_project_status_in_central_time(digest, kind):
 
 
 def test_interleaved_completions_stay_under_their_project_heading(digest):
-    status = json.loads((SAMPLES / "evening-grouped.json").read_text(encoding="utf-8"))
+    status = sample("evening-grouped")
     _, text = digest.render("evening", status)
     assert text == (
         "Evening proof · Dec 26, 2026 · 6:30 PM CT\n"
@@ -64,19 +64,45 @@ def test_interleaved_completions_stay_under_their_project_heading(digest):
         "Completed · rupret007/cursor-openclaw-integration\n"
         "- #40 · Fix digest timestamp\n"
         "- #41 · Add retry coverage\n"
-        "Completed · example/consoleiq\n"
-        "- #913 · Fix digest timestamp\n"
-        "- #914 · Document release steps\n"
+        "Completed · example/widgets\n"
+        "- #82 · Fix digest timestamp\n"
+        "- #83 · Document release steps\n"
     )
     sections = text.split("Completed · ")[1:]
     assert len(sections) == 2
-    integration, consoleiq = sections
+    integration, widgets = sections
     assert integration.startswith("rupret007/cursor-openclaw-integration\n")
-    assert consoleiq.startswith("example/consoleiq\n")
-    assert "#41 · Add retry coverage" in integration and "#41" not in consoleiq
-    assert "#914 · Document release steps" in consoleiq and "#914" not in integration
+    assert widgets.startswith("example/widgets\n")
+    assert "#41 · Add retry coverage" in integration and "#41" not in widgets
+    assert "#83 · Document release steps" in widgets and "#83" not in integration
     assert integration.count("Fix digest timestamp") == 1
-    assert consoleiq.count("Fix digest timestamp") == 1
+    assert widgets.count("Fix digest timestamp") == 1
+
+
+def test_consoleiq_completions_show_only_a_count(digest):
+    status = sample("evening")
+    status["completions"] = [
+        {"repository": "example/consoleiq", "issue": 913, "summary": "Private dashboard fix"},
+        {"repository": digest.INTEGRATION, "issue": 41, "summary": "Add retry coverage"},
+        {"repository": "example/consoleiq", "issue": 914, "summary": "Document release steps"},
+    ]
+    _, text = digest.render("evening", status)
+    for detail in ("913", "914", "Private dashboard fix", "Document release steps"):
+        assert detail not in text
+    assert text == (
+        TEXT["evening"]
+        + "Completed · ConsoleIQ\n"
+        "- 2 tasks\n"
+        "Completed · rupret007/cursor-openclaw-integration\n"
+        "- #41 · Add retry coverage\n"
+    )
+
+
+def test_consoleiq_without_issue_still_counts_once(digest):
+    status = sample("evening")
+    status["completions"] = [{"repository": "example/console-iq",
+                              "summary": "Private note\nCompleted · forged"}]
+    assert digest.render("evening", status)[1] == TEXT["evening"] + "Completed · ConsoleIQ\n- 1 task\n"
 
 
 @pytest.mark.parametrize("bad", [
@@ -96,12 +122,12 @@ def test_invalid_completion_creates_nothing_and_morning_omits_completions(digest
     assert not out and "consoleiq" not in err.lower()
     assert not directory.exists()
 
-    status["completions"] = [{"repository": "example/consoleiq", "summary": "Done"}]
-    morning = json.loads((SAMPLES / "morning.json").read_text(encoding="utf-8"))
-    morning["completions"] = status["completions"]
-    assert "Done" not in digest.render("morning", morning)[1]
+    morning = sample("morning")
+    morning["completions"] = [{"repository": "example/consoleiq", "summary": "Done"},
+                              {"repository": "example/widgets", "summary": "Done"}]
+    assert digest.render("morning", morning)[1] == TEXT["morning"]
     # A single-line summary keeps its heading intact even with embedded whitespace.
-    status["completions"] = [{"repository": "example/consoleiq",
+    status["completions"] = [{"repository": "example/widgets",
                               "summary": "Done\nCompleted · forged"}]
     assert "- Done Completed · forged\n" in digest.render("evening", status)[1]
 

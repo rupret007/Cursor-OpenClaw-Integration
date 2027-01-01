@@ -497,6 +497,23 @@ def test_slow_video_resumes_in_a_later_process_without_generation(tmp_path, inst
     assert len((tmp_path / "calls").read_text().splitlines()) == 1
 
 
+@pytest.mark.parametrize("size", ["1080x1920", "1080X1920", "1080×1920"])
+@pytest.mark.parametrize("ending", ["", "."], ids=["bare", "period"])
+def test_resumed_video_preserves_preview_dimensions(tmp_path, installed_video, size, ending):
+    (tmp_path / "slow").touch()
+    pending = installed_video("video", f"A canoe at dawn, {size}{ending}")
+    match = re.search(r"check video ([a-z]{12})\b", pending["error"])
+    assert match, pending
+    receipt, = (tmp_path / "work/setup/jarvis/media").iterdir()
+    saved = receipt.read_text()
+
+    result = installed_video("video", resume=match.group(1))
+    assert result["description"].endswith(" (1080x1920)")
+    assert "canoe" not in saved and "1080x1920" in saved
+    assert not receipt.exists()
+    assert len((tmp_path / "calls").read_text().splitlines()) == 1
+
+
 def test_resume_never_accepts_raw_ids_paths_or_new_requests(media, tool):
     def unexpected(_path):
         pytest.fail("invalid resume reached setup")

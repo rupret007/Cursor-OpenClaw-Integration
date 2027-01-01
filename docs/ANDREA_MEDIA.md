@@ -46,9 +46,24 @@ missing file is never shown as a saved preview. When the tool times out or a
 successful generation cannot be saved, warn Jeff that quota may already
 have been used. Never return or retain an image download URL for a retry.
 
-A video request may include `"duration"` as whole seconds from 1 to 600. The
-saved preview description then states that duration, for example `8 seconds`.
-Other kinds and invalid values are refused before the tool runs.
+A video request may include `"duration"` as seconds (1 to 600, fractions kept,
+for example `2.5` or `"2.5 seconds"`), a string
+with `seconds` or `minutes` units such as `"90 seconds"` or `"1.5 minutes"`,
+a combined minutes-and-seconds phrase such as `"1 minute 15 seconds"`, a clock form such as `"01:30"` (90 seconds), or
+a list of those values. The adapter passes the requested length in seconds
+to `minimax-media` before the literal prompt, for example `--duration=90` or
+`--duration=2.5`. It omits the option when no length was requested. The preview
+description shows the same requested length, for example `(2.5 seconds)`.
+If the request names two or more different durations, in the field or in the
+description, the adapter asks which duration Jeff meant before running the tool
+and chooses neither. Other kinds and invalid values are refused before the tool
+runs.
+
+A caption review request carries `"caption"` and may add a video `"duration"`.
+It returns the caption verbatim and the requested duration in seconds without
+running the tool. Clock text such as `"Meet at 01:30"` inside a quoted caption
+does not change or conflict with the requested duration, and quoted caption
+text in a description is not parsed as a duration either.
 
 For a submitted video the adapter saves the decimal task ID in an owner-only
 `.video-<reference>.pending` file in the media directory. If requested, the

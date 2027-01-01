@@ -48,6 +48,7 @@ const genericProjectWords = new Set([
   'today', 'update', 'updates', 'usage', 'weather', 'work', 'your',
 ]);
 const projectStatusPatterns = [
+  /^any (?:status )?updates? (?:on|for|about) (.+)$/,
   /^(?:(?:the|our|your|my) )?(?:current |latest |overall )?(?:status|lanes)(?: update| report| check)? (?:of|for|on) (.+)$/,
   /^(?:(?:the|our|your|my) )?(?:current |latest |overall )?(?:status|lanes)(?: update| report| check)?[ ,:]+(.+)$/,
   /^(.+?)'s (?:current |latest )?status(?: update| report| check)?$/,
@@ -56,15 +57,14 @@ const projectStatusPatterns = [
 ];
 
 function looksLikeProject(name, explicit) {
-  // An explicit project label removes the ambiguity of long names and words like “Drive”.
-  if (explicit) {
-    return !/ (?:and|then) (?:send|email|text|show|give|tell|stop)\b/.test(name) &&
-      name.split(' ').every((word) => /^[a-z0-9][a-z0-9._-]*$/.test(word));
-  }
+  if (/ (?:and|then) (?:send|email|text|show|give|tell|stop)\b/.test(name)) return false;
   const words = name.split(' ');
-  return name.length <= 60 && words.length <= 3 &&
-    words.every((word) => /^[a-z0-9][a-z0-9._-]{0,23}$/.test(word) &&
-      !genericProjectWords.has(word));
+  if (!words.every((word) => /^[\p{L}\p{N}][\p{L}\p{M}\p{N}._'&+-]*$/u.test(word) ||
+    (explicit && word === '&'))) return false;
+
+  // Only infer short, non-generic names when there's no explicit project label.
+  return explicit || (name.length <= 60 && words.length <= 3 &&
+    words.every((word) => word.length <= 24 && !genericProjectWords.has(word)));
 }
 
 export function andreaStatusTopic(text) {
@@ -88,11 +88,14 @@ export function andreaStatusTopic(text) {
       const match = pattern.exec(candidate);
       if (!match) continue;
       const requested = match[1].trim().replace(/^(?:the|our|your|my) /, '');
-      const project = requested.replace(/^project | project$/, '');
-      const name = project.replace(/ (?:right now|today|for me|please|pls)$/, '');
+      // “Today” belongs to “Project Bands Today” and “the Bands Today project”,
+      // but qualifies the request in “the Bands project today”.
+      const project = requested.startsWith('project ') ? requested :
+        requested.replace(/ (?:right now|today|for me|please|pls)$/, '');
+      const name = project.replace(/^project | project$/, '');
       const key = statusProjects.get(name);
       if (key) return 'lanes:' + key;
-      if (candidate === ask) unfamiliarProject = looksLikeProject(name, project !== requested);
+      if (candidate === ask) unfamiliarProject = looksLikeProject(name, name !== project);
       break;
     }
   }

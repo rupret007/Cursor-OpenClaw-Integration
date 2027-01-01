@@ -155,7 +155,11 @@ for (const question of ['whats the status', "Hey Andrea, what's the status?", 'H
 for (const question of ['What’s the status of Project Zephyr?', 'Zephyr status?',
   'How is Project Zephyr doing?', 'Status for Project Zephyr', 'lanes Zephyr',
   'What’s Zephyr’s status?', 'Status of Project Atlas Drive', 'Status of Project Blue Sky Labs',
-  'Status of the Atlas Drive project', 'Status of Project Today']) {
+  'Status of the Atlas Drive project', 'Status of Project Today',
+  'Status of the Bands Today project', 'Status of Project Bands Today',
+  "What's the status of Project Cóbalt?", "What's the status of Project O’Malley?",
+  'O’Malley status?', 'Status of Project Blue & Gold', 'Status of the Atlas Drive project today',
+  'Any updates on Project Copper Finch?', 'Any status updates on Project Copper Finch?']) {
   test(`replay: “${question}” gets a short clarification with no project summary`, async () => {
     const { ask, calls, services } = fixture();
     services.readAndreaStatus = async (topic) => {
@@ -214,6 +218,9 @@ test('a named project status question reads only that project', async () => {
     ['BandDuder status?', 'lanes:bandduder'],
     ['status for Bands', 'lanes:bands'],
     ['Status of Project BandDuder', 'lanes:bandduder'],
+    ['Status of the Bands project', 'lanes:bands'],
+    ['Status of Bands today', 'lanes:bands'],
+    ['Status of the Bands project today', 'lanes:bands'],
     ['What’s the status of the Andrea Nano project?', 'lanes:andrea-nano'],
     ['How is Andrea doing?', 'lanes:andrea-nano'],
     ["What's ConsoleIQ's status?", 'lanes:consoleiq'],

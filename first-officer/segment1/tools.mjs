@@ -84,7 +84,8 @@ export function andreaStatusTopic(text, projects = statusProjects) {
   ];
   // Try the whole question first: “Andrea status?” names the project,
   // while “Andrea, status?” addresses the assistant.
-  for (const candidate of new Set([question, ask])) {
+  for (const request of new Set([question, ask])) {
+    const candidate = request.replace(/ (?:right now|today)$/, '');
     for (const pattern of projectPatterns) {
       const match = pattern.exec(candidate);
       if (!match) continue;

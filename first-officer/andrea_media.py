@@ -199,17 +199,25 @@ def video_url(task_id, get):
     return None
 
 
-def preview_result(kind, model, text, path, orientation=None):
+def duration_label(seconds):
+    return "1 second" if seconds == 1 else f"{seconds} seconds"
+
+
+def preview_result(kind, model, text, path, *, duration=None, orientation=None):
+    suffix = f" ({duration_label(duration)})" if duration is not None else ""
+    if orientation:
+        suffix += f" ({orientation})"
     summary = " ".join(text.split())
-    suffix = f" ({orientation})" if orientation else ""
     # OpenClaw can treat text as an attachment directive, even inside a quote.
     if not summary or re.search(r"media\s*:|\[\[|://", summary, re.I):
         return {"path": str(path), "description": f"Local {kind} preview from {model}{suffix}"}
-    opening, closing = f"{kind.capitalize()} requested for “", "”"
-    limit = min(110, 140 - len(opening) - len(closing) - len(suffix))
-    if len(summary) > limit:
-        summary = summary[:limit - 1].rstrip() + "…"
-    return {"path": str(path), "description": f"{opening}{summary}{closing}{suffix}"}
+    if len(summary) > 110 - len(suffix):
+        summary = summary[:109 - len(suffix)].rstrip() + "…"
+    return {"path": str(path), "description": f"{kind.capitalize()} requested for “{summary}”{suffix}"}
+
+
+def valid_duration(value):
+    return type(value) is int and 1 <= value <= 600
 
 
 def read_pending_task(receipt):
@@ -220,10 +228,17 @@ def read_pending_task(receipt):
         info = os.fstat(source.fileno())
         if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
             raise ValueError("Invalid receipt")
-        return source.read(41).decode("ascii")
+        # Up to 40 ID digits, an optional newline and 3 duration digits, plus one to detect overflow.
+        match = re.fullmatch(rb"([0-9]{1,40})(?:\n([1-9][0-9]{0,2}))?", source.read(45))
+        if not match:
+            raise ValueError("Invalid receipt")
+        duration = int(match[2]) if match[2] else None
+        if duration is not None and not valid_duration(duration):
+            raise ValueError("Invalid duration")
+        return match[1].decode("ascii"), duration
 
 
-def finish_video(get, *, task_id=None, text="", code=None, orientation=None):
+def finish_video(get, *, task_id=None, text="", duration=None, orientation=None, code=None):
     """Only a local receipt can authorize a later status check."""
     if task_id is not None:
         if not re.fullmatch(r"[0-9]{1,40}", str(task_id)):
@@ -234,6 +249,8 @@ def finish_video(get, *, task_id=None, text="", code=None, orientation=None):
             fd = os.open(receipt, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             with os.fdopen(fd, "w") as out:
                 out.write(str(task_id))
+                if duration is not None:
+                    out.write(f"\n{duration}")
         except (OSError, ValueError):
             return {"error": f"MiniMax accepted the video, but I couldn't save its receipt. {QUOTA_WARNING}"}
     else:
@@ -241,7 +258,7 @@ def finish_video(get, *, task_id=None, text="", code=None, orientation=None):
             return {"error": "Please use the local reference from the pending video."}
         receipt = media_directory() / f".video-{code}.pending"
         try:
-            task_id = read_pending_task(receipt)
+            task_id, duration = read_pending_task(receipt)
         except (OSError, ValueError):
             return {"error": "I couldn't find that pending video. Don't resubmit it."}
 
@@ -251,7 +268,8 @@ def finish_video(get, *, task_id=None, text="", code=None, orientation=None):
         if not url:
             return {"error": f"MiniMax accepted the video, but there's no saved preview yet. {followup}"}
         path = saved_path("video", save_download("video", url))
-        result = preview_result("video", MODELS["video"], text, path, orientation)
+        result = preview_result("video", MODELS["video"], text, path,
+                                duration=duration, orientation=orientation)
     except VideoFailed:
         result = {"error": f"MiniMax couldn't finish the video. {QUOTA_WARNING}"}
     except Exception:
@@ -270,7 +288,8 @@ def preview(request, *, video_get=None, video_submits_only=False):
         if not callable(video_get):
             return {"error": NO_READER}
         return finish_video(video_get, code=request["resume"])
-    if not isinstance(request, dict) or request.keys() - {"kind", "text", "caption", "project", "quality", "orientation"}:
+    allowed = {"kind", "text", "caption", "project", "quality", "duration", "orientation"}
+    if not isinstance(request, dict) or request.keys() - allowed:
         return {"error": "I can only make a local preview. I can't send or upload it."}
     kind = request.get("kind")
     project = request.get("project", "general")
@@ -283,9 +302,15 @@ def preview(request, *, video_get=None, video_submits_only=False):
     if (kind not in MODELS or quality not in ("hd", "turbo")
             or ("quality" in request and kind != "speech")):
         return {"error": "Choose image, video or speech. Only speech takes hd or turbo."}
+    duration = request.get("duration")
+    if "duration" in request and (kind != "video" or not valid_duration(duration)):
+        return {"error": "Only video takes a whole duration of 1 to 600 seconds."}
     # A caption asks for a request review only, even when a prompt is present.
     if "caption" in request:
-        return {"kind": kind, "caption": request["caption"]}
+        review = {"kind": kind, "caption": request["caption"]}
+        if duration is not None:
+            review["duration"] = duration_label(duration)
+        return review
 
     text = request["text"]
     orientation = None
@@ -318,7 +343,7 @@ def preview(request, *, video_get=None, video_submits_only=False):
             return {"error": UNAVAILABLE}
         if kind == "video" and reply.get("status") == "submitted" and reply.get("task_id"):
             return finish_video(video_get, task_id=reply["task_id"], text=text,
-                                orientation=orientation)
+                                duration=duration, orientation=orientation)
         elif reply.get("status") != "ok":
             return {"error": UNAVAILABLE}
     except subprocess.TimeoutExpired:
@@ -335,4 +360,4 @@ def preview(request, *, video_get=None, video_submits_only=False):
         path = saved_path(kind, reply["file"])
     except (OSError, ValueError, TypeError, KeyError, AttributeError, HTTPException):
         return {"error": f"MiniMax reported success, but I couldn't save or verify the {kind} locally. {QUOTA_WARNING}"}
-    return preview_result(kind, model, text, path, orientation)
+    return preview_result(kind, model, text, path, duration=duration, orientation=orientation)

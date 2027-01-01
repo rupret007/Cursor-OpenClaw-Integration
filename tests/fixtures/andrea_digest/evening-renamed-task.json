@@ -19,7 +19,15 @@
     "action": "verify"
   },
   "completions": [
-    {"id": "task-7", "title": "Draft the launch note"},
-    {"id": "task-7", "title": "Publish the launch note"}
+    {
+      "repository": "rupret007/cursor-openclaw-integration",
+      "id": "task-7",
+      "title": "Draft the launch note"
+    },
+    {
+      "repository": "rupret007/cursor-openclaw-integration",
+      "id": "task-7",
+      "title": "Publish the launch note"
+    }
   ]
 }

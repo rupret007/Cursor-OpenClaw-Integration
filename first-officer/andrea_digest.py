@@ -35,40 +35,57 @@ def completion_text(record, field, limit):
     return text
 
 
-def completion_lines(records):
-    """Return one line per task ID, keeping only its latest recorded title."""
+def is_consoleiq(repository):
+    return isinstance(repository, str) and repository.lower().endswith("/consoleiq")
+
+
+def completion_lines(receipt):
+    """Show Integration details and count ConsoleIQ work without echoing its records."""
+    tasks = receipt.get("tasks", [])
+    if not isinstance(tasks, list) or len(tasks) > 100:
+        raise ValueError("Invalid task list")
+    lines = []
+    console_count = 0
+    for record in tasks:
+        if not isinstance(record, dict):
+            raise ValueError("Invalid task record")
+        title = completion_text(record, "title", 200)
+        status = record.get("status")
+        if status not in ("completed", "cancelled"):
+            raise ValueError("Invalid task status")
+        if status == "cancelled":
+            continue
+        repository = record.get("repository")
+        # Legacy title/status pairs inherit the sole validated project, never a mixed snapshot.
+        if record.keys() == {"title", "status"} and len(receipt["projects"]) == 1:
+            repository = receipt["projects"][0]["repository"]
+        if repository == INTEGRATION:
+            lines.append(title)
+        elif is_consoleiq(repository):
+            console_count += 1
+
+    records = receipt.get("completions")
     if records is None:
-        return []
+        records = []
     if not isinstance(records, list) or len(records) > 100:
         raise ValueError("Invalid completions")
-    entries = {}
+    latest = {}
+    console_ids = set()
     for record in records:
         if not isinstance(record, dict):
             raise ValueError("Invalid completion record")
-        task_id = completion_text(record, "id", 64)
-        entries[task_id] = completion_text(record, "title", 200)
-    return [f"{task_id} · {title}" for task_id, title in entries.items()]
+        repository = record.get("repository")
+        if repository == INTEGRATION:
+            task_id = completion_text(record, "id", 64)
+            latest[task_id] = completion_text(record, "title", 200)
+        elif is_consoleiq(repository):
+            console_ids.add(completion_text(record, "id", 64))
 
-
-def completed_task_titles(records):
-    """Return only completed task titles; cancelled tasks stay out of completed work."""
-    if not isinstance(records, list) or len(records) > 100:
-        raise ValueError("Invalid task list")
-    completed = []
-    for record in records:
-        if not isinstance(record, dict):
-            raise ValueError("Invalid task record")
-        title, status = record.get("title"), record.get("status")
-        if type(title) is not str or type(status) is not str:
-            raise ValueError("Invalid task record")
-        title = " ".join(title.split())
-        if not title or len(title) > 200:
-            raise ValueError("Invalid task title")
-        if status not in ("completed", "cancelled"):
-            raise ValueError("Invalid task status")
-        if status == "completed":
-            completed.append(title)
-    return completed
+    lines.extend(f"{task_id} · {title}" for task_id, title in latest.items())
+    console_count += len(console_ids)
+    if console_count:
+        lines.append(f"ConsoleIQ: {console_count}")
+    return lines
 
 
 def render(kind, receipt):
@@ -115,8 +132,7 @@ def render(kind, receipt):
             f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
             f"{detail}\n")
     if kind == "evening":
-        completed = completed_task_titles(receipt.get("tasks", []))
-        completed.extend(completion_lines(receipt.get("completions")))
+        completed = completion_lines(receipt)
         if completed:
             text += "Completed:\n" + "".join(f"- {title}\n" for title in completed)
     return head, text

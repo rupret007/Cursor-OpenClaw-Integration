@@ -292,6 +292,32 @@ def test_renamed_completed_task_appears_once_under_latest_title(digest):
     assert text.count("Publish the launch note") == 1
 
 
+def test_evening_completion_details_are_integration_only(digest, tmp_path, capsys):
+    status = sample("evening-renamed-task")
+    private = "example/consoleiq"
+    status["projects"].append({"repository": private, "issue": 913, "action": "verify"})
+    status["completions"].extend([
+        {"repository": private, "id": "task-7", "title": "Private ID collision"},
+        {"repository": private, "id": "hidden-id", "title": "Private original"},
+        {"repository": private, "id": "hidden-id", "title": "Private revision"},
+        {"repository": "example/other", "id": "other-id", "title": "Unrelated work"},
+        {"id": "unknown-id", "title": "Unscoped work"},
+    ])
+    status["tasks"] = [
+        {"repository": private, "status": "completed", "title": "Private task"},
+        {"repository": private, "status": "cancelled", "title": "Cancelled task"},
+        {"status": "completed", "title": "Ambiguous task"},
+    ]
+    source = tmp_path / "mixed.json"
+    source.write_text(json.dumps(status))
+    directory = tmp_path / "digests"
+    assert invoke(digest, directory, "evening", source=source, dry=True) == 0
+    expected = TEXT["evening"] + "Completed:\n- task-7 · Publish the launch note\n- ConsoleIQ: 3\n"
+    assert capsys.readouterr().out == expected + "Would push only with Jeff’s approval. Preview only.\n"
+    assert invoke(digest, directory, "evening", source=source) == 0
+    assert (directory / f"evening-{HEAD}.txt").read_text() == expected
+
+
 def test_empty_day_evening_summary_claims_no_accomplishments(digest, tmp_path, capsys):
     status = sample("evening")
     status.update(projects=[], recommended=None)

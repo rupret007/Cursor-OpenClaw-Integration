@@ -47,13 +47,26 @@ have been used. Never return or retain an image download URL for a retry.
 
 A video request may include `"duration"` as whole seconds (1 to 600), a string
 with `seconds` or `minutes` units such as `"90 seconds"` or `"1.5 minutes"`, or
-a list of those values. Equivalent values normalize to the same whole seconds
-and the saved preview description states them, for example `(90 seconds)`.
+a list of those values. Equivalent values produce one option before the literal
+prompt, for example `--duration=90 -- "A canoe at dawn"`. The description says
+`(requested 90 seconds)` because the adapter does not measure the file.
+With no duration, the adapter omits the option and makes no length claim.
 If the request names two or more different durations, in the field or in the
 description, the adapter asks which single duration Jeff meant before running the
 tool and chooses neither. A duration range such as `10–15 seconds` counts as two
 endpoints and prompts for one definite length rather than picking an endpoint.
-Other kinds and invalid values are refused before the tool runs.
+A negative, out-of-range or fractional number of seconds in either the field
+or the description stops generation. Only video takes a duration.
+
+Check a range offline from the repository root, without a video reader.
+
+```sh
+printf '%s\n' '{"kind":"video","text":"A canoe at dawn","duration":"10–15 seconds"}' |
+  PYTHONPATH=first-officer python3 -s -B skills/andrea_media/preview.py
+```
+
+The reply names both endpoints and asks “Which single duration did you mean?”
+No length is selected and no job is submitted.
 
 For a submitted video the adapter saves just the decimal task ID in an
 owner-only `.video-<reference>.pending` file in the media directory. If the
@@ -74,7 +87,14 @@ video description so the receipt never needs to store the prompt.
    `andrea_media/` skill directory for the private owner only. Keep the
    directory outside model-writable storage. The host must verify the
    owner and require the existing execution approval for the specific request.
-2. For video, setup must supply a sibling `minimax_video_reader.py` with
+2. Before enabling timed video, setup must support `--duration=<seconds>`.
+   The [unapplied setup patch](../skills/andrea_media/minimax-media.diff)
+   passes the integer as `duration` in the video request body. Its H3 guard
+   allows 4 to 15 seconds for submission. Verify that limit on the setup
+   host before enabling it. The adapter can compare longer requests such
+   as 90 seconds, but the patched helper refuses them before submission.
+   A rejected option or length never triggers a retry with a default length.
+3. For video, setup must supply a sibling `minimax_video_reader.py` with
    `get_json(path)` in that directory. It must use setup's authenticated,
    bounded GET client on `https://api.minimax.io`, refuse redirects, and
    return a parsed JSON object. Allow only the two paths below with decimal IDs.
@@ -90,7 +110,7 @@ video description so the receipt never needs to store the prompt.
      matches both IDs before saving the returned video. A timeout or missing
      receipt does not authorize another generation.
 
-3. For a separately authorized installation, merge only
+4. For a separately authorized installation, merge only
    [the config fragment](../skills/andrea_media/openclaw.merge.json) into
    [skills.entries](https://docs.openclaw.ai/tools/skills-config). Preserve all
    other entries, `tools.deny`, exec approvals, model policy and sender restrictions.

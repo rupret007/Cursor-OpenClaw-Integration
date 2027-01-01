@@ -567,6 +567,24 @@ def test_invalid_video_duration_stops_before_submission(media, tool, fields):
     assert "1 to 600" in result["error"]
 
 
+def test_standalone_duration_through_installed_skill(tmp_path, installed_video):
+    result = installed_video("video", "A canoe at dawn", duration="0.25 minutes")
+    assert [json.loads(line) for line in (tmp_path / "calls").read_text().splitlines()] == [
+        ["video", "--project=general", "--model=MiniMax-H3", "--duration=15", "--", "A canoe at dawn"],
+    ]
+    assert Path(result["path"]).is_file()
+    assert "requested 15 seconds" in result["description"]
+
+
+def test_tool_refusal_never_retries_without_duration(media, tool):
+    tool.code, tool.error = 2, "unrecognized arguments: --duration=90"
+    result = media.preview({"kind": "video", "text": "A canoe at dawn", "duration": 90})
+    assert set(result) == {"error"}
+    assert tool.calls == [
+        ["video", "--project=general", "--model=MiniMax-H3", "--duration=90", "--", "A canoe at dawn"],
+    ]
+
+
 def test_consistent_video_duration_reaches_the_tool(media, tool, tmp_path):
     path = tmp_path / "work/setup/jarvis/media/clip.mp4"
     path.parent.mkdir(parents=True)
@@ -579,8 +597,8 @@ def test_consistent_video_duration_reaches_the_tool(media, tool, tmp_path):
     assert same["path"] == str(path) and "90 seconds" in same["description"]
     assert len(same["description"]) <= 140
     assert tool.calls == [
-        ["video", "--project=general", "--model=MiniMax-H3", "--", prompt],
-        ["video", "--project=general", "--model=MiniMax-H3", "--", "A canoe at dawn"],
+        ["video", "--project=general", "--model=MiniMax-H3", "--duration=15", "--", prompt],
+        ["video", "--project=general", "--model=MiniMax-H3", "--duration=90", "--", "A canoe at dawn"],
     ]
     for fields in ({"kind": "image", "duration": 15}, {"kind": "video", "duration": True},
                    {"kind": "video", "duration": 0}, {"kind": "video", "duration": "10 hours"}):
@@ -598,7 +616,7 @@ def test_equivalent_repeated_text_duration_needs_no_clarification(media, tool, t
     assert "60 seconds" in result["description"] and "?" not in result["description"]
     assert "which duration" not in result["description"].lower()
     assert tool.calls == [[
-        "video", "--project=general", "--model=MiniMax-H3", "--",
+        "video", "--project=general", "--model=MiniMax-H3", "--duration=60", "--",
         "A canoe at dawn, 1 minute, 60 seconds",
     ]]
 

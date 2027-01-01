@@ -226,7 +226,7 @@ def video_url(task_id, get):
 
 def preview_result(kind, model, text, path, duration=None):
     summary = " ".join(text.split())
-    suffix = f" ({duration} seconds)" if duration else ""
+    suffix = f" (requested {duration} seconds)" if duration else ""
     # OpenClaw can treat text as an attachment directive, even inside a quote.
     if not summary or re.search(r"media\s*:|\[\[|://", summary, re.I):
         return {"path": str(path), "description": f"Local {kind} preview from {model}{suffix}"}
@@ -335,9 +335,12 @@ def preview(request, *, video_get=None, video_submits_only=False):
         return {"error": NO_READER}
     model = "speech-2.8-turbo" if quality == "turbo" else MODELS[kind]
     tool = Path.home() / "work/setup/tools/minimax-media"
+    command = [str(tool), kind, "--project=" + project, "--model=" + model]
+    if duration is not None:
+        command.append(f"--duration={duration}")
     try:
         result = subprocess.run(
-            [str(tool), kind, "--project=" + project, "--model=" + model, "--", text],
+            [*command, "--", text],
             stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=90, umask=0o077,
         )
         if result.returncode == 3:

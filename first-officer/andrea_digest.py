@@ -16,6 +16,7 @@ from zoneinfo import ZoneInfo
 CENTRAL = ZoneInfo("America/Chicago")
 INTEGRATION = "rupret007/cursor-openclaw-integration"
 TITLES = {"morning": "Morning plan", "evening": "Evening proof"}
+UNLABELED = "Unlabeled"
 COMPLETION_REPOSITORY = re.compile(r"[a-z0-9][a-z0-9_.-]{0,99}/[a-z0-9_-][a-z0-9_.-]{0,99}")
 # Use the same snapshot validator as the broker, without opening Captain state.
 validate_snapshot = runpy.run_path(
@@ -47,10 +48,10 @@ def completed_sections(records):
             raise ValueError("Invalid completion summary")
         repository = record.get("repository")
         if repository is None:
-            repository = "Unlabeled"
+            repository = UNLABELED
         elif isinstance(repository, str):
-            repository = repository.strip() or "Unlabeled"
-            if repository != "Unlabeled" and not COMPLETION_REPOSITORY.fullmatch(repository):
+            repository = repository.strip() or UNLABELED
+            if repository != UNLABELED and not COMPLETION_REPOSITORY.fullmatch(repository):
                 raise ValueError("Invalid completion record")
         else:
             raise ValueError("Invalid completion record")
@@ -60,7 +61,8 @@ def completed_sections(records):
     for repository, items in groups.items():
         noun = "completion" if len(items) == 1 else "completions"
         section = f"Completed · {repository} · {len(items)} {noun}\n"
-        if "consoleiq" not in re.sub(r"[-_.]", "", repository):
+        # A missing label may hide a ConsoleIQ completion.
+        if repository != UNLABELED and "consoleiq" not in re.sub(r"[-_.]", "", repository):
             section += "".join(f"- {item}\n" for item in items)
         sections.append(section)
     return sections

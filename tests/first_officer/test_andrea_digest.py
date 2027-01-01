@@ -55,7 +55,7 @@ def test_recorded_project_status_in_central_time(digest, kind):
 
 
 def test_blank_project_label_leaves_named_group_totals_intact(digest):
-    status = json.loads((SAMPLES / "evening-blank-project.json").read_text(encoding="utf-8"))
+    status = sample("evening-blank-project")
     _, text = digest.render("evening", status)
     sections = text.split("Completed · ")[1:]
     assert len(sections) == 3
@@ -64,12 +64,25 @@ def test_blank_project_label_leaves_named_group_totals_intact(digest):
         "- #40 · Fix digest timestamp\n"
         "- #41 · Add retry coverage\n"
     )
-    assert sections[1] == "Unlabeled · 1 completion\n- Ship without project label\n"
+    assert sections[1] == "Unlabeled · 1 completion\n"
+    assert "Ship without project label" not in text
     assert sections[2] == "example/consoleiq · 3 completions\n"
     for record in status["completions"]:
         if record.get("repository") == "example/consoleiq":
             assert str(record["issue"]) not in text
             assert record["summary"] not in text
+
+
+def test_consoleiq_completion_without_repository_stays_counts_only(digest):
+    status = sample("evening-blank-project")
+    record = next(item for item in status["completions"]
+                  if item.get("repository") == "example/consoleiq")
+    del record["repository"]
+
+    _, text = digest.render("evening", status)
+    assert "Completed · Unlabeled · 2 completions\n" in text
+    assert str(record["issue"]) not in text
+    assert record["summary"] not in text
 
 
 @pytest.mark.parametrize("utc, kind, heading", [

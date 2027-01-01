@@ -29,7 +29,7 @@ class ObservationTimeError(ValueError):
 
 
 def unique_completions(receipt):
-    """Return validated completion records in first-seen order, repeats dropped."""
+    """Return distinct Integration completions in first-seen order."""
     raw = receipt.get("completions")
     if raw is None:
         return []
@@ -49,12 +49,14 @@ def unique_completions(receipt):
             raise ValueError("Invalid completion repository")
         if issue is not None and (type(issue) is not int or not 1 <= issue <= 99_999_999):
             raise ValueError("Invalid completion issue")
-        key = (repository, issue, summary)
+        if repository != INTEGRATION:
+            continue
+        key = (issue, summary)
         if key in seen:
             continue
         seen.add(key)
-        label = repository + (f"#{issue}" if issue is not None else "") if repository else None
-        records.append(f"{label}: {summary}" if label else summary)
+        label = repository if issue is None else f"{repository}#{issue}"
+        records.append(f"{label}: {summary}")
     return records
 
 

@@ -1,0 +1,30 @@
+{
+  "at": "2026-12-27T14:10:00-06:00",
+  "status": [
+    "Jarvis status (2026-12-27 14:10 CT):",
+    "- bandduder: running | todo=27 doing=1 released=11 done=14 blocked=4",
+    "- bands: running | todo=4 doing=1 released=1 done=5 blocked=2",
+    "- consoleiq: stopped | todo=32 doing=0 released=0 done=8 blocked=1"
+  ],
+  "snapshot": [
+    "## Live Jarvis Project Snapshot (auto-refreshed every 2 min by systemd)",
+    "Updated: 2026-12-27 14:10 CT",
+    "",
+    "Jarvis status (2026-12-27 14:10 CT):",
+    "- bandduder: running | todo=27 doing=1 released=11 done=14 blocked=4",
+    "- bands: running | todo=4 doing=1 released=1 done=5 blocked=2",
+    "- consoleiq: stopped | todo=32 doing=0 released=0 done=8 blocked=1",
+    "",
+    "### Active & Recent Finished Work (BandDuder & Bands)",
+    "- bandduder in progress: current-bandduder-task (from the snapshot)",
+    "- bands in progress: current-bands-task (from the snapshot)",
+    "",
+    "### Lane restart alarm"
+  ],
+  "units": "codex-jeff-nuc.service loaded active running\nm4-bands.service loaded active running",
+  "leases": {
+    "bandduder-1224": "bandduder-1224 previous-bandduder-task codex-jeff held until 2026-12-27T13:00:00 | working on it",
+    "bands": "bands current-bands-task m4-bands held until 2026-12-27T15:30:00 | working on it",
+    "andrea-nano": "andrea-nano an-status-bridge codex-jeff held until 2026-12-27T13:00:00 | working on it"
+  }
+}

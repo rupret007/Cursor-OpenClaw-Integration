@@ -520,8 +520,8 @@ def test_consistent_video_duration_reaches_the_tool(media, tool, tmp_path):
     assert same["path"] == str(path) and "90 seconds" in same["description"]
     assert len(same["description"]) <= 140
     assert tool.calls == [
-        ["video", "--project=general", "--model=MiniMax-H3", "--", prompt],
-        ["video", "--project=general", "--model=MiniMax-H3", "--", "A canoe at dawn"],
+        ["video", "--project=general", "--model=MiniMax-H3", "--duration=15", "--", prompt],
+        ["video", "--project=general", "--model=MiniMax-H3", "--duration=90", "--", "A canoe at dawn"],
     ]
     for fields in ({"kind": "image", "duration": 15}, {"kind": "video", "duration": True},
                    {"kind": "video", "duration": 0}, {"kind": "video", "duration": "10 hours"}):
@@ -539,7 +539,7 @@ def test_equivalent_repeated_text_duration_needs_no_clarification(media, tool, t
     assert "60 seconds" in result["description"] and "?" not in result["description"]
     assert "which duration" not in result["description"].lower()
     assert tool.calls == [[
-        "video", "--project=general", "--model=MiniMax-H3", "--",
+        "video", "--project=general", "--model=MiniMax-H3", "--duration=60", "--",
         "A canoe at dawn, 1 minute, 60 seconds",
     ]]
 
@@ -556,6 +556,6 @@ def test_equivalent_duration_units_agree_on_120_seconds(media, tool, tmp_path):
     assert result["description"].endswith("(120 seconds)")
     assert "240 seconds" not in result["description"]
     assert tool.calls == [[
-        "video", "--project=general", "--model=MiniMax-H3", "--",
+        "video", "--project=general", "--model=MiniMax-H3", "--duration=120", "--",
         "A canoe at dawn, 2 minutes and 120 seconds",
     ]]

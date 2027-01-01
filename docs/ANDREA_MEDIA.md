@@ -47,8 +47,10 @@ have been used. Never return or retain an image download URL for a retry.
 
 A video request may include `"duration"` as whole seconds (1 to 600), a string
 with `seconds` or `minutes` units such as `"90 seconds"` or `"1.5 minutes"`, or
-a list of those values. Equivalent values normalize to the same whole seconds
-and the saved preview description states them, for example `(90 seconds)`.
+a list of those values. For example, “2 minutes and 120 seconds” produces
+one `--duration=120` argument before `--`, with the literal prompt unchanged.
+The preview description reports the requested length, for example `(120 seconds)`.
+It does not measure the saved file.
 If the request names two or more different durations, in the field or in the
 description, the adapter asks which duration Jeff meant before running the tool
 and chooses neither. Other kinds and invalid values are refused before the tool
@@ -73,7 +75,10 @@ video description so the receipt never needs to store the prompt.
    `andrea_media/` skill directory for the private owner only. Keep the
    directory outside model-writable storage. The host must verify the
    owner and require the existing execution approval for the specific request.
-2. For video, setup must supply a sibling `minimax_video_reader.py` with
+2. Before enabling video, verify that `minimax-media video` forwards
+   `--duration=<whole seconds>` to the provider and refuses unsupported lengths
+   before submitting. Never retry without the requested duration.
+   For video, setup must supply a sibling `minimax_video_reader.py` with
    `get_json(path)` in that directory. It must use setup's authenticated,
    bounded GET client on `https://api.minimax.io`, refuse redirects, and
    return a parsed JSON object. Allow only the two paths below with decimal IDs.

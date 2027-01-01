@@ -546,16 +546,20 @@ def test_video_preview_without_orientation_claims_no_portrait_or_landscape(media
 
 
 @pytest.mark.parametrize("kind", ["image", "video"])
-def test_three_axis_pixel_size_asks_which_size(media, tool, kind):
-    text = "A city skyline 1920x1080x720"
-    # No two-axis size may be read out of a three-axis size.
-    assert media.pixel_sizes(text) == []
-    assert media.extra_axis_size(text) == ("1920x1080x720", 3)
+@pytest.mark.parametrize("text", ["A city skyline 1920x1080x720", "A skyline 1920x1080x720."])
+def test_three_axis_pixel_size_asks_which_size(media, tool, kind, text):
     result = media.preview({"kind": kind, "text": text})
+    assert tool.calls == []
     assert set(result) == {"error"}
     assert "1920x1080x720" in result["error"] and "clarify" in result["error"]
-    assert tool.calls == []
     assert not media.media_directory().exists() or not list(media.media_directory().iterdir())
-    # A normal width-by-height size is still a size and still reaches the tool.
+    assert media.pixel_sizes(text) == []
+    assert media.extra_axis_size(text) == ("1920x1080x720", 3)
+
+
+def test_pixel_size_distinguishes_sentence_period_from_decimal(media):
     assert media.pixel_sizes("A poster 1920x1080") == ["1920x1080"]
     assert media.extra_axis_size("A poster 1920x1080") is None
+    assert media.pixel_sizes("A poster 1920x1080.") == ["1920x1080"]
+    assert media.pixel_sizes("A poster 1920x1080.5") == []
+    assert media.pixel_sizes("A skyline 1920x1080x720.5") == []

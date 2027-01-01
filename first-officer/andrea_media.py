@@ -32,7 +32,12 @@ BLOCKED_IDENTIFIER = re.compile("|".join(BLOCKED), re.I)
 # half can be missing, and only a plausible pixel width counts as a size.
 UNFINISHED_DIMENSIONS = re.compile(r"(?<![\w.])(\d{2,5})[ \t]*[x×](?![ \t]*\d)(?![\w])", re.I)
 # A quoted caption is Jeff's own words, not a size he asked for.
-QUOTED_TEXT = re.compile(r'"(?:[^"\\]|\\.)*"|“(?:[^“”\\]|\\.)*”')
+# Keep apostrophes within words from opening or closing a single-quoted caption.
+QUOTED_TEXT = re.compile(
+    r'"(?:[^"\\]|\\.)*"|“(?:[^“”\\]|\\.)*”'
+    r"|(?<!\w)'(?:[^'\\]|\\.|(?<=\w)'(?=\w))*'(?!\w)"
+    r"|‘(?:[^‘’\\]|\\.|(?<=\w)’(?=\w))*’(?!\w)"
+)
 PROTECTED = "I can't use MiniMax for ConsoleIQ, Cisco, AdoptIQ or TACTrack work."
 INCOMPLETE_DIMENSIONS = ("Please clarify which pixel size you want; {size} is missing its height. "
                          "Use two positive numbers like 1920x1080.")

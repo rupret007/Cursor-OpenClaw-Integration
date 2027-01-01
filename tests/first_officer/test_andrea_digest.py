@@ -65,12 +65,11 @@ def test_blank_project_label_leaves_named_group_totals_intact(digest):
         "- #41 · Add retry coverage\n"
     )
     assert sections[1] == "Unlabeled · 1 completion\n- Ship without project label\n"
-    assert sections[2] == (
-        "example/consoleiq · 3 completions\n"
-        "- #913 · List idle lanes\n"
-        "- #914 · Document release steps\n"
-        "- #915 · Trim status wording\n"
-    )
+    assert sections[2] == "example/consoleiq · 3 completions\n"
+    for record in status["completions"]:
+        if record.get("repository") == "example/consoleiq":
+            assert str(record["issue"]) not in text
+            assert record["summary"] not in text
 
 
 def test_summer_pending_checks_are_not_a_pass(digest):

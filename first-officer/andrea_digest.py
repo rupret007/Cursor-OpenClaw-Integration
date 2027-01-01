@@ -59,8 +59,10 @@ def completed_sections(records):
     sections = []
     for repository, items in groups.items():
         noun = "completion" if len(items) == 1 else "completions"
-        sections.append(f"Completed · {repository} · {len(items)} {noun}\n"
-                        + "".join(f"- {item}\n" for item in items))
+        section = f"Completed · {repository} · {len(items)} {noun}\n"
+        if "consoleiq" not in re.sub(r"[-_.]", "", repository):
+            section += "".join(f"- {item}\n" for item in items)
+        sections.append(section)
     return sections
 
 

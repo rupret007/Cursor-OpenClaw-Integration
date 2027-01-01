@@ -49,8 +49,10 @@ A video request may include `"duration"` as whole seconds from 1 to 600. The
 saved preview description then states that duration, for example `8 seconds`.
 Other kinds and invalid values are refused before the tool runs.
 
-For a submitted video the adapter saves just the decimal task ID in an
-owner-only `.video-<reference>.pending` file in the media directory. If the
+For a submitted video the adapter saves the decimal task ID in an owner-only
+`.video-<reference>.pending` file in the media directory. If requested, the
+duration in seconds goes on a second line so a later check can show it.
+Receipts with only a task ID still work. If the
 bounded checks run out or retrieval fails, the reply gives Jeff a random
 12-letter local reference. On his explicit follow-up, the [skill](../skills/andrea_media/SKILL.md)
 passes only `{"kind":"video","resume":"<reference>"}`. This checks the

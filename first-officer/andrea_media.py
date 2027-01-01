@@ -156,6 +156,10 @@ def preview_result(kind, model, text, path, duration=None):
     return {"path": str(path), "description": f"{kind.capitalize()} requested for “{summary}”{suffix}"}
 
 
+def valid_duration(value):
+    return type(value) is int and 1 <= value <= 600
+
+
 def read_pending_task(receipt):
     if receipt.parent.resolve(strict=True) != receipt.parent:
         raise ValueError("Invalid receipt directory")
@@ -164,10 +168,17 @@ def read_pending_task(receipt):
         info = os.fstat(source.fileno())
         if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
             raise ValueError("Invalid receipt")
-        return source.read(41).decode("ascii")
+        # Up to 40 ID digits, an optional newline and 3 duration digits, plus one to detect overflow.
+        match = re.fullmatch(rb"([0-9]{1,40})(?:\n([1-9][0-9]{0,2}))?", source.read(45))
+        if not match:
+            raise ValueError("Invalid receipt")
+        duration = int(match[2]) if match[2] else None
+        if duration is not None and not valid_duration(duration):
+            raise ValueError("Invalid duration")
+        return match[1].decode("ascii"), duration
 
 
-def finish_video(get, *, task_id=None, text="", code=None):
+def finish_video(get, *, task_id=None, text="", duration=None, code=None):
     """Only a local receipt can authorize a later status check."""
     if task_id is not None:
         if not re.fullmatch(r"[0-9]{1,40}", str(task_id)):
@@ -178,6 +189,8 @@ def finish_video(get, *, task_id=None, text="", code=None):
             fd = os.open(receipt, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             with os.fdopen(fd, "w") as out:
                 out.write(str(task_id))
+                if duration is not None:
+                    out.write(f"\n{duration}")
         except (OSError, ValueError):
             return {"error": f"MiniMax accepted the video, but I couldn't save its receipt. {QUOTA_WARNING}"}
     else:
@@ -185,7 +198,7 @@ def finish_video(get, *, task_id=None, text="", code=None):
             return {"error": "Please use the local reference from the pending video."}
         receipt = media_directory() / f".video-{code}.pending"
         try:
-            task_id = read_pending_task(receipt)
+            task_id, duration = read_pending_task(receipt)
         except (OSError, ValueError):
             return {"error": "I couldn't find that pending video. Don't resubmit it."}
 
@@ -195,7 +208,7 @@ def finish_video(get, *, task_id=None, text="", code=None):
         if not url:
             return {"error": f"MiniMax accepted the video, but there's no saved preview yet. {followup}"}
         path = saved_path("video", save_download("video", url))
-        result = preview_result("video", MODELS["video"], text, path)
+        result = preview_result("video", MODELS["video"], text, path, duration)
     except VideoFailed:
         result = {"error": f"MiniMax couldn't finish the video. {QUOTA_WARNING}"}
     except Exception:
@@ -228,8 +241,7 @@ def preview(request, *, video_get=None, video_submits_only=False):
             or ("quality" in request and kind != "speech")):
         return {"error": "Choose image, video or speech. Only speech takes hd or turbo."}
     duration = request.get("duration")
-    if "duration" in request and (kind != "video" or isinstance(duration, bool)
-            or not isinstance(duration, int) or not 1 <= duration <= 600):
+    if "duration" in request and (kind != "video" or not valid_duration(duration)):
         return {"error": "Only video takes a whole duration of 1 to 600 seconds."}
     # A caption asks for a request review only, even when a prompt is present.
     if "caption" in request:
@@ -256,7 +268,7 @@ def preview(request, *, video_get=None, video_submits_only=False):
                 or reply.get("base_resp", {}).get("status_code", 0) != 0):
             return {"error": UNAVAILABLE}
         if kind == "video" and reply.get("status") == "submitted" and reply.get("task_id"):
-            return finish_video(video_get, task_id=reply["task_id"], text=text)
+            return finish_video(video_get, task_id=reply["task_id"], text=text, duration=duration)
         elif reply.get("status") != "ok":
             return {"error": UNAVAILABLE}
     except subprocess.TimeoutExpired:

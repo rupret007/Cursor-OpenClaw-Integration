@@ -355,9 +355,15 @@ def test_idle_blocked_project_hides_snapshot_work_even_when_counts_match(blocked
     assert "BandDuder idle" in idle and "BandDuder running" not in idle
     assert idle.count("Waiting for review on the PR.") == 1
     assert "old-task" not in idle and "previous work" not in idle
+    assert "BandDuder idle · 2 waiting, 1 marked in progress, 1 released, 2 done, 1 blocked" in idle.splitlines()
+    status = blocked_project.ask("status")
+    assert idle in status and status.count("Waiting for review on the PR.") == 1
+    assert "old-task" not in status and "BandDuder running" not in status
 
     blocked_project.status = blocked_project.status.replace("bandduder: stopped", "bandduder: running")
-    assert "old-task" in blocked_project.ask("lanes:bandduder")
+    running = blocked_project.ask("lanes:bandduder")
+    assert "BandDuder running · 2 waiting, 1 in progress," in running
+    assert "old-task" in running
 
 
 @pytest.mark.parametrize(("note", "expected"), [

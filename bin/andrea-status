@@ -227,7 +227,10 @@ def lanes(status, snap, now, units, leases, report, project_filter=None):
                         work.append(f"{item} ({reading(snap_at, now, 5)})")
         # ConsoleIQ is counts only, even when requested by itself.
         heading = name if project == "consoleiq" else f"{name} {state}"
-        rows.append(f"{heading} · {todo} waiting, {doing} in progress, "
+        progress = "in progress"
+        if state == "idle" and blocked != "0" and doing != "0":
+            progress = "marked in progress"
+        rows.append(f"{heading} · {todo} waiting, {doing} {progress}, "
                     f"{released} released, {done} done, {blocked} blocked")
         if blocked != "0":
             reason = blocker(project)

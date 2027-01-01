@@ -35,9 +35,12 @@ NO_READER = "Video previews are unavailable until setup connects the result read
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
 DURATION_UNITS = {"": 1, "s": 1, "sec": 1, "secs": 1, "second": 1, "seconds": 1,
                   "m": 60, "min": 60, "mins": 60, "minute": 60, "minutes": 60}
-# A duration needs its own unit.
+# Keep alternatives sharing a unit together so "10 or 15 seconds" can't
+# be mistaken for a single request for 15 seconds.
 DURATION_MENTION = re.compile(
-    r"(?<![\w.])(\d+(?:\.\d+)?)\s*(seconds?|secs?|s|minutes?|mins?)\b", re.I)
+    r"(?<![\w.])(\d+(?:\.\d+)?)"
+    r"(?:\s*(?:or|and|to|[-–—/])\s*(\d+(?:\.\d+)?))?"
+    r"(?:\s*|-)(seconds?|secs?|s|minutes?|mins?)\b", re.I)
 # A percentage is a rate, never a length. It is removed before any duration
 # is read, so "50% speed" can never name a duration.
 PERCENT = re.compile(r"\d+(?:\.\d+)?\s*%|\d+(?:\.\d+)?\s+percent\b", re.I)
@@ -155,19 +158,22 @@ def video_url(task_id, get):
 
 
 def duration_mentions(value):
-    """Whole-second durations named in a string.
+    """Collect whole-second lengths, ignoring percentages such as "50% speed".
 
-    A percentage is a rate, never a length. "50% speed" names no duration.
+    A range or unsupported length makes the whole request ambiguous.
     """
     found = set()
     for match in DURATION_MENTION.finditer(PERCENT.sub(" ", value)):
-        scale = DURATION_UNITS[match.group(2).lower()]
+        amount, alternative, unit = match.groups()
+        if alternative is not None:
+            return set()
         try:
-            seconds = Decimal(match.group(1)) * scale
+            seconds = Decimal(amount) * DURATION_UNITS[unit.lower()]
         except InvalidOperation:
-            continue
-        if seconds == seconds.to_integral_value() and 1 <= seconds <= 600:
-            found.add(int(seconds))
+            return set()
+        if seconds != seconds.to_integral_value() or not 1 <= seconds <= 600:
+            return set()
+        found.add(int(seconds))
     return found
 
 

@@ -527,6 +527,7 @@ def test_a_named_length_is_still_read_as_a_duration(media, tool, tmp_path):
     ("A runner for 10 or 15 seconds", ""),
     ("A runner at 50% speed for 10–15 seconds", ""),
     ("A runner for 10 seconds or 15 seconds", ""),
+    ("A runner for 10 seconds or 10.5 seconds", ""),
 ])
 def test_installed_video_duration(installed_video, text, suffix):
     result = installed_video("video", text)

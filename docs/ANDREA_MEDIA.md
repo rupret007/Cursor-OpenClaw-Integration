@@ -45,11 +45,10 @@ missing file is never shown as a saved preview. When the tool times out or a
 successful generation cannot be saved, warn Jeff that quota may already
 have been used. Never return or retain an image download URL for a retry.
 
-A video request that names one length in its own text, such as `12 seconds`,
-shows that length in the preview description as `(12 seconds)`. A percentage
-is a rate, never a length: `50% speed` is removed before any duration is
-read, so it names no duration and never appears as one. A request naming
-more than one length shows no length at all rather than guessing.
+The preview description quotes the request and adds a duration only for
+one clear length in whole seconds (1–600). Both `12 seconds` and `12-second clip`
+give `(12 seconds)`. The quoted text keeps `50% speed` as written. It adds no
+duration on its own. A choice like `10 or 15 seconds` also gets no suffix.
 
 For a submitted video the adapter saves just the decimal task ID in an
 owner-only `.video-<reference>.pending` file in the media directory. If the

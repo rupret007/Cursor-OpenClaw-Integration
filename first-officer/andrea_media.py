@@ -37,7 +37,7 @@ DURATION_UNITS = {"": 1, "s": 1, "sec": 1, "secs": 1, "second": 1, "seconds": 1,
                   "m": 60, "min": 60, "mins": 60, "minute": 60, "minutes": 60}
 DURATION_MENTION = re.compile(
     r"(?<![\w.])(?<!\d:)(?P<negative>[-−])?(?:"
-    r"(?:(?P<hours>\d+):)?(?P<clock_minutes>\d{1,2}):(?P<clock_seconds>[0-5]\d)(?![\w:])"
+    r"(?:(?P<hours>\d+):)?(?P<clock_minutes>\d{1,2}):(?P<clock_seconds>\d+)(?![\w:])"
     r"|(?:(?P<minutes>\d+(?:\.\d+)?)\s*(?:minutes?|mins?|m)(?:\s*,\s*|\s+)(?:and\s+)?"
     r"(?P<seconds>\d+(?:\.\d+)?)\s*(?:seconds?|secs?|s)\b)"
     r"|(?P<unsupported>(?:\d*\.)?\d+[\s-]*(?:hours?|hrs?|h|milliseconds?|ms)\b)"
@@ -45,7 +45,8 @@ DURATION_MENTION = re.compile(
     r"(?P<amount>(?:\d*\.)?\d+)[\s-]*(?P<unit>seconds?|secs?|s|minutes?|mins?)\b)",
     re.I,
 )
-CLOCK_CANDIDATE = re.compile(r"(?<![\w.:])(?:(\d+):)?(\d{1,2}):(\d+)(?![\w:])")
+# In a video prompt these are formats. An explicit duration field always means time.
+VIDEO_ASPECT_RATIOS = {"1:1", "4:3", "3:4", "4:5", "5:4", "3:2", "2:3", "16:9", "9:16", "21:9", "9:21"}
 CLARIFY_CLOCK = ("That video duration isn't a valid clock time. Which duration did you mean? "
                  "Use minutes:seconds with seconds from 00 to 59, such as 01:15.")
 
@@ -64,6 +65,10 @@ def checked_seconds(seconds):
     return seconds
 
 
+class InvalidClock(ValueError):
+    """The seconds component of a clock duration must be 00 through 59."""
+
+
 def duration_mentions(value, *, field=False):
     """A duration field must be consumed in full. Prompts can include other prose."""
     found = []
@@ -77,9 +82,13 @@ def duration_mentions(value, *, field=False):
         if match.group("negative") or match.group("unsupported"):
             raise ValueError("Invalid duration")
         if match.group("clock_minutes") is not None:
+            if not field and match[0] in VIDEO_ASPECT_RATIOS:
+                continue
+            seconds = match.group("clock_seconds")
+            if len(seconds) != 2 or int(seconds) > 59:
+                raise InvalidClock
             hours = Decimal(match.group("hours") or 0)
-            found.append(hours * 3600 + Decimal(match.group("clock_minutes")) * 60
-                         + Decimal(match.group("clock_seconds")))
+            found.append(hours * 3600 + Decimal(match.group("clock_minutes")) * 60 + Decimal(seconds))
             continue
         if match.group("minutes") is not None:
             found.append(Decimal(match.group("minutes")) * 60 + Decimal(match.group("seconds")))
@@ -112,19 +121,6 @@ def parse_duration(value):
 def format_seconds(value):
     """Render a duration without losing fractional precision."""
     return format(Decimal(value).normalize(), "f")
-
-
-def malformed_clock(value):
-    """True when a clock-shaped token has seconds outside 00-59."""
-    items = [value] if isinstance(value, str) else value if isinstance(value, list) else []
-    for item in items:
-        if not isinstance(item, str):
-            continue
-        for match in CLOCK_CANDIDATE.finditer(item):
-            seconds = match.group(3)
-            if len(seconds) != 2 or int(seconds) > 59:
-                return True
-    return False
 
 
 def duration_conflict(values):
@@ -343,11 +339,11 @@ def preview(request, *, video_get=None, video_submits_only=False):
     if "duration" in request and kind != "video":
         return {"error": "Only video takes a duration."}
     if kind == "video":
-        if malformed_clock(request.get("duration")) or malformed_clock(text):
-            return {"error": CLARIFY_CLOCK}
         try:
             durations = parse_duration(request["duration"]) if "duration" in request else []
             mentions = duration_mentions(text)
+        except InvalidClock:
+            return {"error": CLARIFY_CLOCK}
         except ValueError:
             return {"error": "Video duration takes 1 to 600 seconds, for example 90 seconds or 1.5 minutes."}
         requested = set(durations + mentions)

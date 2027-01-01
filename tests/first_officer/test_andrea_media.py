@@ -685,11 +685,33 @@ def test_clock_duration_01_30_parses_as_90_seconds(media, tool, tmp_path):
     assert set(media.preview({"kind": "video", "text": "A canoe at dawn", "duration": "10:30"})) == {"error"}
 
 
+@pytest.mark.parametrize("ratio", ["16:9", "9:16"])
+@pytest.mark.parametrize("fields,suffix,instruction", [
+    ({}, "", ""),
+    ({"duration": 2.5}, " (2.5 seconds)", "\nMake the video 2.5 seconds long."),
+], ids=["no-duration", "fractional"])
+def test_video_aspect_ratio_is_not_a_duration(tmp_path, installed_video, ratio, fields, suffix, instruction):
+    prompt = f"A {ratio} video of a canoe at dawn"
+    result = installed_video("video", prompt, **fields)
+    assert result.get("description") == f"Video requested for “{prompt}”{suffix}"
+    assert [json.loads(line) for line in (tmp_path / "calls").read_text().splitlines()] == [
+        ["video", "--project=general", "--model=MiniMax-H3", "--", prompt + instruction],
+    ]
+
+
+def test_ratio_in_prompt_does_not_hide_a_clock_duration(media):
+    assert media.duration_mentions("A 16:9 canoe video, 01:30") == [90]
+    assert media.duration_mentions("A 9:16 canoe video, 09:16") == [556]
+    assert media.parse_duration("9:16") == [556]
+
+
 def test_malformed_clock_duration_prompts_for_clarification(media, tool):
     for request in (
         {"kind": "video", "text": "A canoe at dawn", "duration": "01:75"},
         {"kind": "video", "text": "A canoe at dawn, 01:75"},
         {"kind": "video", "text": "A canoe at dawn", "duration": ["01:60"]},
+        {"kind": "video", "text": "A canoe at dawn", "duration": "16:9"},
+        {"kind": "video", "text": "A 9:16 video of a canoe, 01:75"},
     ):
         result = media.preview(request)
         assert set(result) == {"error"}

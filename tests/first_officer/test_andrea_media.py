@@ -62,6 +62,7 @@ def test_saved_preview_is_text_only(media, tool, tmp_path, kind, quality, model,
 @pytest.mark.parametrize("kind,text", [
     ("image", "The Golden Gate Bridge in San Francisco at sunset"),
     ("image", "A banner for SanFranciscoBay"),
+    ("image", 'A sign reading "No caption"'),
     ("speech", "The music is cool"),
     ("video", "An intact rack of plates"),
 ])
@@ -394,6 +395,28 @@ def test_unclosed_caption_asks_instead_of_guessing(installed_skill, tmp_path):
     result = ask("image", 'A poster with caption "It\'s showtime')
     assert "double quote" in result["error"]
     assert not (tmp_path / "calls").exists()
+
+
+@pytest.mark.parametrize("prompt,expected", [
+    ('A poster with caption "Hello" and caption "It\'s showtime', "double quote"),
+    ('Choose a caption font and add caption "It\'s showtime', "double quote"),
+    ('A sign reading "No caption" and caption "It\'s showtime', "double quote"),
+    ('An 8" poster with caption "Hello" and caption "It\'s showtime', "double quote"),
+    ('A poster with caption "" and caption "It\'s showtime', "double quote"),
+    ('A poster with caption "Hello" and caption "   "', "some words"),
+])
+def test_invalid_later_caption_stops_before_generation(installed_skill, tmp_path, prompt, expected):
+    _, ask = installed_skill
+    result = ask("image", prompt)
+    assert not (tmp_path / "calls").exists()
+    assert expected in result["error"]
+
+
+def test_multiple_captions_reach_the_tool_unchanged(media, tool):
+    prompt = 'A poster with caption "Hello" and caption "It\'s showtime"'
+    assert media.caption(prompt) == ("Hello", True)
+    media.preview({"kind": "video", "text": prompt})
+    assert tool.calls == [["video", "--project=general", "--model=MiniMax-H3", "--", prompt]]
 
 
 def test_summary_cannot_instruct_openclaw_to_attach_media(media, tool, tmp_path):

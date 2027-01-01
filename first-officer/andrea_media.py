@@ -29,7 +29,9 @@ BLOCKED_NAME = re.compile(r"\b(?:" + "|".join(" ?".join(name) for name in BLOCKE
 # Project slugs and domains can lose both spaces and capitalization.
 BLOCKED_IDENTIFIER = re.compile("|".join(BLOCKED), re.I)
 PROTECTED = "I can't use MiniMax for ConsoleIQ, Cisco, AdoptIQ or TACTrack work."
-CAPTION_LABEL = re.compile(r"\bcaptions?\b", re.I)
+# Consume ordinary quoted phrases too, so "No caption" cannot start a caption.
+# A quote after a number (e.g. 8" poster) does not open an ordinary phrase.
+QUOTED_TEXT = re.compile(r'(?:(\bcaptions?\b)[ \t:=—-]*|(?<!\w))"([^"]*)("?)', re.I)
 UNAVAILABLE = "I couldn't verify a saved preview. Please have setup check before resubmitting."
 NO_READER = "Video previews are unavailable until setup connects the result reader."
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
@@ -44,24 +46,17 @@ def protected(value):
 
 
 def caption(text):
-    """The caption in double quotes, exactly as Jeff wrote it.
-
-    A caption ends at the next double quote. An apostrophe inside it is an
-    ordinary character, so "It's showtime" is one whole caption. The second
-    value tells whether the closing double quote was there.
-    """
-    label = CAPTION_LABEL.search(text)
-    if not label:
-        return None, True
-    rest = text[label.end():].lstrip(" \t:=—-")
-    if not rest.startswith('"'):
-        return None, True
-    end = rest.find('"', 1)
-    if end == -1:
-        # An apostrophe never closes a caption. Only an odd number of double
-        # quotes in the whole prompt means a caption was left open.
-        return None, text.count('"') % 2 == 0
-    return rest[1:end], True
+    """Return the first caption (or a blank one) and whether all were closed."""
+    value = None
+    for match in QUOTED_TEXT.finditer(text):
+        label, words, closing_quote = match.groups()
+        if not label:
+            continue
+        if not closing_quote:
+            return None, False
+        if value is None or not words.strip():
+            value = words
+    return value, True
 
 
 def media_directory():

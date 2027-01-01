@@ -123,12 +123,14 @@ def render(kind, receipt):
     if kind == "evening" and observed.hour < 18:
         raise ObservationTimeError("Evening proof needs a reading from 6 PM CT or later.")
     stamp = observed.strftime("%b %-d, %Y · %-I:%M %p CT")
+    sections = completed_sections(receipt.get("completions")) if kind == "evening" else ""
     raw_projects = receipt.get("projects")
     if raw_projects == [] and receipt.get("recommended") is None:
-        # An empty day is valid evidence: report the gap without inventing work.
+        # Project status and completion records are independent evidence.
         return f"empty-{receipt['date']}", (
             f"{TITLES[kind]} · {stamp}\n"
-            "No Integration work recorded for this day.\n")
+            "No Integration work recorded for this day.\n"
+            f"{sections}")
     projects, _ = validate_snapshot({
         "projects": raw_projects, "recommended": receipt.get("recommended"),
     })
@@ -157,9 +159,7 @@ def render(kind, receipt):
         completed = completed_task_titles(receipt["tasks"])
         if completed:
             text += "Completed:\n" + "".join(f"- {title}\n" for title in completed)
-    if kind == "evening":
-        text += completed_sections(receipt.get("completions"))
-    return head, text
+    return head, text + sections
 
 
 def save_once(target, text):

@@ -191,7 +191,9 @@ def lanes(status, snap, now, units, leases, report, project_filter=None):
                 for item in snapshot_items(snap, project, doing):
                     if not any(w.endswith(" · " + item) for w in work):
                         work.append(f"{item} ({reading(snap_at, now, 5)})")
-        rows.append(f"{name} {state} · {todo} waiting, {doing} in progress, "
+        # ConsoleIQ is counts only, even when requested by itself.
+        heading = name if project == "consoleiq" else f"{name} {state}"
+        rows.append(f"{heading} · {todo} waiting, {doing} in progress, "
                     f"{released} released, {done} done, {blocked} blocked")
         if work:
             rows.append(", ".join(work[:6]))

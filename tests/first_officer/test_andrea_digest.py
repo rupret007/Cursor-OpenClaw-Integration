@@ -288,3 +288,27 @@ def test_empty_day_evening_summary_claims_no_accomplishments(digest, tmp_path, c
     assert saved.stat().st_mode & 0o777 == 0o600
     assert invoke(digest, directory, "evening", source=source) == 0
     assert "Already saved" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("repository", ["example/consoleiq", "rupret007/consoleIQ", "example/console-iq"])
+def test_consoleiq_completions_are_counts_only_in_preview_and_file(
+        digest, tmp_path, capsys, repository):
+    status = sample("evening-overnight")
+    _, ordinary = digest.render("evening", status)
+    overnight = status["completions"][0]
+    protected = dict(overnight, repository=repository, issue=913, summary="Private task")
+    status["completions"].extend([
+        protected,
+        dict(overnight, issue=914, summary="Console IQ details", completed=overnight["completed"] + 3600),
+        dict(protected, completed=overnight["started"]),
+    ])
+    source = tmp_path / "receipt.json"
+    source.write_text(json.dumps(status))
+    directory = tmp_path / "digests"
+    expected = ordinary + "Completed · ConsoleIQ · 2\n"
+
+    assert invoke(digest, directory, "evening", source=source, dry=True,
+                  at="2026-12-28T04:00+00:00") == 0
+    assert capsys.readouterr() == (expected, "")
+    assert invoke(digest, directory, "evening", source=source) == 0
+    assert (directory / f"evening-{HEAD}.txt").read_text(encoding="utf-8") == expected

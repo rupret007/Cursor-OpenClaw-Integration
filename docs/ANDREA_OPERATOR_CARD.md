@@ -224,8 +224,9 @@ may carry `issue` and `started`. A record is listed under
 `Completed · <repository>` only when `completed` falls on the receipt's
 Central day. The day it finished decides the count: a task started at 11 PM
 and finished at 1 AM the next day counts on the later day, not on the day
-it was started. Morning plans ignore `completions`, and a receipt without
-them renders unchanged.
+it was started. If the repository or summary mentions ConsoleIQ, the digest
+shows only a combined daily count, such as `Completed · ConsoleIQ · 2`.
+Morning plans ignore `completions`, and a receipt without them renders unchanged.
 
 ## Overnight progress
 

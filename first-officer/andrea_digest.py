@@ -10,13 +10,15 @@ import runpy
 import stat
 import sys
 import tempfile
+import unicodedata
 from zoneinfo import ZoneInfo
 
 
 CENTRAL = ZoneInfo("America/Chicago")
 INTEGRATION = "rupret007/cursor-openclaw-integration"
 TITLES = {"morning": "Morning plan", "evening": "Evening proof"}
-COMPLETION_REPOSITORY = re.compile(r"[a-z0-9][a-z0-9_.-]{0,99}/[a-z0-9_-][a-z0-9_.-]{0,99}")
+COMPLETION_REPOSITORY = re.compile(
+    r"[a-z0-9][a-z0-9_.-]{0,99}/[a-z0-9_-][a-z0-9_.-]{0,99}", re.ASCII | re.IGNORECASE)
 COMPLETION_KEYS = {"repository", "issue", "summary", "started", "completed"}
 # Use the same snapshot validator as the broker, without opening Captain state.
 validate_snapshot = runpy.run_path(
@@ -46,6 +48,11 @@ def completion_day(record):
     return central_moment(record["completed"]).date().isoformat()
 
 
+def mentions_consoleiq(text):
+    normalized = unicodedata.normalize("NFKC", text).casefold()
+    return "consoleiq" in re.sub("[^a-z]", "", normalized)
+
+
 def completed_sections(records, day):
     """Group this Central day's finished tasks by repository, in time order."""
     if records is None:
@@ -53,6 +60,7 @@ def completed_sections(records, day):
     if not isinstance(records, list) or len(records) > 100:
         raise ValueError("Invalid completion records")
     groups = {}
+    consoleiq_count = 0
     for record in records:
         if (not isinstance(record, dict)
                 or not {"repository", "summary", "completed"} <= record.keys()
@@ -73,12 +81,20 @@ def completed_sections(records, day):
             central_moment(record["started"])  # A bad start time is refused.
         if finished.date().isoformat() != day:
             continue
+        if mentions_consoleiq(record["repository"]) or mentions_consoleiq(summary):
+            consoleiq_count += 1
+            continue
         issue = f"#{record['issue']} · " if "issue" in record else ""
         groups.setdefault(record["repository"], []).append(
             (record["completed"], f"{finished.strftime('%-I:%M %p CT')} · {issue}{summary}"))
-    return [f"Completed · {repository}\n"
-            + "".join(f"- {line}\n" for _, line in sorted(items, key=lambda item: item[0]))
-            for repository, items in groups.items()]
+    sections = [
+        f"Completed · {repository}\n"
+        + "".join(f"- {line}\n" for _, line in sorted(items, key=lambda item: item[0]))
+        for repository, items in groups.items()
+    ]
+    if consoleiq_count:
+        sections.append(f"Completed · ConsoleIQ · {consoleiq_count}\n")
+    return sections
 
 
 def render(kind, receipt):

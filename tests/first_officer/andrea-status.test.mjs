@@ -336,6 +336,20 @@ test('a status question naming a known and an unknown project keeps both outcome
   assert.deepEqual(calls, ['lanes:bandduder']);
 });
 
+test('an Oxford comma keeps both known statuses and one clarification', async () => {
+  for (const [question, topic] of [
+    ['status of BandDuder, Bands, and Zephyr', 'lanes:bandduder,bands'],
+    ['status of Bands, Project Zephyr, and BandDuder', 'lanes:bands,bandduder'],
+  ]) {
+    const { ask, calls } = fixture();
+    assert.deepEqual(await ask(question), {
+      handled: true,
+      text: 'Read ' + topic + '\n\nI don’t recognize that project. Which project do you mean?',
+    }, question);
+    assert.deepEqual(calls, [topic], question);
+  }
+  assert.equal(andreaStatusTopic('status of BandDuder, Bands, and ConsoleIQ'), undefined);
+});
 
 test('a project name inside another word does not match a known project', async () => {
   const data = JSON.parse(readFileSync(new URL('./fixtures/andrea_status/bands-only.json', import.meta.url)));

@@ -34,24 +34,25 @@ UNAVAILABLE = "I couldn't verify a saved preview. Please have setup check before
 NO_READER = "Video previews are unavailable until setup connects the result reader."
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
 POSITIVE_DURATION = "A video duration must be a positive number of seconds. How long should the video be, from 1 to 600 seconds?"
-DURATION_UNITS = {"": 1, "s": 1, "sec": 1, "secs": 1, "second": 1, "seconds": 1,
-                  "m": 60, "min": 60, "mins": 60, "minute": 60, "minutes": 60}
-DURATION_MENTION = re.compile(
-    r"(?<![\w.])(?P<sign>[-−])?"
-    r"(?:(?P<first>(?:\d*\.)?\d+)\s*(?:[-–]|\band\b|\bor\b|\bto\b)\s*)?"
-    r"(?P<amount>(?:\d*\.)?\d+)[\s-]*(?P<unit>seconds?|secs?|s|minutes?|mins?)\b",
-    re.I,
+DURATION_WORDS = {
+    "zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
+    "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
+    "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14,
+    "fifteen": 15, "sixteen": 16, "seventeen": 17, "eighteen": 18,
+    "nineteen": 19, "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50,
+    "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90,
+}
+ONES = "|".join(word for word, n in DURATION_WORDS.items() if 1 <= n <= 9)
+TENS = "|".join(word for word, n in DURATION_WORDS.items() if n >= 20)
+UNDER_HUNDRED = rf"(?:(?:{TENS})[\s-]+(?:{ONES})|{'|'.join(DURATION_WORDS)})"
+WORD_NUMBER = re.compile(
+    rf"\b(?:(?:{ONES})[\s-]+hundred(?:[\s-]+(?:and[\s-]+)?{UNDER_HUNDRED})?|{UNDER_HUNDRED})\b",
 )
-DURATION_WORDS = {"zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
-                  "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
-                  "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14,
-                  "fifteen": 15, "sixteen": 16, "seventeen": 17, "eighteen": 18,
-                  "nineteen": 19, "twenty": 20,
-                  "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60}
-NEGATIVE_DURATION_MENTION = re.compile(
-    r"(?<![\w.])(?:minus|negative)[\s-]+(?P<amount>(?:\d*\.)?\d+|"
-    + "|".join(DURATION_WORDS) + r")[\s-]*(?P<unit>seconds?|secs?|s|minutes?|mins?)\b",
-    re.I,
+NEGATIVE_SIGN = r"(?:(?:minus|negative)[\s-]+|[-−]\s*)"
+DURATION_AMOUNT = rf"{NEGATIVE_SIGN}?(?:\d*\.)?\d+"
+DURATION_MENTION = re.compile(
+    rf"(?<![\w.])(?:(?P<first>{DURATION_AMOUNT})\s*(?:[-–]|\band\b|\bor\b|\bto\b)\s*)?"
+    rf"(?P<amount>{DURATION_AMOUNT})[\s-]*(?P<unit>seconds?|secs?|s|minutes?|mins?)\b",
 )
 
 
@@ -67,20 +68,26 @@ class DurationNotPositive(ValueError):
     """The requested video duration is zero or negative."""
 
 
+def number_digits(match):
+    """Convert a matched English number to digits for duration parsing only."""
+    value = 0
+    for word in re.split(r"[\s-]+", match.group()):
+        if word == "hundred":
+            value *= 100
+        elif word != "and":
+            value += DURATION_WORDS[word]
+    return str(value)
+
+
 def duration_mentions(value):
     """Return unvalidated mentions in seconds, including fractional values."""
     found = []
-    for match in DURATION_MENTION.finditer(value):
-        scale = DURATION_UNITS[match.group("unit").lower()]
-        if match.group("first") is not None:
-            found.append(Decimal(match.group("first")) * scale)
-        sign = (match.group("sign") or "").replace("−", "-")
-        found.append(Decimal(sign + match.group("amount")) * scale)
-    for match in NEGATIVE_DURATION_MENTION.finditer(value):
-        scale = DURATION_UNITS[match.group("unit").lower()]
-        amount = match.group("amount").lower()
-        number = DURATION_WORDS.get(amount)
-        found.append(Decimal(str(-number) if number is not None else "-" + amount) * scale)
+    for match in DURATION_MENTION.finditer(WORD_NUMBER.sub(number_digits, value.lower())):
+        scale = 60 if match["unit"].startswith("m") else 1
+        for amount in (match["first"], match["amount"]):
+            if amount is not None:
+                signed = re.sub("^" + NEGATIVE_SIGN, "-", amount)
+                found.append(Decimal(signed) * scale)
     return found
 
 

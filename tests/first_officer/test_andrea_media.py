@@ -571,6 +571,8 @@ def test_consistent_video_duration_reaches_the_tool(media, tool, tmp_path):
     {"kind": "video", "text": "A canoe at dawn", "duration": [0]},
     {"kind": "video", "text": "A canoe at dawn", "duration": "0.0 minutes"},
     {"kind": "video", "text": "A canoe at dawn, 0 seconds"},
+    {"kind": "video", "text": "A canoe at dawn for zero seconds"},
+    {"kind": "video", "text": "A canoe at dawn", "duration": "zero minutes"},
 ])
 def test_zero_video_duration_prompts_for_positive_duration(media, tool, tmp_path, fields):
     result = media.preview(fields)
@@ -587,9 +589,43 @@ def test_zero_video_duration_prompts_for_positive_duration(media, tool, tmp_path
     {"kind": "video", "text": "A canoe glides across a lake at dawn for minus five seconds"},
     {"kind": "video", "text": "A canoe glides across a lake at dawn", "duration": "-5 seconds"},
     {"kind": "video", "text": "A canoe glides across a lake at dawn for negative 5 seconds"},
+    {"kind": "video", "text": "A canoe at dawn for minus twenty-five seconds"},
+    {"kind": "video", "text": "A canoe at dawn for −five seconds"},
 ])
 def test_negative_video_duration_prompts_for_a_positive_value(media, tool, fields):
     result = media.preview(fields)
     assert set(result) == {"error"}
     assert "positive" in result["error"].lower() and "1 to 600" in result["error"]
     assert tool.calls == []
+
+
+@pytest.mark.parametrize("fields", [
+    {"text": "A canoe for five seconds or 30 seconds"},
+    {"text": "A canoe for five or thirty seconds"},
+    {"text": "A canoe for FIVE seconds", "duration": 30},
+    {"text": "A canoe", "duration": "five seconds or 30 seconds"},
+])
+def test_word_duration_conflicts_stop_generation(media, tool, fields):
+    result = media.preview({"kind": "video", **fields})
+    assert set(result) == {"error"}
+    assert "5 seconds" in result["error"] and "30 seconds" in result["error"]
+    assert result["error"].endswith("?")
+    assert not tool.calls
+
+
+@pytest.mark.parametrize("length,seconds", [
+    ("five seconds", 5), ("twenty-five seconds", 25), ("ninety seconds", 90),
+    ("one minute", 60), ("six hundred seconds", 600),
+])
+def test_word_duration_is_normalized_once(media, tool, length, seconds):
+    prompt = f"A canoe for {length}"
+    media.preview({"kind": "video", "text": prompt})
+    assert tool.calls == [
+        ["video", "--project=general", "--model=MiniMax-H3", f"--duration={seconds}", "--", prompt],
+    ]
+
+
+def test_out_of_range_word_duration_stops_generation(media, tool):
+    result = media.preview({"kind": "video", "text": "A canoe for six hundred and one seconds"})
+    assert not tool.calls
+    assert "1 to 600" in result["error"]

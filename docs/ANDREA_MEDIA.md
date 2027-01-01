@@ -53,11 +53,11 @@ It omits the option when no length was requested. Before enabling video,
 verify that the setup tool honors this option and rejects unsupported lengths
 before submission. Never retry without the requested length.
 
-If the request names two or more different durations, in the field or in the
-description, the adapter asks which duration Jeff meant before running the tool
-and chooses neither. A zero or non-positive duration prompts for a positive
-duration from 1 to 600 seconds without running the tool. Other kinds and
-invalid values are refused before the tool runs.
+The same limits apply to lengths in the video description. For example,
+`five seconds or 30 seconds` prompts Jeff to choose a length, and `minus five
+seconds` or `zero seconds` prompts him for a positive value. These requests
+return only a clarification. Fractional seconds, lengths above 600 seconds
+and duration fields on other kinds are rejected before generation.
 
 For a submitted video the adapter saves just the decimal task ID in an
 owner-only `.video-<reference>.pending` file in the media directory. If the

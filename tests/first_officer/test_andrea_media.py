@@ -62,6 +62,9 @@ def test_saved_preview_is_text_only(media, tool, tmp_path, kind, quality, model,
 @pytest.mark.parametrize("kind,text", [
     ("image", "The Golden Gate Bridge in San Francisco at sunset"),
     ("image", "A banner for SanFranciscoBay"),
+    ("image", "A lighthouse poster captioned “1920x challenge”"),
+    ("image", "A poster captioned '1920x challenge'"),
+    ("video", "A poster captioned ‘1920x challenge’"),
     ("speech", "The music is cool"),
     ("video", "An intact rack of plates"),
 ])
@@ -69,6 +72,25 @@ def test_ordinary_words_reach_the_tool_unchanged(media, tool, kind, text):
     assert not media.protected(text)
     media.preview({"kind": kind, "text": text})
     assert tool.calls == [[kind, "--project=general", "--model=" + media.MODELS[kind], "--", text]]
+
+
+@pytest.mark.parametrize("kind,size", [
+    ("image", "1920x"), ("image", "1920 x"), ("image", "1920X"), ("image", "1920×"),
+    ("video", "1920x"), ("video", "1920 x"),
+])
+def test_unfinished_pixel_size_asks_for_the_missing_height(media, tool, kind, size):
+    result = media.preview({"kind": kind, "text": "A lighthouse poster " + size})
+    assert set(result) == {"error"}
+    assert "1920" in result["error"] and "height" in result["error"]
+    assert tool.calls == []
+    assert not list(media.media_directory().glob("*"))
+
+
+def test_a_finished_pixel_size_is_not_asked_about(media, tool):
+    for text in ("A lighthouse poster 1920x1080", "A lighthouse poster 1920 x 1080",
+                 'A lighthouse poster captioned "1920x challenge"'):
+        media.preview({"kind": "image", "text": text})
+    assert len(tool.calls) == 3
 
 
 @pytest.mark.parametrize("field,topic", [
@@ -348,6 +370,21 @@ print(json.dumps({"status":"ok", "model":"speech-2.8-hd", "file":str(path)}))
         return json.loads(result.stdout)
 
     return skill, ask
+
+
+@pytest.mark.parametrize("prompt,size", [
+    ("A lighthouse poster 1920x", "1920x"),
+    ("A lighthouse icon 64x", "64x"),
+    ("An icon captioned “1920x challenge” at 64x", "64x"),
+    ("An icon captioned 'It's a 1920x challenge' at 64x", "64x"),
+    ("An icon captioned ‘It’s a 1920x challenge’ at 64x", "64x"),
+    ("Jeff's 1920x poster for Friday's event", "1920x"),
+])
+def test_cli_asks_for_height_before_generation(tmp_path, installed_skill, prompt, size):
+    _, ask = installed_skill
+    result = ask("image", prompt)
+    assert not (tmp_path / "calls").exists()
+    assert size in result["error"] and "height" in result["error"]
 
 
 @pytest.mark.parametrize("kind,fields,caption", [

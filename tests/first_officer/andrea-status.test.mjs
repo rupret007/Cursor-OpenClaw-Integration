@@ -195,7 +195,7 @@ test('a named project status question reads only that project', async () => {
     assert.equal(andreaStatusTopic(question), topic, question);
   }
   for (const question of ["What's the status of BandDuder and send it?", 'status of BandDuder; stop',
-    'status of my order', 'status of nope']) {
+    'status of my order', 'status of nope', 'status of \tBands?', 'lanes:\nBandDuder?']) {
     assert.equal(andreaStatusTopic(question), undefined, question);
   }
   const { ask, calls } = fixture();
@@ -256,11 +256,11 @@ test('replay: a whitespace-only project filter asks for a project name', async (
     return 'Read ' + topic;
   };
   for (const question of ['lanes:   ', "What's the status of   ?", 'status for   ', '   status on  ',
-    'lanes:']) {
-    assert.equal(andreaStatusTopic(question), 'empty-project', question);
+    'lanes:', 'What is the status of \t?', 'lanes:\t ?', 'status for \n?']) {
     const reply = await ask(question);
     assert.deepEqual(reply, { handled: true,
       text: 'Which project do you want the status for? Please name a project.' }, question);
+    assert.equal(andreaStatusTopic(question), 'empty-project', question);
     assert.doesNotMatch(reply.text, /Lanes|BandDuder|ConsoleIQ|running|waiting|Read /i, question);
   }
   assert.deepEqual(calls, []);

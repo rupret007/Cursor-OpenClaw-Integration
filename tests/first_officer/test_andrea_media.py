@@ -457,6 +457,24 @@ def test_slow_video_resumes_in_a_later_process_without_generation(tmp_path, inst
     assert len((tmp_path / "calls").read_text().splitlines()) == 1
 
 
+@pytest.mark.parametrize("resume", [False, True], ids=["submitted", "resumed"])
+def test_installed_video_keeps_requested_duration(tmp_path, installed_video, resume):
+    if resume:
+        (tmp_path / "slow").touch()
+    result = installed_video("video", "A canoe at dawn", duration=8)
+    if resume:
+        code = re.search(r"check video ([a-z]{12})\b", result["error"]).group(1)
+        receipt = tmp_path / f"work/setup/jarvis/media/.video-{code}.pending"
+        assert receipt.stat().st_mode & 0o077 == 0
+        assert "canoe" not in receipt.read_text()
+        result = installed_video("video", resume=code)
+        assert not receipt.exists()
+        assert "canoe" not in result["description"]
+    assert Path(result["path"]).read_bytes() == b"\x00\x00\x00\x18ftypmp42fixture"
+    assert "8 seconds" in result["description"]
+    assert len((tmp_path / "calls").read_text().splitlines()) == 1
+
+
 def test_resume_never_accepts_raw_ids_paths_or_new_requests(media, tool):
     def unexpected(_path):
         pytest.fail("invalid resume reached setup")
@@ -485,6 +503,17 @@ def test_resume_ignores_linked_or_shared_receipts(media, tool, tmp_path):
     receipt.write_text("12345")
     receipt.chmod(0o666)
     assert set(media.preview(request, video_get=unexpected)) == {"error"}
+    assert not tool.calls
+
+
+@pytest.mark.parametrize("contents", ["42\n0", "42\n601", "42\n8\n9", "9" * 40 + "\n6000"])
+def test_invalid_pending_duration_stops_before_lookup(media, tool, contents):
+    receipt = media.prepare_directory() / ".video-abcdefghijkl.pending"
+    receipt.write_text(contents)
+    receipt.chmod(0o600)
+    result = media.preview({"kind": "video", "resume": "abcdefghijkl"},
+                           video_get=lambda _: pytest.fail("invalid receipt reached setup"))
+    assert set(result) == {"error"}
     assert not tool.calls
 
 

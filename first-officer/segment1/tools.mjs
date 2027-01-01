@@ -90,7 +90,9 @@ export function andreaStatusTopic(text, projects = statusProjects) {
   // “Andrea and Bands status?” names two projects. A comma or colon
   // immediately after Andrea addresses the assistant instead.
   const candidates = /^andrea(?: nano)?[,:]/.test(question) ? [ask] : new Set([question, ask]);
-  for (const candidate of candidates) {
+  for (const request of candidates) {
+    // A qualifier on the whole request does not change which projects it names.
+    const candidate = request.replace(/ (?:right now|today)$/, '');
     for (const pattern of projectPatterns) {
       const match = pattern.exec(candidate);
       if (!match) continue;

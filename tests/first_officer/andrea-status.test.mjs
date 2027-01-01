@@ -167,7 +167,8 @@ test('status questions keep the private, standalone, opt-in boundary', async () 
   assert.deepEqual(calls, []);
 });
 
-for (const question of ['Andrea status?', 'Andrea Nano status?', 'Andrea Nano’s status?']) {
+for (const question of ['Andrea status?', 'Andrea status today?', 'Andrea status right now?',
+  'Andrea Nano status?', 'Andrea Nano’s status?']) {
   test(`“${question}” reads only the Andrea project`, async () => {
     const { ask, calls } = fixture();
     assert.deepEqual(await ask(question), { handled: true, text: 'Read lanes:andrea-nano' });
@@ -176,7 +177,7 @@ for (const question of ['Andrea status?', 'Andrea Nano status?', 'Andrea Nano’
 }
 
 test('explicit Andrea greetings leave the status request intact', () => {
-  for (const question of ['Andrea, status?', 'Andrea Nano: status?', 'Hey Andrea status?',
+  for (const question of ['Andrea, status?', 'Andrea, status today?', 'Andrea Nano: status?', 'Hey Andrea status?',
     '@Andrea Nano status?', 'Andrea what’s the status?']) {
     assert.equal(andreaStatusTopic(question), 'status', question);
   }
@@ -188,6 +189,7 @@ test('a named project status question reads only that project', async () => {
     ["What's the status of BandDuder?", 'lanes:bandduder'],
     ['BandDuder status?', 'lanes:bandduder'],
     ['status for Bands', 'lanes:bands'],
+    ['status for Bands right now?', 'lanes:bands'],
     ['How is Andrea doing?', 'lanes:andrea-nano'],
     ["What's ConsoleIQ's status?", 'lanes:consoleiq'],
     ['lanes BandDuder', 'lanes:bandduder'],
@@ -246,7 +248,7 @@ test('replay: a shorthand matching two fixture projects asks which one without s
     calls.push(topic);
     return 'Read ' + topic;
   };
-  const questions = ["What's the status of band?", 'band status?', 'How is band doing?'];
+  const questions = ["What's the status of band?", 'band status?', 'band status today?', 'How is band doing?'];
   for (const question of questions) {
     assert.equal(andreaStatusTopic(question), 'ambiguous-project', question);
     const reply = await ask(question);

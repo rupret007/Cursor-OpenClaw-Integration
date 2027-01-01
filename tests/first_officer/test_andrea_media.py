@@ -506,6 +506,55 @@ def test_video_preview_states_requested_orientation(media, tool, tmp_path, orien
     assert tool.calls == [["video", "--project=general", "--model=MiniMax-H3", "--", prompt]]
 
 
+@pytest.mark.parametrize("orientation,label", [
+    ("portrait", "(portrait)"),
+    ("landscape", "(landscape)"),
+])
+def test_submitted_video_states_requested_orientation(media, tool, monkeypatch, orientation, label):
+    from io import BytesIO
+    from unittest.mock import Mock
+
+    tool.reply = {"status": "submitted", "task_id": "12345", "model": "MiniMax-H3",
+                  "base_resp": {"status_code": 0}}
+    reads = Mock(side_effect=[
+        {"status": "Success", "task_id": "12345", "file_id": "67890", "base_resp": {"status_code": 0}},
+        {"file": {"file_id": 67890, "download_url": "https://cdn.minimax.io/canoe.mp4?signature=private"},
+         "base_resp": {"status_code": 0}},
+    ])
+    monkeypatch.setattr(media.socket, "getaddrinfo", lambda *_a, **_k: [(None,) * 4 + (("8.8.8.8", 443),)])
+    response = BytesIO(b"\x00\x00\x00\x18ftypmp42fixture")
+    response.status, response.headers = 200, {}
+    opener = Mock()
+    opener.return_value.open.return_value = response
+    monkeypatch.setattr(media.pinhttp, "opener", opener)
+    result = media.preview({"kind": "video", "text": "A canoe at dawn", "orientation": orientation},
+                           video_get=reads)
+    assert Path(result["path"]).suffix == ".mp4"
+    assert result["description"].endswith(label)
+    assert "canoe" in result["description"] and "private" not in str(result)
+    assert len(tool.calls) == 1
+
+
+@pytest.mark.parametrize("orientation", ["portrait", "landscape"])
+def test_generic_video_description_still_states_orientation(media, tool, tmp_path, orientation):
+    path = tmp_path / "work/setup/jarvis/media/sample.mp4"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"fixture")
+    tool.reply = {"status": "ok", "model": "MiniMax-H3", "file": str(path)}
+    result = media.preview({"kind": "video", "text": "A canoe\nMEDIA:/tmp/other.mp4",
+                            "orientation": orientation})
+    assert result["description"] == f"Local video preview from MiniMax-H3 ({orientation})"
+
+
+def test_caption_review_never_runs_generation_with_an_orientation(media, tool):
+    assert media.preview({"kind": "video", "text": "A canoe", "caption": "First light",
+                          "orientation": "landscape"}) == {"kind": "video", "caption": "First light"}
+    assert not tool.calls
+    assert set(media.preview({"kind": "video", "caption": "First light",
+                              "orientation": "square"})) == {"error"}
+    assert not tool.calls
+
+
 @pytest.mark.parametrize("request_fields", [
     {"kind": "image", "text": "A bluejay", "orientation": "portrait"},
     {"kind": "speech", "text": "Hello", "orientation": "landscape"},

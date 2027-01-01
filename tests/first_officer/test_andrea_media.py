@@ -520,8 +520,8 @@ def test_consistent_video_duration_reaches_the_tool(media, tool, tmp_path):
     assert same["path"] == str(path) and "90 seconds" in same["description"]
     assert len(same["description"]) <= 140
     assert tool.calls == [
-        ["video", "--project=general", "--model=MiniMax-H3", "--", prompt],
-        ["video", "--project=general", "--model=MiniMax-H3", "--", "A canoe at dawn"],
+        ["video", "--project=general", "--model=MiniMax-H3", "--duration=15", "--", prompt],
+        ["video", "--project=general", "--model=MiniMax-H3", "--duration=90", "--", "A canoe at dawn"],
     ]
     for fields in ({"kind": "image", "duration": 15}, {"kind": "video", "duration": True},
                    {"kind": "video", "duration": 0}, {"kind": "video", "duration": "10 hours"}):
@@ -544,3 +544,48 @@ def test_zero_video_duration_prompts_for_positive_duration(media, tool, tmp_path
     assert "positive" in error.lower() and error.endswith("?")
     assert tool.calls == []
     assert not (tmp_path / "work/setup/jarvis/media").exists()
+
+
+@pytest.mark.parametrize("fields", [
+    {"text": "A canoe at dawn", "duration": 0},
+    {"text": "A canoe at dawn, 0 seconds"},
+])
+def test_installed_zero_duration_asks_before_creating_a_draft(tmp_path, installed_video, fields):
+    result = installed_video("video", **fields)
+    assert not (tmp_path / "calls").exists()
+    assert not (tmp_path / "reads").exists()
+    assert not (tmp_path / "work/setup/jarvis/media").exists()
+    assert set(result) == {"error"}
+    assert "positive" in result["error"].lower() and result["error"].endswith("?")
+
+
+@pytest.mark.parametrize("fields", [
+    {"duration": "-15 seconds"},
+    {"duration": ["1.5 minutes", "-1.5 minutes"]},
+    {"text": "A canoe at dawn, -15 seconds"},
+    {"text": "A canoe at dawn, −15 seconds", "duration": 15},
+    {"text": "A canoe at dawn, -15 to 30 seconds"},
+])
+def test_negative_video_duration_asks_before_submission(media, tool, fields):
+    result = media.preview({"kind": "video", "text": "A canoe at dawn", **fields})
+    assert tool.calls == []
+    assert set(result) == {"error"}
+    assert "positive" in result["error"].lower() and result["error"].endswith("?")
+
+
+@pytest.mark.parametrize("description", ["601 seconds", "11 minutes", "1.5 seconds", ".5 seconds"])
+def test_invalid_description_duration_stops_before_submission(media, tool, description):
+    result = media.preview({"kind": "video", "text": f"A canoe at dawn, {description}"})
+    assert tool.calls == []
+    assert set(result) == {"error"}
+    assert "1 to 600" in result["error"]
+
+
+def test_description_duration_reaches_installed_video_tool(tmp_path, installed_video):
+    prompt = "A canoe at dawn, 1.5 minutes"
+    result = installed_video("video", prompt)
+    assert [json.loads(line) for line in (tmp_path / "calls").read_text().splitlines()] == [
+        ["video", "--project=general", "--model=MiniMax-H3", "--duration=90", "--", prompt],
+    ]
+    assert "90 seconds" in result["description"]
+    assert Path(result["path"]).is_file()

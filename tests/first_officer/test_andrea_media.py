@@ -606,7 +606,7 @@ def test_video_preview_shows_requested_duration(media, tool, tmp_path):
 @pytest.mark.parametrize("fields", [
     {"kind": "image", "duration": 8}, {"kind": "video", "duration": 0},
     {"kind": "video", "duration": "8"}, {"kind": "video", "duration": True},
-    {"kind": "video", "duration": 600.5},
+    {"kind": "video", "duration": 600.5}, {"kind": "video", "duration": "1,200 seconds"},
 ])
 def test_invalid_duration_stays_local(media, tool, fields):
     result = media.preview({"text": "A canoe at dawn", **fields})
@@ -718,7 +718,9 @@ def test_negative_video_duration_asks_before_submission(media, tool, fields):
     assert "positive" in result["error"].lower() and result["error"].endswith("?")
 
 
-@pytest.mark.parametrize("description", ["601 seconds", "11 minutes", "1.5 seconds", ".5 seconds"])
+@pytest.mark.parametrize("description", [
+    "601 seconds", "1,200 seconds", "11 minutes", "1.5 seconds", ".5 seconds",
+])
 def test_invalid_description_duration_stops_before_submission(media, tool, description):
     result = media.preview({"kind": "video", "text": f"A canoe at dawn, {description}"})
     assert tool.calls == []

@@ -291,3 +291,33 @@ def test_noon_preview_includes_completion_exactly_at_preview_time(digest, tmp_pa
     saved = (directory / f"evening-{HEAD}.txt").read_text(encoding="utf-8")
     assert "12:00 PM CT · #41 · Noon fix" in saved
     assert "One second later" not in saved and "#42" not in saved
+
+
+def test_consoleiq_completions_show_only_count_through_preview_time(digest, tmp_path, capsys):
+    status = sample("evening")
+    noon = "2026-12-26T12:00:00-06:00"
+    cutoff = int(datetime.fromisoformat(noon).timestamp())
+    status["completions"] = [
+        {"repository": "example/consoleiq", "issue": 913,
+         "summary": "Private change", "completed": cutoff - 120},
+        {"repository": "example/console-iq", "issue": 914,
+         "summary": "Private follow-up", "completed": cutoff - 60},
+        {"repository": digest.INTEGRATION, "issue": 915,
+         "summary": "Console IQ handoff", "completed": cutoff},
+        {"repository": "example/consoleiq", "issue": 916,
+         "summary": "Future change", "completed": cutoff + 1},
+        {"repository": digest.INTEGRATION, "issue": 41,
+         "summary": "Noon fix", "completed": cutoff},
+    ]
+    source = tmp_path / "reading.json"
+    source.write_text(json.dumps(status))
+    directory = tmp_path / "digests"
+    expected = (TEXT["evening"] + f"Completed · {digest.INTEGRATION}\n"
+                "- 12:00 PM CT · #41 · Noon fix\n"
+                "ConsoleIQ · 3 completed\n")
+
+    assert invoke(digest, directory, "evening", dry=True, at=noon, source=source) == 0
+    out, err = capsys.readouterr()
+    assert not err and out == expected + "Would push only with Jeff’s approval. Preview only.\n"
+    assert invoke(digest, directory, "evening", at=noon, source=source) == 0
+    assert (directory / f"evening-{HEAD}.txt").read_text(encoding="utf-8") == expected

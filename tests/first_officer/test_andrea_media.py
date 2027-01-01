@@ -368,6 +368,27 @@ def test_cli_with_installed_skill_and_fake_executable(tmp_path, installed_skill)
     ]
 
 
+@pytest.mark.parametrize("caption", [
+    "30 seconds!",
+    'He said "wait 30 seconds!"',
+    "\u201c30 seconds!\u201d",
+    "Jeff's clip: 2 of 3 \u2014 30 seconds!",
+], ids=["proof", "straight-quotes", "curly-quotes", "mixed"])
+def test_quoted_caption_preserves_text_without_duration(media, tool, caption):
+    result = media.preview({"kind": "video", "caption": caption})
+    assert result == {"kind": "video", "caption": caption}
+    assert "duration" not in result
+    assert tool.calls == []
+
+
+def test_caption_review_is_local_through_installed_skill(tmp_path, installed_skill):
+    _, ask = installed_skill
+    result = ask("video", caption="30 seconds!")
+    assert result == {"kind": "video", "caption": "30 seconds!"}
+    assert "duration" not in result
+    assert not (tmp_path / "calls").exists()
+
+
 def test_summary_cannot_instruct_openclaw_to_attach_media(media, tool, tmp_path):
     path = tmp_path / "work/setup/jarvis/media/hello.mp3"
     path.parent.mkdir(parents=True)

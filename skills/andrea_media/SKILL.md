@@ -33,10 +33,15 @@ No file was created. Stop here.
 
 - For an image use `{"kind":"image","text":"A watercolor of a bluejay in snow"}`.
 - For a short video use `{"kind":"video","text":"A canoe glides across a lake at dawn"}`.
-  Add `"duration":8` for an eight-second request. The preview shows the requested duration.
+  Add the requested length, for example `"duration":8`, `"duration":"90 seconds"`,
+  `"duration":"1.5 minutes"`, `"duration":"1 minute 15 seconds"` or `"duration":"01:30"`.
+  The preview shows the requested duration.
 - For spoken words use `{"kind":"speech","text":"The first snow is here."}`.
   Speech defaults to HD. Add `"quality":"turbo"` only if requested.
 - Include `"project"` when Jeff named a project. Keep his project and topic intact.
+- If a video request names different lengths or gives a malformed clock such as
+  `01:75`, ask Jeff which duration he wants before generating. Never choose one
+  yourself or drop a requested length.
 
 If a video is pending, give Jeff the plain explanation including its local reference.
 Only when Jeff explicitly asks to check that video, use the same approved command

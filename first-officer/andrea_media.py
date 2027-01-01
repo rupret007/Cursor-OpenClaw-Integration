@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Review a caption locally or make one approved MiniMax preview."""
 
+from decimal import Decimal
 from http.client import HTTPException
 from ipaddress import ip_address
 import json
@@ -32,6 +33,23 @@ PROTECTED = "I can't use MiniMax for ConsoleIQ, Cisco, AdoptIQ or TACTrack work.
 UNAVAILABLE = "I couldn't verify a saved preview. Please have setup check before resubmitting."
 NO_READER = "Video previews are unavailable until setup connects the result reader."
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
+DURATION_UNITS = {"": 1, "s": 1, "sec": 1, "secs": 1, "second": 1, "seconds": 1,
+                  "m": 60, "min": 60, "mins": 60, "minute": 60, "minutes": 60}
+DURATION_NUMBER = r"(?:\d+(?:\.\d+)?|\.\d+)"
+DURATION_MENTION = re.compile(
+    # Allow a label like "duration:01:75", but never start inside a clock or decimal.
+    r"(?<![\w.])(?<!\d:)(?P<sign>[-+−])?(?:"
+    r"(?:(?P<hours>\d+):)?(?P<clock_minutes>\d+):(?P<clock_seconds>\d+(?:\.\d+)?)(?![\w:])"
+    # Reject the entire length, even if only the trailing seconds would otherwise match.
+    rf"|{DURATION_NUMBER}[\s-]*(?P<unsupported>hours?|hrs?|h|days?|weeks?|milliseconds?|msecs?|ms)(?=\b|\d)"
+    rf"|(?:(?P<minutes>{DURATION_NUMBER})\s*(?:minutes?|mins?|m)(?:\s*,\s*|\s+)(?:and\s+)?"
+    rf"(?P<seconds>{DURATION_NUMBER})\s*(?:seconds?|secs?|s)\b)"
+    rf"|(?:(?P<first>{DURATION_NUMBER})\s*(?:[-–]|\band\b|\bor\b|\bto\b)\s*)?"
+    rf"(?P<amount>{DURATION_NUMBER})[\s-]*(?P<unit>seconds?|secs?|s|minutes?|mins?)\b)",
+    re.I,
+)
+CLARIFY_CLOCK = ("That video duration isn't a valid clock time. Which duration did you mean? "
+                 "Use minutes:seconds with seconds from 00 to 59, such as 01:15.")
 
 
 def protected(value):
@@ -40,6 +58,71 @@ def protected(value):
     # Allow SanFranciscoBay without hiding a separate camel-case segment (franCisco).
     identifiers = re.sub("Francisco|francisco|FRANCISCO", " ", words)
     return bool(BLOCKED_IDENTIFIER.search(identifiers) or BLOCKED_NAME.search(words.casefold()))
+
+
+class MalformedClock(ValueError):
+    """A clock-shaped video length needs clarification."""
+
+
+def whole_seconds(seconds):
+    if not 1 <= seconds <= 600 or seconds != int(seconds):
+        raise ValueError("Invalid duration")
+    return int(seconds)
+
+
+def duration_mentions(value, *, strict=False):
+    """In a duration field, only separators may occur between complete durations."""
+    found = []
+    end = 0
+    for match in DURATION_MENTION.finditer(value):
+        if strict:
+            gap = value[end:match.start()].strip().lower()
+            if gap and (not end or gap not in {",", "and", "or", "to", "-", "–"}):
+                raise ValueError("Invalid duration")
+        end = match.end()
+        if match.group("sign") or match.group("unsupported"):
+            raise ValueError("Invalid duration")
+        if match.group("clock_minutes") is not None:
+            minutes, seconds = match.group("clock_minutes", "clock_seconds")
+            if len(minutes) > 2 or not re.fullmatch(r"[0-5]\d", seconds):
+                raise MalformedClock
+            hours = Decimal(match.group("hours") or 0)
+            found.append(hours * 3600 + Decimal(minutes) * 60 + Decimal(seconds))
+        elif match.group("minutes") is not None:
+            found.append(Decimal(match.group("minutes")) * 60 + Decimal(match.group("seconds")))
+        else:
+            scale = DURATION_UNITS[match.group("unit").lower()]
+            for part in match.group("first", "amount"):
+                if part is not None:
+                    found.append(Decimal(part) * scale)
+    if strict and (not found or value[end:].strip()):
+        raise ValueError("Invalid duration")
+    return [whole_seconds(seconds) for seconds in found]
+
+
+def parse_duration(value):
+    """Normalize a duration field or list to whole seconds from 1 to 600."""
+    items = value if isinstance(value, list) else [value]
+    if not items:
+        raise ValueError("Invalid duration")
+    result = []
+    for item in items:
+        if isinstance(item, int) and not isinstance(item, bool):
+            result.append(whole_seconds(item))
+        elif isinstance(item, str):
+            result.extend(duration_mentions(item, strict=True))
+        else:
+            raise ValueError("Invalid duration")
+    return result
+
+
+def duration_conflict(values):
+    labels = [f"{value} seconds" for value in values]
+    if len(labels) == 2:
+        listed = f"both {labels[0]} and {labels[1]}"
+    else:
+        listed = ", ".join(labels[:-1]) + f" and {labels[-1]}"
+    return f"Your video request asks for {listed}. Which duration did you mean?"
 
 
 def media_directory():
@@ -244,9 +327,21 @@ def preview(request, *, video_get=None, video_submits_only=False):
     if (kind not in MODELS or quality not in ("hd", "turbo")
             or ("quality" in request and kind != "speech")):
         return {"error": "Choose image, video or speech. Only speech takes hd or turbo."}
-    duration = request.get("duration")
-    if "duration" in request and (kind != "video" or not valid_duration(duration)):
-        return {"error": "Only video takes a whole duration of 1 to 600 seconds."}
+    duration = None
+    if "duration" in request and kind != "video":
+        return {"error": "Only video takes a duration."}
+    if kind == "video":
+        try:
+            requested = set() if "caption" in request else set(duration_mentions(request["text"]))
+            if "duration" in request:
+                requested.update(parse_duration(request["duration"]))
+        except MalformedClock:
+            return {"error": CLARIFY_CLOCK}
+        except ValueError:
+            return {"error": "Video duration takes 1 to 600 seconds, for example 90 seconds or 1.5 minutes."}
+        if len(requested) > 1:
+            return {"error": duration_conflict(sorted(requested))}
+        duration = next(iter(requested), None)
     # A caption asks for a request review only, even when a prompt is present.
     if "caption" in request:
         review = {"kind": kind, "caption": request["caption"]}
@@ -259,9 +354,12 @@ def preview(request, *, video_get=None, video_submits_only=False):
         return {"error": NO_READER}
     model = "speech-2.8-turbo" if quality == "turbo" else MODELS[kind]
     tool = Path.home() / "work/setup/tools/minimax-media"
+    command = [str(tool), kind, "--project=" + project, "--model=" + model]
+    if duration is not None:
+        command.append(f"--duration={duration}")
     try:
         result = subprocess.run(
-            [str(tool), kind, "--project=" + project, "--model=" + model, "--", text],
+            [*command, "--", text],
             stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=90, umask=0o077,
         )
         if result.returncode == 3:

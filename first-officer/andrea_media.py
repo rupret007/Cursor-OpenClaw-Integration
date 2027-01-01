@@ -36,6 +36,7 @@ QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
 CAPTION_LABEL = re.compile(r"\b(captions?|captioned)\b(?:[ \t]+it\b)?[ \t]*([:=])?[ \t]*", re.I)
 QUOTED_CAPTION = re.compile(r'''"[^"\n]+"|'[^'\n]+'|“[^”\n]+”|‘[^’\n]+’''')
 CAPTION_SEPARATOR = re.compile(r"\s*(?:(?:,\s*)?\b(?:and|or)\b|[,/&])\s*", re.I)
+MAX_RECEIPT_BYTES = 1024 * 1024
 CHOOSE_CAPTION = "I found different captions. Please choose one caption for the preview."
 
 
@@ -242,14 +243,21 @@ def read_pending_task(receipt):
         info = os.fstat(source.fileno())
         if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
             raise ValueError("Invalid receipt")
-        # Up to 40 ID digits, an optional newline and 3 duration digits, plus one to detect overflow.
-        match = re.fullmatch(rb"([0-9]{1,40})(?:\n([1-9][0-9]{0,2}))?", source.read(45))
+        # Legacy receipts have only an ID and optional duration. A tagged
+        # final line distinguishes even a numeric caption from a duration.
+        data = source.read(MAX_RECEIPT_BYTES + 1)
+        if len(data) > MAX_RECEIPT_BYTES:
+            raise ValueError("Oversized receipt")
+        match = re.fullmatch(rb"([0-9]{1,40})(?:\n([1-9][0-9]{0,2}))?(?:\ncaption:([^\n\0]+))?", data)
         if not match:
             raise ValueError("Invalid receipt")
         duration = int(match[2]) if match[2] else None
         if duration is not None and not valid_duration(duration):
             raise ValueError("Invalid duration")
-        return match[1].decode("ascii"), duration
+        caption = match[3].decode("utf-8") if match[3] else None
+        if caption is not None and not caption.strip():
+            raise ValueError("Invalid caption")
+        return match[1].decode("ascii"), duration, caption
 
 
 def finish_video(get, *, task_id=None, text="", duration=None, caption=None, code=None):
@@ -261,10 +269,12 @@ def finish_video(get, *, task_id=None, text="", duration=None, caption=None, cod
         try:
             receipt = prepare_directory() / f".video-{code}.pending"
             fd = os.open(receipt, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-            with os.fdopen(fd, "w") as out:
+            with os.fdopen(fd, "w", encoding="utf-8") as out:
                 out.write(str(task_id))
                 if duration is not None:
                     out.write(f"\n{duration}")
+                if caption:
+                    out.write(f"\ncaption:{caption}")
         except (OSError, ValueError):
             return {"error": f"MiniMax accepted the video, but I couldn't save its receipt. {QUOTA_WARNING}"}
     else:
@@ -272,7 +282,7 @@ def finish_video(get, *, task_id=None, text="", duration=None, caption=None, cod
             return {"error": "Please use the local reference from the pending video."}
         receipt = media_directory() / f".video-{code}.pending"
         try:
-            task_id, duration = read_pending_task(receipt)
+            task_id, duration, caption = read_pending_task(receipt)
         except (OSError, ValueError):
             return {"error": "I couldn't find that pending video. Don't resubmit it."}
 

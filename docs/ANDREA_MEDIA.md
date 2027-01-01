@@ -29,8 +29,11 @@ after a caption word, such as `captions in white`, are not captions.
 
 Jeff repeating the same caption is still one caption. The preview names it
 once, in the description and in the `caption` field of the result, and only
-one preview is generated. Two different captions are two different previews,
-so the adapter asks Jeff to choose one caption and generates nothing.
+one preview is generated. For long prompts the description prioritizes the
+caption. The full caption stays in the result even when the description must
+shorten it or omit an attachment directive or link. With different captions,
+such as `captions "Sunrise", or "Sunset"`, the adapter asks Jeff to choose
+one caption and generates nothing.
 
 ## Host contract for generation
 
@@ -64,15 +67,16 @@ Other kinds and invalid values are refused before the tool runs.
 
 For a submitted video the adapter saves the decimal task ID in an owner-only
 `.video-<reference>.pending` file in the media directory. If requested, the
-duration in seconds goes on a second line so a later check can show it.
-Receipts with only a task ID still work. If the bounded checks run out or
-retrieval fails, the reply gives Jeff a random
-12-letter local reference. On his explicit follow-up, the [skill](../skills/andrea_media/SKILL.md)
+duration in seconds goes on a second line. An explicit caption goes on its
+own final line prefixed with `caption:`. The receipt omits the rest of the
+prompt. Older receipts with just a task ID or an ID and duration still work.
+If the bounded checks run out or retrieval fails, the reply gives Jeff a
+random 12-letter local reference. On his explicit follow-up, the [skill](../skills/andrea_media/SKILL.md)
 passes only `{"kind":"video","resume":"<reference>"}`. This checks the
 existing job without running the generation tool. A missing or invalid
 reference cannot trigger generation. The adapter removes the receipt on
-a verified save or a confirmed job failure. Resumed previews use a generic
-video description so the receipt never needs to store the prompt.
+a verified save or a confirmed job failure. Resumed previews keep the caption
+and requested duration when present.
 
 ## Unapplied wiring
 

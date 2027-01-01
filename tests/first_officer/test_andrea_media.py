@@ -608,6 +608,31 @@ def test_submitted_video_keeps_one_repeated_caption(tmp_path, installed_video):
     assert preview.suffix == ".mp4" and str(preview) == result["path"]
 
 
+@pytest.mark.parametrize("caption,fields", [
+    ("Sunrise", {}), ("8", {}), ("First light 🛶", {"duration": 8}),
+], ids=["caption", "numeric-caption", "caption-and-duration"])
+def test_resumed_video_keeps_one_repeated_caption(tmp_path, installed_video, caption, fields):
+    (tmp_path / "slow").touch()
+    prompt = f'A canoe with captions "{caption}", or "{caption}".'
+    pending = installed_video("video", prompt, **fields)
+    code = re.search(r"check video ([a-z]{12})\b", pending["error"]).group(1)
+    directory = tmp_path / "work/setup/jarvis/media"
+    receipt, = directory.iterdir()
+    assert receipt.stat().st_mode & 0o077 == 0
+    assert "canoe" not in receipt.read_text()
+
+    result = installed_video("video", resume=code)
+    assert result["caption"] == caption
+    assert result["description"].count(caption) == 1
+    if "duration" in fields:
+        assert "8 seconds" in result["description"]
+    else:
+        assert "seconds" not in result["description"]
+    assert len((tmp_path / "calls").read_text().splitlines()) == 1
+    preview, = directory.iterdir()
+    assert preview.suffix == ".mp4" and str(preview) == result["path"]
+
+
 @pytest.mark.parametrize("prompt", [
     'A poster with caption "Sunrise" and caption "Sunset".',
     'A poster with captions "Sunrise", or "Sunset".',
@@ -624,6 +649,17 @@ def test_different_captions_ask_for_one_before_generation(media, tool, prompt):
 def test_invalid_pending_duration_stops_before_lookup(media, tool, contents):
     receipt = media.prepare_directory() / ".video-abcdefghijkl.pending"
     receipt.write_text(contents)
+    receipt.chmod(0o600)
+    result = media.preview({"kind": "video", "resume": "abcdefghijkl"},
+                           video_get=lambda _: pytest.fail("invalid receipt reached setup"))
+    assert set(result) == {"error"}
+    assert not tool.calls
+
+
+@pytest.mark.parametrize("caption", [b" ", b"Sunrise\ncaption:Sunset", b"\xff", b"Sun\x00rise"])
+def test_invalid_pending_caption_stops_before_lookup(media, tool, caption):
+    receipt = media.prepare_directory() / ".video-abcdefghijkl.pending"
+    receipt.write_bytes(b"42\n8\ncaption:" + caption)
     receipt.chmod(0o600)
     result = media.preview({"kind": "video", "resume": "abcdefghijkl"},
                            video_get=lambda _: pytest.fail("invalid receipt reached setup"))

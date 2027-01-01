@@ -337,6 +337,30 @@ def test_open_work_stays_out_of_completed_section(digest, tmp_path, capsys):
     assert morning == plain
 
 
+@pytest.mark.parametrize("repository,details", [
+    ("rupret007/cursor-openclaw-integration",
+     "Completed · rupret007/cursor-openclaw-integration\n- 6:30 PM CT · #42 · Update docs\n"),
+    ("example/ConsoleIQ", "1 protected completion\n"),
+], ids=["integration", "protected"])
+def test_evening_without_projects_keeps_dated_completion_total(digest, tmp_path, repository, details):
+    status = sample("evening")
+    status.update(projects=[], recommended=None, completions=[
+        {"repository": repository, "summary": "Draft notes", "status": "open"},
+        {"repository": repository, "summary": "Review changes", "status": "open"},
+        {"repository": repository, "issue": 42, "summary": "Update docs",
+         "completed": status["observed"]},
+    ])
+    source = tmp_path / "receipt.json"
+    source.write_text(json.dumps(status))
+    directory = tmp_path / "digests"
+    assert invoke(digest, directory, "evening", source=source) == 0
+    saved = directory / "evening-empty-2026-12-26.txt"
+    assert saved.read_text(encoding="utf-8") == (
+        "Evening proof · Dec 26, 2026 · 6:30 PM CT\n"
+        "1 completion on 2026-12-26\n" + details
+    )
+
+
 def test_empty_day_evening_summary_claims_no_accomplishments(digest, tmp_path, capsys):
     status = sample("evening")
     status.update(projects=[], recommended=None)

@@ -123,12 +123,14 @@ def render(kind, receipt):
     if kind == "evening" and observed.hour < 18:
         raise ObservationTimeError("Evening proof needs a reading from 6 PM CT or later.")
     stamp = observed.strftime("%b %-d, %Y · %-I:%M %p CT")
+    heading = f"{TITLES[kind]} · {stamp}\n"
+    completions = ""
+    if kind == "evening":
+        completions = completed_sections(receipt.get("completions"), receipt["date"])
     raw_projects = receipt.get("projects")
     if raw_projects == [] and receipt.get("recommended") is None:
-        # An empty day is valid evidence: report the gap without inventing work.
-        return f"empty-{receipt['date']}", (
-            f"{TITLES[kind]} · {stamp}\n"
-            "No Integration work recorded for this day.\n")
+        return f"empty-{receipt['date']}", heading + (
+            completions or "No Integration work recorded for this day.\n")
     projects, _ = validate_snapshot({
         "projects": raw_projects, "recommended": receipt.get("recommended"),
     })
@@ -150,11 +152,9 @@ def render(kind, receipt):
         result, plan = "CI passed", "Check the patch against the issue’s acceptance criteria."
 
     detail = plan if kind == "morning" else "Merge and deployment are unverified."
-    text = (f"{TITLES[kind]} · {stamp}\n"
-            f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
-            f"{detail}\n")
+    text = (f"{heading}Integration #{project['issue']} · {head[:8]} · {result}.\n"
+            f"{detail}\n{completions}")
     if kind == "evening":
-        text += completed_sections(receipt.get("completions"), observed.date().isoformat())
         completed = completed_task_titles(receipt.get("tasks"))
         if completed:
             text += "Completed:\n" + "".join(f"- {title}\n" for title in completed)

@@ -208,24 +208,35 @@ test('a named project status question reads only that project', async () => {
 });
 
 test('padded project status questions replay identically to unpadded ones', async () => {
-  const base = "What's the status of BandDuder?";
-  const padded = [
-    `  ${base}  `,
-    "What's the status of   BandDuder?",
-    "What's the status of BandDuder   ?",
-    "What's   the status of   BandDuder?",
-  ];
-  for (const question of [base, ...padded]) {
+  const [heading, ...rows] = dec25.readerReply.split('\n');
+  for (const [base, padded, topic, project] of [
+    ["What's the status of BandDuder?", [
+      "  What's the status of BandDuder?  ",
+      "What's the status of   BandDuder?",
+      "What's the status of BandDuder   ?",
+      "What's   the status of   BandDuder?",
+    ], 'lanes:bandduder', 'BandDuder'],
+    ['BandDuder status?', ['  BandDuder   status?  ', '  BandDuder   status   ?  '],
+      'lanes:bandduder', 'BandDuder'],
+    ['What’s ConsoleIQ’s status?', ['  What’s   ConsoleIQ’s status?  ', 'What’s   ConsoleIQ   ’s status?'],
+      'lanes:consoleiq', 'ConsoleIQ'],
+  ]) {
     const { ask, calls, services } = fixture();
-    services.readAndreaStatus = async topic => {
-      calls.push(topic);
-      return dec25.readerReply;
+    const reading = rows.find(row => row.startsWith(project + ' '));
+    assert.ok(reading);
+    const text = `${heading}\n${reading}`;
+    services.readAndreaStatus = async key => {
+      calls.push(key);
+      return text;
     };
-    assert.deepEqual(await ask(question), { handled: true, text: dec25.readerReply }, question);
-    assert.deepEqual(calls, ['lanes:bandduder'], question);
-  }
-  for (const question of ['BandDuder status?', '  BandDuder   status?  ', '  What’s   ConsoleIQ’s status?  ']) {
-    assert.equal(andreaStatusTopic(question), question.includes('Console') ? 'lanes:consoleiq' : 'lanes:bandduder', question);
+    const reply = await ask(base);
+    assert.deepEqual(reply, { handled: true, text }, base);
+    assert.deepEqual(calls, [topic], base);
+    for (const question of padded) {
+      calls.length = 0;
+      assert.deepEqual(await ask(question), reply, question);
+      assert.deepEqual(calls, [topic], question);
+    }
   }
 });
 

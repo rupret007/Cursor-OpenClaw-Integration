@@ -49,11 +49,11 @@ A video request may include `"duration"` as whole seconds from 1 to 600, or as
 a value with `seconds`, `minutes` or `hours` units, such as `"90 seconds"`,
 `"1.5 minutes"` or `"2 hours"`. The unit decides the scale, so `"2 hours"`
 is 7200 seconds and never two seconds. The digits are read as plain decimal,
-so leading zeros keep their value: `"008 seconds"` is eight seconds. The
-saved preview description states the length in seconds, for example
-`(90 seconds)`. A length longer than 600 seconds, an unknown unit, a
-non-positive or fractional value and every other kind are refused before the
-tool runs.
+so leading zeros keep their value: `"008 seconds"` is eight seconds. For
+`"1.5 minutes"`, the adapter passes `--duration=90` before `--` and includes
+`(90 seconds)` in the saved preview description. The adapter rejects unknown
+units, lengths outside 1 to 600 seconds, fractional seconds and durations
+for other media kinds before running the tool.
 
 For a submitted video the adapter saves just the decimal task ID in an
 owner-only `.video-<reference>.pending` file in the media directory. If the

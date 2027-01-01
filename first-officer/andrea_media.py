@@ -287,9 +287,12 @@ def preview(request, *, video_get=None, video_submits_only=False):
         return {"error": NO_READER}
     model = "speech-2.8-turbo" if quality == "turbo" else MODELS[kind]
     tool = Path.home() / "work/setup/tools/minimax-media"
+    args = [str(tool), kind, "--project=" + project, "--model=" + model]
+    if duration is not None:
+        args.append(f"--duration={duration}")
     try:
         result = subprocess.run(
-            [str(tool), kind, "--project=" + project, "--model=" + model, "--", text],
+            [*args, "--", text],
             stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=90, umask=0o077,
         )
         if result.returncode == 3:

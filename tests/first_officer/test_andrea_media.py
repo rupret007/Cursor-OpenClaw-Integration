@@ -433,6 +433,14 @@ def test_installed_video_reader_fetches_the_preview(tmp_path, installed_video):
     ]
 
 
+def test_video_submits_duration_in_seconds(tmp_path, installed_video):
+    result = installed_video("video", "A canoe at dawn", duration="1.5 minutes")
+    assert "(90 seconds)" in result["description"]
+    assert json.loads((tmp_path / "calls").read_text()) == [
+        "video", "--project=general", "--model=MiniMax-H3", "--duration=90", "--", "A canoe at dawn",
+    ]
+
+
 def test_slow_video_resumes_in_a_later_process_without_generation(tmp_path, installed_video):
     (tmp_path / "slow").touch()
     pending = installed_video("video", "a bird")

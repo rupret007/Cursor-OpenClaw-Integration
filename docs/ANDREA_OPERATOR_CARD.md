@@ -196,7 +196,15 @@ done
 Use a separate private output directory for real receipts. Supply a fresh
 observation for each run. The command reads the receipt's Central `date`,
 Unix `observed` time in seconds, `projects` and `recommended`. It needs the
-Integration row's full `head` SHA and `ci`. Other projects are omitted.
+Integration row's full `head` SHA and `ci`. Other projects are omitted from
+the Integration line. An evening receipt may also carry a top-level
+`completions` list of `repository`, optional `issue` and single-line
+`summary` records. Evening proof groups them under a `Completed · <repository>`
+heading for each project, even when the records are interleaved. The
+`Completed · ConsoleIQ` section shows only the task count. It omits repository
+paths, issue numbers and summaries. Invalid records fail before preview or
+save, and morning plans omit completions.
+
 A receipt with no projects and no recommendation renders a brief empty-day
 summary (`<kind>-empty-<date>.txt`) that reports no recorded Integration work
 and makes no completion, CI or deployment claim.
@@ -208,8 +216,8 @@ Completions need a `summary`. Only tasks whose latest matching event is a
 completion appear under `Finished`. Events with a missing or different
 repository are ignored.
 
-For the optional `tasks` list, only completed Integration titles appear under
-`Completed`. Cancelled tasks are omitted. Each row needs the same verified
+For the optional `tasks` list, only finished Integration titles appear under
+`Completed`. Open and cancelled tasks are omitted. Each row needs the same verified
 `repository` as an event. Older lists of just `title` and `status` still work
 when Integration is the only project and the receipt has no events.
 If both lists cover a task, the event history takes precedence. The digest

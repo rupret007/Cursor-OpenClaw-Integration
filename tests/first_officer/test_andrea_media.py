@@ -500,6 +500,11 @@ def test_percentage_is_never_read_as_a_duration(media, tool, tmp_path):
     assert not result["description"].endswith(")")
     assert result["description"].endswith("”")
     assert tool.calls == [["video", "--project=general", "--model=MiniMax-H3", "--", text]]
+    assert result["description"] == f"Video requested for “{text}”"
+
+
+def test_duration_mentions_separates_percentages_from_lengths(media):
+    text = "A runner in slow motion at 50% speed"
     assert media.duration_mentions(text) == set()
     assert media.duration_mentions("A runner at 50 percent speed") == set()
     assert media.duration_mentions("A runner at 50% speed for 8 seconds") == {8}
@@ -512,3 +517,17 @@ def test_a_named_length_is_still_read_as_a_duration(media, tool, tmp_path):
     tool.reply = {"status": "ok", "model": "MiniMax-H3", "file": str(path)}
     result = media.preview({"kind": "video", "text": "A canoe at dawn for 12 seconds"})
     assert result["description"].endswith("” (12 seconds)")
+
+
+@pytest.mark.parametrize("text,suffix", [
+    ("A runner at 50% speed", ""),
+    ("A runner at 50 percent speed", ""),
+    ("A runner at 50% speed for 8 seconds", " (8 seconds)"),
+    ("A 12-second clip at 50% speed", " (12 seconds)"),
+    ("A runner for 10 or 15 seconds", ""),
+    ("A runner at 50% speed for 10–15 seconds", ""),
+    ("A runner for 10 seconds or 15 seconds", ""),
+])
+def test_installed_video_duration(installed_video, text, suffix):
+    result = installed_video("video", text)
+    assert result["description"] == f"Video requested for “{text}”{suffix}"

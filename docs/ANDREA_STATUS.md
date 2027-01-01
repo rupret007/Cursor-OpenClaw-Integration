@@ -6,9 +6,9 @@ the same fixed reader for both, even when chat is paused. It skips the model
 and its quota check. Each of the four blocks can also be requested separately.
 Letter case doesn't matter. A question naming one or two projects, such as
 “What’s the status of BandDuder?” or “What’s the status of BandDuder and
-Bands?”, returns only those projects' lanes and current work. Only the fixed
-project names BandDuder, Bands, Andrea and ConsoleIQ are accepted; more than
-two names, other names and extra instructions stay on their existing routes.
+Bands?”, returns only the requested lanes. ConsoleIQ shows counts only in
+every reply. The accepted names are BandDuder, Bands, Andrea and ConsoleIQ.
+More than two names, other names and extra instructions stay on their existing routes.
 
 If a full status check has no readings or the reader fails, the entire reply
 is “Status checks are paused right now.” Partial results keep their Central
@@ -16,9 +16,9 @@ times and mark missing readings as unavailable.
 
 | Command | What Jeff sees |
 | --- | --- |
-| `lanes` | Project counts, current items by worker and a timestamped list of idle workers when available. ConsoleIQ shows only counts and running or stopped. |
-| `lanes:<project>` | One named project only: its counts and current work, with no idle-worker lines. Canonical project keys are `bandduder`, `bands`, `andrea-nano` and `consoleiq`. |
-| `lanes:<project>,<project>` | Up to two named projects, in canonical order, with no idle-worker lines. |
+| `lanes` | Project counts, current items by worker and a timestamped list of idle workers when available. |
+| `lanes:<project>` | One named project with no idle-worker lines. Canonical project keys are `bandduder`, `bands`, `andrea-nano` and `consoleiq`. |
+| `lanes:<project>,<project>` | Two named projects, in canonical order, with no idle-worker lines. |
 | `PRs` | Open PR counts including drafts for StoryBoard, RadDadSite, StalemateSite, Cursor-OpenClaw-Integration and ConsoleIQ. |
 | `health` | BandDuder's live health and release SHA from its [health endpoint](https://bandduder.com/api/health). |
 | `usage` | Grok/Cursor weekly percentage used, MiniMax weekly percentage left and the latest active Claude cooldown. |
@@ -68,8 +68,9 @@ to stdout. It has no send path or mutation commands.
    `/usr/local/libexec/andrea-status` as a root-owned file in a root-controlled
    directory, readable by the existing service account. The adapter uses
    `/usr/bin/python3 -I -B` with that fixed file and one of the five command
-   names or a canonical `lanes:<project>` token. The service account needs its existing status sources, user service
-   manager, curl and read access through its local GitHub CLI.
+   names or a `lanes:` token with one or two comma-separated canonical keys.
+   The service account needs its existing status sources, user service manager,
+   curl and read access through its local GitHub CLI.
 2. Place the [exact skill](../skills/andrea_status/SKILL.md) in the trusted
    private owner's `andrea_status/` skill directory. Merge only the
    [config diff](../skills/andrea_status/openclaw.merge.json) into that
@@ -92,8 +93,8 @@ The [Dec 28 replay](../tests/first_officer/fixtures/andrea_status/dec28-starts.j
 checks the 2:34 AM CT starts after the 2:33 AM CT report. Jeff 1 has a
 confirmed item. Jeff 2 and Jeff 3 are running with no confirmed item.
 The [three-project replay](../tests/first_officer/fixtures/andrea_status/three-projects.json)
-checks each named-project lookup returns only the requested project, and
-two-name lookups return only those two projects.
+checks each single project and every pair against the complete expected
+reply. ConsoleIQ returns the same counts for running and stopped inputs.
 
 ```sh
 python3 -B -m pytest -q -p no:cacheprovider tests/first_officer/test_andrea_status.py

@@ -473,6 +473,24 @@ def test_installed_video_reader_fetches_the_preview(tmp_path, installed_video):
     ]
 
 
+def test_video_submits_duration_in_seconds(tmp_path, installed_video):
+    result = installed_video("video", "A canoe at dawn", duration="1.5 minutes")
+    assert "(90 seconds)" in result["description"]
+    assert json.loads((tmp_path / "calls").read_text()) == [
+        "video", "--project=general", "--model=MiniMax-H3", "--duration=90", "--", "A canoe at dawn",
+    ]
+
+
+@pytest.mark.parametrize("duration", [
+    "600.0000000000000000000000000001 seconds",
+    "0.10000000000000000000000000001 hours",
+])
+def test_fractional_seconds_never_reach_generation(tmp_path, installed_video, duration):
+    result = installed_video("video", "A canoe at dawn", duration=duration)
+    assert not (tmp_path / "calls").exists()
+    assert "whole seconds" in result["error"]
+
+
 def test_slow_video_resumes_in_a_later_process_without_generation(tmp_path, installed_video):
     (tmp_path / "slow").touch()
     pending = installed_video("video", "a bird")
@@ -495,6 +513,35 @@ def test_slow_video_resumes_in_a_later_process_without_generation(tmp_path, inst
     assert "error" in installed_video("video", resume=code)
     assert (tmp_path / "reads").read_text().splitlines() == [query] * 13 + ["/v1/files/retrieve?file_id=77"]
     assert len((tmp_path / "calls").read_text().splitlines()) == 1
+
+
+def test_resumed_video_keeps_requested_duration(tmp_path, installed_video):
+    (tmp_path / "slow").touch()
+    pending = installed_video("video", "A canoe at dawn", duration="0.025 hours")
+    code = re.search(r"check video ([a-z]{12})\b", pending["error"]).group(1)
+    receipt, = (tmp_path / "work/setup/jarvis/media").iterdir()
+    assert receipt.read_text() == "42:90"
+
+    result = installed_video("video", resume=code)
+    assert "(90 seconds)" in result["description"]
+    assert not receipt.exists()
+    assert json.loads((tmp_path / "calls").read_text()) == [
+        "video", "--project=general", "--model=MiniMax-H3", "--duration=90", "--", "A canoe at dawn",
+    ]
+
+
+def test_resume_rejects_invalid_receipt_duration(media, tool):
+    def unexpected(_path):
+        pytest.fail("invalid receipt reached setup")
+
+    receipt = media.media_directory() / ".video-abcdefghijkl.pending"
+    receipt.parent.mkdir(parents=True)
+    for data in ("42:0", "42:601", "42:1.5", "9" * 40 + ":6000"):
+        receipt.write_text(data)
+        receipt.chmod(0o600)
+        result = media.preview({"kind": "video", "resume": "abcdefghijkl"}, video_get=unexpected)
+        assert set(result) == {"error"}
+    assert not tool.calls
 
 
 def test_resume_never_accepts_raw_ids_paths_or_new_requests(media, tool):
@@ -543,3 +590,18 @@ def test_video_preview_without_orientation_claims_no_portrait_or_landscape(media
         "portrait", "landscape", "vertical", "horizontal", "16:9", "9:16", "orientation"
     ))
     assert tool.calls == [["video", "--project=general", "--model=MiniMax-H3", "--", prompt]]
+
+
+def test_hours_duration_converts_to_seconds(media, tool):
+    assert media.parse_duration("2 hours") == 7200
+    assert media.parse_duration("2 h") == 7200
+    assert media.parse_duration("2 hrs") == 7200
+    assert media.parse_duration("0.5 hours") == 1800
+    assert media.parse_duration("90 seconds") == 90
+    assert media.parse_duration("1.5 minutes") == 90
+    # A two-hour clip is longer than the preview allows, so nothing is generated.
+    request = {"kind": "video", "text": "A canoe glides across a lake at dawn", "duration": "2 hours"}
+    result = media.preview(request)
+    assert set(result) == {"error"}
+    assert "7200 seconds" in result["error"]
+    assert tool.calls == []

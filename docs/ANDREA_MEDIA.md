@@ -45,15 +45,26 @@ missing file is never shown as a saved preview. When the tool times out or a
 successful generation cannot be saved, warn Jeff that quota may already
 have been used. Never return or retain an image download URL for a retry.
 
-For a submitted video the adapter saves just the decimal task ID in an
-owner-only `.video-<reference>.pending` file in the media directory. If the
-bounded checks run out or retrieval fails, the reply gives Jeff a random
+A video request may include `"duration"` as whole seconds from 1 to 600, or as
+a value with `seconds`, `minutes` or `hours` units, such as `"90 seconds"`,
+`"1.5 minutes"` or `"2 hours"`. The unit decides the scale, so `"2 hours"`
+is 7200 seconds and never two seconds. The digits are read as plain decimal,
+so leading zeros keep their value: `"008 seconds"` is eight seconds. For
+`"1.5 minutes"`, the adapter passes `--duration=90` before `--` and includes
+`(90 seconds)` in the saved preview description. The adapter rejects unknown
+units, lengths outside 1 to 600 seconds, fractional seconds and durations
+for other media kinds before running the tool.
+
+For a submitted video the adapter saves the decimal task ID and, when
+requested, the duration in whole seconds in an owner-only
+`.video-<reference>.pending` file in the media directory. If the bounded
+checks run out or retrieval fails, the reply gives Jeff a random
 12-letter local reference. On his explicit follow-up, the [skill](../skills/andrea_media/SKILL.md)
 passes only `{"kind":"video","resume":"<reference>"}`. This checks the
 existing job without running the generation tool. A missing or invalid
 reference cannot trigger generation. The adapter removes the receipt on
-a verified save or a confirmed job failure. Resumed previews use a generic
-video description so the receipt never needs to store the prompt.
+a verified save or a confirmed job failure. Resumed previews include the
+requested duration when available. The receipt never stores the prompt.
 
 ## Unapplied wiring
 

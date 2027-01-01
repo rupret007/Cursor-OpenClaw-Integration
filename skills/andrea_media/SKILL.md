@@ -36,6 +36,9 @@ the caption is available in the local result. No file was created. Stop here.
 - Include `"project"` when Jeff named a project. Keep his project and topic intact.
 
 If a video is pending, give Jeff the plain explanation including its local reference.
+A video request that names one length, such as `12 seconds`, shows that length in
+the preview description as `(12 seconds)`. A percentage such as `50% speed` is a
+rate, never a length, so it never sets one.
 Only when Jeff explicitly asks to check that video, use the same approved command
 with just `{"kind":"video","resume":"abcdefghijkl"}`, replacing the example with
 the 12 lowercase letters from that pending reply. This reads the existing job.

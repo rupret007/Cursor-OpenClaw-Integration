@@ -33,11 +33,19 @@ UNAVAILABLE = "I couldn't verify a saved preview. Please have setup check before
 NO_READER = "Video previews are unavailable until setup connects the result reader."
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
 FRACTIONAL_DIMENSIONS = "Please give whole-number pixel dimensions, such as 640x480."
-PIXEL_DIMENSION = re.compile(r"(?<![\d.])(\d+(?:\.\d+)?)\s*[xX×]\s*(\d+(?:\.\d+)?)(?!\d|\.\d)")
+PIXEL_DIMENSION = re.compile(
+    r"(?<![\d.])(\d+(?:\.\d+)?)(?:\s*(px|pixels?))?"
+    r"\s*([x×]|\bby\b)\s*"
+    r"(\d+(?:\.\d+)?)(?!\d|\.\d)(?:\s*(px|pixels?)\b)?",
+    re.IGNORECASE,
+)
 
 
 def fractional_dimensions(text):
-    for width, height in PIXEL_DIMENSION.findall(text):
+    for width, width_unit, separator, height, height_unit in PIXEL_DIMENSION.findall(text):
+        # Without a pixel unit, "by" can be ordinary speech such as "divide 12.5 by 5".
+        if separator.lower() == "by" and not (width_unit or height_unit):
+            continue
         if any("." in part and part.split(".", 1)[1].rstrip("0") for part in (width, height)):
             return True
     return False

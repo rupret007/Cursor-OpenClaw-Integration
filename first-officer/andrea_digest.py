@@ -39,9 +39,10 @@ def project_records(records, repository, *, limit, legacy_titles=False):
     return [row for row in records if row.get("repository") == repository]
 
 
-def finished_tasks(records):
-    """Return only tasks whose latest recorded event is still a completion."""
+def replay_task_events(records):
+    """Keep the latest event per task and remember even superseded completion titles."""
     latest = {}
+    summaries = set()
     for record in records:
         if (not {"task", "state", "at"} <= record.keys()
                 or not record.keys() <= {"repository", "task", "state", "at", "summary"}
@@ -61,20 +62,25 @@ def finished_tasks(records):
             summary = " ".join(record["summary"].split())
             if not 1 <= len(summary) <= 200:
                 raise ValueError("Invalid task event")
+            summaries.add(summary)
         elif "summary" in record and not isinstance(record["summary"], str):
             raise ValueError("Invalid task event")
         task = record["task"]
         # Equal timestamps keep the later position in the replay.
         if task not in latest or record["at"] >= latest[task][0]:
             latest[task] = (record["at"], task, record["state"], summary)
+    return latest, summaries
+
+
+def finished_tasks(latest):
     done = sorted((event for event in latest.values() if event[2] == "completed"),
                   key=lambda event: (event[0], event[1]))
     return [f"{datetime.fromtimestamp(at, CENTRAL).strftime('%-I:%M %p CT')} · {task} · {summary}"
             for at, task, _, summary in done]
 
 
-def completed_task_titles(records):
-    """Return only completed task titles; cancelled tasks stay out of completed work."""
+def completed_task_titles(records, replayed_ids, replayed_titles):
+    """Keep completed snapshot titles that are not already covered by the replay."""
     completed = []
     for record in records:
         title, status = record.get("title"), record.get("status")
@@ -85,6 +91,16 @@ def completed_task_titles(records):
             raise ValueError("Invalid task title")
         if status not in ("completed", "cancelled"):
             raise ValueError("Invalid task status")
+        # A snapshot has no timestamp and cannot override a recorded reopen.
+        # Use the normalized title only when the snapshot has no task ID.
+        if "task" in record:
+            task = record["task"]
+            if not isinstance(task, str) or not TASK_ID.fullmatch(task):
+                raise ValueError("Invalid task ID")
+            if task in replayed_ids:
+                continue
+        elif title in replayed_titles:
+            continue
         if status == "completed":
             completed.append(title)
     return completed
@@ -136,14 +152,15 @@ def render(kind, receipt):
     if kind == "evening":
         repository = project["repository"]
         events = receipt.get("events")
-        if events is not None:
-            finished = finished_tasks(project_records(events, repository, limit=200))
-            if finished:
-                text += "Finished:\n" + "".join(f"- {line}\n" for line in finished)
+        scoped = project_records(events, repository, limit=200) if events is not None else []
+        latest, summaries = replay_task_events(scoped)
+        finished = finished_tasks(latest)
+        if finished:
+            text += "Finished:\n" + "".join(f"- {line}\n" for line in finished)
         if "tasks" in receipt:
             tasks = project_records(receipt["tasks"], repository, limit=100,
                                     legacy_titles=len(projects) == 1 and not events)
-            completed = completed_task_titles(tasks)
+            completed = completed_task_titles(tasks, latest.keys(), summaries)
             if completed:
                 text += "Completed:\n" + "".join(f"- {title}\n" for title in completed)
     return head, text

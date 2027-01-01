@@ -378,6 +378,28 @@ def test_evening_scopes_both_task_lists_before_preview_and_save(
     assert (directory / f"evening-{HEAD}.txt").read_text(encoding="utf-8") == expected
 
 
+def test_replay_overrides_stale_completed_titles_after_reopen(digest):
+    status = sample("evening")
+    repository = status["projects"][0]["repository"]
+    observed = status["observed"]
+    status["events"] = [
+        {"repository": repository, "task": "task-7", "state": "completed",
+         "at": observed - 900, "summary": "Check the patch"},
+        {"repository": repository, "task": "task-7", "state": "reopened", "at": observed - 600},
+    ]
+    status["tasks"] = [
+        {"repository": repository, "task": "task-7", "title": "Old title", "status": "completed"},
+        {"repository": repository, "title": "Check  the patch", "status": "completed"},
+    ]
+    assert digest.render("evening", status) == (HEAD, TEXT["evening"])
+
+    # A subsequent completion should appear once, with the latest evidence.
+    status["events"].append({"repository": repository, "task": "task-7", "state": "completed",
+                             "at": observed - 300, "summary": "Rechecked the patch"})
+    assert digest.render("evening", status) == (
+        HEAD, TEXT["evening"] + "Finished:\n- 6:25 PM CT · task-7 · Rechecked the patch\n")
+
+
 def test_legacy_titles_require_a_single_verified_project(digest):
     status = sample("evening-tasks-mixed")
     status["projects"].append({"repository": "example/consoleiq", "issue": 913, "action": "verify"})

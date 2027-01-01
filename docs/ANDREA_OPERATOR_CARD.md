@@ -212,6 +212,9 @@ For the optional `tasks` list, only completed Integration titles appear under
 `Completed`. Cancelled tasks are omitted. Each row needs the same verified
 `repository` as an event. Older lists of just `title` and `status` still work
 when Integration is the only project and the receipt has no events.
+If both lists cover a task, the event history takes precedence. The digest
+matches by `task` ID when present. For a title without an ID, it checks for
+an exact match to a completion summary after normalizing whitespace.
 
 Use a reading from before noon CT for a morning plan. Evening proof requires
 a reading from 6 PM CT or later, when the overnight progress window begins.

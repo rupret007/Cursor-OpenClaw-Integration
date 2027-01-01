@@ -14,10 +14,12 @@
   "recommended": null,
   "tasks": [
     {
+      "repository": "rupret007/cursor-openclaw-integration",
       "title": "Add cancelled-task filter",
       "status": "cancelled"
     },
     {
+      "repository": "rupret007/cursor-openclaw-integration",
       "title": "Write digest replay test",
       "status": "completed"
     }

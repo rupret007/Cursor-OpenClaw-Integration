@@ -303,6 +303,38 @@ def test_whitespace_or_missing_title_also_gets_fallback(digest, title):
     assert "- task-9 · Untitled task" not in digest.render("morning", morning)[1]
 
 
+def test_only_verified_integration_completions_appear_in_preview(digest, tmp_path, capsys):
+    status = sample("evening-untitled")
+    integration = status["projects"][0]["repository"]
+    status["projects"].append({"repository": "example/consoleiq", "issue": 913, "action": "verify"})
+    status["completions"][:0] = [
+        {"repository": "example/consoleiq", "id": "outside-id", "title": "Outside work"},
+        {"repository": "example/consoleiq", "id": "task-9", "title": "Same ID elsewhere"},
+        {"id": "unknown-id", "title": "Unknown repository"},
+        {"repository": integration, "id": "cancelled-id", "title": "Stopped", "status": "cancelled"},
+    ]
+    status["tasks"] = [
+        {"repository": "example/consoleiq", "title": "Other project", "status": "completed"},
+        {"title": "Unverified task", "status": "completed"},
+        {"repository": integration, "title": "Replay digest", "status": "completed"},
+    ]
+    source = tmp_path / "mixed.json"
+    source.write_text(json.dumps(status))
+    assert invoke(digest, tmp_path / "digests", "evening", dry=True, source=source) == 0
+    out, err = capsys.readouterr()
+    assert not err
+    assert out == (TEXT["evening"] + "Completed:\n- Replay digest\n- task-9 · Untitled task\n"
+                   "Would push only with Jeff’s approval. Preview only.\n")
+
+
+def test_completed_integration_task_with_blank_title_gets_one_entry(digest):
+    status = sample("evening")
+    status["tasks"] = [
+        {"repository": status["projects"][0]["repository"], "title": "", "status": "completed"}
+    ]
+    assert digest.render("evening", status)[1] == TEXT["evening"] + "Completed:\n- Untitled task\n"
+
+
 def test_empty_day_evening_summary_claims_no_accomplishments(digest, tmp_path, capsys):
     status = sample("evening")
     status.update(projects=[], recommended=None)

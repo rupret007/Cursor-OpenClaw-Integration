@@ -19,10 +19,10 @@
     "action": "verify"
   },
   "tasks": [
-    {"title": "Fix the failing Integration check", "status": "finished"},
-    {"title": "Review the evening digest wording", "status": "pending"},
-    {"title": "Update the operator card", "status": "finished"},
-    {"title": "Add the completion count test", "status": "finished"},
-    {"title": "Ask Jeff about the rollout", "status": "pending"}
+    {"repository": "rupret007/cursor-openclaw-integration", "title": "Fix the failing Integration check", "status": "finished"},
+    {"repository": "rupret007/cursor-openclaw-integration", "title": "Review the evening digest wording", "status": "pending"},
+    {"repository": "rupret007/cursor-openclaw-integration", "title": "Update the operator card", "status": "finished"},
+    {"repository": "rupret007/cursor-openclaw-integration", "title": "Add the completion count test", "status": "finished"},
+    {"repository": "rupret007/cursor-openclaw-integration", "title": "Ask Jeff about the rollout", "status": "pending"}
   ]
 }

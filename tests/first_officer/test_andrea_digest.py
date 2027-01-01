@@ -300,3 +300,24 @@ def test_empty_day_still_counts_finished_tasks(digest):
     assert "3 completions:" in text
     assert "Review the evening digest wording" not in text
     assert "Ask Jeff about the rollout" not in text
+
+
+@pytest.mark.parametrize("empty_day", [False, True])
+def test_evening_never_infers_task_source_from_project_status(digest, empty_day):
+    status = sample("evening")
+    if empty_day:
+        status.update(projects=[], recommended=None)
+    baseline = digest.render("evening", status)
+    status["tasks"] = [{"title": "ConsoleIQ private work", "status": "finished"}]
+    assert digest.render("evening", status) == baseline
+
+
+def test_evening_lists_and_counts_only_integration_tasks(digest):
+    status = sample("evening")
+    status["tasks"] = [
+        {"repository": "example/consoleiq", "title": "Private work", "status": "finished"},
+        {"repository": "other/cursor-openclaw-integration", "title": "Fork", "status": "finished"},
+        {"repository": status["projects"][0]["repository"], "title": "Fix CI", "status": "finished"},
+        {"title": "Unknown source", "status": "finished"},
+    ]
+    assert digest.render("evening", status) == (HEAD, TEXT["evening"] + "1 completion:\n- Fix CI\n")

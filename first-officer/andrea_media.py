@@ -208,14 +208,22 @@ def duration_label(seconds):
 
 def preview_result(kind, model, text, path, duration=None, *, caption=None):
     suffix = f" ({duration_label(duration)})" if duration is not None else ""
+    prefix = f"{kind.capitalize()} requested for"
     summary = " ".join((caption_summary(text) if caption else text).split())
+    limit = 110 - len(suffix)
+    # A long prompt can push the caption past the cutoff. On resume we
+    # have only the caption. Use it as the summary in either case.
+    if caption and (not summary or len(summary) > limit):
+        prefix = f"{kind.capitalize()} with caption"
+        summary = caption
+        limit = 140 - len(prefix) - len(suffix) - 3  # space and quotes
     # OpenClaw can treat text as an attachment directive, even inside a quote.
     if not summary or re.search(r"media\s*:|\[\[|://", summary, re.I):
         description = f"Local {kind} preview from {model}{suffix}"
     else:
-        if len(summary) > 110 - len(suffix):
-            summary = summary[:109 - len(suffix)].rstrip() + "…"
-        description = f"{kind.capitalize()} requested for “{summary}”{suffix}"
+        if len(summary) > limit:
+            summary = summary[:limit - 1].rstrip() + "…"
+        description = f"{prefix} “{summary}”{suffix}"
     result = {"path": str(path), "description": description}
     if caption:
         result["caption"] = caption

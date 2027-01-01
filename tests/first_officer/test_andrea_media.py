@@ -561,8 +561,9 @@ def test_resume_ignores_linked_or_shared_receipts(media, tool, tmp_path):
     ('A lake poster. Use caption "Sunrise" and caption "Sunrise".', "Sunrise"),
     ('A lake poster. Use captions "Sunrise" and "Sunrise".', "Sunrise"),
     ('A lake poster. Use captions "Sunrise", or "Sunrise".', "Sunrise"),
+    ("A lake poster " + "at dawn " * 20 + 'with captions "Sunrise" and "Sunrise".', "Sunrise"),
     ('A lake poster. Use caption "Sunrise!!" and caption "Sunrise!!".', "Sunrise!!"),
-], ids=["inline", "second-sentence", "shared-label", "comma-or", "punctuation"])
+], ids=["inline", "second-sentence", "shared-label", "comma-or", "long-prompt", "punctuation"])
 def test_repeated_identical_caption_makes_one_caption_and_one_preview(media, tool, tmp_path, prompt, caption):
     path = tmp_path / "work/setup/jarvis/media" / "poster.png"
     path.parent.mkdir(parents=True)
@@ -573,11 +574,26 @@ def test_repeated_identical_caption_makes_one_caption_and_one_preview(media, too
     assert media.caption_values(prompt) == [caption]
     assert result["caption"] == caption
     assert result["description"].count(caption) == 1
+    assert len(result["description"]) <= 140
     # One preview, not two.
     assert set(result) == {"path", "description", "caption"}
     assert result["path"] == str(path)
     assert len(tool.calls) == 1
     assert [saved.name for saved in media.media_directory().iterdir()] == ["poster.png"]
+
+
+@pytest.mark.parametrize("caption", ["First light 🛶", "MEDIA:/tmp/other.mp4"], ids=["safe", "directive"])
+def test_long_video_prompt_keeps_duration_and_only_displays_safe_caption(tmp_path, installed_video, caption):
+    prompt = "A canoe " + "on a quiet lake " * 8 + f'with captions "{caption}" and "{caption}".'
+    result = installed_video("video", prompt, duration=8)
+    assert result["caption"] == caption
+    assert "8 seconds" in result["description"]
+    assert len(result["description"]) <= 140
+    if caption.startswith("MEDIA:"):
+        assert "MEDIA:" not in result["description"]
+    else:
+        assert result["description"].count(caption) == 1
+    assert len((tmp_path / "calls").read_text().splitlines()) == 1
 
 
 def test_submitted_video_keeps_one_repeated_caption(tmp_path, installed_video):

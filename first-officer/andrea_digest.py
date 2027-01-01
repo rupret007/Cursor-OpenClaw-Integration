@@ -25,24 +25,27 @@ class ObservationTimeError(ValueError):
     """A fixed, user-facing explanation for a mismatched observation."""
 
 
-def finished_task_section(records):
-    """Count and list only finished tasks explicitly attributed to Integration."""
-    if records is None:
-        return ""
+def completed_task_titles(records):
+    """Return finished or completed titles explicitly attributed to Integration."""
     if not isinstance(records, list) or len(records) > 100:
         raise ValueError("Invalid task records")
     finished = []
     for record in records:
         if (not isinstance(record, dict)
                 or record.keys() not in ({"title", "status"}, {"repository", "title", "status"})
-                or record["status"] not in ("finished", "pending")
+                or record["status"] not in ("finished", "pending", "completed", "cancelled")
                 or not isinstance(record["title"], str)):
             raise ValueError("Invalid task record")
         title = " ".join(record["title"].split())
         if not 1 <= len(title) <= 200:
             raise ValueError("Invalid task title")
-        if record.get("repository") == INTEGRATION and record["status"] == "finished":
+        if record.get("repository") == INTEGRATION and record["status"] in ("finished", "completed"):
             finished.append(title)
+    return finished
+
+
+def finished_task_section(records):
+    finished = completed_task_titles(records)
     if not finished:
         return ""
     noun = "completion" if len(finished) == 1 else "completions"
@@ -65,7 +68,7 @@ def render(kind, receipt):
     stamp = observed.strftime("%b %-d, %Y · %-I:%M %p CT")
     raw_projects = receipt.get("projects")
     # Recorded finished tasks are still evidence on an empty day, so count them there too.
-    completed = finished_task_section(receipt.get("tasks")) if kind == "evening" else ""
+    completed = finished_task_section(receipt.get("tasks", [])) if kind == "evening" else ""
     if raw_projects == [] and receipt.get("recommended") is None:
         # An empty day is valid evidence: report the gap without inventing work.
         return f"empty-{receipt['date']}", (

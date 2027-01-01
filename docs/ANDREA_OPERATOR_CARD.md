@@ -201,8 +201,9 @@ Integration row's full `head` SHA and `ci`. Other projects are omitted.
 Evening proof also counts and lists finished tasks from the optional
 [`tasks` array](../tests/fixtures/andrea_digest/evening-tasks.json). Each task
 needs its own `repository` of `rupret007/cursor-openclaw-integration` and a
-`status` of `finished` for its `title` to appear and count. A receipt with no
-projects and no recommendation uses the empty-day file (`<kind>-empty-<date>.txt`).
+`status` of `finished` or `completed` for its `title` to appear and count. Pending
+and cancelled tasks are omitted. A receipt with no projects and no
+recommendation uses the empty-day file (`<kind>-empty-<date>.txt`).
 It can still list qualifying tasks without claiming CI or deployment results.
 
 Use a reading from before noon CT for a morning plan. Evening proof requires
@@ -210,6 +211,8 @@ a reading from 6 PM CT or later, when the overnight progress window begins.
 Both use the receipt's Central date. A reading outside the requested window
 fails before preview or save, leaving the SHA available for a valid reading.
 The daily pilot saves only one observation per day, so it cannot supply both.
+The summary heading shows the Central calendar year, including on
+December 31 and January 1.
 
 Each mode-0600 file is named `morning-<full SHA>.txt` or `evening-<full SHA>.txt`.
 Keep the files in place to suppress repeats across restarts and dates.

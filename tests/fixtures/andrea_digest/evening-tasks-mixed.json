@@ -1,0 +1,27 @@
+{
+  "date": "2026-12-26",
+  "epoch": 2,
+  "observed": 1798331400,
+  "projects": [
+    {
+      "repository": "rupret007/cursor-openclaw-integration",
+      "issue": 40,
+      "head": "abcd1234567890abcdef1234567890abcdef1234",
+      "ci": "passing",
+      "action": "verify"
+    }
+  ],
+  "recommended": null,
+  "tasks": [
+    {
+      "repository": "rupret007/cursor-openclaw-integration",
+      "title": "Add cancelled-task filter",
+      "status": "cancelled"
+    },
+    {
+      "repository": "rupret007/cursor-openclaw-integration",
+      "title": "Write digest replay test",
+      "status": "completed"
+    }
+  ]
+}

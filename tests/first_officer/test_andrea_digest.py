@@ -54,6 +54,20 @@ def test_recorded_project_status_in_central_time(digest, kind):
     assert digest.render(kind, status) == (HEAD, TEXT[kind])
 
 
+@pytest.mark.parametrize("utc, kind, heading", [
+    ("2026-12-31T14:15:00+00:00", "morning", "Morning plan · Dec 31, 2026 · 8:15 AM CT"),
+    ("2027-01-01T02:30:00+00:00", "evening", "Evening proof · Dec 31, 2026 · 8:30 PM CT"),
+    ("2027-01-01T14:15:00+00:00", "morning", "Morning plan · Jan 1, 2027 · 8:15 AM CT"),
+    ("2027-01-02T02:30:00+00:00", "evening", "Evening proof · Jan 1, 2027 · 8:30 PM CT"),
+])
+def test_digest_headings_show_the_central_year_across_new_year(digest, utc, kind, heading):
+    at = datetime.fromisoformat(utc)
+    status = sample(kind)
+    status.update(date=at.astimezone(digest.CENTRAL).date().isoformat(),
+                  observed=int(at.timestamp()))
+    assert digest.render(kind, status)[1].splitlines()[0] == heading
+
+
 def test_summer_pending_checks_are_not_a_pass(digest):
     status = sample("evening")
     status.update(date="2026-07-01", observed=1782961140, recommended=None)
@@ -175,6 +189,33 @@ def test_preview_then_write_each_kind_once_per_full_sha(digest, tmp_path, capsys
     changed.write_text((SAMPLES / "morning.json").read_text().replace(HEAD, HEAD[:-1] + "5"))
     assert invoke(digest, directory, source=changed) == 0
     assert len(list(directory.iterdir())) == 3
+
+
+@pytest.mark.parametrize("kind", ["morning", "evening"])
+def test_cancelled_tasks_stay_out_of_completed_work(digest, tmp_path, capsys, kind):
+    status = (json.loads((SAMPLES / "evening-tasks-mixed.json").read_text(encoding="utf-8"))
+              if kind == "evening" else sample("morning"))
+    if kind == "morning":
+        status["tasks"] = [
+            {"title": "Add cancelled-task filter", "status": "cancelled"},
+            {"title": "Write digest replay test", "status": "completed"},
+        ]
+    source = tmp_path / "mixed.json"
+    source.write_text(json.dumps(status))
+    directory = tmp_path / "digests"
+    assert invoke(digest, directory, kind, dry=True, source=source) == 0
+    output = capsys.readouterr().out
+    if kind == "evening":
+        assert output == (
+            TEXT["evening"] + "1 completion:\n- Write digest replay test\n"
+            "Would push only with Jeff’s approval. Preview only.\n"
+        )
+        assert "Add cancelled-task filter" not in output
+    else:
+        assert "Completed:" not in output
+        assert "completion" not in output
+        assert "Write digest replay test" not in output
+        assert "Add cancelled-task filter" not in output
 
 
 @pytest.mark.parametrize("kind", ["morning", "evening"])
@@ -303,12 +344,13 @@ def test_empty_day_still_counts_finished_tasks(digest):
 
 
 @pytest.mark.parametrize("empty_day", [False, True])
-def test_evening_never_infers_task_source_from_project_status(digest, empty_day):
+@pytest.mark.parametrize("task_status", ["finished", "completed"])
+def test_evening_never_infers_task_source_from_project_status(digest, empty_day, task_status):
     status = sample("evening")
     if empty_day:
         status.update(projects=[], recommended=None)
     baseline = digest.render("evening", status)
-    status["tasks"] = [{"title": "ConsoleIQ private work", "status": "finished"}]
+    status["tasks"] = [{"title": "ConsoleIQ private work", "status": task_status}]
     assert digest.render("evening", status) == baseline
 
 

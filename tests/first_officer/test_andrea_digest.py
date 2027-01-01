@@ -486,6 +486,27 @@ def test_legacy_titles_require_a_single_verified_project(digest):
     assert digest.render("evening", status) == (HEAD, TEXT["evening"])
 
 
+def test_grouped_completions_and_reopened_replay_coexist(digest):
+    status = sample("evening")
+    repository = status["projects"][0]["repository"]
+    observed = status["observed"]
+    status["events"] = [
+        {"repository": repository, "task": "task-7", "state": "completed", "at": observed - 900,
+         "summary": "Sent the invoice"},
+        {"repository": repository, "task": "task-7", "state": "reopened", "at": observed - 600},
+        {"repository": repository, "task": "task-8", "state": "completed", "at": observed - 300,
+         "summary": "Verified the patch"},
+    ]
+    status["completions"] = [{"repository": digest.INTEGRATION, "issue": 41,
+                              "summary": "Add retry coverage"}]
+    _, text = digest.render("evening", status)
+    assert text == (
+        TEXT["evening"]
+        + "Finished:\n- 6:25 PM CT · task-8 · Verified the patch\n"
+        + "Completed · rupret007/cursor-openclaw-integration\n- #41 · Add retry coverage\n")
+    assert "task-7" not in text and "Sent the invoice" not in text
+
+
 def test_open_work_stays_out_of_completed_section(digest, tmp_path, capsys):
     status = json.loads((SAMPLES / "evening-tasks-open-work.json").read_text(encoding="utf-8"))
     source = tmp_path / "tasks.json"

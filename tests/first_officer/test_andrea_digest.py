@@ -245,26 +245,18 @@ def test_directory_collision_is_not_a_saved_digest(digest, tmp_path, capsys):
 
 
 def test_each_project_heading_shows_its_own_completion_count(digest):
-    status = json.loads((SAMPLES / "evening-counts.json").read_text(encoding="utf-8"))
+    status = sample("evening-counts")
     _, text = digest.render("evening", status)
-    sections = text.split("Completed · ")[1:]
-    assert len(sections) == 2
-    counts = {}
-    for section in sections:
-        lines = section.splitlines()
-        heading, items = lines[0], lines[1:]
-        repository, count = heading.rsplit(" · ", 1)
-        counts[repository] = count
-        assert count == ("2 completions" if repository == "rupret007/cursor-openclaw-integration"
-                         else "3 completions")
-        assert len(items) == int(count.split()[0])
-    assert counts == {
-        "rupret007/cursor-openclaw-integration": "2 completions",
-        "example/consoleiq": "3 completions",
-    }
-    integration, consoleiq = sections
-    assert "#41 · Add retry coverage" in integration and "#41" not in consoleiq
-    assert "#915 · Trim status wording" in consoleiq and "#915" not in integration
+    for record in status["completions"]:
+        if record["repository"] == "example/consoleiq":
+            assert str(record["issue"]) not in text
+            assert record["summary"] not in text
+    assert text == TEXT["evening"] + (
+        "Completed · rupret007/cursor-openclaw-integration · 2 completions\n"
+        "- #40 · Fix digest timestamp\n"
+        "- #41 · Add retry coverage\n"
+        "Completed · example/consoleiq · 3 completions\n"
+    )
     # Morning plans never include evening completions.
     morning = sample("morning")
     morning["completions"] = status["completions"]

@@ -18,8 +18,8 @@ CENTRAL = ZoneInfo("America/Chicago")
 INTEGRATION = "rupret007/cursor-openclaw-integration"
 TITLES = {"morning": "Morning plan", "evening": "Evening proof"}
 COMPLETION_REPOSITORY = re.compile(r"[a-z0-9][a-z0-9_.-]{0,99}/[a-z0-9_-][a-z0-9_.-]{0,99}")
-# Common cross-script lookalikes that Unicode normalization leaves distinct.
-CONSOLEIQ_LOOKALIKES = re.compile(r"[cсσ][oоοø][nոпν][sѕ][oоοø][lӏіι][eеε][iіιıӏ][qԛ]")
+# Each position includes common lookalikes left distinct by Unicode normalization.
+CONSOLEIQ_LETTERS = ("cсσ", "oоοø", "nոпν", "sѕ", "oоοø", "lӏіι", "eеε", "iіιıӏ", "qԛ")
 # Use the same snapshot validator as the broker, without opening Captain state.
 validate_snapshot = runpy.run_path(
     str(Path(__file__).resolve().parent / "segment1/captain-state.py")
@@ -33,10 +33,24 @@ class ObservationTimeError(ValueError):
 def mentions_consoleiq(text):
     normalized = unicodedata.normalize("NFKC", text).casefold()
     # Keep catching insertions as well as substitutions such as Cyrillic о for o.
-    if "consoleiq" in re.sub(r"[^a-z]", "", normalized):
-        return True
+    direct = "consoleiq" in re.sub(r"[^a-z]", "", normalized)
+    if direct or normalized.isascii():
+        return direct
     letters = "".join(ch for ch in unicodedata.normalize("NFKD", normalized) if ch.isalpha())
-    return bool(CONSOLEIQ_LOOKALIKES.search(letters))
+    # Unknown non-ASCII letters can also be stand-ins. Require a majority of
+    # recognizable letters to avoid classifying unrelated non-Latin prose as ConsoleIQ.
+    width = len(CONSOLEIQ_LETTERS)
+    for start in range(len(letters) - width + 1):
+        matches = 0
+        for char, variants in zip(letters[start:start + width], CONSOLEIQ_LETTERS):
+            if char in variants:
+                matches += 1
+            elif char.isascii():
+                break
+        else:
+            if matches > width // 2:
+                return True
+    return False
 
 
 def completed_sections(records, preview_time=None, *, tasks=None):

@@ -351,6 +351,7 @@ def test_noon_preview_includes_completion_exactly_at_preview_time(digest, tmp_pa
     "C\u043ensoleIQ private summary",  # Cyrillic small o
     "\u0421\u03bfn\u0455ol\u0435-\u0406Q private summary",  # Mixed Cyrillic, Greek and Latin
     "CónsoleIQ private summary",
+    "C\u0585nsoleIQ private summary",  # Armenian small oh
     "Con\u0455soleIQ handoff",  # Inserted letter, not a substitution
 ])
 def test_consoleiq_completions_show_only_count_through_preview_time(
@@ -392,11 +393,12 @@ def test_finished_consoleiq_tasks_share_the_private_completion_count(digest):
         {"title": "Private update", "status": "finished", "project": "Console IQ"},
         {"title": "ConsoleIQ cancelled task", "status": "cancelled"},
         {"title": "Résumé formatting", "status": "completed"},
+        {"title": "修正了预览中的显示错误", "status": "finished"},
     ]
     status["completions"] = [
         {"repository": "example/consoleiq", "issue": 917,
          "summary": "Private summary", "completed": status["observed"]},
     ]
     _, text = digest.render("evening", status)
-    assert text == (TEXT["evening"] + "Completed:\n- Résumé formatting\n"
+    assert text == (TEXT["evening"] + "Completed:\n- Résumé formatting\n- 修正了预览中的显示错误\n"
                     "ConsoleIQ · 4 completed\n")

@@ -357,3 +357,23 @@ def test_consoleiq_completions_show_only_counts(digest, count, heading):
         + "Completed · rupret007/cursor-openclaw-integration · 1 completion\n"
         + "- #41 · Ship digest\n"
     )
+
+
+@pytest.mark.parametrize("summary", [
+    "Resolved ConsoleIQ #913 for customer Acme",
+    "Resolved CONSOLE-IQ #913 for customer Acme",
+    "Resolved Console IQ #913 for customer Acme",
+])
+def test_consoleiq_summary_in_integration_shows_only_count(digest, summary):
+    status = sample("evening")
+    status["completions"] = [
+        {"repository": digest.INTEGRATION, "issue": 42, "summary": summary},
+        {"repository": digest.INTEGRATION, "issue": 41, "summary": "Ship digest"},
+    ]
+    _, text = digest.render("evening", status)
+    assert text == (
+        TEXT["evening"]
+        + "Completed · ConsoleIQ · 1 completion\n"
+        + "Completed · rupret007/cursor-openclaw-integration · 1 completion\n"
+        + "- #41 · Ship digest\n"
+    )

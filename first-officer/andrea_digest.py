@@ -10,6 +10,7 @@ import runpy
 import stat
 import sys
 import tempfile
+import unicodedata
 from zoneinfo import ZoneInfo
 
 
@@ -25,6 +26,11 @@ validate_snapshot = runpy.run_path(
 
 class ObservationTimeError(ValueError):
     """A fixed, user-facing explanation for a mismatched observation."""
+
+
+def mentions_consoleiq(text):
+    words = unicodedata.normalize("NFKC", text).casefold()
+    return "consoleiq" in re.sub(r"[\W_]+", "", words)
 
 
 def completed_sections(records):
@@ -48,7 +54,7 @@ def completed_sections(records):
         if not 1 <= len(summary) <= 200:
             raise ValueError("Invalid completion summary")
         repository = record["repository"]
-        if "consoleiq" in re.sub(r"[-_.]", "", repository):
+        if mentions_consoleiq(repository) or mentions_consoleiq(summary):
             # Count each completion without retaining its repository, issue or summary.
             groups.setdefault("ConsoleIQ", []).append("")
             continue

@@ -343,6 +343,31 @@ print(json.dumps({"status":"ok", "model":"speech-2.8-hd", "file":str(path)}))
     return skill, ask
 
 
+@pytest.mark.parametrize("kind,fields,caption", [
+    ("image", {}, "  Bluejay  in the snow ❄️  "),
+    ("speech", {"text": "Good morning.", "quality": "turbo"}, "Jeff’s intro\nTake  2"),
+    ("video", {"text": "A canoe at dawn"}, "Across the lake — " + "quiet water " * 12 + "🛶"),
+], ids=["image", "speech", "video"])
+def test_caption_review_is_local(tmp_path, installed_skill, kind, fields, caption):
+    skill, ask = installed_skill
+    (skill / "minimax_video_reader.py").write_text('raise SystemExit("unexpected reader import")')
+    result = ask(kind, caption=caption, **fields)
+    assert result == {"kind": kind, "caption": caption}
+    assert not (tmp_path / "calls").exists()
+    assert not (tmp_path / "work/setup/jarvis/media").exists()
+
+
+@pytest.mark.parametrize("fields", [
+    {"kind": "other"}, {"caption": None}, {"caption": ["Hello"]},
+    {"caption": "ConsoleIQ"}, {"project": "Cisco"}, {"text": "TACTrack"},
+    {"upload": True}, {"kind": "video", "resume": "abcdefghijkl"},
+])
+def test_invalid_caption_review_stays_local(media, tool, fields):
+    request = {"kind": "image", "text": "A bluejay", "caption": "Snow", **fields}
+    assert set(media.preview(request)) == {"error"}
+    assert tool.calls == []
+
+
 def test_cli_with_installed_skill_and_fake_executable(tmp_path, installed_skill):
     _, ask = installed_skill
     assert "can't" in ask("image", "ConsoleIQ")["error"]

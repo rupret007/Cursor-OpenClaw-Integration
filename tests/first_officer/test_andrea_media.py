@@ -359,6 +359,16 @@ def test_caption_review_is_local(tmp_path, installed_skill, kind, fields, captio
     assert not (tmp_path / "work/setup/jarvis/media").exists()
 
 
+def test_literal_backslash_survives_quoted_caption_parsing(tmp_path, installed_skill):
+    _, ask = installed_skill
+    fixture = Path(__file__).resolve().parents[1] / "fixtures/andrea_media/caption-backslash.json"
+    result = ask(**json.loads(fixture.read_text()))
+    assert result == {"kind": "image", "caption": r'Compare "alpha\beta" exactly'}
+    assert result["caption"].count("\\") == 1
+    assert not (tmp_path / "calls").exists()
+    assert not (tmp_path / "work/setup/jarvis/media").exists()
+
+
 @pytest.mark.parametrize("fields", [
     {"kind": "other"}, {"caption": None}, {"caption": ["Hello"]},
     {"caption": "ConsoleIQ"}, {"project": "Cisco"}, {"text": "TACTrack"},
@@ -526,14 +536,3 @@ def test_resume_ignores_linked_or_shared_receipts(media, tool, tmp_path):
     receipt.chmod(0o666)
     assert set(media.preview(request, video_get=unexpected)) == {"error"}
     assert not tool.calls
-
-
-def test_literal_backslash_survives_quoted_caption_parsing(media, tool):
-    fixture = json.loads(
-        (Path(__file__).resolve().parents[1] / "fixtures/andrea_media/caption-backslash.json").read_text()
-    )
-    result = media.preview(fixture["request"])
-    assert result == fixture["expected"]
-    assert result["caption"].count("\\") == 1
-    assert "alpha\\beta" in result["caption"]
-    assert tool.calls == []

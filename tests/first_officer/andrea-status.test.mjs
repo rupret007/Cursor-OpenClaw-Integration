@@ -321,6 +321,7 @@ test('a status question naming a known and an unknown project keeps both outcome
   for (const [question, topic] of [
     ["What's the status of BandDuder and Zephyr?", 'lanes:bandduder+unknown'],
     ['status for Zephyr and Bands', 'lanes:bands+unknown'],
+    ['status of Bands and Project Restart', 'lanes:bands+unknown'],
     ["What's the status of Andrea and Project Zephyr?", 'lanes:andrea-nano+unknown'],
     ['BandDuder and nope status?', 'lanes:bandduder+unknown'],
   ]) {
@@ -349,6 +350,20 @@ test('an Oxford comma keeps both known statuses and one clarification', async ()
     assert.deepEqual(calls, [topic], question);
   }
   assert.equal(andreaStatusTopic('status of BandDuder, Bands, and ConsoleIQ'), undefined);
+});
+
+test('extra instructions stay on their existing route without a status read', async () => {
+  for (const question of [
+    'status of BandDuder and restart gateway',
+    'status of Bands, BandDuder, and stop workers',
+    'status of Bands and deploy',
+  ]) {
+    const { ask, calls } = fixture();
+    const reply = await ask(question);
+    assert.deepEqual(calls, [], question);
+    assert.equal(reply, undefined, question);
+    assert.equal(andreaStatusTopic(question), undefined, question);
+  }
 });
 
 test('a project name inside another word does not match a known project', async () => {

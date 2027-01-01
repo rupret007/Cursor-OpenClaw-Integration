@@ -81,6 +81,8 @@ function unknownProjectName(value, projects) {
   const words = name.split(' ');
   if (words.length > 3 || !words.every((word) => /^[a-z0-9][a-z0-9._-]{0,23}$/.test(word))) return false;
   if (projects.has(name)) return false;
+  // Leave clauses starting with a control verb on the existing command route.
+  if (/^(?:start|stop|restart|reboot|pause|resume|deploy)$/.test(words[0])) return false;
   if (words.length === 1 ? genericProjectWords.has(words[0])
       : words.some((word) => word !== 'project' && genericProjectWords.has(word))) return false;
   return true;

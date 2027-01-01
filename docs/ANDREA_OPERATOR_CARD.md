@@ -210,12 +210,14 @@ The summary heading shows the Central calendar year, including on
 December 31 and January 1.
 
 A receipt may also carry an optional `events` list that records work state.
-Each event names a `task`, a `state` (`open`, `cancelled`, `restored` or
-`completed`) and an `at` Unix time in seconds, and may carry a one-line
-`title`. The latest event for a task decides its state, so a task that is
-cancelled and later restored returns to open work. Open tasks are listed
-under an `Open work:` heading, one line each. A receipt without `events`
-renders unchanged.
+Only events with `"repository": "rupret007/cursor-openclaw-integration"`
+are replayed. Events with a missing or different repository cannot change
+a task's state or title. Each event also names a `task`, a `state`
+(`open`, `cancelled`, `restored` or `completed`) and an `at` Unix time in
+seconds, and may carry a one-line `title`. The latest event determines
+the task's state. A cancelled task returns to open work when restored.
+Open tasks are listed under an `Open work:` heading, one line each.
+A receipt without `events` renders unchanged.
 
 Each mode-0600 file is named `morning-<full SHA>.txt` or `evening-<full SHA>.txt`.
 Keep the files in place to suppress repeats across restarts and dates.

@@ -40,7 +40,7 @@ def one_line(value, limit):
 
 
 def open_work_entries(events):
-    """Return the tasks still open after replaying open, cancel and restore events.
+    """Return the tasks still open after replaying Integration events.
 
     Each event names a task, a state and an epoch time. The latest event for a
     task wins, so a cancelled task that is later restored returns to open work.
@@ -50,7 +50,7 @@ def open_work_entries(events):
     latest = {}
     titles = {}
     for position, event in enumerate(events):
-        if not isinstance(event, dict):
+        if not isinstance(event, dict) or event.get("repository") != INTEGRATION:
             continue
         task = one_line(event.get("task"), 80)
         state = event.get("state")
@@ -85,7 +85,8 @@ def completed_task_titles(records):
             raise ValueError("Invalid task title")
         if status not in ("completed", "cancelled"):
             raise ValueError("Invalid task status")
-        if status == "completed":
+        # Legacy completion records belong to Integration and have no repository field.
+        if status == "completed" and record.get("repository", INTEGRATION) == INTEGRATION:
             completed.append(title)
     return completed
 

@@ -25,32 +25,53 @@ class ObservationTimeError(ValueError):
     """A fixed, user-facing explanation for a mismatched observation."""
 
 
-def completion_text(record, field, limit):
-    value = record.get(field)
-    if not isinstance(value, str):
-        raise ValueError("Invalid completion record")
-    text = value if field == "id" else " ".join(value.split())
-    if not text.strip() or len(text) > limit:
-        raise ValueError("Invalid completion record")
-    return text
+def task_title(record):
+    title = record.get("title")
+    if type(title) is not str:
+        raise ValueError("Invalid task record")
+    title = " ".join(title.split())
+    if not title or len(title) > 200:
+        raise ValueError("Invalid task title")
+    return title
 
 
-def completions_section(records):
-    """Return one line per distinct completion ID, keeping equal titles apart."""
+def completion_labels(records):
+    """Keep one label per exact ID, even when titles match."""
     if not isinstance(records, list):
         raise ValueError("Invalid completions")
-    seen, lines = set(), []
+    seen, labels = set(), []
     for record in records:
         if not isinstance(record, dict):
             raise ValueError("Invalid completion record")
-        task_id = completion_text(record, "id", 64)
-        title = completion_text(record, "title", 200)
+        task_id = record.get("id")
+        if not isinstance(task_id, str) or not task_id.strip() or len(task_id) > 64:
+            raise ValueError("Invalid completion record")
+        title = task_title(record)
         if task_id in seen:
             continue
         seen.add(task_id)
         display_id = task_id if task_id.isprintable() else repr(task_id)
-        lines.append(f"- {display_id} · {title}")
-    return ("Completed:\n" + "\n".join(lines) + "\n") if lines else ""
+        labels.append(f"{display_id} · {title}")
+    return labels
+
+
+def completed_task_titles(records):
+    """Return only completed task titles; cancelled tasks stay out of completed work."""
+    if not isinstance(records, list) or len(records) > 100:
+        raise ValueError("Invalid task list")
+    completed = []
+    for record in records:
+        if not isinstance(record, dict):
+            raise ValueError("Invalid task record")
+        title = task_title(record)
+        status = record.get("status")
+        if type(status) is not str:
+            raise ValueError("Invalid task record")
+        if status not in ("completed", "cancelled"):
+            raise ValueError("Invalid task status")
+        if status == "completed":
+            completed.append(title)
+    return completed
 
 
 def render(kind, receipt):
@@ -93,11 +114,15 @@ def render(kind, receipt):
         result, plan = "CI passed", "Check the patch against the issue’s acceptance criteria."
 
     detail = plan if kind == "morning" else "Merge and deployment are unverified."
-    completed = (completions_section(receipt["completions"])
-                 if kind == "evening" and "completions" in receipt else "")
-    return head, (f"{TITLES[kind]} · {stamp}\n"
-                  f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
-                  f"{detail}\n{completed}")
+    text = (f"{TITLES[kind]} · {stamp}\n"
+            f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
+            f"{detail}\n")
+    if kind == "evening":
+        completed = completed_task_titles(receipt.get("tasks", []))
+        completed.extend(completion_labels(receipt.get("completions", [])))
+        if completed:
+            text += "Completed:\n" + "".join(f"- {title}\n" for title in completed)
+    return head, text
 
 
 def save_once(target, text):

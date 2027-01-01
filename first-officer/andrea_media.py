@@ -32,17 +32,11 @@ PROTECTED = "I can't use MiniMax for ConsoleIQ, Cisco, AdoptIQ or TACTrack work.
 UNAVAILABLE = "I couldn't verify a saved preview. Please have setup check before resubmitting."
 NO_READER = "Video previews are unavailable until setup connects the result reader."
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
-# Orientation words and reduced aspect ratios name the same frame shape.
+# Orientation words and aspect ratios name the same frame shape.
 FORMAT_WORDS = {
     "portrait": "portrait", "vertical": "portrait", "upright": "portrait",
     "landscape": "landscape", "horizontal": "landscape", "widescreen": "landscape",
     "square": "square",
-}
-RATIO_FORMAT = {
-    (1, 1): "square",
-    (9, 16): "portrait", (4, 5): "portrait", (2, 3): "portrait",
-    (3, 4): "portrait", (3, 5): "portrait",
-    (16, 9): "landscape", (4, 3): "landscape", (3, 2): "landscape", (5, 3): "landscape",
 }
 RATIO_TOKEN = re.compile(r"(?<![\d:])(\d+):(\d+)(?![\d:])")
 FORMAT_WORDS_RE = re.compile(
@@ -62,11 +56,11 @@ def protected(value):
 
 
 def ratio_format(width, height):
-    from math import gcd
     if width <= 0 or height <= 0:
         return None
-    divisor = gcd(width, height)
-    return RATIO_FORMAT.get((width // divisor, height // divisor))
+    if width == height:
+        return "square"
+    return "landscape" if width > height else "portrait"
 
 
 def normalize_orientation(value):

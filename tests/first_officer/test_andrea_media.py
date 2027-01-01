@@ -627,6 +627,8 @@ def test_equivalent_aspect_ratios_produce_the_same_video_preview_format(media, t
 
 @pytest.mark.parametrize("orientation,text", [
     ("portrait", "A canoe, 16:9"),
+    ("portrait", "A canoe, 21:9"),
+    ("landscape", "A canoe, 9:21"),
     ("32:18", "A vertical canoe video"),
     ("landscape", "A canoe, 16:9 or square"),
 ])

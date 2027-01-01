@@ -71,10 +71,6 @@ def normalize_orientation(value):
     return ASPECT_RATIO.get("".join(value.split()).casefold())
 
 
-def conflicting_orientation(text):
-    return sum(bool(cue.search(text)) for cue in ORIENTATION.values()) > 1
-
-
 def three_part_aspect_ratio(text):
     """Name a ratio that carries a third number, so the request can be answered."""
     match = THREE_PART_RATIO.search(text)
@@ -285,10 +281,13 @@ def preview(request, *, video_get=None, video_submits_only=False):
         orientation = normalize_orientation(request["orientation"])
         if kind != "video" or orientation is None:
             return {"error": "Only video takes portrait, landscape or square orientation."}
-    elif kind == "video":
-        if conflicting_orientation(text):
+    if kind == "video":
+        orientations = {name for name, cue in ORIENTATION.items() if cue.search(text)}
+        if orientation is not None:
+            orientations.add(orientation)
+        if len(orientations) > 1:
             return {"error": ORIENTATION_CONFLICT}
-        orientation = next((name for name, cue in ORIENTATION.items() if cue.search(text)), None)
+        orientation = next(iter(orientations), None)
     if kind == "video" and video_submits_only and not callable(video_get):
         return {"error": NO_READER}
     model = "speech-2.8-turbo" if quality == "turbo" else MODELS[kind]

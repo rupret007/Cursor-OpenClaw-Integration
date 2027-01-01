@@ -529,6 +529,23 @@ def test_conflicting_aspect_ratio_and_orientation_ask(media, tool):
     assert not tool.calls
 
 
+@pytest.mark.parametrize("orientation,prompt", [
+    ("portrait", "A 16:9 canoe video"),
+    ("16:9", "A landscape canoe video in portrait"),
+])
+def test_explicit_orientation_cannot_override_conflicting_text(media, tool, orientation, prompt):
+    result = media.preview({"kind": "video", "orientation": orientation, "text": prompt})
+    assert tool.calls == []
+    assert set(result) == {"error"} and "orientation" in result["error"]
+    assert result["error"].endswith("?")
+
+
+def test_matching_orientation_and_ratio_generate_once(tmp_path, installed_video):
+    result = installed_video("video", "A 16:9 canoe video", orientation="landscape")
+    assert result["description"].endswith("(landscape)")
+    assert len((tmp_path / "calls").read_text().splitlines()) == 1
+
+
 def test_three_part_aspect_ratio_asks_for_clarification(media, tool, tmp_path):
     assert media.three_part_aspect_ratio("A canoe at dawn, 16:9:4") == "16:9:4"
     assert media.three_part_aspect_ratio("A canoe at dawn, 16:9") is None

@@ -112,6 +112,7 @@ def test_no_delivery_or_model_options(media, tool):
     "Make a portrait {kind} at 1280x720.",
     "Paper boat in portrait orientation, 1280x720px",
     "Paper boat in portrait orientation, 1280px × 720px",
+    "Use my 720x1280 sketch to make a portrait poster of a boat. Output size 1280x720.",
 ])
 def test_portrait_request_with_landscape_dimensions_asks_for_clarification(media, tool, kind, prompt):
     result = media.preview({"kind": kind, "text": prompt.format(kind=kind)})

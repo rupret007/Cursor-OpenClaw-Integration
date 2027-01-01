@@ -44,16 +44,16 @@ ORIENTATION_WORDS = {
 
 def size_orientation_conflict(text):
     """Return the pixel size and requested orientations when they disagree."""
-    sizes = [(int(width), int(height)) for width, height in PIXEL_SIZE.findall(text)]
     requested = {ORIENTATION_WORDS[word.casefold()]
                  for word in re.findall(r"\b(?:" + "|".join(ORIENTATION_WORDS) + r")\b", text, re.I)}
-    if not sizes or not requested:
+    if not requested:
         return None
-    width, height = sizes[0]
-    shape = ("landscape" if width > height else "portrait" if width < height else "square")
-    if len(requested) > 1 or shape not in requested:
-        wanted = ", ".join(sorted(requested))
-        return f"the {wanted} request conflicts with the {shape} pixel size {width}x{height}"
+    for size in PIXEL_SIZE.finditer(text):
+        width, height = map(int, size.groups())
+        shape = "landscape" if width > height else "portrait" if width < height else "square"
+        if requested != {shape}:
+            wanted = ", ".join(sorted(requested))
+            return f"the {wanted} request conflicts with the {shape} pixel size {width}x{height}"
     return None
 
 

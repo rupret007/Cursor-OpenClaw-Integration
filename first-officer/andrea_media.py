@@ -40,6 +40,8 @@ DURATION_MENTION = re.compile(
     # Allow a label like "duration:01:75", but never start inside a clock or decimal.
     r"(?<![\w.])(?<!\d:)(?P<sign>[-+−])?(?:"
     r"(?:(?P<hours>\d+):)?(?P<clock_minutes>\d+):(?P<clock_seconds>\d+(?:\.\d+)?)(?![\w:])"
+    # Reject the entire length, even if only the trailing seconds would otherwise match.
+    rf"|{DURATION_NUMBER}[\s-]*(?P<unsupported>hours?|hrs?|h|days?|weeks?|milliseconds?|msecs?|ms)(?=\b|\d)"
     rf"|(?:(?P<minutes>{DURATION_NUMBER})\s*(?:minutes?|mins?|m)(?:\s*,\s*|\s+)(?:and\s+)?"
     rf"(?P<seconds>{DURATION_NUMBER})\s*(?:seconds?|secs?|s)\b)"
     rf"|(?:(?P<first>{DURATION_NUMBER})\s*(?:[-–]|\band\b|\bor\b|\bto\b)\s*)?"
@@ -78,7 +80,7 @@ def duration_mentions(value, *, strict=False):
             if gap and (not end or gap not in {",", "and", "or", "to", "-", "–"}):
                 raise ValueError("Invalid duration")
         end = match.end()
-        if match.group("sign"):
+        if match.group("sign") or match.group("unsupported"):
             raise ValueError("Invalid duration")
         if match.group("clock_minutes") is not None:
             minutes, seconds = match.group("clock_minutes", "clock_seconds")

@@ -55,15 +55,16 @@ so leading zeros keep their value: `"008 seconds"` is eight seconds. For
 units, lengths outside 1 to 600 seconds, fractional seconds and durations
 for other media kinds before running the tool.
 
-For a submitted video the adapter saves just the decimal task ID in an
-owner-only `.video-<reference>.pending` file in the media directory. If the
-bounded checks run out or retrieval fails, the reply gives Jeff a random
+For a submitted video the adapter saves the decimal task ID and, when
+requested, the duration in whole seconds in an owner-only
+`.video-<reference>.pending` file in the media directory. If the bounded
+checks run out or retrieval fails, the reply gives Jeff a random
 12-letter local reference. On his explicit follow-up, the [skill](../skills/andrea_media/SKILL.md)
 passes only `{"kind":"video","resume":"<reference>"}`. This checks the
 existing job without running the generation tool. A missing or invalid
 reference cannot trigger generation. The adapter removes the receipt on
-a verified save or a confirmed job failure. Resumed previews use a generic
-video description so the receipt never needs to store the prompt.
+a verified save or a confirmed job failure. Resumed previews include the
+requested duration when available. The receipt never stores the prompt.
 
 ## Unapplied wiring
 

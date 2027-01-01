@@ -504,6 +504,8 @@ export function registerSegmentOne(api, commands, services) {
     currentConfig().skills?.entries?.andrea_status?.enabled === true;
   const statusUnavailable = 'Status is unavailable right now.';
   const statusPaused = 'Status checks are paused right now.';
+  const statusAmbiguous = 'That project name matches more than one project. Which project do you mean?';
+  const statusEmpty = 'Which project do you want the status for? Please name a project.';
   registry['andrea-status'] = {
     async run(request, { owner, ctx, signal }) {
       const allowed = () => statusEnabled() && telegramOwner(currentConfig(), account) === owner &&
@@ -511,6 +513,8 @@ export function registerSegmentOne(api, commands, services) {
         ctx.senderId === owner && ctx.conversationId === owner &&
         (ctx.accountId ?? account) === account && ctx.threadId == null;
       if (request.unavailable || !allowed()) return plain(statusUnavailable);
+      if (request.topic === 'ambiguous-project') return plain(statusAmbiguous);
+      if (request.topic === 'empty-project') return plain(statusEmpty);
       const read = services.readAndreaStatus ?? (installedDirectRoute() && readAndreaStatus);
       const missing = request.topic === 'status' ? statusPaused : statusUnavailable;
       if (!read) return plain(missing);

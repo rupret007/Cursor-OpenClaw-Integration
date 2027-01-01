@@ -91,8 +91,6 @@ def parse_duration(value):
     for item in items:
         if isinstance(item, (int, float)) and not isinstance(item, bool):
             durations.append(checked_seconds(Decimal(str(item))))
-        elif isinstance(item, str) and re.fullmatch(r"\s*\d+(?:\.\d+)?\s*", item):
-            durations.append(checked_seconds(Decimal(item.strip())))
         elif isinstance(item, str) and (mentions := duration_mentions(item)):
             durations.extend(mentions)
         else:
@@ -121,7 +119,7 @@ def malformed_clock(value):
 
 
 def duration_conflict(values):
-    labels = [f"{value.normalize():f} seconds" for value in values]
+    labels = [duration_label(value) for value in values]
     if len(labels) == 2:
         listed = f"both {labels[0]} and {labels[1]}"
     else:
@@ -232,9 +230,13 @@ def video_url(task_id, get):
     return None
 
 
+def duration_label(seconds):
+    return "1 second" if seconds == 1 else f"{format_seconds(seconds)} seconds"
+
+
 def preview_result(kind, model, text, path, duration=None):
+    suffix = f" ({duration_label(duration)})" if duration is not None else ""
     summary = " ".join(text.split())
-    suffix = f" ({format_seconds(duration)} seconds)" if duration else ""
     # OpenClaw can treat text as an attachment directive, even inside a quote.
     if not summary or re.search(r"media\s*:|\[\[|://", summary, re.I):
         if duration is not None:
@@ -255,10 +257,15 @@ def read_pending_task(receipt):
         info = os.fstat(source.fileno())
         if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
             raise ValueError("Invalid receipt")
-        return source.read(41).decode("ascii")
+        # Allow a decimal fraction on the optional seconds line. Read one byte past the maximum.
+        match = re.fullmatch(rb"([0-9]{1,40})(?:\n([1-9][0-9]{0,2}(?:\.[0-9]{1,27})?))?", source.read(73))
+        if not match:
+            raise ValueError("Invalid receipt")
+        duration = checked_seconds(Decimal(match[2].decode("ascii"))) if match[2] else None
+        return match[1].decode("ascii"), duration
 
 
-def finish_video(get, *, task_id=None, text="", code=None, duration=None):
+def finish_video(get, *, task_id=None, text="", duration=None, code=None):
     """Only a local receipt can authorize a later status check."""
     if task_id is not None:
         if not re.fullmatch(r"[0-9]{1,40}", str(task_id)):
@@ -269,6 +276,8 @@ def finish_video(get, *, task_id=None, text="", code=None, duration=None):
             fd = os.open(receipt, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             with os.fdopen(fd, "w") as out:
                 out.write(str(task_id))
+                if duration is not None:
+                    out.write(f"\n{format_seconds(duration)}")
         except (OSError, ValueError):
             return {"error": f"MiniMax accepted the video, but I couldn't save its receipt. {QUOTA_WARNING}"}
     else:
@@ -276,7 +285,7 @@ def finish_video(get, *, task_id=None, text="", code=None, duration=None):
             return {"error": "Please use the local reference from the pending video."}
         receipt = media_directory() / f".video-{code}.pending"
         try:
-            task_id = read_pending_task(receipt)
+            task_id, duration = read_pending_task(receipt)
         except (OSError, ValueError):
             return {"error": "I couldn't find that pending video. Don't resubmit it."}
 
@@ -318,11 +327,8 @@ def preview(request, *, video_get=None, video_submits_only=False):
     if (kind not in MODELS or quality not in ("hd", "turbo")
             or ("quality" in request and kind != "speech")):
         return {"error": "Choose image, video or speech. Only speech takes hd or turbo."}
-    # A caption asks for a request review only, even when a prompt is present.
-    if "caption" in request:
-        return {"kind": kind, "caption": request["caption"]}
-
-    text = request["text"]
+    # Caption reviews use only the explicit duration, never words from the caption or prompt.
+    text = "" if "caption" in request else request["text"]
     prompt = text
     duration = None
     if "duration" in request and kind != "video":
@@ -340,9 +346,14 @@ def preview(request, *, video_get=None, video_submits_only=False):
             return {"error": duration_conflict(sorted(requested))}
         if requested:
             duration = requested.pop()
-            if not mentions:
-                unit = "second" if duration == 1 else "seconds"
-                prompt += f"\nMake the video {format_seconds(duration)} {unit} long."
+            if not mentions and text:
+                prompt += f"\nMake the video {duration_label(duration)} long."
+    if "caption" in request:
+        review = {"kind": kind, "caption": request["caption"]}
+        if duration is not None:
+            review["duration"] = duration_label(duration)
+        return review
+
     if kind == "video" and video_submits_only and not callable(video_get):
         return {"error": NO_READER}
     model = "speech-2.8-turbo" if quality == "turbo" else MODELS[kind]

@@ -23,7 +23,7 @@ import { inboxPath, showHandoffs, unavailable as grokbotUnavailable } from './gr
 import { usCityForecast } from './weather.mjs';
 import { renderPrivateText, createQuickChat, isLocalQuickChat, quickFollowUp, standaloneSimple } from './model-router.mjs';
 import {
-  andreaStatusTopic, fleetStatus, localFleetNode, openPullRequests, readAndreaStatus, readIntegrationGithub,
+  andreaStatusTopic, fleetStatus, localFleetNode, mixedStatusTopic, openPullRequests, readAndreaStatus, readIntegrationGithub,
   readIntegrationProgress, readProjectGithub, standaloneGateStatus, standaloneQuotaStatus, summarizeAndrea,
 } from './tools.mjs';
 
@@ -504,6 +504,7 @@ export function registerSegmentOne(api, commands, services) {
     currentConfig().skills?.entries?.andrea_status?.enabled === true;
   const statusUnavailable = 'Status is unavailable right now.';
   const statusPaused = 'Status checks are paused right now.';
+  const statusClarification = 'I don’t recognize that project. Which project do you mean?';
   const statusAmbiguous = 'That project name matches more than one project. Which project do you mean?';
   const statusEmpty = 'Which project do you want the status for? Please name a project.';
   registry['andrea-status'] = {
@@ -513,19 +514,25 @@ export function registerSegmentOne(api, commands, services) {
         ctx.senderId === owner && ctx.conversationId === owner &&
         (ctx.accountId ?? account) === account && ctx.threadId == null;
       if (request.unavailable || !allowed()) return plain(statusUnavailable);
+      if (request.topic === 'unknown-project') return plain(statusClarification);
       if (request.topic === 'ambiguous-project') return plain(statusAmbiguous);
       if (request.topic === 'empty-project') return plain(statusEmpty);
+      const mixed = request.topic.includes('+unknown') ? mixedStatusTopic(request.topic) : undefined;
+      if (request.topic.includes('+unknown') && !mixed) return plain(statusUnavailable);
       const read = services.readAndreaStatus ?? (installedDirectRoute() && readAndreaStatus);
       const missing = request.topic === 'status' ? statusPaused : statusUnavailable;
       if (!read) return plain(missing);
       let answer;
       try {
-        answer = await read(request.topic, signal);
+        answer = await read(mixed ?? request.topic, signal);
       } catch {
         api.logger.warn('Andrea status reader failed.');
       }
       if (!allowed()) return plain(statusUnavailable);
-      return plain(typeof answer === 'string' && answer.trim() ? answer : missing);
+      if (typeof answer === 'string' && answer.trim()) {
+        return plain(mixed ? answer + '\n\n' + statusClarification : answer);
+      }
+      return plain(missing);
     },
     failure: statusPaused,
   };

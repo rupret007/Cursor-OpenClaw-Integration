@@ -31,23 +31,85 @@ const statusProjects = new Map([
   ['andrea', 'andrea-nano'], ['andrea nano', 'andrea-nano'], ['andrea-nano', 'andrea-nano'],
   ['consoleiq', 'consoleiq'], ['console iq', 'consoleiq'],
 ]);
+const genericProjectWords = new Set([
+  'a', 'all', 'an', 'and', 'anything', 'build', 'builds', 'calendar', 'captain', 'check', 'checks',
+  'ci', 'cluster', 'current', 'dashboard', 'drive', 'everything', 'fleet', 'for', 'fullgate', 'gate',
+  'gates', 'github', 'give', 'health', 'inbox', 'it', 'lanes', 'latest', 'list', 'load', 'machine',
+  'machines', 'me', 'memory', 'messages', 'my', 'node', 'nodes', 'now', 'of', 'on', 'one', 'or',
+  'order', 'orders', 'our', 'overall', 'please', 'pls', 'prs', 'project', 'projects', 'quota',
+  'quotas', 'repo', 'repos', 'repository', 'repositories', 'report', 'reports', 'right', 'schedule',
+  'send', 'show', 'status', 'statuses', 'tasks', 'tell', 'texts', 'that', 'the', 'then', 'this',
+  'today', 'update', 'updates', 'usage', 'weather', 'work', 'your',
+]);
+// Only a leading verb indicates an instruction. “Project Restart” is still a name.
+const statusCommandVerbs = new Set([
+  'start', 'stop', 'restart', 'reboot', 'pause', 'resume', 'deploy', 'run',
+  'email', 'e-mail', 'mail', 'text', 'message', 'notify', 'call', 'ping', 'forward', 'share',
+]);
+const projectStatusPatterns = [
+  /^(?:(?:the|our|your|my) )?(?:current |latest |overall )?(?:status|lanes)(?: update| report| check)? (?:of|for|on) (.+)$/,
+  /^(?:(?:the|our|your|my) )?(?:current |latest |overall )?(?:status|lanes)(?: update| report| check)?[ ,:]+(.+)$/,
+  /^(.+?)'s (?:current |latest )?status(?: update| report| check)?$/,
+  /^(.+?) (?:current |latest )?status(?: update| report| check)?$/,
+  /^how(?:'s| is) (.+?) (?:doing|going)$/,
+];
+
+// A key segment may carry digits, so a numeric project name keeps its full
+// identity. Every key is still gated by an exact alias lookup.
+const projectKeys = /^lanes:([a-z0-9]+(?:-[a-z0-9]+)*(?:,[a-z0-9]+(?:-[a-z0-9]+)*)?)$/;
+const mixedProjectKeys = /^lanes:([a-z0-9]+(?:-[a-z0-9]+)*(?:,[a-z0-9]+(?:-[a-z0-9]+)*)?)\+unknown$/;
 
 export function validStatusTopic(topic, projects = statusProjects) {
   if (statusTopics.has(topic)) return true;
-  const match = /^lanes:([a-z]+(?:-[a-z]+)?)$/.exec(topic);
-  return Boolean(match && projects.get(match[1]) === match[1]);
+  const match = projectKeys.exec(topic);
+  if (!match) return false;
+  const keys = [...new Set(match[1].split(','))];
+  return keys.length <= 2 && keys.every((key) => projects.get(key) === key);
+}
+
+// A mixed lookup names known project(s) plus an unfamiliar one. The lookup
+// reads the known projects and keeps the clarification for the unknown name.
+export function mixedStatusTopic(topic, projects = statusProjects) {
+  if (typeof topic !== 'string') return;
+  const match = mixedProjectKeys.exec(topic);
+  if (!match) return;
+  const keys = [...new Set(match[1].split(','))];
+  return keys.every((key) => projects.get(key) === key) ? 'lanes:' + keys.join(',') : undefined;
+}
+
+// Known project aliases are handled by the named-project route. Anything else
+// that clearly names a project gets a local clarification instead of a summary.
+function unknownProjectName(value, projects) {
+  const name = value.trim()
+    .replace(/ (?:right now|today|for me|please|pls)$/, '')
+    .replace(/^(?:the|our|your|my) /, '');
+  if (!name || name.length > 60) return false;
+  const words = name.split(' ');
+  if (words.length > 3 || !words.every((word) => /^[a-z0-9][a-z0-9._-]{0,23}$/.test(word))) return false;
+  if (projects.has(name) || statusCommandVerbs.has(words[0])) return false;
+  if (words.length === 1 ? genericProjectWords.has(words[0])
+      : words.some((word) => word !== 'project' && genericProjectWords.has(word))) return false;
+  return true;
+}
+
+function unknownStatusProject(ask, projects) {
+  for (const pattern of projectStatusPatterns) {
+    const match = pattern.exec(ask);
+    if (match && unknownProjectName(match[1], projects)) return true;
+  }
+  return false;
 }
 
 export function andreaStatusTopic(text, projects = statusProjects) {
   const topic = text.trim().toLowerCase();
-  if (statusTopics.has(topic)) return topic;
-  if (validStatusTopic(topic)) return topic;
+  if (validStatusTopic(topic, projects)) return topic;
   // Match the whole question. Never pass chat text or additional instructions to the reader.
   if (topic.length > 160) return;
   const question = topic.replace(/’/g, "'").replace(/ +/g, ' ').replace(/[?!.]+$/, '').trim()
     .replace(/,? (?:please|pls)$/, '');
+  // Keep a leading project in “Andrea and Bands”, but strip “Andrea, …” as a greeting.
   const ask = question.replace(/^(?:hey|hi|hello),? /, '')
-    .replace(/^@?andrea(?: nano)?(?:[,:] *| )/, '')
+    .replace(/^(?!andrea(?: nano)? and )@?andrea(?: nano)?(?:[,:] *| )/, '')
     .replace(/^(?:can|could|would) you /, '')
     .replace(/^(?:please|pls) /, '')
     .replace(/^(?:what(?:'?s| is) |check |(?:(?:give|show|tell) me|can i get) (?:a )?)/, '');
@@ -61,36 +123,60 @@ export function andreaStatusTopic(text, projects = statusProjects) {
 
   // Exact aliases win. A shorter shorthand may resolve to one project, but a
   // shorthand matching more than one project must not pick either of them.
-  const projectTopic = (value) => {
+  const projectName = (value) => {
     const name = value.trim()
       .replace(/^(?:the|our|your|my) /, '')
       .replace(/ (?:right now|today)$/, '');
     const exact = projects.get(name);
-    if (exact) return 'lanes:' + exact;
+    if (exact) return exact;
     if (name.length < 2 || name.length > 24 || !/^[a-z0-9][a-z0-9 -]*$/.test(name)) return;
     const matches = new Set();
     for (const [alias, key] of projects) {
-      if (alias.startsWith(name)) matches.add(key);
+      // A shorthand must never fill in missing digits (Studio2 vs Studio20).
+      if (alias.startsWith(name) && !/\d/.test(alias.slice(name.length))) matches.add(key);
     }
-    if (matches.size === 1) return 'lanes:' + [...matches][0];
+    if (matches.size === 1) return [...matches][0];
     if (matches.size > 1) return 'ambiguous-project';
   };
-  const projectPatterns = [
-    /^(?:(?:the|our|your|my) )?(?:current |latest |overall )?(?:status|lanes)(?: update| report| check)? (?:of|for|on) (.+)$/,
-    /^(?:(?:the|our|your|my) )?(?:current |latest |overall )?(?:status|lanes)(?: update| report| check)?[ ,:]+(.+)$/,
-    /^(.+?)'s (?:current |latest )?status(?: update| report| check)?$/,
-    /^(.+?) (?:current |latest )?status(?: update| report| check)?$/,
-    /^how(?:'s| is) (.+?) (?:doing|going)$/,
-  ];
-  // Try the whole question first: “Andrea status?” names the project,
-  // while “Andrea, status?” addresses the assistant.
-  for (const candidate of new Set([question, ask])) {
-    for (const pattern of projectPatterns) {
-      const match = pattern.exec(candidate);
-      if (!match) continue;
-      const topic = projectTopic(match[1]);
-      if (topic) return topic;
+  // One or two distinct explicitly named projects only. A repeated name is
+  // read once. Anything else leaves the request off the project route.
+  const projectTopic = (value) => {
+    const parts = value.split(/\s*,\s*(?:and\s+)?|\s+and\s+/).filter(Boolean);
+    if (!parts.length) return;
+    const keys = [];
+    let unknown = false;
+    let ambiguous = false;
+    for (const part of parts) {
+      const key = projectName(part);
+      if (key === 'ambiguous-project') {
+        ambiguous = true;
+      } else if (key) {
+        if (!keys.includes(key)) keys.push(key);
+      } else if (unknownProjectName(part, projects)) {
+        unknown = true;
+      } else {
+        return;
+      }
     }
+    if (ambiguous) return 'ambiguous-project';
+    if (!keys.length || keys.length > 2) return;
+    return 'lanes:' + keys.join(',') + (unknown ? '+unknown' : '');
+  };
+  // “Andrea status?” names a project, but “Andrea, BandDuder status?”
+  // addresses the assistant. Only try a single alias before stripping greetings.
+  if (question !== ask) {
+    for (const pattern of projectStatusPatterns) {
+      const match = pattern.exec(question);
+      const key = match && projectName(match[1]);
+      if (key === 'ambiguous-project') return key;
+      if (key) return 'lanes:' + key;
+    }
+  }
+  for (const pattern of projectStatusPatterns) {
+    const match = pattern.exec(ask);
+    if (!match) continue;
+    const topic = projectTopic(match[1]);
+    if (topic) return topic;
   }
 
   // Strip only whole-request qualifiers. Named lookups and extra instructions
@@ -102,6 +188,7 @@ export function andreaStatusTopic(text, projects = statusProjects) {
     .replace(/^(?:current|latest|overall) /, '');
   if (/^(?:project )?status(?: update| report| check)?$/.test(subject) ||
       /^any (?:project )?status updates?$/.test(subject)) return 'status';
+  if (unknownStatusProject(ask, projects)) return 'unknown-project';
 }
 
 // Fixed owner-installed reader. No chat text, model tool, shell or gateway secrets.

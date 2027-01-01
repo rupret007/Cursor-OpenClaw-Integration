@@ -40,9 +40,11 @@ const genericProjectWords = new Set([
   'quotas', 'repo', 'repos', 'repository', 'repositories', 'report', 'reports', 'right', 'schedule',
   'send', 'show', 'status', 'statuses', 'tasks', 'tell', 'texts', 'that', 'the', 'then', 'this',
   'today', 'update', 'updates', 'usage', 'weather', 'work', 'your',
-  // A second instruction can look like a short project name after “and” or a comma.
-  'approve', 'cancel', 'delete', 'deploy', 'email', 'forward', 'hold', 'merge', 'pause', 'post',
-  'publish', 'push', 'reboot', 'reset', 'restart', 'resume', 'run', 'share', 'start', 'stop', 'text',
+]);
+const statusInstructionVerbs = new Set([
+  'approve', 'cancel', 'clean', 'clear', 'delete', 'deploy', 'email', 'forward', 'hold', 'merge',
+  'pause', 'post', 'publish', 'pull', 'push', 'reboot', 'refresh', 'rerun', 'reset', 'restart',
+  'resume', 'retry', 'run', 'share', 'start', 'stop', 'switch', 'text', 'try', 'turn',
 ]);
 const projectFirstStatus = /^(.+?)(?:'s)? (?:current |latest )?status(?: update| report| check)?$/;
 const projectStatusPatterns = [
@@ -80,9 +82,15 @@ function unknownProjectName(value) {
   const words = name.split(' ');
   if (words.length > 3 || !words.every((word) => /^[a-z0-9][a-z0-9._-]{0,23}$/.test(word))) return false;
   if (knownStatusProjects.has(name)) return false;
-  if (words.length === 1 ? genericProjectWords.has(words[0])
-      : words.some((word) => word !== 'project' && genericProjectWords.has(word))) return false;
-  return true;
+  // A period can join parts of a name, but a sentence break ends the lookup.
+  // Check the verb at a word boundary so “re-start” counts and “Runway” does not.
+  return words.every((word, index) => {
+    if (word.endsWith('.')) return false;
+    const [verb] = word.replace(/^re-/, 're').split(/[._-]/, 1);
+    const explicitName = index === 1 && words[0] === 'project';
+    if (!explicitName && statusInstructionVerbs.has(verb)) return false;
+    return word === 'project' ? words.length > 1 : !genericProjectWords.has(word);
+  });
 }
 
 function unknownStatusProject(ask) {
@@ -99,7 +107,7 @@ export function andreaStatusTopic(text) {
   // Match the whole question. Never pass chat text or additional instructions to the reader.
   if (topic.length > 160 || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(topic)) return;
   const question = topic.replace(/’/g, "'").replace(/ +/g, ' ').replace(/[?!.]+$/, '')
-    .replace(/,? (?:please|pls)$/, '');
+    .replace(/[?!.]*,? (?:please|pls)$/, '');
   const afterHello = question.replace(/^(?:hey|hi|hello),? /, '');
   // Keep “Andrea status?” and lists starting with “Andrea and …” intact.
   // “Hey Andrea status?” and “Andrea, status?” address the assistant.

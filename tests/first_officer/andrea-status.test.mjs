@@ -339,3 +339,20 @@ test('extra instructions after a project stay off the status route', async () =>
     assert.equal(andreaStatusTopic(request), undefined, request);
   }
 });
+
+test('punctuation and alternate spellings cannot turn instructions into project names', async () => {
+  for (const question of ['status of Bands and restart. Please.', 'status of Bands and restart. Thanks!',
+    'status of Bands and re-start gateway', 'status of Bands and rerun tests',
+    'status of Bands and Zephyr and retry', 'status of Bands and try again',
+    'status of Bands and send. Thanks!', 'status of Bands and refresh',
+    'status of Bands and clear cache', 'status of Bands and pull logs',
+    'status of Bands and clean up', 'status of Bands and switch models', 'status of Bands and turn off']) {
+    const { ask, calls } = fixture();
+    assert.equal(await ask(question), undefined, question);
+    assert.deepEqual(calls, [], question);
+  }
+  assert.equal(andreaStatusTopic('status of Bands and Andrea. Please.'), 'lanes:bands,andrea-nano');
+  for (const name of ['Zephyr.One', 'Project Blue Sky', 'Runway', 'Zephyr-One', 'Project Switch', 'Project Clean Slate']) {
+    assert.equal(andreaStatusTopic('status of Bands and ' + name), 'lanes:bands+unknown', name);
+  }
+});

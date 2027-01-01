@@ -33,14 +33,18 @@ def mentions_consoleiq(text):
     return "consoleiq" in re.sub(r"[^a-z]", "", normalized)
 
 
-def completed_sections(records, day):
+def is_consoleiq(record):
+    # A task's repository can identify restricted work even when its title doesn't.
+    return any(mentions_consoleiq(value) for value in record.values() if isinstance(value, str))
+
+
+def completed_sections(records, day, *, consoleiq_count=0):
     """Group this Central day's completions, counting ConsoleIQ without details."""
     if records is None:
-        return []
+        records = []
     if not isinstance(records, list) or len(records) > 100:
         raise ValueError("Invalid completion records")
     groups = {}
-    consoleiq_count = 0
     for record in records:
         if (not isinstance(record, dict)
                 or not {"repository", "summary", "completed"} <= record.keys()
@@ -61,7 +65,7 @@ def completed_sections(records, day):
             raise ValueError("Invalid completion time") from None
         if finished.date().isoformat() != day:
             continue
-        if mentions_consoleiq(record["repository"]) or mentions_consoleiq(summary):
+        if is_consoleiq(record):
             consoleiq_count += 1
             continue
         issue = f"#{record['issue']} · " if "issue" in record else ""
@@ -76,10 +80,11 @@ def completed_sections(records, day):
 
 
 def completed_task_titles(records):
-    """Return only completed task titles; cancelled tasks stay out of completed work."""
+    """Return public titles and the number of restricted completed tasks."""
     if not isinstance(records, list) or len(records) > 100:
         raise ValueError("Invalid task list")
     completed = []
+    consoleiq_count = 0
     for record in records:
         if not isinstance(record, dict):
             raise ValueError("Invalid task record")
@@ -91,9 +96,13 @@ def completed_task_titles(records):
             raise ValueError("Invalid task title")
         if status not in ("completed", "cancelled"):
             raise ValueError("Invalid task status")
-        if status == "completed":
+        if status == "cancelled":
+            continue
+        if is_consoleiq(record):
+            consoleiq_count += 1
+        else:
             completed.append(title)
-    return completed
+    return completed, consoleiq_count
 
 
 def render(kind, receipt):
@@ -139,12 +148,12 @@ def render(kind, receipt):
     text = (f"{TITLES[kind]} · {stamp}\n"
             f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
             f"{detail}\n")
-    if kind == "evening" and "tasks" in receipt:
-        completed = completed_task_titles(receipt["tasks"])
+    if kind == "evening":
+        completed, consoleiq_count = completed_task_titles(receipt.get("tasks", []))
         if completed:
             text += "Completed:\n" + "".join(f"- {title}\n" for title in completed)
-    if kind == "evening":
-        text += "".join(completed_sections(receipt.get("completions"), receipt["date"]))
+        text += "".join(completed_sections(
+            receipt.get("completions"), receipt["date"], consoleiq_count=consoleiq_count))
     return head, text
 
 

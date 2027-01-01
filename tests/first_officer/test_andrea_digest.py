@@ -217,6 +217,32 @@ def test_consoleiq_completions_show_only_the_central_day_count(digest):
     assert digest.render("evening", receipt)[1] == ordinary + "ConsoleIQ · 3 completed\n"
 
 
+def test_consoleiq_details_never_reach_preview_or_saved_digest(digest, tmp_path, capsys):
+    receipt = sample("evening-midnight")
+    before, after = receipt["completions"]
+    receipt["completions"] = [
+        dict(before, repository="example/consoleiq", issue=913, summary="Restricted detail"),
+        dict(after, repository="example/consoleiq", issue=914, summary="Next day detail"),
+    ]
+    receipt["tasks"] = [
+        {"status": "completed", "title": "Write replay test"},
+        {"status": "completed", "title": "Console IQ #915 follow-up"},
+        {"status": "completed", "repository": "example/consoleiq", "title": "#916 private task"},
+        {"status": "cancelled", "title": "ConsoleIQ #917 cancelled"},
+    ]
+    source = tmp_path / "mixed.json"
+    source.write_text(json.dumps(receipt))
+    directory = tmp_path / "digests"
+    expected = TEXT["evening"] + "Completed:\n- Write replay test\nConsoleIQ · 3 completed\n"
+
+    assert invoke(digest, directory, "evening", source=source, dry=True) == 0
+    out, err = capsys.readouterr()
+    assert not err
+    assert out == expected + "Would push only with Jeff’s approval. Preview only.\n"
+    assert invoke(digest, directory, "evening", source=source) == 0
+    assert (directory / f"evening-{HEAD}.txt").read_text() == expected
+
+
 @pytest.mark.parametrize("kind", ["morning", "evening"])
 def test_cancelled_tasks_stay_out_of_completed_work(digest, tmp_path, capsys, kind):
     status = (json.loads((SAMPLES / "evening-tasks-mixed.json").read_text(encoding="utf-8"))

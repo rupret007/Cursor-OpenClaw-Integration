@@ -303,21 +303,25 @@ def preview(request, *, video_get=None, video_submits_only=False):
         return {"error": "Only video takes a duration."}
     if kind == "video":
         try:
-            durations = parse_duration(request["duration"]) if "duration" in request else []
-            requested = set(durations) | set(duration_mentions(text))
+            requested = set(duration_mentions(text))
+            if "duration" in request:
+                requested.update(parse_duration(request["duration"]))
         except ValueError:
-            return {"error": "Video duration takes 1 to 600 seconds, for example 90 seconds or 1.5 minutes."}
+            return {"error": "Video duration must be 1 to 600 whole seconds, for example 15 seconds or 0.25 minutes."}
         if len(requested) > 1:
             return {"error": duration_conflict(sorted(requested))}
-        if durations:
-            duration = durations[0]
+        if requested:
+            duration = requested.pop()
     if kind == "video" and video_submits_only and not callable(video_get):
         return {"error": NO_READER}
     model = "speech-2.8-turbo" if quality == "turbo" else MODELS[kind]
     tool = Path.home() / "work/setup/tools/minimax-media"
+    command = [str(tool), kind, "--project=" + project, "--model=" + model]
+    if duration is not None:
+        command.append(f"--duration={duration}")
     try:
         result = subprocess.run(
-            [str(tool), kind, "--project=" + project, "--model=" + model, "--", text],
+            [*command, "--", text],
             stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=90, umask=0o077,
         )
         if result.returncode == 3:
@@ -325,6 +329,8 @@ def preview(request, *, video_get=None, video_submits_only=False):
         if result.returncode:
             if protected(result.stderr):
                 return {"error": PROTECTED}
+            if duration is not None and result.returncode == 2:
+                return {"error": "The video tool rejected the request with that duration. I didn't retry it."}
             return {"error": UNAVAILABLE}
         reply = json.loads(result.stdout)
         if (not isinstance(reply, dict) or reply.get("model") != model

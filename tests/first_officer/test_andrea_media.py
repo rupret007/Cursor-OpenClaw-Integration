@@ -520,8 +520,8 @@ def test_consistent_video_duration_reaches_the_tool(media, tool, tmp_path):
     assert same["path"] == str(path) and "90 seconds" in same["description"]
     assert len(same["description"]) <= 140
     assert tool.calls == [
-        ["video", "--project=general", "--model=MiniMax-H3", "--", prompt],
-        ["video", "--project=general", "--model=MiniMax-H3", "--", "A canoe at dawn"],
+        ["video", "--project=general", "--model=MiniMax-H3", "--duration=15", "--", prompt],
+        ["video", "--project=general", "--model=MiniMax-H3", "--duration=90", "--", "A canoe at dawn"],
     ]
     for fields in ({"kind": "image", "duration": 15}, {"kind": "video", "duration": True},
                    {"kind": "video", "duration": 0}, {"kind": "video", "duration": "10 hours"}):
@@ -553,3 +553,22 @@ def test_installed_skill_asks_about_shared_unit_without_submitting(tmp_path, ins
     assert not (tmp_path / "calls").exists()
     assert not (tmp_path / "reads").exists()
     assert not (tmp_path / "work/setup/jarvis/media").exists()
+
+
+def test_prompt_duration_reaches_installed_video_tool_once(tmp_path, installed_video):
+    prompt = "A 15-second video of a canoe"
+    result = installed_video("video", prompt)
+    assert result["description"].endswith("(15 seconds)")
+    assert [json.loads(line) for line in (tmp_path / "calls").read_text().splitlines()] == [
+        ["video", "--project=general", "--model=MiniMax-H3", "--duration=15", "--", prompt],
+    ]
+
+
+def test_unsupported_duration_never_retries_with_default(media, tool):
+    tool.code, tool.error = 2, "unrecognized arguments: --duration=90"
+    result = media.preview({"kind": "video", "text": "A canoe", "duration": "1.5 minutes"})
+    assert set(result) == {"error"} and "duration" in result["error"]
+    assert "unrecognized" not in result["error"]
+    assert tool.calls == [
+        ["video", "--project=general", "--model=MiniMax-H3", "--duration=90", "--", "A canoe"],
+    ]

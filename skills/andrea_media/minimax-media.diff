@@ -1,0 +1,23 @@
+--- a/tools/minimax-media
++++ b/tools/minimax-media
+@@ -70,2 +70,3 @@
+     pv = sub.add_parser("video"); pv.add_argument("prompt"); pv.add_argument("--project", default="general"); pv.add_argument("--model", default="MiniMax-H3"); pv.add_argument("--dry-run", action="store_true")
++    pv.add_argument("--duration", type=int, metavar="SECONDS")
+     pi = sub.add_parser("image"); pi.add_argument("prompt"); pi.add_argument("--project", default="general"); pi.add_argument("--model", default="MiniMax-H3-Image"); pi.add_argument("--dry-run", action="store_true")
+@@ -83,8 +84,14 @@
+     if args.cmd == "video":
+         guard_prompt(args.prompt, args.project)
++        payload = {"model": args.model, "prompt": args.prompt}
++        if args.duration is not None:
++            if not args.dry_run and args.model == "MiniMax-H3" and not 4 <= args.duration <= 15:
++                pv.error("MiniMax-H3 requires a duration of 4 to 15 seconds")
++            payload["duration"] = args.duration
+         if args.dry_run:
+-            print(json.dumps({"dry_run": True, "model": args.model, "endpoint": "https://api.minimax.io/v1/video_generation"}))
++            summary = {k: v for k, v in payload.items() if k != "prompt"}
++            print(json.dumps({"dry_run": True, **summary, "endpoint": "https://api.minimax.io/v1/video_generation"}))
+             return 0
+-        res = api_post("https://api.minimax.io/v1/video_generation", read_key(), {"model": args.model, "prompt": args.prompt})
++        res = api_post("https://api.minimax.io/v1/video_generation", read_key(), payload)
+         print(json.dumps({"status": "submitted", "model": args.model, "task_id": res.get("task_id"), "base_resp": res.get("base_resp")}))
+         return 0

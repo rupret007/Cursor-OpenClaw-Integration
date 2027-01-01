@@ -31,7 +31,8 @@ the caption is available in the local result. No file was created. Stop here.
 
 - For an image use `{"kind":"image","text":"A watercolor of a bluejay in snow"}`.
 - For a short video use `{"kind":"video","text":"A canoe glides across a lake at dawn"}`.
-  Add `"duration":"90 seconds"` or `"duration":"1.5 minutes"` for the length Jeff requested.
+  Include the requested length in `duration`, for example `"15 seconds"` or `"0.25 minutes"`.
+  If the tool rejects the length, stop. Never drop or change it to get a preview.
 - For spoken words use `{"kind":"speech","text":"The first snow is here."}`.
   Speech defaults to HD. Add `"quality":"turbo"` only if requested.
 - Include `"project"` when Jeff named a project. Keep his project and topic intact.

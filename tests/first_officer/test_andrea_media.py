@@ -560,8 +560,9 @@ def test_resume_ignores_linked_or_shared_receipts(media, tool, tmp_path):
     ('A lake poster with caption "Sunrise" and caption "Sunrise".', "Sunrise"),
     ('A lake poster. Use caption "Sunrise" and caption "Sunrise".', "Sunrise"),
     ('A lake poster. Use captions "Sunrise" and "Sunrise".', "Sunrise"),
+    ('A lake poster. Use captions "Sunrise", or "Sunrise".', "Sunrise"),
     ('A lake poster. Use caption "Sunrise!!" and caption "Sunrise!!".', "Sunrise!!"),
-], ids=["inline", "second-sentence", "shared-label", "punctuation"])
+], ids=["inline", "second-sentence", "shared-label", "comma-or", "punctuation"])
 def test_repeated_identical_caption_makes_one_caption_and_one_preview(media, tool, tmp_path, prompt, caption):
     path = tmp_path / "work/setup/jarvis/media" / "poster.png"
     path.parent.mkdir(parents=True)
@@ -591,11 +592,16 @@ def test_submitted_video_keeps_one_repeated_caption(tmp_path, installed_video):
     assert preview.suffix == ".mp4" and str(preview) == result["path"]
 
 
-def test_different_captions_ask_for_one_before_generation(media, tool):
-    result = media.preview({"kind": "image", "text": 'A poster with caption "Sunrise" and caption "Sunset".'})
+@pytest.mark.parametrize("prompt", [
+    'A poster with caption "Sunrise" and caption "Sunset".',
+    'A poster with captions "Sunrise", or "Sunset".',
+    'A poster with captions "Sunrise", "Sunrise", and "Sunset".',
+], ids=["separate-labels", "comma-or", "comma-and"])
+def test_different_captions_ask_for_one_before_generation(media, tool, prompt):
+    result = media.preview({"kind": "image", "text": prompt})
+    assert tool.calls == []
     assert set(result) == {"error"}
     assert "choose one caption" in result["error"].lower()
-    assert tool.calls == []
 
 
 @pytest.mark.parametrize("contents", ["42\n0", "42\n601", "42\n8\n9", "9" * 40 + "\n6000"])

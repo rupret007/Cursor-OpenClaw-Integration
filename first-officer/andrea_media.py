@@ -35,7 +35,7 @@ QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
 
 CAPTION_LABEL = re.compile(r"\b(captions?|captioned)\b(?:[ \t]+it\b)?[ \t]*([:=])?[ \t]*", re.I)
 QUOTED_CAPTION = re.compile(r'''"[^"\n]+"|'[^'\n]+'|“[^”\n]+”|‘[^’\n]+’''')
-CAPTION_SEPARATOR = re.compile(r"\s*(?:,|/|&|\band\b|\bor\b)\s*", re.I)
+CAPTION_SEPARATOR = re.compile(r"\s*(?:(?:,\s*)?\b(?:and|or)\b|[,/&])\s*", re.I)
 CHOOSE_CAPTION = "I found different captions. Please choose one caption for the preview."
 
 

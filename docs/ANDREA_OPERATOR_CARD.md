@@ -211,12 +211,15 @@ December 31 and January 1.
 
 A receipt may carry an optional `completions` list (`repository`, optional
 `issue`, single-line `summary`, and `completed` in Unix seconds). Evening proof
-lists only the completions finished on its own Central calendar day, grouped by
-repository and ordered by completion time, so a task closed at 11:59 PM Sunday
-and one closed at 12:01 AM Monday land in separate daily summaries. Completions
-that mention ConsoleIQ in the repository or summary appear only as a daily
-count. Morning plans ignore the list. `week-boundary-sunday.json` and
-`week-boundary-monday.json` are synthetic receipts that straddle that midnight.
+lists Integration completions in time order for its own Central calendar day.
+In the synthetic receipts `week-boundary-sunday.json` and
+`week-boundary-monday.json`, the 11:59 PM Sunday task and the 12:01 AM Monday
+task appear in separate summaries.
+
+Evening proof also lists completed titles from the receipt’s `tasks` list.
+Cancelled tasks are excluded. Across both lists, a ConsoleIQ repository,
+project, title or summary contributes only to one daily count. Other
+non-Integration repositories are omitted. Morning plans ignore both lists.
 
 Each mode-0600 file is named `morning-<full SHA>.txt` or `evening-<full SHA>.txt`.
 Keep the files in place to suppress repeats across restarts and dates.

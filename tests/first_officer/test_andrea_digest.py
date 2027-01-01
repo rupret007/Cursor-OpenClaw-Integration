@@ -344,3 +344,40 @@ def test_evening_consoleiq_completions_show_only_the_central_day_count(digest, t
     assert capsys.readouterr().out == expected + "Would push only with Jeff’s approval. Preview only.\n"
     assert invoke(digest, directory, "evening", source=source) == 0
     assert (directory / f"evening-{head}.txt").read_text(encoding="utf-8") == expected
+
+
+@pytest.mark.parametrize("repository, expected", [
+    ("rupret007/consoleIQ", "ConsoleIQ · 1 completed\n"),
+    ("example/unlisted", ""),
+])
+def test_only_integration_can_supply_completion_details(digest, repository, expected):
+    status = sample("evening")
+    status["completions"] = [{
+        "repository": repository, "issue": 937, "summary": "Synthetic handoff",
+        "completed": status["observed"],
+    }]
+    assert digest.render("evening", status) == (HEAD, TEXT["evening"] + expected)
+
+
+def test_consoleiq_count_covers_completed_tasks_and_completions(digest, tmp_path, capsys):
+    status = sample("evening-tasks-mixed")
+    status["tasks"].extend([
+        {"status": "completed", "repository": "rupret007/consoleIQ", "title": "Handoff #938"},
+        {"status": "completed", "title": "Console IQ follow-up #939"},
+        {"status": "completed", "project": "ConsoleIQ", "title": "Review #940"},
+        {"status": "cancelled", "title": "ConsoleIQ cancelled #941"},
+        {"status": "completed", "repository": "example/unlisted", "title": "Outside #942"},
+    ])
+    status["completions"] = [{
+        "repository": "rupret007/consoleiq", "issue": 937, "summary": "Synthetic handoff",
+        "completed": status["observed"],
+    }]
+    source = tmp_path / "status.json"
+    source.write_text(json.dumps(status))
+    directory = tmp_path / "digests"
+    expected = TEXT["evening"] + "Completed:\n- Write digest replay test\nConsoleIQ · 4 completed\n"
+
+    assert invoke(digest, directory, "evening", source=source, dry=True) == 0
+    assert capsys.readouterr().out == expected + "Would push only with Jeff’s approval. Preview only.\n"
+    assert invoke(digest, directory, "evening", source=source) == 0
+    assert (directory / f"evening-{HEAD}.txt").read_text(encoding="utf-8") == expected

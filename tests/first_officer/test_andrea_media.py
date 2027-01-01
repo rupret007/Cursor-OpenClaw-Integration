@@ -584,11 +584,13 @@ def test_equivalent_repeated_text_duration_needs_no_clarification(media, tool, t
     ]]
 
 
-def test_duration_range_prompts_for_one_definite_length(media, tool):
-    assert media.parse_duration("10–15 seconds") == [10, 15]
+@pytest.mark.parametrize("length", ["10–15 seconds", "10—15 seconds", "10 seconds-15 seconds",
+                                    "10 seconds to 0.25 minutes"])
+def test_duration_range_prompts_for_one_definite_length(media, tool, length):
+    assert media.parse_duration(length) == [10, 15]
     for fields in (
-        {"kind": "video", "text": "A canoe at dawn, 10–15 seconds"},
-        {"kind": "video", "text": "A canoe at dawn", "duration": "10–15 seconds"},
+        {"kind": "video", "text": f"A canoe at dawn, {length}"},
+        {"kind": "video", "text": "A canoe at dawn", "duration": length},
     ):
         result = media.preview(fields)
         assert set(result) == {"error"}

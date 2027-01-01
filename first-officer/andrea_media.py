@@ -35,15 +35,12 @@ NO_READER = "Video previews are unavailable until setup connects the result read
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
 DURATION_UNITS = {"": 1, "s": 1, "sec": 1, "secs": 1, "second": 1, "seconds": 1,
                   "m": 60, "min": 60, "mins": 60, "minute": 60, "minutes": 60}
+DURATION_NUMBER = r"\d+(?:\.\d+)?"
+DURATION_UNIT = r"(?:seconds?|secs?|s|minutes?|mins?)\b"
 DURATION_MENTION = re.compile(
-    r"(?<![\w.])(?:(?P<first>\d+(?:\.\d+)?)\s*(?:[-–]|\band\b|\bor\b|\bto\b)\s*)?"
-    r"(?P<amount>\d+(?:\.\d+)?)[\s-]*(?P<unit>seconds?|secs?|s|minutes?|mins?)\b",
-    re.I,
-)
-DURATION_RANGE = re.compile(
-    r"(?<![\w.])\d+(?:\.\d+)?(?:\s*(?:seconds?|secs?|s|minutes?|mins?))?"
-    r"\s*(?:[-–—]|\bto\b)\s*"
-    r"\d+(?:\.\d+)?[\s-]*(?:seconds?|secs?|s|minutes?|mins?)\b",
+    rf"(?<![\w.])(?:(?P<first>{DURATION_NUMBER})(?:[\s-]*(?P<first_unit>{DURATION_UNIT}))?"
+    r"\s*(?:(?P<range>[-–—]|\bto\b)|\band\b|\bor\b)\s*)?"
+    rf"(?P<amount>{DURATION_NUMBER})[\s-]*(?P<unit>{DURATION_UNIT})",
     re.I,
 )
 
@@ -60,10 +57,11 @@ def duration_mentions(value):
     """Every normalized whole-second duration named in a string."""
     found = []
     for match in DURATION_MENTION.finditer(value):
-        scale = DURATION_UNITS[match.group("unit").lower()]
-        for part in (match.group("first"), match.group("amount")):
-            if part is not None:
-                found.append(Decimal(part) * scale)
+        unit = match["unit"].lower()
+        if match["first"] is not None:
+            first_unit = (match["first_unit"] or unit).lower()
+            found.append(Decimal(match["first"]) * DURATION_UNITS[first_unit])
+        found.append(Decimal(match["amount"]) * DURATION_UNITS[unit])
     return found
 
 
@@ -125,7 +123,7 @@ def duration_range(values):
 
 def mentions_duration_range(value):
     if isinstance(value, str):
-        return bool(DURATION_RANGE.search(value))
+        return any(match["range"] for match in DURATION_MENTION.finditer(value))
     if isinstance(value, list):
         return any(mentions_duration_range(item) for item in value)
     return False

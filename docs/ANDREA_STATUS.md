@@ -33,8 +33,8 @@ to stdout. It has no send path or mutation commands.
   It skips records with unreadable timestamps. Only the newer record supplies
   project counts, even when its completion count is lower. At equal times,
   the higher revision in a `Jarvis status (…, revision N):` header wins.
-  The snapshot supplies in-progress IDs. The reader marks project evidence
-  over five minutes old stale.
+  Only the selected snapshot record supplies in-progress IDs. The reader
+  marks project evidence over five minutes old stale.
 - An active Codex or MiniMax assignment can precede a change to the project
   counts. The reader checks unexpired building or repair assignments against
   running services. Completed work awaiting review is excluded. Andrea has

@@ -331,6 +331,27 @@ def test_invalid_timestamp_record_cannot_displace_valid_active_status(sample):
     assert active_row in lines
 
 
+def test_snapshot_item_ids_only_come_from_the_valid_record(sample):
+    data = json.loads((DATA / "mixed-invalid-timestamp.json").read_text())
+    sample.now = datetime.fromisoformat(data["at"])
+    sample.status = "\n".join(data["active_record"])
+    sample.data["units"] = ""
+    snapshot = sample.state.parents[1] / ".openclaw/workspace/MEMORY.md"
+    snapshot.write_text("\n".join([
+        "## Live Jarvis Project Snapshot (test)",
+        *data["unreadable_record"],
+        "- bandduder in progress: wrong-before (note)",
+        *data["active_record"],
+        "- bandduder in progress: valid-work (note)",
+        *data["invalid_record"],
+        "- bands in progress: wrong-after (note)",
+    ]))
+
+    lanes = sample.ask("lanes")
+    assert "wrong-before" not in lanes and "wrong-after" not in lanes
+    assert "valid-work (11:00 PM CT)" in lanes.splitlines()
+
+
 def test_newest_project_record_wins_regardless_of_input_order(sample):
     older_active = (
         "Jarvis status (2026-12-26 22:00 CT):\n"

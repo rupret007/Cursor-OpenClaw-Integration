@@ -305,9 +305,10 @@ def test_named_project_status_matches_mixed_case_project_names(three_projects):
 
 
 @pytest.mark.parametrize("state", ["running", "stopped"])
-def test_named_consoleiq_status_is_counts_only(three_projects, state):
+@pytest.mark.parametrize("topic", ["lanes:consoleiq", "lanes:ConsoleIQ", "lanes:CONSOLEIQ"])
+def test_named_consoleiq_status_is_counts_only(three_projects, state, topic):
     three_projects.status = three_projects.status.replace("consoleiq: running", f"consoleiq: {state}")
-    assert three_projects.ask("lanes:consoleiq") == (
+    assert three_projects.ask(topic) == (
         "Lanes · 11:42 PM CT\n"
         "ConsoleIQ · 32 waiting, 1 in progress, 0 released, 8 done, 1 blocked"
     )

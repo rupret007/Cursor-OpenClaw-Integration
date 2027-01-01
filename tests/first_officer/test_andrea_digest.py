@@ -235,6 +235,18 @@ def test_consoleiq_completions_show_only_the_central_day_count(digest):
     assert digest.render("evening", receipt)[1] == ordinary + "ConsoleIQ · 3 completed\n"
 
 
+def test_mixed_case_consoleiq_repository_counts_only_on_its_own_day(digest):
+    receipt = sample("evening-midnight")
+    _, after = receipt["completions"]
+    receipt["completions"] = [
+        dict(after, repository="example/ConsoleIQ", issue=918, summary="Never print this"),
+    ]
+    assert digest.render("evening", receipt)[1] == TEXT["evening"]
+    receipt.update(date="2026-12-27", observed=receipt["observed"] + 86400)
+    assert digest.render("evening", receipt)[1] == (
+        TEXT["evening"].replace("Dec 26", "Dec 27") + "ConsoleIQ · 1 completed\n")
+
+
 def test_consoleiq_details_never_reach_preview_or_saved_digest(digest, tmp_path, capsys):
     receipt = sample("evening-midnight")
     before, after = receipt["completions"]

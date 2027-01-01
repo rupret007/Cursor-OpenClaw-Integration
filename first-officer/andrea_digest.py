@@ -17,7 +17,8 @@ from zoneinfo import ZoneInfo
 CENTRAL = ZoneInfo("America/Chicago")
 INTEGRATION = "rupret007/cursor-openclaw-integration"
 TITLES = {"morning": "Morning plan", "evening": "Evening proof"}
-COMPLETION_REPOSITORY = re.compile(r"[a-z0-9][a-z0-9_.-]{0,99}/[a-z0-9_-][a-z0-9_.-]{0,99}")
+COMPLETION_REPOSITORY = re.compile(
+    r"[a-z0-9][a-z0-9_.-]{0,99}/[a-z0-9_-][a-z0-9_.-]{0,99}", re.ASCII | re.IGNORECASE)
 # Use the same snapshot validator as the broker, without opening Captain state.
 validate_snapshot = runpy.run_path(
     str(Path(__file__).resolve().parent / "segment1/captain-state.py")
@@ -76,7 +77,7 @@ def completed_sections(records, day, *, consoleiq_count=0):
             consoleiq_count += 1
             continue
         issue = f"#{record['issue']} · " if "issue" in record else ""
-        groups.setdefault(record["repository"], []).append(
+        groups.setdefault(record["repository"].lower(), []).append(
             (record["completed"], f"{finished.strftime('%-I:%M %p CT')} · {issue}{summary}"))
     sections = [f"Completed · {repository}\n"
                 + "".join(f"- {line}\n" for _, line in sorted(items, key=lambda item: item[0]))

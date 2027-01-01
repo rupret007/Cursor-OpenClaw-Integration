@@ -324,6 +324,63 @@ def test_workers_started_after_the_idle_report_stay_visible_without_guessing_ite
     assert sample.ask("status").split("\n\n")[0] == lanes
 
 
+@pytest.fixture
+def blocked_project(sample):
+    data = json.loads((DATA / "blocked-task.json").read_text())
+    sample.now = datetime.fromisoformat(data["at"])
+    sample.status = "\n".join(data["status"])
+    snapshot = sample.state.parents[1] / ".openclaw/workspace/MEMORY.md"
+    snapshot.write_text("\n".join(data["snapshot"]) + "\n")
+    board = sample.state.parents[1] / "work/bandduder-1224"
+    board.mkdir(parents=True)
+    (board / "items.json").write_text(json.dumps(data["board"]))
+    sample.data["leases"]["bandduder-1224"] = ""
+    return sample
+
+
+def test_blocked_project_explains_recorded_blocker_once_without_active_work(blocked_project):
+    lanes = blocked_project.ask("lanes")
+    reason = "Waiting for review on the PR."
+    assert lanes.count(reason) == 1
+    assert "BandDuder blocked · " + reason in lanes.splitlines()
+    assert "BandDuder idle · 2 waiting, 0 in progress, 1 released, 2 done, 1 blocked" in lanes.splitlines()
+    assert "BandDuder running" not in lanes and "old-task" not in lanes
+    assert "previous work" not in lanes
+
+
+def test_idle_blocked_project_hides_snapshot_work_even_when_counts_match(blocked_project):
+    # The older snapshot names one item. A matching count alone cannot confirm it is active.
+    blocked_project.status = blocked_project.status.replace("todo=2 doing=0", "todo=2 doing=1")
+    idle = blocked_project.ask("lanes:bandduder")
+    assert "BandDuder idle" in idle and "BandDuder running" not in idle
+    assert idle.count("Waiting for review on the PR.") == 1
+    assert "old-task" not in idle and "previous work" not in idle
+    assert "BandDuder idle · 2 waiting, 1 marked in progress, 1 released, 2 done, 1 blocked" in idle.splitlines()
+    status = blocked_project.ask("status")
+    assert idle in status and status.count("Waiting for review on the PR.") == 1
+    assert "old-task" not in status and "BandDuder running" not in status
+
+    blocked_project.status = blocked_project.status.replace("bandduder: stopped", "bandduder: running")
+    running = blocked_project.ask("lanes:bandduder")
+    assert "BandDuder running · 2 waiting, 1 in progress," in running
+    assert "old-task" in running
+
+
+@pytest.mark.parametrize(("note", "expected"), [
+    pytest.param("x" * 499 + ".", "x" * 117 + "...", id="long-sentence"),
+    pytest.param("x" * 120, "x" * 117 + "...", id="added-period"),
+    pytest.param("x" * 119 + "!", "x" * 119 + "!", id="exact-limit"),
+    pytest.param("Awaiting review. " + "x" * 500, "Awaiting review.", id="first-sentence"),
+])
+def test_blocker_sentence_fits_120_characters(sample, note, expected):
+    board = sample.state.parent / "bandduder-1224"
+    board.mkdir()
+    (board / "items.json").write_text(json.dumps({"items": [{"status": "blocked", "note": note}]}))
+
+    lines = sample.ask("lanes:bandduder").splitlines()
+    assert [line for line in lines if line.startswith("BandDuder blocked")] == ["BandDuder blocked · " + expected]
+
+
 def test_newest_project_record_wins_regardless_of_input_order(sample):
     older_active = (
         "Jarvis status (2026-12-26 22:00 CT):\n"

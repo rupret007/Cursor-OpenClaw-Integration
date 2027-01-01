@@ -1,0 +1,31 @@
+{
+  "at": "2026-12-29T10:15:00-06:00",
+  "status": [
+    "Jarvis status (2026-12-29 10:15 CT):",
+    "- bandduder: stopped | todo=2 doing=0 released=1 done=2 blocked=1",
+    "- bands: running | todo=1 doing=0 released=0 done=0 blocked=0",
+    "- consoleiq: stopped | todo=0 doing=0 released=0 done=0 blocked=0"
+  ],
+  "snapshot": [
+    "## Live Jarvis Project Snapshot (auto-refreshed every 2 min by systemd)",
+    "Updated: 2026-12-29 10:13 CT",
+    "",
+    "Jarvis status (2026-12-29 10:13 CT):",
+    "- bandduder: running | todo=2 doing=1 released=1 done=2 blocked=1",
+    "- bands: running | todo=1 doing=0 released=0 done=0 blocked=0",
+    "- consoleiq: stopped | todo=0 doing=0 released=0 done=0 blocked=0",
+    "",
+    "### Active & Recent Finished Work (BandDuder & Bands)",
+    "- bandduder in progress: old-task (previous work)",
+    "- bandduder done: old-task (abc12345) — previous work",
+    "",
+    "### Lane restart alarm",
+    "- No lane restarted."
+  ],
+  "board": {
+    "items": [
+      {"id": "old-task", "status": "done", "note": "previous work"},
+      {"id": "blocked-task", "status": "blocked", "note": "Waiting for review on the PR."}
+    ]
+  }
+}

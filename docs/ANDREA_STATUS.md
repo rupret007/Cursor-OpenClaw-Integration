@@ -47,6 +47,11 @@ to stdout. It has no send path or mutation commands.
   verify the assignments. A worker can start between reports. If its service
   is running but neither an assignment nor an idle reading is confirmed,
   “Running, item unknown” shows the time of the live service check.
+- For blocked work on BandDuder or Bands, the reader shows the first sentence
+  of the recorded blocker, limited to 120 characters including punctuation.
+  If the project is idle, “marked in progress” preserves a nonzero board
+  count without claiming a worker is active. The reader never reads a
+  ConsoleIQ board.
 - Each GitHub lookup uses a fixed repository and a GET search count.
   An incomplete search is unavailable. The release comes from the live
   service, never from GitHub's most recent merge.

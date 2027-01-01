@@ -9,12 +9,13 @@ or callback URL and never attaches, uploads, sends or automatically retries medi
 From the repository root, pass one JSON request on standard input.
 
 ```sh
-printf '%s\n' '{"kind":"video","text":"A canoe at dawn","caption":"First light  🛶"}' |
+printf '%s\n' '{"kind":"video","text":"A canoe at dawn","caption":"First light  🛶","duration":8}' |
   PYTHONPATH=first-officer python3 -s -B skills/andrea_media/preview.py
 ```
 
-The result is `{"kind":"video","caption":"First light  🛶"}`. Use `image`,
-`speech` or `video` for `kind`. A supplied `caption` selects review only.
+The result is `{"kind":"video","caption":"First light  🛶","duration":"8 seconds"}`.
+Only video requests with a duration include that field in the result.
+Use `image`, `speech` or `video` for `kind`. A supplied `caption` selects review only.
 The preview preserves the full caption, including whitespace and line breaks.
 A separate prompt or script in `text` is optional. The usual project and topic
 checks apply. Review runs without MiniMax, a video reader or a saved file.
@@ -45,17 +46,22 @@ missing file is never shown as a saved preview. When the tool times out or a
 successful generation cannot be saved, warn Jeff that quota may already
 have been used. Never return or retain an image download URL for a retry.
 
-For a submitted video the adapter saves the decimal task ID and, when
-requested, the normalized orientation in an owner-only
-`.video-<reference>.pending` file in the media directory. If the bounded
-checks run out or retrieval fails, the reply gives Jeff a random
-12-letter local reference. On his explicit follow-up, the [skill](../skills/andrea_media/SKILL.md)
+A video request may include `"duration"` as whole seconds from 1 to 600. The
+saved preview description then states that duration, for example `8 seconds`.
+Other kinds and invalid values are refused before the tool runs.
+
+For a submitted video the adapter saves the decimal task ID in an owner-only
+`.video-<reference>.pending` file in the media directory. If requested, the
+duration in seconds and normalized orientation follow the ID in that order,
+each on its own line. If the bounded checks run out or retrieval fails,
+the reply gives Jeff a random 12-letter local reference. On his explicit
+follow-up, the [skill](../skills/andrea_media/SKILL.md)
 passes only `{"kind":"video","resume":"<reference>"}`. This checks the
 existing job without running the generation tool. A missing or invalid
 reference cannot trigger generation. The adapter removes the receipt on
 a verified save or a confirmed job failure. Resumed previews include the
-saved orientation in a generic video description. The receipt never stores
-the prompt. Older receipts with just a task ID still work.
+saved duration and orientation, when present, in a generic video description.
+The receipt never stores the prompt. Older receipts with just a task ID still work.
 
 ## Unapplied wiring
 

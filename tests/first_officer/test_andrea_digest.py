@@ -54,6 +54,20 @@ def test_recorded_project_status_in_central_time(digest, kind):
     assert digest.render(kind, status) == (HEAD, TEXT[kind])
 
 
+@pytest.mark.parametrize("utc, kind, heading", [
+    ("2026-12-31T14:15:00+00:00", "morning", "Morning plan · Dec 31, 2026 · 8:15 AM CT"),
+    ("2027-01-01T02:30:00+00:00", "evening", "Evening proof · Dec 31, 2026 · 8:30 PM CT"),
+    ("2027-01-01T14:15:00+00:00", "morning", "Morning plan · Jan 1, 2027 · 8:15 AM CT"),
+    ("2027-01-02T02:30:00+00:00", "evening", "Evening proof · Jan 1, 2027 · 8:30 PM CT"),
+])
+def test_digest_headings_show_the_central_year_across_new_year(digest, utc, kind, heading):
+    at = datetime.fromisoformat(utc)
+    status = sample(kind)
+    status.update(date=at.astimezone(digest.CENTRAL).date().isoformat(),
+                  observed=int(at.timestamp()))
+    assert digest.render(kind, status)[1].splitlines()[0] == heading
+
+
 def test_summer_pending_checks_are_not_a_pass(digest):
     status = sample("evening")
     status.update(date="2026-07-01", observed=1782961140, recommended=None)

@@ -594,6 +594,9 @@ def test_installed_skill_reviews_portrait_caption_with_aspect_ratio_offline(tmp_
     (skill / "minimax_video_reader.py").write_text('raise SystemExit("unexpected reader import")')
     result = ask("video", caption="Try 16:9", orientation="portrait")
     assert result == {"kind": "video", "caption": "Try 16:9", "orientation": "portrait"}
+    review = (skill / "SKILL.md").read_text().split("## Generate a local file")[0]
+    examples = re.findall(r'`(\{.*?\})`', review)
+    assert result in [json.loads(example) for example in examples]
     assert not (tmp_path / "calls").exists()
     assert not (tmp_path / "work/setup/jarvis/media").exists()
 

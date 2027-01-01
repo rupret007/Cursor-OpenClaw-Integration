@@ -607,3 +607,75 @@ def test_video_preview_without_orientation_claims_no_portrait_or_landscape(media
         "portrait", "landscape", "vertical", "horizontal", "16:9", "9:16", "orientation"
     ))
     assert tool.calls == [["video", "--project=general", "--model=MiniMax-H3", "--", prompt]]
+
+
+def test_equivalent_aspect_ratios_produce_the_same_video_preview_format(media, tool, tmp_path):
+    path = tmp_path / "work/setup/jarvis/media/sample.mp4"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"fixture")
+    tool.reply = {"status": "ok", "model": "MiniMax-H3", "file": str(path)}
+    wide = media.preview({"kind": "video", "text": "A canoe at dawn", "orientation": "16:9"})
+    equivalent = media.preview({"kind": "video", "text": "A canoe at dawn", "orientation": "32:18"})
+    assert equivalent == wide
+    assert wide["description"].endswith("(landscape)")
+    text_wide = media.preview({"kind": "video", "text": "A canoe at dawn, 16:9"})
+    text_equivalent = media.preview({"kind": "video", "text": "A canoe at dawn, 32:18"})
+    assert text_wide["description"].endswith("(landscape)")
+    assert text_equivalent["description"].endswith("(landscape)")
+    assert len(text_equivalent["description"]) <= 140
+
+
+@pytest.mark.parametrize("orientation,text", [
+    ("portrait", "A canoe, 16:9"),
+    ("portrait", "A canoe, 21:9"),
+    ("landscape", "A canoe, 9:21"),
+    ("32:18", "A vertical canoe video"),
+    ("landscape", "A canoe, 16:9 or square"),
+])
+def test_conflicting_video_orientation_stops_before_tool(media, tool, orientation, text):
+    result = media.preview({"kind": "video", "text": text, "orientation": orientation})
+    assert tool.calls == []
+    assert result == {"error": media.ORIENTATION_CONFLICT}
+
+
+def test_matching_video_ratios_share_one_orientation(installed_video):
+    result = installed_video("video", "A canoe, 16:9", orientation="32:18")
+    assert result["description"] == "Video requested for “A canoe, 16:9” (landscape)"
+
+
+@pytest.mark.parametrize("fields,expected", [
+    ({"text": "A canoe", "orientation": "32:18"}, "landscape"),
+    ({"text": "A canoe", "orientation": "16:9"}, "landscape"),
+    ({"text": "A canoe, 18:32"}, "portrait"),
+])
+def test_resumed_video_keeps_normalized_orientation(tmp_path, installed_video, fields, expected):
+    (tmp_path / "slow").touch()
+    pending = installed_video("video", **fields)
+    code = re.search(r"check video ([a-z]{12})\b", pending["error"]).group(1)
+    receipt = tmp_path / "work/setup/jarvis/media" / f".video-{code}.pending"
+    assert receipt.read_text() == f"42\n{expected}"
+
+    result = installed_video("video", resume=code)
+    assert result["description"] == f"Local video preview from MiniMax-H3 ({expected})"
+    assert not receipt.exists()
+    assert len((tmp_path / "calls").read_text().splitlines()) == 1
+
+
+@pytest.mark.parametrize("contents", ["42\nvertical", "42\nlandscape\nextra", "1" * 40 + "\nlandscape!"])
+def test_resume_rejects_invalid_orientation_receipts(media, tool, contents):
+    receipt = media.prepare_directory() / ".video-abcdefghijkl.pending"
+    receipt.write_text(contents)
+    receipt.chmod(0o600)
+    result = media.preview({"kind": "video", "resume": "abcdefghijkl"},
+                           video_get=lambda _: pytest.fail("invalid receipt reached setup"))
+    assert set(result) == {"error"}
+    assert not tool.calls
+
+
+def test_resumed_video_keeps_both_duration_and_orientation(tmp_path, installed_video):
+    (tmp_path / "slow").touch()
+    pending = installed_video("video", "A canoe, 32:18", duration=8)
+    code = re.search(r"check video ([a-z]{12})\b", pending["error"]).group(1)
+    result = installed_video("video", resume=code)
+    assert result["description"] == "Local video preview from MiniMax-H3 (landscape, 8 seconds)"
+    assert len((tmp_path / "calls").read_text().splitlines()) == 1

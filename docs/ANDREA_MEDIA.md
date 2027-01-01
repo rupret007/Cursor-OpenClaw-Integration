@@ -34,7 +34,7 @@ Exit 3 means media is on hold for the chat reserve. Do not retry or fall back.
 | Request | Model | Receipt |
 | --- | --- | --- |
 | Image | `MiniMax-H3-Image` | Save the single [image result](https://platform.minimax.io/docs/api-reference/image-generation-t2i) from `data.image_urls` locally. |
-| Short video | `MiniMax-H3` | A submitted task needs the setup reader below before it can yield an MP4. |
+| Short video | `MiniMax-H3` | Optional `orientation` of `portrait`, `landscape` or `square`, or an explicit aspect ratio such as `9:16` or `16:9`, is normalized to the same orientation and stated in the preview description. Equivalent ratios reduce to the same format, so `32:18` matches `16:9`. Ratios or orientation words in the request text label the preview too. Conflicting orientations are refused before the tool runs. A submitted task needs the setup reader below before it can yield an MP4. |
 | Spoken clip | `speech-2.8-hd` by default, `speech-2.8-turbo` on request | Verify the MP3 under the tool's media directory. |
 
 An `ok` receipt with a matching model and a nonempty regular `file` under
@@ -52,15 +52,16 @@ Other kinds and invalid values are refused before the tool runs.
 
 For a submitted video the adapter saves the decimal task ID in an owner-only
 `.video-<reference>.pending` file in the media directory. If requested, the
-duration in seconds goes on a second line so a later check can show it.
-Receipts with only a task ID still work. If the bounded checks run out or
-retrieval fails, the reply gives Jeff a random
-12-letter local reference. On his explicit follow-up, the [skill](../skills/andrea_media/SKILL.md)
+duration in seconds and normalized orientation follow the ID in that order,
+each on its own line. If the bounded checks run out or retrieval fails,
+the reply gives Jeff a random 12-letter local reference. On his explicit
+follow-up, the [skill](../skills/andrea_media/SKILL.md)
 passes only `{"kind":"video","resume":"<reference>"}`. This checks the
 existing job without running the generation tool. A missing or invalid
 reference cannot trigger generation. The adapter removes the receipt on
-a verified save or a confirmed job failure. Resumed previews use a generic
-video description so the receipt never needs to store the prompt.
+a verified save or a confirmed job failure. Resumed previews include the
+saved duration and orientation, when present, in a generic video description.
+The receipt never stores the prompt. Older receipts with just a task ID still work.
 
 ## Unapplied wiring
 

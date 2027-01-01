@@ -49,7 +49,9 @@ to stdout. It has no send path or mutation commands.
 - An active Codex or MiniMax assignment can precede a change to the project
   counts. The reader checks unexpired building or repair assignments against
   running services. Completed work awaiting review is excluded. Andrea has
-  assignments only. No ConsoleIQ assignments are requested.
+  assignments only. No ConsoleIQ assignments are requested. If a project's
+  counts or snapshot are missing, it is labeled unavailable and any verified
+  live assignment stays visible alongside the other status blocks.
 - A project can be running while some of its workers are idle. The idle line
   names workers the last watchdog report found without a build assignment.
   The reader excludes stopped workers and anyone with a live assignment.

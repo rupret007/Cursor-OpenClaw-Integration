@@ -259,6 +259,39 @@ def test_blank_successful_commands_are_not_an_idle_reading(tmp_path, monkeypatch
     assert reply("status", datetime.fromisoformat(turn["at"])) == "Status checks are paused right now."
 
 
+def test_missing_snapshot_labels_project_unavailable_and_keeps_other_results(sample):
+    snapshot = sample.state.parents[1] / ".openclaw/workspace/MEMORY.md"
+
+    present = json.loads((DATA / "projects-with-snapshot.json").read_text())
+    sample.now = datetime.fromisoformat(present["at"])
+    sample.status = "\n".join(present["status"])
+    snapshot.write_text("\n".join(present["snapshot"]))
+    sample.data["units"] = present["units"]
+    sample.data["leases"] = present["leases"]
+    text = sample.ask("status")
+    assert "BandDuder running · 27 waiting, 1 in progress, 11 released, 14 done, 4 blocked" in text
+    assert "Bands running · 4 waiting, 1 in progress, 1 released, 5 done, 2 blocked" in text
+    assert "current-bandduder-task (2:10 PM CT)" in text
+    assert "MiniMax · current-bands-task" in text
+    counts = "ConsoleIQ · 32 waiting, 0 in progress, 0 released, 8 done, 1 blocked"
+    assert [line for line in text.splitlines() if line.startswith("ConsoleIQ")] == [counts]
+
+    missing = json.loads((DATA / "projects-missing-snapshot.json").read_text())
+    sample.now = datetime.fromisoformat(missing["at"])
+    sample.status = None
+    snapshot.unlink()
+    sample.data["units"] = missing["units"]
+    sample.data["leases"] = missing["leases"]
+    text = sample.ask("status")
+    lanes = text.split("\n\n")[0].splitlines()
+    for row in ("BandDuder unavailable", "Bands unavailable", "ConsoleIQ unavailable"):
+        assert row in lanes
+    assert "Jeff 4 · live-bandduder-task" in lanes
+    assert "waiting-bands-task" not in text and "never-show" not in text
+    for block in ("Open PRs · ", "Health · ", "Usage · "):
+        assert block in text
+
+
 @pytest.fixture(params=["running", "stopped"])
 def three_projects(sample, request):
     data = json.loads((DATA / "three-projects.json").read_text())
@@ -297,8 +330,13 @@ def test_two_named_projects_status_returns_only_those_projects(three_projects):
         "lanes:bands,consoleiq": (BANDS_LANE, CONSOLEIQ_COUNTS),
         "  lanes:  bands  ,  consoleiq  ": (BANDS_LANE, CONSOLEIQ_COUNTS),
     }
+    labels = ("BandDuder", "Bands", "ConsoleIQ", "Andrea")
     for topic, (first, second) in expected.items():
-        assert sample.ask(topic) == f"Lanes · 11:42 PM CT\n{first}\n{second}"
+        text = sample.ask(topic)
+        assert text == f"Lanes · 11:42 PM CT\n{first}\n{second}"
+        # Only the two requested projects appear, in canonical order.
+        assert [name for name in labels if name in text] == [first.split(" ")[0], second.split(" ")[0]]
+        assert "Idle" not in text and "never-show" not in text
     calls = len(sample.calls)
     for bad in ("lanes:bandduder,bands,consoleiq", "lanes:bandduder,bandduder",
                 "lanes:bandduder,nope", "lanes:bandduder,"):

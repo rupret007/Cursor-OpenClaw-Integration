@@ -40,7 +40,7 @@ const genericProjectWords = new Set([
   'order', 'orders', 'our', 'overall', 'please', 'pls', 'prs', 'project', 'projects', 'quota',
   'quotas', 'repo', 'repos', 'repository', 'repositories', 'report', 'reports', 'right', 'schedule',
   'send', 'show', 'status', 'statuses', 'tasks', 'tell', 'texts', 'that', 'the', 'then', 'this',
-  'today', 'update', 'updates', 'usage', 'weather', 'work', 'your',
+  'today', 'update', 'updates', 'usage', 'weather', 'work', 'worker', 'workers', 'your',
 ]);
 const projectStatusPatterns = [
   /^(?:(?:the|our|your|my) )?(?:current |latest |overall )?(?:status|lanes)(?: update| report| check)? (?:of|for|on) (.+)$/,
@@ -78,7 +78,7 @@ function unknownProjectName(value) {
   const words = name.split(' ');
   if (words.length > 3 || !words.every((word) => /^[a-z0-9][a-z0-9._-]{0,23}$/.test(word))) return false;
   // Leave worker commands on their existing route, even after a project name.
-  if (['start', 'stop', 'restart'].includes(words[0])) return false;
+  if (['start', 'stop', 'restart', 'pause', 'resume'].includes(words[0])) return false;
   if (knownStatusProjects.has(name)) return false;
   if (words.length === 1 ? genericProjectWords.has(words[0])
       : words.some((word) => word !== 'project' && genericProjectWords.has(word))) return false;
@@ -136,10 +136,13 @@ export function andreaStatusTopic(text, projects = statusProjects) {
     if (!parts.length) return;
     const keys = [];
     let unknown = false;
+    let ambiguous = false;
     for (const part of parts) {
       const key = projectName(part);
-      if (key === 'ambiguous-project') return key;
-      if (key) {
+      if (key === 'ambiguous-project') {
+        // Validate the rest of the request before claiming it for clarification.
+        ambiguous = true;
+      } else if (key) {
         if (!keys.includes(key)) keys.push(key);
       } else if (unknownProjectName(part)) {
         unknown = true;
@@ -147,6 +150,7 @@ export function andreaStatusTopic(text, projects = statusProjects) {
         return;
       }
     }
+    if (ambiguous) return 'ambiguous-project';
     if (!keys.length || keys.length > 2) return;
     return 'lanes:' + keys.join(',') + (unknown ? '+unknown' : '');
   };

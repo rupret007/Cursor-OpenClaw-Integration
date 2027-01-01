@@ -38,6 +38,17 @@ def is_consoleiq(record):
     return any(mentions_consoleiq(value) for value in record.values() if isinstance(value, str))
 
 
+def completion_on_day(timestamp, day):
+    """Return the Central completion time only if it falls on the receipt's day."""
+    if type(timestamp) is not int:
+        raise ValueError("Invalid completion time")
+    try:
+        finished = datetime.fromtimestamp(timestamp, CENTRAL)
+    except (OSError, OverflowError, ValueError):
+        raise ValueError("Invalid completion time") from None
+    return finished if finished.date().isoformat() == day else None
+
+
 def completed_sections(records, day, *, consoleiq_count=0):
     """Group this Central day's completions, counting ConsoleIQ without details."""
     if records is None:
@@ -52,18 +63,14 @@ def completed_sections(records, day, *, consoleiq_count=0):
                 or not isinstance(record["repository"], str)
                 or not COMPLETION_REPOSITORY.fullmatch(record["repository"])
                 or not isinstance(record["summary"], str)
-                or type(record["completed"]) is not int
                 or ("issue" in record and (type(record["issue"]) is not int
                                            or not 1 <= record["issue"] <= 99_999_999))):
             raise ValueError("Invalid completion record")
         summary = " ".join(record["summary"].split())
         if not 1 <= len(summary) <= 200:
             raise ValueError("Invalid completion summary")
-        try:
-            finished = datetime.fromtimestamp(record["completed"], CENTRAL)
-        except (OSError, OverflowError, ValueError):
-            raise ValueError("Invalid completion time") from None
-        if finished.date().isoformat() != day:
+        finished = completion_on_day(record["completed"], day)
+        if finished is None:
             continue
         if is_consoleiq(record):
             consoleiq_count += 1
@@ -79,7 +86,7 @@ def completed_sections(records, day, *, consoleiq_count=0):
     return sections
 
 
-def completed_task_titles(records):
+def completed_task_titles(records, day):
     """Return public titles and the number of restricted completed tasks."""
     if not isinstance(records, list) or len(records) > 100:
         raise ValueError("Invalid task list")
@@ -97,6 +104,8 @@ def completed_task_titles(records):
         if status not in ("completed", "cancelled"):
             raise ValueError("Invalid task status")
         if status == "cancelled":
+            continue
+        if "completed" in record and completion_on_day(record["completed"], day) is None:
             continue
         if is_consoleiq(record):
             consoleiq_count += 1
@@ -149,7 +158,7 @@ def render(kind, receipt):
             f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
             f"{detail}\n")
     if kind == "evening":
-        completed, consoleiq_count = completed_task_titles(receipt.get("tasks", []))
+        completed, consoleiq_count = completed_task_titles(receipt.get("tasks", []), receipt["date"])
         if completed:
             text += "Completed:\n" + "".join(f"- {title}\n" for title in completed)
         text += "".join(completed_sections(

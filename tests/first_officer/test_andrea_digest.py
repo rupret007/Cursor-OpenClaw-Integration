@@ -203,6 +203,24 @@ def test_evening_completions_stay_on_their_central_calendar_day(digest):
     assert "Finished before midnight" not in day_two
 
 
+def test_timestamped_tasks_use_the_same_central_day_before_counting(digest):
+    receipt = sample("evening-midnight")
+    before, after = receipt.pop("completions")
+    receipt["tasks"] = [
+        {"title": row["summary"], "status": "completed", "completed": row["completed"]}
+        for row in (before, after)
+    ]
+    receipt["tasks"].append({"title": "ConsoleIQ private task", "status": "completed",
+                             "completed": after["completed"]})
+
+    assert digest.render("evening", receipt)[1] == (
+        TEXT["evening"] + "Completed:\n- Finished before midnight\n")
+    receipt.update(date="2026-12-27", observed=receipt["observed"] + 86400)
+    assert digest.render("evening", receipt)[1] == (
+        TEXT["evening"].replace("Dec 26", "Dec 27")
+        + "Completed:\n- Finished after midnight\nConsoleIQ · 1 completed\n")
+
+
 def test_consoleiq_completions_show_only_the_central_day_count(digest):
     receipt = sample("evening-midnight")
     ordinary = digest.render("evening", receipt)[1]

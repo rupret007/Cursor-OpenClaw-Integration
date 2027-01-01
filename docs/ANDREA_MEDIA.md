@@ -54,15 +54,16 @@ separator `--`. The preview description shows the requested length as
 flag and the length in the description. It rejects durations outside 1 to
 600 seconds, unknown units and durations for other media before generation.
 
-For a submitted video the adapter saves just the decimal task ID in an
-owner-only `.video-<reference>.pending` file in the media directory. If the
-bounded checks run out or retrieval fails, the reply gives Jeff a random
+For a submitted video the adapter saves the decimal task ID in an owner-only
+`.video-<reference>.pending` file in the media directory. If Jeff requested
+a duration, a second line stores it in seconds. Existing ID-only receipts
+still work. If the checks run out or retrieval fails, the reply gives Jeff a random
 12-letter local reference. On his explicit follow-up, the [skill](../skills/andrea_media/SKILL.md)
 passes only `{"kind":"video","resume":"<reference>"}`. This checks the
 existing job without running the generation tool. A missing or invalid
 reference cannot trigger generation. The adapter removes the receipt on
-a verified save or a confirmed job failure. Resumed previews use a generic
-video description so the receipt never needs to store the prompt.
+a verified save or a confirmed job failure. Resumed previews show the requested
+duration when present. The receipt never stores the prompt.
 
 ## Unapplied wiring
 

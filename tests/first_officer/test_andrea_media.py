@@ -497,6 +497,22 @@ def test_slow_video_resumes_in_a_later_process_without_generation(tmp_path, inst
     assert len((tmp_path / "calls").read_text().splitlines()) == 1
 
 
+def test_resumed_video_keeps_requested_duration(tmp_path, installed_video):
+    (tmp_path / "slow").touch()
+    pending = installed_video("video", "a bird", duration="1500 ms")
+    match = re.search(r"check video ([a-z]{12})\b", pending["error"])
+    assert match, pending
+    receipt, = (tmp_path / "work/setup/jarvis/media").iterdir()
+    assert "a bird" not in receipt.read_text()
+
+    result = installed_video("video", resume=match.group(1))
+    assert result["description"].endswith("(1.5 seconds)")
+    assert not receipt.exists()
+    assert [json.loads(line) for line in (tmp_path / "calls").read_text().splitlines()] == [
+        ["video", "--project=general", "--model=MiniMax-H3", "--duration=1.5", "--", "a bird"],
+    ]
+
+
 def test_resume_never_accepts_raw_ids_paths_or_new_requests(media, tool):
     def unexpected(_path):
         pytest.fail("invalid resume reached setup")

@@ -213,7 +213,16 @@ def read_pending_task(receipt):
         info = os.fstat(source.fileno())
         if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
             raise ValueError("Invalid receipt")
-        return source.read(41).decode("ascii")
+        data = source.read(128)
+    if len(data) == 128:
+        raise ValueError("Invalid receipt")
+    task_id, separator, seconds = data.decode("ascii").partition("\n")
+    if not separator:  # Original ID-only receipts and requests without a duration.
+        return task_id, None
+    duration = parse_duration(seconds)
+    if not 1 <= duration <= MAX_VIDEO_SECONDS or format_seconds(duration) != seconds:
+        raise ValueError("Invalid receipt duration")
+    return task_id, duration
 
 
 def finish_video(get, *, task_id=None, text="", code=None, duration=None):
@@ -227,6 +236,8 @@ def finish_video(get, *, task_id=None, text="", code=None, duration=None):
             fd = os.open(receipt, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             with os.fdopen(fd, "w") as out:
                 out.write(str(task_id))
+                if duration is not None:
+                    out.write("\n" + format_seconds(duration))
         except (OSError, ValueError):
             return {"error": f"MiniMax accepted the video, but I couldn't save its receipt. {QUOTA_WARNING}"}
     else:
@@ -234,7 +245,7 @@ def finish_video(get, *, task_id=None, text="", code=None, duration=None):
             return {"error": "Please use the local reference from the pending video."}
         receipt = media_directory() / f".video-{code}.pending"
         try:
-            task_id = read_pending_task(receipt)
+            task_id, duration = read_pending_task(receipt)
         except (OSError, ValueError):
             return {"error": "I couldn't find that pending video. Don't resubmit it."}
 

@@ -31,7 +31,7 @@ BLOCKED_IDENTIFIER = re.compile("|".join(BLOCKED), re.I)
 PROTECTED = "I can't use MiniMax for ConsoleIQ, Cisco, AdoptIQ or TACTrack work."
 # Consume ordinary quoted phrases too, so "No caption" cannot start a caption.
 # A quote after a number (e.g. 8" poster) does not open an ordinary phrase.
-QUOTED_TEXT = re.compile(r'(?:(\bcaptions?\b)[ \t:=—-]*|(?<!\w))"([^"]*)("?)', re.I)
+QUOTED_TEXT = re.compile(r'(?:(\bcaptions?\b)[\s:=—-]*|(?<!\w))"([^"]*)("?)', re.I)
 UNAVAILABLE = "I couldn't verify a saved preview. Please have setup check before resubmitting."
 NO_READER = "Video previews are unavailable until setup connects the result reader."
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."

@@ -398,10 +398,11 @@ def test_caption_field_keeps_an_apostrophe_inside_double_quotes_literal(installe
     assert not (tmp_path / "calls").exists()
 
 
-def test_apostrophe_inside_a_double_quoted_caption_stays_literal(media, installed_skill, tmp_path):
+@pytest.mark.parametrize("separator", [" ", ":\n"], ids=["inline", "newline"])
+def test_apostrophe_inside_a_double_quoted_caption_stays_literal(media, installed_skill, tmp_path, separator):
     _, ask = installed_skill
     caption = "It's showtime"
-    prompt = f'A poster with caption "{caption}"'
+    prompt = f'A poster with caption{separator}"{caption}"'
     assert media.caption(prompt) == (caption, True)
     result = ask("image", prompt)
     assert caption in result["description"]
@@ -409,11 +410,12 @@ def test_apostrophe_inside_a_double_quoted_caption_stays_literal(media, installe
     assert calls[-1][-1] == prompt
 
 
-def test_unclosed_caption_asks_instead_of_guessing(installed_skill, tmp_path):
+@pytest.mark.parametrize("separator", [" ", ":\n"], ids=["inline", "newline"])
+def test_unclosed_caption_asks_instead_of_guessing(installed_skill, tmp_path, separator):
     _, ask = installed_skill
-    result = ask("image", 'A poster with caption "It\'s showtime')
-    assert "double quote" in result["error"]
+    result = ask("image", f'A poster with caption{separator}"It\'s showtime')
     assert not (tmp_path / "calls").exists()
+    assert "double quote" in result["error"]
 
 
 @pytest.mark.parametrize("prompt,expected", [

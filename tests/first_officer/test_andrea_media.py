@@ -436,22 +436,36 @@ def test_summary_cannot_instruct_openclaw_to_attach_media(media, tool, tmp_path)
         assert not any(token in result["description"] for token in ("MEDIA:", "[[", "https://"))
 
 
-def test_quoted_project_name_in_a_caption_stays_literal(media, tool):
-    fixture = json.loads(
+@pytest.fixture
+def project_caption():
+    return json.loads(
         (Path(__file__).resolve().parent / "fixtures/andrea_media/caption-project-name.json").read_text())
-    result = media.preview(fixture["request"])
-    assert result == fixture["expected"]
+
+
+def test_quoted_project_name_in_a_caption_stays_literal(media, tool, project_caption):
+    result = media.preview(project_caption["request"])
+    assert result == project_caption["expected"]
     assert set(result) == {"kind", "caption"}
     assert tool.calls == []
 
 
-def test_installed_skill_previews_a_caption_without_a_reader(tmp_path, installed_skill):
+def test_installed_skill_previews_a_caption_without_a_reader(tmp_path, installed_skill, project_caption):
     _, ask = installed_skill
-    fixture = json.loads(
-        (Path(__file__).resolve().parent / "fixtures/andrea_media/caption-project-name.json").read_text())
-    result = ask("video", caption=fixture["request"]["caption"])
-    assert result == {"kind": "video", "caption": fixture["request"]["caption"]}
+    caption = project_caption["request"]["caption"]
+    result = ask("video", caption=caption)
+    assert result == {"kind": "video", "caption": caption}
     assert not (tmp_path / "calls").exists()
+
+
+def test_project_caption_with_prompt_stays_local(tmp_path, installed_skill, project_caption):
+    _, ask = installed_skill
+    request = {**project_caption["request"], "text": "A blue banner"}
+    assert ask(**request) == project_caption["expected"]
+
+    request["caption"] = None
+    assert set(ask(**request)) == {"error"}
+    assert not (tmp_path / "calls").exists()
+    assert not (tmp_path / "work/setup/jarvis/media").exists()
 
 
 def test_reader_error_does_not_expose_host_diagnostics_or_retry(media, tool):

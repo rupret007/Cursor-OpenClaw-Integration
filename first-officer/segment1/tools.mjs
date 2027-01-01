@@ -44,11 +44,11 @@ const genericProjectWords = new Set([
   'approve', 'cancel', 'delete', 'deploy', 'email', 'forward', 'hold', 'merge', 'pause', 'post',
   'publish', 'push', 'reboot', 'reset', 'restart', 'resume', 'run', 'share', 'start', 'stop', 'text',
 ]);
+const projectFirstStatus = /^(.+?)(?:'s)? (?:current |latest )?status(?: update| report| check)?$/;
 const projectStatusPatterns = [
   /^(?:(?:the|our|your|my) )?(?:current |latest |overall )?(?:status|lanes)(?: update| report| check)? (?:of|for|on) (.+)$/,
   /^(?:(?:the|our|your|my) )?(?:current |latest |overall )?(?:status|lanes)(?: update| report| check)?[ ,:]+(.+)$/,
-  /^(.+?)'s (?:current |latest )?status(?: update| report| check)?$/,
-  /^(.+?) (?:current |latest )?status(?: update| report| check)?$/,
+  projectFirstStatus,
   /^how(?:'s| is) (.+?) (?:doing|going)$/,
 ];
 
@@ -100,8 +100,12 @@ export function andreaStatusTopic(text) {
   if (topic.length > 160 || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(topic)) return;
   const question = topic.replace(/’/g, "'").replace(/ +/g, ' ').replace(/[?!.]+$/, '')
     .replace(/,? (?:please|pls)$/, '');
-  const ask = question.replace(/^(?:hey|hi|hello),? /, '')
-    .replace(/^@?andrea(?: nano)?(?:[,:] *| )/, '')
+  const afterHello = question.replace(/^(?:hey|hi|hello),? /, '');
+  // Keep “Andrea status?” and lists starting with “Andrea and …” intact.
+  // “Hey Andrea status?” and “Andrea, status?” address the assistant.
+  const namesAndrea = /^andrea(?: nano)? and /.test(afterHello) ||
+    statusProjects.get(projectFirstStatus.exec(question)?.[1]) === 'andrea-nano';
+  const ask = (namesAndrea ? afterHello : afterHello.replace(/^@?andrea(?: nano)?(?:[,:] *| )/, ''))
     .replace(/^(?:can|could|would) you /, '')
     .replace(/^(?:please|pls) /, '')
     .replace(/^(?:what(?:'?s| is) |check |(?:(?:give|show|tell) me|can i get) (?:a )?)/, '');
@@ -129,14 +133,6 @@ export function andreaStatusTopic(text) {
     if (!keys.length || keys.length > 2) return;
     return 'lanes:' + keys.join(',') + (unknown ? '+unknown' : '');
   };
-  // “Andrea status?” and “Andrea and Bands status?” name the project.
-  // Keep the entire list, even if invalid. “Andrea, status?” is a greeting.
-  if (question !== ask) {
-    for (const pattern of projectStatusPatterns) {
-      const subject = pattern.exec(question)?.[1];
-      if (subject && /^andrea(?: nano)?(?: and |$)/.test(subject)) return projectTopic(subject);
-    }
-  }
   for (const pattern of projectStatusPatterns) {
     const match = pattern.exec(ask);
     if (!match) continue;

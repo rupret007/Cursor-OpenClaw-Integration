@@ -304,16 +304,28 @@ test('a status question naming a known and an unknown project keeps both outcome
 });
 
 test('a leading Andrea project keeps its reading beside an unfamiliar project', async () => {
-  const { ask, calls, services } = fixture();
-  services.readAndreaStatus = async topic => {
-    calls.push(topic);
-    return 'Lanes · 2:33 PM CT\nAndrea idle';
-  };
-  assert.deepEqual(await ask('Andrea and Zephyr status?'), {
-    handled: true,
-    text: 'Lanes · 2:33 PM CT\nAndrea idle\n\nI don’t recognize that project. Which project do you mean?',
-  });
-  assert.deepEqual(calls, ['lanes:andrea-nano']);
+  for (const question of ['Andrea and Zephyr status?', 'Hey Andrea and Zephyr status?',
+    'Hi Andrea Nano and Zephyr status?']) {
+    const { ask, calls, services } = fixture();
+    services.readAndreaStatus = async topic => {
+      calls.push(topic);
+      return 'Lanes · 2:33 PM CT\nAndrea idle';
+    };
+    assert.deepEqual(await ask(question), {
+      handled: true,
+      text: 'Lanes · 2:33 PM CT\nAndrea idle\n\nI don’t recognize that project. Which project do you mean?',
+    }, question);
+    assert.deepEqual(calls, ['lanes:andrea-nano'], question);
+  }
+});
+
+test('a greeting before a project list keeps Andrea in the requested readings', async () => {
+  for (const question of ['Andrea and Bands status?', 'Hello, Andrea and Bands status?']) {
+    const { ask, calls } = fixture();
+    assert.deepEqual(await ask(question), { handled: true, text: 'Read lanes:andrea-nano,bands' }, question);
+    assert.deepEqual(calls, ['lanes:andrea-nano,bands'], question);
+  }
+  assert.equal(andreaStatusTopic('Hi Andrea and Bands and ConsoleIQ status?'), undefined);
 });
 
 test('extra instructions after a project stay off the status route', async () => {

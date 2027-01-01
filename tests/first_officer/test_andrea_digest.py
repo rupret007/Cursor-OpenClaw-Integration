@@ -377,3 +377,23 @@ def test_consoleiq_summary_in_integration_shows_only_count(digest, summary):
         + "Completed · rupret007/cursor-openclaw-integration · 1 completion\n"
         + "- #41 · Ship digest\n"
     )
+
+
+@pytest.mark.parametrize("with_completion,heading", [(False, "1 completion"), (True, "2 completions")])
+def test_finished_consoleiq_tasks_contribute_only_to_count(digest, with_completion, heading):
+    status = sample("evening")
+    if with_completion:
+        status["completions"] = [
+            {"repository": "example/consoleiq", "issue": 913, "summary": "Restricted issue"},
+        ]
+    status["tasks"] = [
+        {"title": "Resolved Console IQ #914 for customer Acme", "status": "completed"},
+        {"title": "Reopen ConsoleIQ #915", "status": "cancelled"},
+        {"title": "Ship digest", "status": "finished"},
+    ]
+    _, text = digest.render("evening", status)
+    assert text == (
+        TEXT["evening"]
+        + f"Completed · ConsoleIQ · {heading}\n"
+        + "Completed:\n- Ship digest\n"
+    )

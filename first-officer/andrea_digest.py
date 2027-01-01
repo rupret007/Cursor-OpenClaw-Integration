@@ -33,10 +33,10 @@ def mentions_consoleiq(text):
     return "consoleiq" in re.sub(r"[\W_]+", "", words)
 
 
-def completed_sections(records):
-    """Group validated completion records by repository with per-project counts."""
+def completed_sections(records, tasks=None):
+    """Group completions by repository and list finished tasks, sharing one ConsoleIQ count."""
     if records is None:
-        return []
+        records = []
     if not isinstance(records, list) or len(records) > 100:
         raise ValueError("Invalid completion records")
     groups = {}
@@ -60,10 +60,19 @@ def completed_sections(records):
             continue
         issue = f"#{record['issue']} · " if "issue" in record else ""
         groups.setdefault(repository, []).append(f"- {issue}{summary}\n")
+    visible_tasks = []
+    for title in completed_task_titles(tasks):
+        if mentions_consoleiq(title):
+            groups.setdefault("ConsoleIQ", []).append("")
+        else:
+            visible_tasks.append(f"- {title}\n")
+
     sections = []
     for repository, items in groups.items():
         noun = "completion" if len(items) == 1 else "completions"
         sections.append(f"Completed · {repository} · {len(items)} {noun}\n" + "".join(items))
+    if visible_tasks:
+        sections.append("Completed:\n" + "".join(visible_tasks))
     return sections
 
 
@@ -134,10 +143,7 @@ def render(kind, receipt):
             f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
             f"{detail}\n")
     if kind == "evening":
-        text += "".join(completed_sections(receipt.get("completions")))
-        completed = completed_task_titles(receipt.get("tasks"))
-        if completed:
-            text += "Completed:\n" + "".join(f"- {title}\n" for title in completed)
+        text += "".join(completed_sections(receipt.get("completions"), receipt.get("tasks")))
     return head, text
 
 

@@ -154,7 +154,8 @@ for (const question of ['whats the status', "Hey Andrea, what's the status?", 'H
 
 for (const question of ['What’s the status of Project Zephyr?', 'Zephyr status?',
   'How is Project Zephyr doing?', 'Status for Project Zephyr', 'lanes Zephyr',
-  'What’s Zephyr’s status?', 'Status of Project Atlas Drive', 'Status of Project Blue Sky Labs']) {
+  'What’s Zephyr’s status?', 'Status of Project Atlas Drive', 'Status of Project Blue Sky Labs',
+  'Status of the Atlas Drive project', 'Status of Project Today']) {
   test(`replay: “${question}” gets a short clarification with no project summary`, async () => {
     const { ask, calls, services } = fixture();
     services.readAndreaStatus = async (topic) => {
@@ -213,6 +214,7 @@ test('a named project status question reads only that project', async () => {
     ['BandDuder status?', 'lanes:bandduder'],
     ['status for Bands', 'lanes:bands'],
     ['Status of Project BandDuder', 'lanes:bandduder'],
+    ['What’s the status of the Andrea Nano project?', 'lanes:andrea-nano'],
     ['How is Andrea doing?', 'lanes:andrea-nano'],
     ["What's ConsoleIQ's status?", 'lanes:consoleiq'],
     ['lanes BandDuder', 'lanes:bandduder'],
@@ -220,7 +222,8 @@ test('a named project status question reads only that project', async () => {
     assert.equal(andreaStatusTopic(question), topic, question);
   }
   for (const question of ["What's the status of BandDuder and send it?", 'status of BandDuder; stop',
-    'status of my order', 'status of nope', 'Status of Project Zephyr and send it']) {
+    'status of my order', 'status of nope', 'Status of Project Zephyr and send it',
+    'Status of Project Nimbus and email me']) {
     assert.equal(andreaStatusTopic(question), undefined, question);
   }
   const { ask, calls } = fixture();

@@ -55,16 +55,16 @@ const projectStatusPatterns = [
   /^how(?:'s| is) (.+?) (?:doing|going)$/,
 ];
 
-function looksLikeProject(name) {
+function looksLikeProject(name, explicit) {
   // An explicit project label removes the ambiguity of long names and words like “Drive”.
-  if (name.startsWith('project ')) {
-    return !/ (?:and|then) (?:send|show|give|tell|stop)\b/.test(name) &&
+  if (explicit) {
+    return !/ (?:and|then) (?:send|email|text|show|give|tell|stop)\b/.test(name) &&
       name.split(' ').every((word) => /^[a-z0-9][a-z0-9._-]*$/.test(word));
   }
   const words = name.split(' ');
   return name.length <= 60 && words.length <= 3 &&
     words.every((word) => /^[a-z0-9][a-z0-9._-]{0,23}$/.test(word) &&
-      (!genericProjectWords.has(word) || (word === 'project' && words.length > 1)));
+      !genericProjectWords.has(word));
 }
 
 export function andreaStatusTopic(text) {
@@ -87,12 +87,13 @@ export function andreaStatusTopic(text) {
     for (const pattern of projectStatusPatterns) {
       const match = pattern.exec(candidate);
       if (!match) continue;
-      const name = match[1].trim()
-        .replace(/ (?:right now|today|for me|please|pls)$/, '')
-        .replace(/^(?:the|our|your|my) /, '');
-      const key = statusProjects.get(name.replace(/^project /, ''));
+      const requested = match[1].trim().replace(/^(?:the|our|your|my) /, '');
+      const project = requested.replace(/^project | project$/, '');
+      const name = project.replace(/ (?:right now|today|for me|please|pls)$/, '');
+      const key = statusProjects.get(name);
       if (key) return 'lanes:' + key;
-      if (candidate === ask && looksLikeProject(name)) unfamiliarProject = true;
+      if (candidate === ask) unfamiliarProject = looksLikeProject(name, project !== requested);
+      break;
     }
   }
 

@@ -62,6 +62,7 @@ def test_saved_preview_is_text_only(media, tool, tmp_path, kind, quality, model,
 @pytest.mark.parametrize("kind,text", [
     ("image", "The Golden Gate Bridge in San Francisco at sunset"),
     ("image", "A banner for SanFranciscoBay"),
+    ("image", "A lighthouse poster captioned “1920x challenge”"),
     ("speech", "The music is cool"),
     ("video", "An intact rack of plates"),
 ])
@@ -348,6 +349,7 @@ print(json.dumps({"status":"ok", "model":"speech-2.8-hd", "file":str(path)}))
 @pytest.mark.parametrize("prompt,size", [
     ("A lighthouse poster 1920x", "1920x"),
     ("A lighthouse icon 64x", "64x"),
+    ("An icon captioned “1920x challenge” at 64x", "64x"),
 ])
 def test_cli_asks_for_height_before_generation(tmp_path, installed_skill, prompt, size):
     _, ask = installed_skill

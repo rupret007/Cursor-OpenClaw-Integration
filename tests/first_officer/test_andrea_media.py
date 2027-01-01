@@ -473,6 +473,30 @@ def test_installed_video_reader_fetches_the_preview(tmp_path, installed_video):
     ]
 
 
+@pytest.mark.parametrize("prompt,fields", [
+    ("A square video", {}),
+    ("A 1:1 video", {}),
+    ("A 1:1 video", {"orientation": "square"}),
+])
+def test_installed_square_video_preview(installed_video, prompt, fields):
+    result = installed_video("video", prompt, **fields)
+    assert Path(result["path"]).read_bytes() == b"\x00\x00\x00\x18ftypmp42fixture"
+    assert result["description"].endswith("(square)")
+
+
+@pytest.mark.parametrize("orientation,prompt", [
+    ("square", "A square 16:9 video"),
+    ("square", "A 16:9 video"),
+    ("portrait", "A 1:1 video"),
+])
+def test_installed_video_conflict_stops_before_generation(tmp_path, installed_video, orientation, prompt):
+    result = installed_video("video", prompt, orientation=orientation)
+    assert not (tmp_path / "calls").exists()
+    assert not (tmp_path / "reads").exists()
+    assert set(result) == {"error"}
+    assert "Which orientation" in result["error"]
+
+
 def test_slow_video_resumes_in_a_later_process_without_generation(tmp_path, installed_video):
     (tmp_path / "slow").touch()
     pending = installed_video("video", "a bird")

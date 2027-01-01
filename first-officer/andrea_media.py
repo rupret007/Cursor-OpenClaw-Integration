@@ -52,10 +52,6 @@ def protected(value):
     return bool(BLOCKED_IDENTIFIER.search(identifiers) or BLOCKED_NAME.search(words.casefold()))
 
 
-def conflicting_orientation(text):
-    return sum(bool(cue.search(text)) for cue in ORIENTATION.values()) > 1
-
-
 def media_directory():
     return Path.home() / "work/setup/jarvis/media"
 
@@ -252,10 +248,12 @@ def preview(request, *, video_get=None, video_submits_only=False):
 
     text = request["text"]
     if kind == "video":
-        if conflicting_orientation(text):
+        orientations = {name for name, cue in ORIENTATION.items() if cue.search(text)}
+        if orientation is not None:
+            orientations.add(orientation)
+        if len(orientations) > 1:
             return {"error": ORIENTATION_CONFLICT}
-        if orientation is None:
-            orientation = next((name for name, cue in ORIENTATION.items() if cue.search(text)), None)
+        orientation = next(iter(orientations), None)
     if kind == "video" and video_submits_only and not callable(video_get):
         return {"error": NO_READER}
     model = "speech-2.8-turbo" if quality == "turbo" else MODELS[kind]

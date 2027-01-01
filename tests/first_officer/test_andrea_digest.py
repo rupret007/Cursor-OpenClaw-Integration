@@ -54,6 +54,20 @@ def test_recorded_project_status_in_central_time(digest, kind):
     assert digest.render(kind, status) == (HEAD, TEXT[kind])
 
 
+@pytest.mark.parametrize("utc, kind, heading", [
+    ("2026-12-31T14:15:00+00:00", "morning", "Morning plan · Dec 31, 2026 · 8:15 AM CT"),
+    ("2027-01-01T02:30:00+00:00", "evening", "Evening proof · Dec 31, 2026 · 8:30 PM CT"),
+    ("2027-01-01T14:15:00+00:00", "morning", "Morning plan · Jan 1, 2027 · 8:15 AM CT"),
+    ("2027-01-02T02:30:00+00:00", "evening", "Evening proof · Jan 1, 2027 · 8:30 PM CT"),
+])
+def test_digest_headings_show_the_central_year_across_new_year(digest, utc, kind, heading):
+    at = datetime.fromisoformat(utc)
+    status = sample(kind)
+    status.update(date=at.astimezone(digest.CENTRAL).date().isoformat(),
+                  observed=int(at.timestamp()))
+    assert digest.render(kind, status)[1].splitlines()[0] == heading
+
+
 def test_summer_pending_checks_are_not_a_pass(digest):
     status = sample("evening")
     status.update(date="2026-07-01", observed=1782961140, recommended=None)
@@ -242,3 +256,29 @@ def test_directory_collision_is_not_a_saved_digest(digest, tmp_path, capsys):
     target.mkdir()
     assert invoke(digest, tmp_path) == 1
     assert target.is_dir() and not capsys.readouterr().out
+
+
+def test_empty_day_evening_summary_claims_no_accomplishments(digest, tmp_path, capsys):
+    status = sample("evening")
+    status.update(projects=[], recommended=None)
+    key, text = digest.render("evening", status)
+    assert key == "empty-2026-12-26"
+    assert text == (
+        "Evening proof · Dec 26, 2026 · 6:30 PM CT\n"
+        "No Integration work recorded for this day.\n"
+    )
+    for claim in ("passed", "completed", "complete", "done", "merged", "deployed", "CI "):
+        assert claim not in text
+
+    source = tmp_path / "empty.json"
+    source.write_text(json.dumps(status))
+    directory = tmp_path / "digests"
+    assert invoke(digest, directory, "evening", dry=True, source=source) == 0
+    out = capsys.readouterr().out
+    assert text in out and "Would push" in out and not directory.exists()
+    assert invoke(digest, directory, "evening", source=source) == 0
+    saved = directory / "evening-empty-2026-12-26.txt"
+    assert saved.read_text(encoding="utf-8") == text
+    assert saved.stat().st_mode & 0o777 == 0o600
+    assert invoke(digest, directory, "evening", source=source) == 0
+    assert "Already saved" in capsys.readouterr().out

@@ -344,6 +344,8 @@ def test_caption_review_is_local(tmp_path, installed_skill, kind, fields, captio
     {"kind": "other"}, {"caption": None}, {"caption": ["Hello"]},
     {"caption": "ConsoleIQ"}, {"project": "Cisco"}, {"text": "TACTrack"},
     {"upload": True}, {"kind": "video", "resume": "abcdefghijkl"},
+    {"orientation": "portrait"}, {"kind": "video", "orientation": "diagonal"},
+    {"kind": "video", "orientation": ["portrait"]},
 ])
 def test_invalid_caption_review_stays_local(media, tool, fields):
     request = {"kind": "image", "text": "A bluejay", "caption": "Snow", **fields}

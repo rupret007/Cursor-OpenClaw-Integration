@@ -189,6 +189,20 @@ def test_evening_completions_stay_on_their_central_calendar_day(digest):
     assert "Finished before midnight" not in day_two
 
 
+def test_consoleiq_completions_show_only_the_central_day_count(digest):
+    receipt = sample("evening-midnight")
+    ordinary = digest.render("evening", receipt)[1]
+    before, after = receipt["completions"]
+    receipt["completions"].extend([
+        dict(before, repository="example/consoleiq", issue=913, summary="Restricted detail"),
+        dict(before, repository="example/console-iq", issue=914, summary="Another detail"),
+        dict(before, issue=915, summary="Console IQ follow-up"),
+        dict(after, repository="example/consoleiq", issue=916, summary="Next day detail"),
+    ])
+
+    assert digest.render("evening", receipt)[1] == ordinary + "ConsoleIQ · 3 completed\n"
+
+
 @pytest.mark.parametrize("kind", ["morning", "evening"])
 def test_saved_sha_still_previews_input_without_rewriting_or_push_hint(digest, tmp_path, capsys, kind):
     directory = tmp_path / "digests"

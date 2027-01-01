@@ -284,6 +284,37 @@ def test_padded_project_name_stays_in_one_digest_group(digest):
     assert "- Close the release note" in body
 
 
+def test_evening_consoleiq_completions_show_only_a_count(digest):
+    status = sample("evening")
+    status["completions"] = [
+        {"project": "ConsoleIQ", "title": "Private first task"},
+        {"project": "Alpha", "title": "Ship the preview"},
+        {"project": "  consoleIQ  ", "title": "Private second task"},
+    ]
+    status["tasks"] = [
+        {"project": "ConsoleIQ", "title": "Private third task", "status": "completed"},
+        {"project": "ConsoleIQ", "title": "Private cancelled task", "status": "cancelled"},
+        {"title": "Write the release note", "status": "completed"},
+    ]
+    _, text = digest.render("evening", status)
+    assert text == TEXT["evening"] + (
+        "Completed:\n- Write the release note\n"
+        "Completed · Alpha\n- Ship the preview\n"
+        "Completed · ConsoleIQ\n- 3 tasks\n"
+    )
+
+
+@pytest.mark.parametrize("field, record", [
+    ("completions", {"project": "  Console IQ ", "title": "Private task"}),
+    ("tasks", {"title": "ConsoleIQ private task", "status": "completed"}),
+])
+def test_one_consoleiq_completion_hides_the_title(digest, field, record):
+    status = sample("evening")
+    status[field] = [record]
+    _, text = digest.render("evening", status)
+    assert text == TEXT["evening"] + "Completed · ConsoleIQ\n- 1 task\n"
+
+
 def test_directory_collision_is_not_a_saved_digest(digest, tmp_path, capsys):
     target = tmp_path / f"morning-{HEAD}.txt"
     target.mkdir()

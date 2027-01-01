@@ -218,7 +218,9 @@ changed for that SHA. It leaves the original file unchanged and omits the
 An evening receipt may carry an optional `completions` list. Each record has a
 `project` name and a `title`, and the tasks are grouped under one
 `Completed · <project>` heading. Spaces around a project name are ignored, so a
-padded name stays in the same group as the unpadded one.
+padded name stays in the same group as the unpadded one. When the project
+or title identifies ConsoleIQ, the digest shows only a combined completion
+count across `completions` and `tasks`. Cancelled tasks do not count.
 
 When run from 10 PM until 7 AM in `America/Chicago`, the command still prepares the
 digest but omits the “Would push” line. That line is only a preview on

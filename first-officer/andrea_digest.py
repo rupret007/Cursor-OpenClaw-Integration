@@ -5,10 +5,12 @@ from datetime import datetime
 import json
 import os
 from pathlib import Path
+import re
 import runpy
 import stat
 import sys
 import tempfile
+import unicodedata
 from zoneinfo import ZoneInfo
 
 
@@ -25,10 +27,19 @@ class ObservationTimeError(ValueError):
     """A fixed, user-facing explanation for a mismatched observation."""
 
 
-def completed_sections(records):
-    """Group validated completion records by project, ignoring padding around a name."""
+def is_consoleiq(project, title):
+    """Recognize protected names even when a task has no project label."""
+    for value in (project, title):
+        words = unicodedata.normalize("NFKC", value).casefold()
+        if "consoleiq" in re.sub(r"[\W_]+", "", words):
+            return True
+    return False
+
+
+def completed_sections(records, consoleiq_count=0):
+    """Group completions by project and show only the combined count for ConsoleIQ."""
     if records is None:
-        return []
+        records = []
     if not isinstance(records, list) or len(records) > 100:
         raise ValueError("Invalid completion records")
     groups = {}
@@ -43,17 +54,24 @@ def completed_sections(records):
         title = " ".join(record["title"].split())
         if not 1 <= len(project) <= 100 or not 1 <= len(title) <= 200:
             raise ValueError("Invalid completion record")
-        groups.setdefault(project, []).append(title)
-    return [f"Completed · {project}\n"
-            + "".join(f"- {title}\n" for title in titles)
-            for project, titles in groups.items()]
+        if is_consoleiq(project, title):
+            consoleiq_count += 1
+        else:
+            groups.setdefault(project, []).append(title)
+    sections = [f"Completed · {project}\n" + "".join(f"- {title}\n" for title in titles)
+                for project, titles in groups.items()]
+    if consoleiq_count:
+        unit = "task" if consoleiq_count == 1 else "tasks"
+        sections.append(f"Completed · ConsoleIQ\n- {consoleiq_count} {unit}\n")
+    return sections
 
 
-def completed_task_titles(records):
-    """Return only completed task titles; cancelled tasks stay out of completed work."""
+def summarize_tasks(records):
+    """Return public titles and a protected count, omitting cancelled tasks."""
     if not isinstance(records, list) or len(records) > 100:
         raise ValueError("Invalid task list")
     completed = []
+    consoleiq_count = 0
     for record in records:
         if not isinstance(record, dict):
             raise ValueError("Invalid task record")
@@ -66,8 +84,14 @@ def completed_task_titles(records):
         if status not in ("completed", "cancelled"):
             raise ValueError("Invalid task status")
         if status == "completed":
-            completed.append(title)
-    return completed
+            project = record.get("project", "")
+            if not isinstance(project, str):
+                raise ValueError("Invalid task project")
+            if is_consoleiq(project, title):
+                consoleiq_count += 1
+            else:
+                completed.append(title)
+    return completed, consoleiq_count
 
 
 def render(kind, receipt):
@@ -113,12 +137,11 @@ def render(kind, receipt):
     text = (f"{TITLES[kind]} · {stamp}\n"
             f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
             f"{detail}\n")
-    if kind == "evening" and "tasks" in receipt:
-        completed = completed_task_titles(receipt["tasks"])
+    if kind == "evening":
+        completed, consoleiq_count = summarize_tasks(receipt.get("tasks", []))
         if completed:
             text += "Completed:\n" + "".join(f"- {title}\n" for title in completed)
-    if kind == "evening":
-        text += "".join(completed_sections(receipt.get("completions")))
+        text += "".join(completed_sections(receipt.get("completions"), consoleiq_count))
     return head, text
 
 

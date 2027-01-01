@@ -34,6 +34,11 @@ NO_READER = "Video previews are unavailable until setup connects the result read
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
 
 
+def filled(value):
+    """A usable field is a non-blank string without NUL."""
+    return isinstance(value, str) and bool(value.strip()) and "\0" not in value
+
+
 def protected(value):
     normalized = unicodedata.normalize("NFKC", value)
     words = re.sub(r"[\W_]+", " ", normalized)
@@ -236,7 +241,7 @@ def preview(request, *, video_get=None, video_submits_only=False):
     kind = request.get("kind")
     project = request.get("project", "general")
     content = [request[key] for key in ("text", "caption") if key in request]
-    if not content or not all(isinstance(s, str) and s.strip() and "\0" not in s for s in (kind, project, *content)):
+    if not content or not all(filled(value) for value in (kind, project, *content)):
         return {"error": "Please give me a media type and a caption, description or words to speak."}
     if protected(project) or any(protected(value) for value in content):
         return {"error": PROTECTED}

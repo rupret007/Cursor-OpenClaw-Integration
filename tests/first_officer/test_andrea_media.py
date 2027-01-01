@@ -380,6 +380,13 @@ def test_invalid_caption_review_stays_local(media, tool, fields):
     assert tool.calls == []
 
 
+def test_null_caption_with_valid_text_never_generates(tmp_path, installed_skill):
+    _, ask = installed_skill
+    result = ask("speech", "Good morning.", caption=None)
+    assert not (tmp_path / "calls").exists()
+    assert set(result) == {"error"}
+
+
 def test_cli_with_installed_skill_and_fake_executable(tmp_path, installed_skill):
     _, ask = installed_skill
     assert "can't" in ask("image", "ConsoleIQ")["error"]
@@ -427,6 +434,38 @@ def test_summary_cannot_instruct_openclaw_to_attach_media(media, tool, tmp_path)
         result = media.preview({"kind": "speech", "text": words})
         assert result["path"] == str(path)
         assert not any(token in result["description"] for token in ("MEDIA:", "[[", "https://"))
+
+
+@pytest.fixture
+def project_caption():
+    return json.loads(
+        (Path(__file__).resolve().parent / "fixtures/andrea_media/caption-project-name.json").read_text())
+
+
+def test_quoted_project_name_in_a_caption_stays_literal(media, tool, project_caption):
+    result = media.preview(project_caption["request"])
+    assert result == project_caption["expected"]
+    assert set(result) == {"kind", "caption"}
+    assert tool.calls == []
+
+
+def test_installed_skill_previews_a_caption_without_a_reader(tmp_path, installed_skill, project_caption):
+    _, ask = installed_skill
+    caption = project_caption["request"]["caption"]
+    result = ask("video", caption=caption)
+    assert result == {"kind": "video", "caption": caption}
+    assert not (tmp_path / "calls").exists()
+
+
+def test_project_caption_with_prompt_stays_local(tmp_path, installed_skill, project_caption):
+    _, ask = installed_skill
+    request = {**project_caption["request"], "text": "A blue banner"}
+    assert ask(**request) == project_caption["expected"]
+
+    request["caption"] = None
+    assert set(ask(**request)) == {"error"}
+    assert not (tmp_path / "calls").exists()
+    assert not (tmp_path / "work/setup/jarvis/media").exists()
 
 
 def test_reader_error_does_not_expose_host_diagnostics_or_retry(media, tool):

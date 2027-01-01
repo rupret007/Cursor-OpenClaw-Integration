@@ -1,0 +1,10 @@
+{
+  "request": {
+    "kind": "image",
+    "caption": "A banner for the \"andrea-nano\" project"
+  },
+  "expected": {
+    "kind": "image",
+    "caption": "A banner for the \"andrea-nano\" project"
+  }
+}

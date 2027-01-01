@@ -21,7 +21,9 @@ If this invocation is unavailable or denied, stop and say so. Never switch tools
 
 For a request with a caption, use `{"kind":"image","caption":"Snow at dawn"}`,
 substituting the requested kind (`image`, `speech` or `video`) and Jeff's exact caption.
-Keep any prompt or spoken words separate in `text`. Include the project if named.
+Keep any prompt or spoken words separate in `text`. Include an explicitly selected
+project in `project`. A name inside the caption stays literal, as in
+`{"kind":"image","caption":"A banner for the \"andrea-nano\" project"}`.
 The presence of `caption` means local review only. Never drop it to start generation.
 For a video, include the requested whole seconds (for example, `"duration":8`).
 Show Jeff the returned kind, any duration and the unchanged caption as plain text.

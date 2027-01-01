@@ -20,6 +20,11 @@ The preview preserves the full caption, including whitespace and line breaks.
 A separate prompt or script in `text` is optional. The usual project and topic
 checks apply. Review runs without MiniMax, a video reader or a saved file.
 
+In the [offline fixture](../tests/first_officer/fixtures/andrea_media/caption-project-name.json),
+the caption `A banner for the "andrea-nano" project` keeps its quotes. The name
+is part of the caption and does not select a project. A null or blank caption
+returns an error without starting generation, even with valid `text`.
+
 ## Host contract for generation
 
 For a generation request with `text` and no `caption`, a successful preview

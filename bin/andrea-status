@@ -170,11 +170,16 @@ def blocker(project):
         if not isinstance(item, dict) or item.get("status") != "blocked":
             continue
         blocked = True
-        note = item.get("blocker") or item.get("blocked_reason") or item.get("note")
-        if isinstance(note, str):
+        for field in ("blocker", "blocked_reason", "note"):
+            note = item.get(field)
+            if not isinstance(note, str):
+                continue
             reason = " ".join(note.split())
-            if reason and reason not in reasons:
+            if not reason:
+                continue
+            if reason not in reasons:
                 reasons.append(reason)
+            break
     if not blocked:
         return None
     if not reasons:
@@ -184,10 +189,10 @@ def blocker(project):
     match = re.match(r"(.+?[.!?])(?:\s|$)", reason)
     if match:
         reason = match[1]
-    elif len(reason) > 120:
-        reason = reason[:117].rstrip() + "..."
     elif reason[-1] not in ".!?":
         reason += "."
+    if len(reason) > 120:
+        reason = reason[:117].rstrip() + "..."
     return reason
 
 

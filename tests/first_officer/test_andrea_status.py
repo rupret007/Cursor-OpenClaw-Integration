@@ -317,6 +317,30 @@ def test_reopened_project_reads_active_again_after_the_completed_record(sample, 
     assert "BandDuder idle" not in lanes and "0 waiting, 0 in progress, 0 released, 3 done" not in lanes
 
 
+@pytest.mark.parametrize("reopened_in_snapshot", [True, False])
+def test_unrelated_update_cannot_hide_a_reopened_project(sample, reopened_in_snapshot):
+    completed = (
+        "Jarvis status (2026-12-30 23:56 CT):\n"
+        "- bands: stopped | todo=0 doing=0 released=0 done=2 blocked=0"
+    )
+    reopened = (
+        "Jarvis status (2026-12-31 00:03 CT):\n"
+        "- bands: running | todo=7 doing=2 released=0 done=2 blocked=0"
+    )
+    unrelated = (
+        "Jarvis status (2026-12-31 00:04 CT):\n"
+        "- bandduder: stopped | todo=0 doing=0 released=0 done=3 blocked=0"
+    )
+    sample.now = datetime.fromisoformat("2026-12-31T00:08:00-06:00")
+    sample.data["units"] = ""
+    snapshot = sample.state.parents[1] / ".openclaw/workspace/MEMORY.md"
+    for other in (completed, completed + "\n\n" + unrelated):
+        sample.status, snap = (other, reopened) if reopened_in_snapshot else (reopened, other)
+        snapshot.write_text("## Live Jarvis Project Snapshot (test)\n" + snap)
+        rows = sample.ask("lanes").splitlines()
+        assert "Bands running · 7 waiting, 2 in progress, 0 released, 2 done, 0 blocked" in rows
+
+
 def test_newest_project_record_wins_regardless_of_input_order(sample):
     older_active = (
         "Jarvis status (2026-12-26 22:00 CT):\n"

@@ -169,14 +169,12 @@ def snapshot_items(snap, project, doing):
 
 
 def lanes(status, snap, now, units, leases, report, project_filter=None):
-    records = status_records(status)
     snapshots = status_records(snap)
-    latest = max((key for key, _ in records), default=None)
     snap_key, snap_body = max(snapshots, key=lambda record: record[0], default=(None, ""))
-    if snap_key and (not latest or snap_key > latest):
-        records, latest = snapshots, snap_key
-    at = latest[0] if latest else None
-    rows = ["Lanes · " + reading(at or now, now, 5)]
+    # On an exact time and revision tie, prefer the command over the snapshot.
+    records = snapshots + status_records(status)
+    at = max((key[0] for key, _ in records), default=now)
+    rows = ["Lanes · " + reading(at, now, 5)]
     observed = False
     running = {line.split()[0] for line in (units or "").splitlines() if line.strip()}
     busy = set()
@@ -198,7 +196,7 @@ def lanes(status, snap, now, units, leases, report, project_filter=None):
             continue
 
         counts = project_status(records, project)
-        if not at or not counts:
+        if not counts:
             rows.append(name + " unavailable")
             continue
         observed = True

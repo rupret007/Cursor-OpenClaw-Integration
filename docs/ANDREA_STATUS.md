@@ -31,9 +31,9 @@ to stdout. It has no send path or mutation commands.
   Jarvis snapshot in `~/.openclaw/workspace/MEMORY.md` supplies in-progress
   IDs and a fallback if that command fails. The reader never runs the snapshot
   writer. It marks project evidence over five minutes old stale.
-- Either source can contain multiple status blocks. The reader uses the
-  source with the newest timestamp and each project's newest record in that
-  source, in either order. At equal times, the higher optional revision in
+- Either source can contain multiple status blocks. For each project, the
+  reader uses the newest record naming it across both sources, in either
+  order. At equal times, the higher optional revision in
   `Jarvis status (…, revision N):` wins. A reopened project shows as running
   even if its new completion count is lower.
 - An active Codex or MiniMax assignment can precede a change to the project

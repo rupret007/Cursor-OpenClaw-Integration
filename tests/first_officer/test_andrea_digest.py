@@ -346,7 +346,15 @@ def test_noon_preview_includes_completion_exactly_at_preview_time(digest, tmp_pa
     assert "One second later" not in saved and "#42" not in saved
 
 
-def test_consoleiq_completions_show_only_count_through_preview_time(digest, tmp_path, capsys):
+@pytest.mark.parametrize("private_summary", [
+    "Console IQ handoff",
+    "C\u043ensoleIQ private summary",  # Cyrillic small o
+    "\u0421\u03bfn\u0455ol\u0435-\u0406Q private summary",  # Mixed Cyrillic, Greek and Latin
+    "CónsoleIQ private summary",
+    "Con\u0455soleIQ handoff",  # Inserted letter, not a substitution
+])
+def test_consoleiq_completions_show_only_count_through_preview_time(
+        digest, tmp_path, capsys, private_summary):
     status = sample("evening")
     noon = "2026-12-26T12:00:00-06:00"
     cutoff = int(datetime.fromisoformat(noon).timestamp())
@@ -356,7 +364,7 @@ def test_consoleiq_completions_show_only_count_through_preview_time(digest, tmp_
         {"repository": "example/console-iq", "issue": 914,
          "summary": "Private follow-up", "completed": cutoff - 60},
         {"repository": digest.INTEGRATION, "issue": 915,
-         "summary": "Console IQ handoff", "completed": cutoff},
+         "summary": private_summary, "completed": cutoff},
         {"repository": "example/consoleiq", "issue": 916,
          "summary": "Future change", "completed": cutoff + 1},
         {"repository": digest.INTEGRATION, "issue": 41,

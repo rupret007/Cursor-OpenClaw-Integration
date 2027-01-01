@@ -18,6 +18,8 @@ CENTRAL = ZoneInfo("America/Chicago")
 INTEGRATION = "rupret007/cursor-openclaw-integration"
 TITLES = {"morning": "Morning plan", "evening": "Evening proof"}
 COMPLETION_REPOSITORY = re.compile(r"[a-z0-9][a-z0-9_.-]{0,99}/[a-z0-9_-][a-z0-9_.-]{0,99}")
+# Common cross-script lookalikes that Unicode normalization leaves distinct.
+CONSOLEIQ_LOOKALIKES = re.compile(r"[cсσ][oоοø][nոпν][sѕ][oоοø][lӏіι][eеε][iіιıӏ][qԛ]")
 # Use the same snapshot validator as the broker, without opening Captain state.
 validate_snapshot = runpy.run_path(
     str(Path(__file__).resolve().parent / "segment1/captain-state.py")
@@ -30,7 +32,11 @@ class ObservationTimeError(ValueError):
 
 def mentions_consoleiq(text):
     normalized = unicodedata.normalize("NFKC", text).casefold()
-    return "consoleiq" in re.sub(r"[^a-z]", "", normalized)
+    # Keep catching insertions as well as substitutions such as Cyrillic о for o.
+    if "consoleiq" in re.sub(r"[^a-z]", "", normalized):
+        return True
+    letters = "".join(ch for ch in unicodedata.normalize("NFKD", normalized) if ch.isalpha())
+    return bool(CONSOLEIQ_LOOKALIKES.search(letters))
 
 
 def completed_sections(records, preview_time=None):

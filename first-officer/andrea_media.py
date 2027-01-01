@@ -83,8 +83,6 @@ def parse_duration(value):
         raise ValueError("Invalid duration")
     result = set()
     for item in items:
-        if isinstance(item, str) and re.fullmatch(r"\s*\d+\s*", item):
-            item = int(item)
         if isinstance(item, int) and not isinstance(item, bool):
             result.add(whole_seconds(item))
         elif isinstance(item, str):
@@ -206,17 +204,19 @@ def video_url(task_id, get):
     return None
 
 
+def duration_label(seconds):
+    return "1 second" if seconds == 1 else f"{seconds} seconds"
+
+
 def preview_result(kind, model, text, path, duration=None):
+    suffix = f" ({duration_label(duration)})" if duration is not None else ""
     summary = " ".join(text.split())
-    suffix = f" ({duration} seconds)" if duration else ""
     # OpenClaw can treat text as an attachment directive, even inside a quote.
     if not summary or re.search(r"media\s*:|\[\[|://", summary, re.I):
         return {"path": str(path), "description": f"Local {kind} preview from {model}{suffix}"}
-    opening, closing = f"{kind.capitalize()} requested for “", "”"
-    limit = min(110, 140 - len(opening) - len(closing) - len(suffix))
-    if len(summary) > limit:
-        summary = summary[:limit - 1].rstrip() + "…"
-    return {"path": str(path), "description": f"{opening}{summary}{closing}{suffix}"}
+    if len(summary) > 110 - len(suffix):
+        summary = summary[:109 - len(suffix)].rstrip() + "…"
+    return {"path": str(path), "description": f"{kind.capitalize()} requested for “{summary}”{suffix}"}
 
 
 def read_pending_task(receipt):
@@ -229,7 +229,7 @@ def read_pending_task(receipt):
             raise ValueError("Invalid receipt")
         # Read one byte past the longest valid ID:seconds pair to detect trailing data.
         payload = source.read(45).decode("ascii")
-    match = re.fullmatch(r"([0-9]{1,40})(?::([1-9][0-9]{0,2}))?", payload)
+    match = re.fullmatch(r"([0-9]{1,40})(?:[:\n]([1-9][0-9]{0,2}))?", payload)
     if not match:
         raise ValueError("Invalid receipt")
     task_id, seconds = match.groups()
@@ -313,7 +313,10 @@ def preview(request, *, video_get=None, video_submits_only=False):
             duration = requested.pop()
     # A caption asks for a request review only, even when a prompt is present.
     if "caption" in request:
-        return {"kind": kind, "caption": request["caption"]}
+        review = {"kind": kind, "caption": request["caption"]}
+        if duration is not None:
+            review["duration"] = duration_label(duration)
+        return review
 
     if kind == "video" and video_submits_only and not callable(video_get):
         return {"error": NO_READER}

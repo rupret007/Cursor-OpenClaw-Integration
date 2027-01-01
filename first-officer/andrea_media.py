@@ -28,6 +28,8 @@ BLOCKED = ("consoleiq", "adoptiq", "tactrack", "cisco")
 BLOCKED_NAME = re.compile(r"\b(?:" + "|".join(" ?".join(name) for name in BLOCKED) + r")(?=\b|\d)")
 # Project slugs and domains can lose both spaces and capitalization.
 BLOCKED_IDENTIFIER = re.compile("|".join(BLOCKED), re.I)
+# OpenClaw can treat text as an attachment directive, even inside a quote.
+UNSAFE_OUTPUT = re.compile(r"media\s*:|\[\[|://", re.I)
 PROTECTED = "I can't use MiniMax for ConsoleIQ, Cisco, AdoptIQ or TACTrack work."
 UNAVAILABLE = "I couldn't verify a saved preview. Please have setup check before resubmitting."
 NO_READER = "Video previews are unavailable until setup connects the result reader."
@@ -152,8 +154,7 @@ def duration_label(seconds):
 def preview_result(kind, model, text, path, duration=None):
     suffix = f" ({duration_label(duration)})" if duration is not None else ""
     summary = " ".join(text.split())
-    # OpenClaw can treat text as an attachment directive, even inside a quote.
-    if not summary or re.search(r"media\s*:|\[\[|://", summary, re.I):
+    if not summary or UNSAFE_OUTPUT.search(summary):
         return {"path": str(path), "description": f"Local {kind} preview from {model}{suffix}"}
     if len(summary) > 110 - len(suffix):
         summary = summary[:109 - len(suffix)].rstrip() + "…"
@@ -249,6 +250,8 @@ def preview(request, *, video_get=None, video_submits_only=False):
         return {"error": "Only video takes a whole duration of 1 to 600 seconds."}
     # A caption asks for a request review only, even when a prompt is present.
     if "caption" in request:
+        if UNSAFE_OUTPUT.search(request["caption"]):
+            return {"error": "Please remove links and attachment instructions from the caption."}
         review = {"kind": kind, "caption": request["caption"]}
         if duration is not None:
             review["duration"] = duration_label(duration)

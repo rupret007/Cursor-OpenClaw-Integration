@@ -84,6 +84,29 @@ def _completed_from_states(states):
     return [(task, summary) for _, task, summary in finished]
 
 
+def completed_task_titles(records):
+    """Return only finished task titles; open and cancelled work stays out."""
+    if records is None:
+        return []
+    if not isinstance(records, list) or len(records) > 100:
+        raise ValueError("Invalid task list")
+    completed = []
+    for record in records:
+        if not isinstance(record, dict):
+            raise ValueError("Invalid task record")
+        title, status = record.get("title"), record.get("status")
+        if type(title) is not str or type(status) is not str:
+            raise ValueError("Invalid task record")
+        title = " ".join(title.split())
+        if not title or len(title) > 120:
+            raise ValueError("Invalid task title")
+        if status not in ("active", "finished", "completed", "cancelled"):
+            raise ValueError("Invalid task status")
+        if status in ("finished", "completed"):
+            completed.append(title)
+    return completed
+
+
 def render(kind, receipt):
     """Return the full deduplication SHA and a short, evidence-only text."""
     if not isinstance(receipt, dict) or type(receipt.get("observed")) is not int:
@@ -127,6 +150,10 @@ def render(kind, receipt):
     text = (f"{TITLES[kind]} · {stamp}\n"
             f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
             f"{detail}\n")
+    if kind != "evening":
+        return head, text
+
+    # A snapshot can still list a task as completed after a recorded reopening.
     if "events" in receipt:
         states = replay_task_events(receipt["events"])
         finished = _completed_from_states(states)
@@ -139,6 +166,10 @@ def render(kind, receipt):
         for task, state in still_open:
             line = f"- {task} · {state['state']}"
             text += f"{line} · {state['summary']}\n" if state["summary"] else f"{line}\n"
+    else:
+        completed = completed_task_titles(receipt.get("tasks"))
+        if completed:
+            text += "Completed:\n" + "".join(f"- {title}\n" for title in completed)
     return head, text
 
 

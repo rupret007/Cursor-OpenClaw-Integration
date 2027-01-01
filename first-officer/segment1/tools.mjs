@@ -78,6 +78,11 @@ function unknownProjectName(value) {
     .replace(/ (?:right now|today|for me|please|pls)$/, '')
     .replace(/^(?:the|our|your|my) /, '');
   if (!name || name.length > 60) return false;
+  // A short instruction like “email Jeff” also fits the shape of a project
+  // name. Check the leading verb so a name like “Project Email” still works.
+  if (/^(?:archive|call|contact|dm|e-?mail|forward|mail|message|notify|ping|post|share|sms|summari[sz]e|text)\b/.test(name)) {
+    return false;
+  }
   const words = name.split(' ');
   if (words.length > 3 || !words.every((word) => /^[a-z0-9][a-z0-9._-]{0,23}$/.test(word))) return false;
   if (knownStatusProjects.has(name)) return false;

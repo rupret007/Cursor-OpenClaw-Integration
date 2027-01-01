@@ -424,6 +424,8 @@ test('a status question naming a known and an unknown project keeps both outcome
   for (const [question, topic] of [
     ["What's the status of BandDuder and Zephyr?", 'lanes:bandduder+unknown'],
     ['status for Zephyr and Bands', 'lanes:bands+unknown'],
+    ['status of Bands and Blue Sky', 'lanes:bands+unknown'],
+    ['status of Bands and Project Email', 'lanes:bands+unknown'],
     ["What's the status of Andrea and Project Zephyr?", 'lanes:andrea-nano+unknown'],
     ['BandDuder and nope status?', 'lanes:bandduder+unknown'],
   ]) {
@@ -459,6 +461,23 @@ test('extra instructions in a project list stay off the status route', async () 
   ]) {
     assert.equal(andreaStatusTopic(question), undefined, question);
     await ask(question);
+  }
+  assert.deepEqual(calls, []);
+});
+
+test('a follow-up instruction leaves the entire request on its existing route', async () => {
+  const { ask, calls } = fixture();
+  for (const question of [
+    'status of Bands and email Jeff',
+    'status of Bands, BandDuder, and text Jeff',
+    'status for Bands and call Jeff',
+    'status of Bands and email',
+    'status of Bands and forward results',
+    'status of Bands and archive logs',
+    'status of Bands and summarize changes',
+  ]) {
+    assert.equal(andreaStatusTopic(question), undefined, question);
+    assert.equal(await ask(question), undefined, question);
   }
   assert.deepEqual(calls, []);
 });

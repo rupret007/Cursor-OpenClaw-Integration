@@ -263,6 +263,9 @@ def test_idle_project_never_shows_previous_task_as_current_work(sample):
     output = "\n".join(lanes)
     assert "previous-bandduder-task" not in output
     assert "previous-bands-task" not in output
+    # The named-project lookup reads the same lanes and keeps the same promise.
+    for topic in ("lanes:bandduder", "lanes:bands"):
+        assert "previous-" not in sample.ask(topic)
 def test_named_project_status_returns_only_that_project(sample):
     data = json.loads((DATA / "three-projects.json").read_text())
     sample.now = datetime.fromisoformat(data["at"])

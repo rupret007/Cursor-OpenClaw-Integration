@@ -545,4 +545,14 @@ def test_leading_zero_duration_keeps_its_decimal_value(media, tool, tmp_path, re
     assert result["description"].endswith(f"({seconds} seconds)")
     assert requested not in result["description"]
     assert len(result["description"]) <= 140
-    assert tool.calls == [["video", "--project=general", "--model=MiniMax-H3", "--", text]]
+    assert tool.calls == [[
+        "video", "--project=general", "--model=MiniMax-H3", f"--duration={seconds}", "--", text,
+    ]]
+
+
+def test_installed_video_forwards_eight_seconds(tmp_path, installed_video):
+    result = installed_video("video", "A canoe at dawn", duration="008 seconds")
+    assert result["description"].endswith("(8 seconds)")
+    assert [json.loads(line) for line in (tmp_path / "calls").read_text().splitlines()] == [
+        ["video", "--project=general", "--model=MiniMax-H3", "--duration=8", "--", "A canoe at dawn"],
+    ]

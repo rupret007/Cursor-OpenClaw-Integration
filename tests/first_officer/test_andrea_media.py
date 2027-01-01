@@ -611,6 +611,17 @@ def test_invalid_video_lengths_stop_before_generation(media, tool, fields):
     assert "1 to 600 seconds" in result["error"]
 
 
+@pytest.mark.parametrize("duration", [
+    "1 hour 15 seconds", "15 seconds or 30", "1/2 minute",
+    "about 12 seconds", "01:30.5", "15--seconds", "12 seconds plus 12 seconds",
+    [15, "15 seconds or 30"],
+])
+def test_partial_duration_field_stops_before_generation(media, tool, duration):
+    result = media.preview({"kind": "video", "text": "A canoe", "duration": duration})
+    assert tool.calls == []
+    assert set(result) == {"error"} and "duration" in result["error"]
+
+
 def test_consistent_video_duration_reaches_the_tool(media, tool, tmp_path):
     path = tmp_path / "work/setup/jarvis/media/clip.mp4"
     path.parent.mkdir(parents=True)

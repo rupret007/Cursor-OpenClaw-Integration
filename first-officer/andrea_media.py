@@ -41,9 +41,10 @@ DURATION_MENTION = re.compile(
     r"|(?:(?P<minutes>\d+(?:\.\d+)?)\s*(?:minutes?|mins?|m)(?:\s*,\s*|\s+)(?:and\s+)?"
     r"(?P<seconds>\d+(?:\.\d+)?)\s*(?:seconds?|secs?|s)\b)"
     r"|(?:(?P<first>\d+(?:\.\d+)?)\s*(?:[-–]|\band\b|\bor\b|\bto\b)\s*)?"
-    r"(?P<amount>\d+(?:\.\d+)?)[\s-]*(?P<unit>seconds?|secs?|s|minutes?|mins?)\b)",
+    r"(?P<amount>\d+(?:\.\d+)?)(?:\s*|-)(?P<unit>seconds?|secs?|s|minutes?|mins?)\b)",
     re.I,
 )
+DURATION_SEPARATOR = re.compile(r"\s*(?:,|and|or|to)\s*", re.I)
 CLOCK_CANDIDATE = re.compile(r"(?<![\w.:])(?:(\d+):)?(\d{1,2}):(\d+)(?![\w:])")
 # Quoted caption text is user content, never a duration or format instruction.
 QUOTED_TEXT = re.compile(
@@ -67,10 +68,27 @@ def checked_seconds(seconds):
     return seconds
 
 
-def duration_mentions(value):
-    """Normalize each duration in a description or duration field to seconds."""
+def duration_field_matches(value):
+    """Consume the entire field, including any alternatives needing clarification."""
+    pos = 0
+    while True:
+        match = DURATION_MENTION.match(value, pos)
+        if not match:
+            raise ValueError("Invalid duration")
+        yield match
+        if match.end() == len(value):
+            return
+        separator = DURATION_SEPARATOR.match(value, match.end())
+        if not separator:
+            raise ValueError("Invalid duration")
+        pos = separator.end()
+
+
+def duration_mentions(value, *, whole_field=False):
+    """Allow surrounding prose only when reading a description."""
+    matches = duration_field_matches(value.strip()) if whole_field else DURATION_MENTION.finditer(value)
     found = []
-    for match in DURATION_MENTION.finditer(value):
+    for match in matches:
         if match.group("minus"):
             raise ValueError("Invalid duration")
         if match.group("clock_minutes") is not None:
@@ -103,10 +121,7 @@ def parse_duration(value):
         if isinstance(item, (int, float)) and not isinstance(item, bool):
             result.append(checked_seconds(Decimal(str(item))))
         elif isinstance(item, str):
-            mentions = duration_mentions(item)
-            if not mentions:
-                raise ValueError("Invalid duration")
-            result.extend(mentions)
+            result.extend(duration_mentions(item, whole_field=True))
         else:
             raise ValueError("Invalid duration")
     return result

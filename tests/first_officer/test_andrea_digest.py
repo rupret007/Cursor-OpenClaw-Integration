@@ -247,11 +247,12 @@ def test_directory_collision_is_not_a_saved_digest(digest, tmp_path, capsys):
 def test_reopened_task_has_zero_finished_entries_in_evening_summary(digest):
     status = sample("evening")
     observed = status["observed"]
+    repository = status["projects"][0]["repository"]
     status["events"] = [
-        {"task": "task-7", "state": "completed", "at": observed - 900,
+        {"repository": repository, "task": "task-7", "state": "completed", "at": observed - 900,
          "summary": "Sent the invoice"},
-        {"task": "task-7", "state": "reopened", "at": observed - 600},
-        {"task": "task-8", "state": "completed", "at": observed - 300,
+        {"repository": repository, "task": "task-7", "state": "reopened", "at": observed - 600},
+        {"repository": repository, "task": "task-8", "state": "completed", "at": observed - 300,
          "summary": "Confirmed the appointment"},
     ]
     head, text = digest.render("evening", status)
@@ -266,6 +267,39 @@ def test_reopened_task_has_zero_finished_entries_in_evening_summary(digest):
     status["events"] = [status["events"][0]]
     _, text = digest.render("evening", status)
     assert "- 6:15 PM CT · task-7 · Sent the invoice" in text.splitlines()
+
+
+def test_evening_only_lists_events_from_verified_integration_project(digest, tmp_path, capsys):
+    status = sample("evening")
+    observed = status["observed"]
+    integration = status["projects"][0]["repository"]
+    status["projects"].insert(0, {"repository": "example/consoleiq", "issue": 913,
+                                  "action": "verify"})
+    source = tmp_path / "mixed.json"
+    directory = tmp_path / "digests"
+
+    # Receipt-level events without a repository cannot be attributed to Integration.
+    status["events"] = [
+        {"task": "private-913", "state": "completed", "at": observed - 900,
+         "summary": "Restricted detail"},
+    ]
+    source.write_text(json.dumps(status))
+    assert invoke(digest, directory, "evening", dry=True, source=source,
+                  at="2026-12-27T04:00+00:00") == 0
+    assert capsys.readouterr().out == TEXT["evening"]
+
+    status["events"].extend([
+        {"repository": integration, "task": "task-8", "state": "completed",
+         "at": observed - 300, "summary": "Verified the patch"},
+        {"repository": "example/consoleiq", "task": "private-914", "state": "completed",
+         "at": observed - 200, "summary": "Another restricted detail"},
+        {"repository": "example/consoleiq", "task": "task-8", "state": "reopened",
+         "at": observed - 100},
+    ])
+    source.write_text(json.dumps(status))
+    assert invoke(digest, directory, "evening", source=source) == 0
+    saved = (directory / f"evening-{HEAD}.txt").read_text(encoding="utf-8")
+    assert saved == TEXT["evening"] + "Finished:\n- 6:25 PM CT · task-8 · Verified the patch\n"
 
 
 def test_empty_day_evening_summary_claims_no_accomplishments(digest, tmp_path, capsys):

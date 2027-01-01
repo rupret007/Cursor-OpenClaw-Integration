@@ -27,7 +27,7 @@ class ObservationTimeError(ValueError):
     """A fixed, user-facing explanation for a mismatched observation."""
 
 
-def finished_tasks(records):
+def finished_tasks(records, repository):
     """Return only tasks whose latest recorded event is still a completion.
 
     Events are replayed in time order; a task reopened after its completion has
@@ -39,9 +39,13 @@ def finished_tasks(records):
         raise ValueError("Invalid task events")
     latest = {}
     for record in records:
-        if (not isinstance(record, dict)
-                or not {"task", "state", "at"} <= record.keys()
-                or not record.keys() <= {"task", "state", "at", "summary"}
+        if not isinstance(record, dict):
+            raise ValueError("Invalid task event")
+        # Scope before replay so another project's reopen cannot hide a matching ID.
+        if record.get("repository") != repository:
+            continue
+        if (not {"task", "state", "at"} <= record.keys()
+                or not record.keys() <= {"repository", "task", "state", "at", "summary"}
                 or not isinstance(record["task"], str)
                 or not TASK_ID.fullmatch(record["task"])
                 or record["state"] not in ("completed", "reopened")
@@ -110,7 +114,7 @@ def render(kind, receipt):
         result, plan = "CI passed", "Check the patch against the issue’s acceptance criteria."
 
     detail = plan if kind == "morning" else "Merge and deployment are unverified."
-    finished = finished_tasks(receipt.get("events")) if kind == "evening" else []
+    finished = finished_tasks(receipt.get("events"), project["repository"]) if kind == "evening" else []
     text = (f"{TITLES[kind]} · {stamp}\n"
             f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
             f"{detail}\n")

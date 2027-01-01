@@ -213,6 +213,8 @@ a reading from 6 PM CT or later, when the overnight progress window begins.
 Both use the receipt's Central date. A reading outside the requested window
 fails before preview or save, leaving the SHA available for a valid reading.
 The daily pilot saves only one observation per day, so it cannot supply both.
+The summary heading shows the Central calendar year, including on
+December 31 and January 1.
 
 Each mode-0600 file is named `morning-<full SHA>.txt` or `evening-<full SHA>.txt`.
 Keep the files in place to suppress repeats across restarts and dates.

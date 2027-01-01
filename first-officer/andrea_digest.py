@@ -74,6 +74,27 @@ def finished_tasks(records, repository):
             for at, task, _, summary in done]
 
 
+def completed_task_titles(records):
+    """Return only completed task titles; cancelled tasks stay out of completed work."""
+    if not isinstance(records, list) or len(records) > 100:
+        raise ValueError("Invalid task list")
+    completed = []
+    for record in records:
+        if not isinstance(record, dict):
+            raise ValueError("Invalid task record")
+        title, status = record.get("title"), record.get("status")
+        if type(title) is not str or type(status) is not str:
+            raise ValueError("Invalid task record")
+        title = " ".join(title.split())
+        if not title or len(title) > 200:
+            raise ValueError("Invalid task title")
+        if status not in ("completed", "cancelled"):
+            raise ValueError("Invalid task status")
+        if status == "completed":
+            completed.append(title)
+    return completed
+
+
 def render(kind, receipt):
     """Return the full deduplication SHA and a short, evidence-only text."""
     if not isinstance(receipt, dict) or type(receipt.get("observed")) is not int:
@@ -120,6 +141,10 @@ def render(kind, receipt):
             f"{detail}\n")
     if finished:
         text += "Finished:\n" + "".join(f"- {line}\n" for line in finished)
+    if kind == "evening" and "tasks" in receipt:
+        completed = completed_task_titles(receipt["tasks"])
+        if completed:
+            text += "Completed:\n" + "".join(f"- {title}\n" for title in completed)
     return head, text
 
 

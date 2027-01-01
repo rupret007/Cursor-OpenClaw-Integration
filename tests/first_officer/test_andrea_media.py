@@ -433,6 +433,33 @@ def test_installed_video_reader_fetches_the_preview(tmp_path, installed_video):
     ]
 
 
+@pytest.mark.parametrize("length", ["601 seconds", "1.5 seconds", ".5 seconds", "11 minutes"])
+def test_invalid_video_description_stops_before_generation(tmp_path, installed_video, length):
+    result = installed_video("video", f"A canoe at dawn for {length}")
+    assert not (tmp_path / "calls").exists()
+    assert not (tmp_path / "reads").exists()
+    assert set(result) == {"error"} and "1 to 600" in result["error"]
+
+
+def test_installed_negative_video_asks_without_preview(tmp_path, installed_video):
+    result = installed_video("video", "A canoe at dawn for minus five seconds")
+    assert set(result) == {"error"}
+    assert "positive" in result["error"] and result["error"].endswith("?")
+    assert not (tmp_path / "calls").exists()
+    assert not (tmp_path / "reads").exists()
+    assert not (tmp_path / "work/setup/jarvis/media").exists()
+
+
+@pytest.mark.parametrize("length,seconds", [("1 second", 1), ("1.5 minutes", 90), ("600 seconds", 600)])
+def test_description_duration_reaches_generation(tmp_path, installed_video, length, seconds):
+    prompt = f"A canoe at dawn for {length}"
+    result = installed_video("video", prompt)
+    assert [json.loads(line) for line in (tmp_path / "calls").read_text().splitlines()] == [
+        ["video", "--project=general", "--model=MiniMax-H3", f"--duration={seconds}", "--", prompt],
+    ]
+    assert result["description"].endswith("(1 second)" if seconds == 1 else f"({seconds} seconds)")
+
+
 def test_installed_video_passes_requested_seconds_to_generation(tmp_path, installed_video):
     result = installed_video("video", "a bird", duration="1.5 minutes")
     assert [json.loads(line) for line in (tmp_path / "calls").read_text().splitlines()] == [

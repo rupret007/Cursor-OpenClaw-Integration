@@ -104,8 +104,9 @@ export function andreaStatusTopic(text, projects = statusProjects) {
   if (topic.length > 160) return;
   const question = topic.replace(/’/g, "'").replace(/ +/g, ' ').replace(/[?!.]+$/, '').trim()
     .replace(/,? (?:please|pls)$/, '');
+  // Keep a leading project in “Andrea and Bands”, but strip “Andrea, …” as a greeting.
   const ask = question.replace(/^(?:hey|hi|hello),? /, '')
-    .replace(/^@?andrea(?: nano)?(?:[,:] *| )/, '')
+    .replace(/^(?!andrea(?: nano)? and )@?andrea(?: nano)?(?:[,:] *| )/, '')
     .replace(/^(?:can|could|would) you /, '')
     .replace(/^(?:please|pls) /, '')
     .replace(/^(?:what(?:'?s| is) |check |(?:(?:give|show|tell) me|can i get) (?:a )?)/, '');

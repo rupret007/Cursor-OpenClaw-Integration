@@ -196,6 +196,18 @@ for (const question of ['Andrea status?', 'Andrea Nano status?', 'Andrea Nano’
   });
 }
 
+test('Andrea joined by “and” names a project in either position', async () => {
+  for (const [question, topic] of [
+    ['Andrea and Bands status?', 'lanes:andrea-nano,bands'],
+    ['Andrea Nano and Bands status?', 'lanes:andrea-nano,bands'],
+    ['Bands and Andrea status?', 'lanes:bands,andrea-nano'],
+  ]) {
+    const { ask, calls } = fixture();
+    assert.deepEqual(await ask(question), { handled: true, text: 'Read ' + topic }, question);
+    assert.deepEqual(calls, [topic], question);
+  }
+});
+
 test('explicit Andrea greetings leave the status request intact', () => {
   for (const question of ['Andrea, status?', 'Andrea Nano: status?', 'Hey Andrea status?',
     '@Andrea Nano status?', 'Andrea what’s the status?']) {

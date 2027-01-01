@@ -99,10 +99,10 @@ export function andreaStatusTopic(text, projects = statusProjects) {
   if (statusTopics.has(topic)) return topic;
   // Match the whole question. Never pass chat text or additional instructions to the reader.
   if (topic.length > 160 || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(topic)) return;
-  const ask = topic.replace(/’/g, "'").replace(/ +/g, ' ').replace(/[?!.]+$/, '')
-    .replace(/^(?:hey|hi|hello),? /, '')
+  const question = topic.replace(/’/g, "'").replace(/ +/g, ' ').replace(/[?!.]+$/, '')
+    .replace(/,? (?:please|pls)$/, '');
+  const ask = question.replace(/^(?:hey|hi|hello),? /, '')
     .replace(/^@?andrea(?: nano)?(?:[,:] *| )/, '')
-    .replace(/,? (?:please|pls)$/, '')
     .replace(/^(?:can|could|would) you /, '')
     .replace(/^(?:please|pls) /, '')
     .replace(/^(?:what(?:'?s| is) |check |(?:(?:give|show|tell) me|can i get) (?:a )?)/, '');
@@ -130,18 +130,16 @@ export function andreaStatusTopic(text, projects = statusProjects) {
     if (!keys.length || keys.length > 2) return;
     return 'lanes:' + keys.join(',') + (unknown ? '+unknown' : '');
   };
-  const projectPatterns = [
-    /^(?:(?:the|our|your|my) )?(?:current |latest |overall )?(?:status|lanes)(?: update| report| check)? (?:of|for|on) (.+)$/,
-    /^(?:(?:the|our|your|my) )?(?:current |latest |overall )?(?:status|lanes)(?: update| report| check)?[ ,:]+(.+)$/,
-    /^(.+?)'s (?:current |latest )?status(?: update| report| check)?$/,
-    /^(.+?) (?:current |latest )?status(?: update| report| check)?$/,
-    /^how(?:'s| is) (.+?) (?:doing|going)$/,
-  ];
-  for (const pattern of projectPatterns) {
-    const match = pattern.exec(ask);
-    if (!match) continue;
-    const topic = projectTopic(match[1]);
-    if (topic) return topic;
+  // Try the whole question first: “Andrea status?” names the project,
+  // while “Andrea, status?” addresses the assistant.
+  for (const candidate of new Set([question, ask])) {
+    for (const pattern of projectStatusPatterns) {
+      const match = pattern.exec(candidate);
+      if (!match) continue;
+      if (candidate !== ask && !projects.has(match[1])) continue;
+      const topic = projectTopic(match[1]);
+      if (topic) return topic;
+    }
   }
 
   // Strip only whole-request qualifiers. Named lookups and extra instructions

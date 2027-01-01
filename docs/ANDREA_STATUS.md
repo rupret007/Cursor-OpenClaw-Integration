@@ -11,9 +11,9 @@ project names BandDuder, Bands, Andrea and ConsoleIQ are accepted; repeating a
 name returns that project once. A project key may contain digits and is
 always matched in full, so a numeric name is never shortened to a
 neighbouring name. A multiword project name matched by an exact alias
-resolves as one project, never split into separate names. More than two
-distinct names, other names and
-extra instructions stay on their existing routes.
+resolves as one project, never split into separate names. Requests naming more
+than two known projects or including extra instructions stay on their
+existing routes.
 
 If a full status check has no readings or the reader fails, the entire reply
 is “Status checks are paused right now.” Partial results keep their Central
@@ -44,9 +44,12 @@ to stdout. It has no send path or mutation commands.
 - The five project counts come from `jarvis-ctl status`. The generated
   Jarvis snapshot in `~/.openclaw/workspace/MEMORY.md` supplies in-progress
   IDs and a fallback if that command fails. The reader never runs the snapshot
-  writer. It marks project evidence over five minutes old stale. A recorded
-  zero count, such as 0 done of five tasks, stays visible as 0 and is not
-  reported as missing.
+  writer. When both records carry the same time, an optional revision in the
+  `Jarvis status (…, revision N):` header selects the latest revision in either
+  order. A newer timestamp wins even when its completion count is lower, so a
+  reopened task's recalculated count supersedes an older higher count. It marks
+  project evidence over five minutes old stale. A recorded zero count, such
+  as 0 done of five tasks, stays visible as 0 and is not reported as missing.
 - An active Codex or MiniMax assignment can precede a change to the project
   counts. The reader checks unexpired building or repair assignments against
   running services. Completed work awaiting review is excluded. Andrea has

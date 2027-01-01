@@ -73,24 +73,22 @@ def caption_values(text):
 def caption_summary(text):
     """The request text with a repeated identical caption shown only once."""
     seen = set()
-    drop = []
+    parts = []
+    pos = 0
     for start, end, value in caption_occurrences(text):
-        if value in seen:
-            # Drop the clause that repeats the caption, not just its words.
-            boundary = max(text.rfind(mark, 0, start) for mark in (".", "!", "?", ";", "\n"))
-            drop.append((boundary + 1 if boundary >= 0 else start, end))
-        else:
+        if value not in seen:
+            parts.append(text[pos:end])
             seen.add(value)
-    if not drop:
-        return text
-    out, pos = [], 0
-    for start, end in drop:
-        out.append(text[pos:start])
+        else:
+            # Only remove a connector between captions. Searching earlier
+            # can consume the first caption or change its punctuation.
+            gap = text[pos:start]
+            if not (CAPTION_SEPARATOR.fullmatch(gap)
+                    or re.fullmatch(r"\s*(?:[.;!?]\s*)?(?:use\s+)?", gap, re.I)):
+                parts.append(gap)
         pos = end
-    out.append(text[pos:])
-    # Tidy the separator and the punctuation a dropped repeat leaves behind.
-    summary = re.sub(r"\s*(?:,|/|&|\band\b|\bor\b)\s*(?=[.;!?]|$)", "", "".join(out))
-    return re.sub(r"([.;!?])\1+", r"\1", summary)
+    parts.append(text[pos:])
+    return "".join(parts)
 
 
 def protected(value):

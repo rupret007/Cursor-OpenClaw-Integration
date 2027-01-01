@@ -350,6 +350,22 @@ def test_completion_details_are_limited_to_integration(digest):
     assert digest.render("evening", status)[1] == expected
 
 
+def test_rescheduled_tasks_respect_completion_time_and_consoleiq_project(digest):
+    for day in ("monday", "tuesday"):
+        status = sample(f"evening-rescheduled-{day}")
+        item, = status.pop("completions")
+        task = {"title": item["summary"], "status": "completed",
+                "scheduled": item["scheduled"], "completed": item["completed"]}
+        status["tasks"] = [task, dict(task, project="ConsoleIQ", title="Private #920")]
+
+        _, text = digest.render("evening", status)
+        assert "Private #920" not in text
+        if day == "monday":
+            assert item["summary"] not in text and "ConsoleIQ" not in text
+        else:
+            assert text.endswith("Completed:\n- Reschedule release checklist\nCompleted · ConsoleIQ · 1\n")
+
+
 def test_empty_day_evening_summary_claims_no_accomplishments(digest, tmp_path, capsys):
     status = sample("evening")
     status.update(projects=[], recommended=None)

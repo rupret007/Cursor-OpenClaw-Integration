@@ -51,15 +51,17 @@ value with `seconds` or `minutes` units, such as `"90 seconds"` or
 the saved preview description states them, for example `(90 seconds)`. Other
 kinds and invalid values are refused before the tool runs.
 
-For a submitted video the adapter saves just the decimal task ID in an
-owner-only `.video-<reference>.pending` file in the media directory. If the
-bounded checks run out or retrieval fails, the reply gives Jeff a random
-12-letter local reference. On his explicit follow-up, the [skill](../skills/andrea_media/SKILL.md)
+For a submitted video the adapter saves the decimal task ID in an owner-only
+`.video-<reference>.pending` file in the media directory. Only requests with
+a duration add a second line containing the normalized seconds. Older ID-only
+receipts still work. If the bounded checks run out or retrieval fails, Jeff
+gets a random 12-letter local reference. On his explicit follow-up, the
+[skill](../skills/andrea_media/SKILL.md)
 passes only `{"kind":"video","resume":"<reference>"}`. This checks the
 existing job without running the generation tool. A missing or invalid
 reference cannot trigger generation. The adapter removes the receipt on
-a verified save or a confirmed job failure. Resumed previews use a generic
-video description so the receipt never needs to store the prompt.
+a verified save or a confirmed job failure. Resumed previews include the
+requested seconds in a generic description. The receipt never stores the prompt.
 
 ## Unapplied wiring
 

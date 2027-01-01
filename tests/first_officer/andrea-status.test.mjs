@@ -153,7 +153,7 @@ for (const question of ['whats the status', "Hey Andrea, what's the status?", 'H
 }
 
 test('replay: a fictional project gets a short clarification with no project summary', async () => {
-  for (const question of ['What’s the status of Project Zephyr?', 'Zephyr status?',
+  for (const question of ['What’s the status of Project Zephyr?', 'Zephyr status?', 'status of nope',
     'How is Project Zephyr doing?', 'Status for Project Zephyr', 'lanes Zephyr',
     'What’s Zephyr’s status?']) {
     const { ask, calls, services } = fixture();
@@ -186,6 +186,33 @@ test('status questions keep the private, standalone, opt-in boundary', async () 
   config.skills.entries.andrea_status.enabled = false;
   await ask(dec25.question);
   assert.deepEqual(calls, []);
+});
+
+for (const question of ['Andrea status?', 'Andrea Nano status?', 'Andrea Nano’s status?']) {
+  test(`“${question}” reads only the Andrea project`, async () => {
+    const { ask, calls } = fixture();
+    assert.deepEqual(await ask(question), { handled: true, text: 'Read lanes:andrea-nano' });
+    assert.deepEqual(calls, ['lanes:andrea-nano']);
+  });
+}
+
+test('Andrea and Bands status requests read both projects in the order asked', async () => {
+  const { ask, calls } = fixture();
+  assert.deepEqual(await ask('Andrea and Bands status?'),
+    { handled: true, text: 'Read lanes:andrea-nano,bands' });
+  assert.deepEqual(await ask('Bands and Andrea status?'),
+    { handled: true, text: 'Read lanes:bands,andrea-nano' });
+  assert.deepEqual(calls, ['lanes:andrea-nano,bands', 'lanes:bands,andrea-nano']);
+  assert.equal(andreaStatusTopic('Andrea Nano and Bands status?'), 'lanes:andrea-nano,bands');
+  assert.equal(andreaStatusTopic('Andrea and Bands and ConsoleIQ status?'), undefined);
+});
+
+test('explicit Andrea greetings leave the status request intact', () => {
+  for (const question of ['Andrea, status?', 'Andrea Nano: status?', 'Hey Andrea status?',
+    '@Andrea Nano status?', 'Andrea what’s the status?']) {
+    assert.equal(andreaStatusTopic(question), 'status', question);
+  }
+  assert.equal(andreaStatusTopic('Andrea, BandDuder status?'), 'lanes:bandduder');
 });
 
 test('a named project status question reads only that project', async () => {

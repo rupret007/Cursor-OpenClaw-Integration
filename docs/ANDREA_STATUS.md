@@ -4,12 +4,13 @@
 `status` or ask “What’s the status?” in a new message. The dispatcher uses
 the same fixed reader for both, even when chat is paused. It skips the model
 and its quota check. Each of the four blocks can also be requested separately.
-Letter case doesn't matter. A question naming one or two projects, such as
-“What’s the status of BandDuder?” or “What’s the status of BandDuder and
-Bands?”, returns only those projects' lanes and current work. Only the fixed
-project names BandDuder, Bands, Andrea and ConsoleIQ are accepted; repeating a
-name returns that project once. More than two distinct names, other names and
-extra instructions stay on their existing routes.
+Letter case doesn't matter. Ask about one or two projects from BandDuder,
+Bands, Andrea and ConsoleIQ. “Andrea status?” returns only Andrea's lane and
+current work. “Andrea and Bands status?” lists Andrea first. “Bands and Andrea
+status?” reverses the order. A comma after Andrea marks a greeting, so
+“Andrea, status?” returns the full summary. Repeated projects appear once.
+Requests with more than two distinct known projects or extra instructions stay
+on their existing routes.
 
 If a full status check has no readings or the reader fails, the entire reply
 is “Status checks are paused right now.” Partial results keep their Central
@@ -40,7 +41,11 @@ to stdout. It has no send path or mutation commands.
 - The five project counts come from `jarvis-ctl status`. The generated
   Jarvis snapshot in `~/.openclaw/workspace/MEMORY.md` supplies in-progress
   IDs and a fallback if that command fails. The reader never runs the snapshot
-  writer. It marks project evidence over five minutes old stale.
+  writer. When both records carry the same time, an optional revision in the
+  `Jarvis status (…, revision N):` header selects the latest revision in either
+  order. A newer timestamp wins even when its completion count is lower, so a
+  reopened task's recalculated count supersedes an older higher count. It marks
+  project evidence over five minutes old stale.
 - An active Codex or MiniMax assignment can precede a change to the project
   counts. The reader checks unexpired building or repair assignments against
   running services. Completed work awaiting review is excluded. Andrea has

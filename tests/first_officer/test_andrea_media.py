@@ -398,6 +398,17 @@ def test_invalid_caption_review_stays_local(media, tool, fields):
     assert tool.calls == []
 
 
+@pytest.mark.parametrize("ratios", ["4:5 and 5:4", "4 : 5 and 5 : 4"])
+def test_installed_skill_clarifies_conflicting_ratios_before_generation(tmp_path, installed_skill, ratios):
+    _, ask = installed_skill
+    result = ask("image", f"A poster in {ratios}")
+    assert not (tmp_path / "calls").exists()
+    assert result == {"error": (
+        "Your request asks for both a portrait and a landscape orientation. "
+        "Which orientation should I use?"
+    )}
+
+
 def test_cli_with_installed_skill_and_fake_executable(tmp_path, installed_skill):
     _, ask = installed_skill
     assert "can't" in ask("image", "ConsoleIQ")["error"]

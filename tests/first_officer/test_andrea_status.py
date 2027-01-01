@@ -269,8 +269,12 @@ def test_named_project_status_returns_only_that_project(sample):
             "ConsoleIQ · 32 waiting, 1 in progress, 0 released, 8 done, 1 blocked",
         ],
     }
+    labels = ("BandDuder", "Bands", "ConsoleIQ", "Andrea")
     for topic, rows in expected.items():
-        assert sample.ask(topic).splitlines() == ["Lanes · 11:42 PM CT", *rows]
+        text = sample.ask(topic)
+        assert text.splitlines() == ["Lanes · 11:42 PM CT", *rows]
+        assert [name for name in labels if name in text] == [rows[0].split(" ")[0]]
+        assert "Idle" not in text and "never-show" not in text
     calls = len(sample.calls)
     for bad in ("lanes:nope", "lanes:andrea", "lanes:bandduder;stop"):
         with pytest.raises(ValueError):
@@ -296,6 +300,31 @@ def test_exact_project_name_returns_only_its_own_fixture(sample):
     assert blue.startswith("Lanes · ")
     assert "Atlas Blue running · 7 waiting, 0 in progress, 0 released, 2 done, 0 blocked" in blue
     assert "3 waiting" not in blue
+
+
+@pytest.mark.parametrize("state", ["running", "stopped"])
+def test_consoleiq_shows_only_counts(sample, state):
+    sample.status = sample.status.replace("consoleiq: running", f"consoleiq: {state}")
+    counts = "ConsoleIQ · 32 waiting, 1 in progress, 0 released, 8 done, 1 blocked"
+    for topic in ("lanes:consoleiq", "  lanes:  consoleiq  "):
+        assert sample.ask(topic) == f"Lanes · 11:42 PM CT\n{counts}"
+    for topic in ("lanes", "status"):
+        assert [line for line in sample.ask(topic).splitlines() if line.startswith("ConsoleIQ")] == [counts]
+
+
+def test_named_project_lanes_ignores_extra_spaces_around_project(sample):
+    outputs = [sample.ask(topic) for topic in ("lanes:bandduder", "  lanes: bandduder  ")]
+    assert len(set(outputs)) == 1
+    text = outputs[0]
+    assert text.startswith("Lanes · ")
+    assert "BandDuder running · " in text and "Jeff 4 · progress-events" in text
+    for absent in ("Bands", "ConsoleIQ", "Andrea", "Idle"):
+        assert absent not in text
+    calls = len(sample.calls)
+    for bad in ("lanes:nope", "lanes:andrea"):
+        with pytest.raises(ValueError):
+            sample.ask(bad)
+    assert len(sample.calls) == calls
 
 
 def test_workers_started_after_the_idle_report_stay_visible_without_guessing_items(sample):
@@ -347,8 +376,8 @@ def test_newest_project_record_wins_regardless_of_input_order(sample):
     second = sample.ask("lanes")
 
     assert first == second
-    for label in ("BandDuder idle", "Bands idle", "ConsoleIQ"):
-        assert f"{label} · 0 waiting, 0 in progress, 0 released, 1 done, 0 blocked" in first.splitlines()
+    for heading in ("BandDuder idle", "Bands idle", "ConsoleIQ"):
+        assert f"{heading} · 0 waiting, 0 in progress, 0 released, 1 done, 0 blocked" in first.splitlines()
     assert "1 in progress" not in first
 
 
@@ -381,8 +410,8 @@ def test_equal_time_status_records_prefer_latest_revision_in_either_order(sample
     second = sample.ask("lanes")
 
     assert first == second
-    for label in ("BandDuder idle", "Bands idle", "ConsoleIQ"):
-        assert f"{label} · 0 waiting, 0 in progress, 0 released, 2 done, 0 blocked" in first.splitlines()
+    for heading in ("BandDuder idle", "Bands idle", "ConsoleIQ"):
+        assert f"{heading} · 0 waiting, 0 in progress, 0 released, 2 done, 0 blocked" in first.splitlines()
     assert "2 in progress" not in first
 
 
@@ -415,6 +444,6 @@ def test_newer_lower_completion_count_supersedes_older_higher_count(sample):
     second = sample.ask("lanes")
 
     assert first == second
-    for label in ("BandDuder idle", "Bands idle", "ConsoleIQ"):
-        assert f"{label} · 0 waiting, 0 in progress, 0 released, 6 done, 0 blocked" in first.splitlines()
+    for heading in ("BandDuder idle", "Bands idle", "ConsoleIQ"):
+        assert f"{heading} · 0 waiting, 0 in progress, 0 released, 6 done, 0 blocked" in first.splitlines()
     assert "8 done" not in first

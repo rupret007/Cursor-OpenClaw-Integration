@@ -24,7 +24,8 @@ const formatLoad = (loads) => loads.map((value) => value.toFixed(2)).join(' / ')
 
 const statusTopics = new Set(['status', 'lanes', 'prs', 'health', 'usage']);
 // Only these fixed project aliases may be named in a lookup, mapped to the
-// canonical key passed to the reader. Chat text never passes through.
+// canonical key passed to the reader. Extra spaces around a project name and
+// letter case do not change the result.
 const statusProjects = new Map([
   ['bandduder', 'bandduder'], ['bands', 'bands'],
   ['andrea', 'andrea-nano'], ['andrea nano', 'andrea-nano'], ['andrea-nano', 'andrea-nano'],
@@ -40,10 +41,11 @@ export function validStatusTopic(topic, projects = statusProjects) {
 export function andreaStatusTopic(text, projects = statusProjects) {
   const topic = text.trim().toLowerCase();
   if (statusTopics.has(topic)) return topic;
+  if (validStatusTopic(topic)) return topic;
   // Match the whole question. Never pass chat text or additional instructions to the reader.
   if (topic.length > 160) return;
-  const question = topic.replace(/’/g, "'").replace(/ +/g, ' ').replace(/[?!.]+$/, '')
-    .replace(/,? (?:please|pls)$/, '').trim();
+  const question = topic.replace(/’/g, "'").replace(/ +/g, ' ').replace(/[?!.]+$/, '').trim()
+    .replace(/,? (?:please|pls)$/, '');
   const ask = question.replace(/^(?:hey|hi|hello),? /, '')
     .replace(/^@?andrea(?: nano)?(?:[,:] *| )/, '')
     .replace(/^(?:can|could|would) you /, '')

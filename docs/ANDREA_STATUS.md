@@ -4,10 +4,11 @@
 `status` or ask “What’s the status?” in a new message. The dispatcher uses
 the same fixed reader for both, even when chat is paused. It skips the model
 and its quota check. Each of the four blocks can also be requested separately.
-Letter case doesn't matter. A question naming one project, such as “What’s the
-status of BandDuder?”, returns only that project's lane and current work.
+Letter case and extra spaces around project names do not affect the reply.
+A question naming one project, such as “What’s the status of BandDuder?”,
+returns only that project's lane and current work.
 Only the fixed project names BandDuder, Bands, Andrea and ConsoleIQ are
-accepted; other names and extra instructions stay on their existing routes.
+accepted. Other names and extra instructions stay on their existing routes.
 A unique project shorthand, such as “bandd”, selects that project. A shorthand
 that matches more than one project, such as “band”, prompts a clarification
 without calling the reader or selecting a project. An exact project name always
@@ -23,7 +24,7 @@ times and mark missing readings as unavailable.
 | Command | What Jeff sees |
 | --- | --- |
 | `lanes` | Project counts, current items by worker and a timestamped list of idle workers when available. ConsoleIQ shows counts only. |
-| `lanes:<project>` | One project’s counts and current work, with no idle-worker lines. ConsoleIQ shows counts only. Canonical project keys are `bandduder`, `bands`, `andrea-nano` and `consoleiq`. |
+| `lanes:<project>` | Counts and current work for one named project, with no idle-worker lines. ConsoleIQ shows counts only. Canonical project keys are `bandduder`, `bands`, `andrea-nano` and `consoleiq`. |
 | `PRs` | Open PR counts including drafts for StoryBoard, RadDadSite, StalemateSite, Cursor-OpenClaw-Integration and ConsoleIQ. |
 | `health` | BandDuder's live health and release SHA from its [health endpoint](https://bandduder.com/api/health). |
 | `usage` | Grok/Cursor weekly percentage used, MiniMax weekly percentage left and the latest active Claude cooldown. |

@@ -10,6 +10,7 @@ import runpy
 import stat
 import sys
 import tempfile
+import unicodedata
 from zoneinfo import ZoneInfo
 
 
@@ -27,14 +28,24 @@ class ObservationTimeError(ValueError):
     """A fixed, user-facing explanation for a mismatched observation."""
 
 
-def completed_sections(records):
-    """Group completion records by repository and sort each project by completion time."""
+def mentions_consoleiq(text):
+    normalized = unicodedata.normalize("NFKC", text).casefold()
+    return "consoleiq" in re.sub(r"[^a-z]", "", normalized)
+
+
+def is_consoleiq_work(record, description):
+    repository = record.get("repository")
+    return mentions_consoleiq(description) or (
+        isinstance(repository, str) and mentions_consoleiq(repository))
+
+
+def completed_sections(records, *, consoleiq_count=0):
+    """Group validated completion records by repository, earliest first, in one order."""
     if records is None:
-        return []
+        records = []
     if not isinstance(records, list) or len(records) > 100:
         raise ValueError("Invalid completion records")
-    groups = {}
-    consoleiq_count = 0
+    rows = []
     for record in records:
         if (not isinstance(record, dict)
                 or not {"repository", "summary", "completed"} <= record.keys()
@@ -43,6 +54,7 @@ def completed_sections(records):
                 or not COMPLETION_REPOSITORY.fullmatch(record["repository"])
                 or not isinstance(record["summary"], str)
                 or type(record["completed"]) is not int
+                or record["completed"] < 0
                 or ("issue" in record and (type(record["issue"]) is not int
                                            or not 1 <= record["issue"] <= 99_999_999))):
             raise ValueError("Invalid completion record")
@@ -53,30 +65,39 @@ def completed_sections(records):
             finished = datetime.fromtimestamp(record["completed"], CENTRAL)
         except (OSError, OverflowError, ValueError):
             raise ValueError("Invalid completion time") from None
-        repository = record["repository"]
-        if "consoleiq" in re.sub(r"[-_.]", "", repository):
-            # Reserve the first-seen position without storing any task details.
-            groups.setdefault("ConsoleIQ", [])
+        if is_consoleiq_work(record, summary):
+            # Count ConsoleIQ work without storing or rendering any of its details.
             consoleiq_count += 1
             continue
-        issue = f"#{record['issue']} · " if "issue" in record else ""
-        groups.setdefault(repository, []).append(
-            (record["completed"], f"{finished.strftime('%-I:%M %p CT')} · {issue}{summary}"))
+        repository = record["repository"]
+        issue = record.get("issue")
+        # Simultaneous completions tie-break on issue, then summary, then project,
+        # so the rendered order never depends on the order the records arrived in.
+        order = (record["completed"], issue or 0, summary, repository)
+        ref = f"#{issue} · " if issue else ""
+        rows.append((order, repository, f"{finished.strftime('%-I:%M %p CT')} · {ref}{summary}"))
+    rows.sort(key=lambda row: row[0])
+    groups = {}
+    for _, repository, item in rows:
+        groups.setdefault(repository, []).append(item)
+    sections = []
     if consoleiq_count:
         unit = "task" if consoleiq_count == 1 else "tasks"
-        groups["ConsoleIQ"].append((0, f"{consoleiq_count} {unit}"))
-    return [f"Completed · {repository}\n"
-            + "".join(f"- {item}\n" for _, item in sorted(items, key=lambda item: item[0]))
-            for repository, items in groups.items()]
+        sections.append(f"Completed · ConsoleIQ\n- {consoleiq_count} {unit}\n")
+    for repository, items in groups.items():
+        sections.append(f"Completed · {repository}\n"
+                        + "".join(f"- {item}\n" for item in items))
+    return sections
 
 
-def completed_task_titles(records):
-    """Return only finished task titles; open and cancelled work stays out."""
+def completed_tasks(records):
+    """Return visible finished titles and the ConsoleIQ count; open and cancelled stay out."""
     if records is None:
-        return []
+        return [], 0
     if not isinstance(records, list) or len(records) > 100:
         raise ValueError("Invalid task list")
     completed = []
+    consoleiq_count = 0
     for record in records:
         if not isinstance(record, dict):
             raise ValueError("Invalid task record")
@@ -88,9 +109,13 @@ def completed_task_titles(records):
             raise ValueError("Invalid task title")
         if status not in ("active", "finished", "completed", "cancelled"):
             raise ValueError("Invalid task status")
-        if status in ("finished", "completed"):
+        if status not in ("finished", "completed"):
+            continue
+        if is_consoleiq_work(record, title):
+            consoleiq_count += 1
+        else:
             completed.append(title)
-    return completed
+    return completed, consoleiq_count
 
 
 def render(kind, receipt):
@@ -106,7 +131,13 @@ def render(kind, receipt):
     if kind == "evening" and observed.hour < 18:
         raise ObservationTimeError("Evening proof needs a reading from 6 PM CT or later.")
     stamp = observed.strftime("%b %-d, %Y · %-I:%M %p CT")
-    sections = completed_sections(receipt.get("completions")) if kind == "evening" else []
+    if kind == "evening":
+        # Validate both lists before any preview or save, even on an empty day.
+        completed, consoleiq_count = completed_tasks(receipt.get("tasks"))
+        sections = completed_sections(receipt.get("completions"),
+                                      consoleiq_count=consoleiq_count)
+    else:
+        completed, sections = [], []
     raw_projects = receipt.get("projects")
     if raw_projects == [] and receipt.get("recommended") is None:
         # An empty day is valid evidence: report the gap without inventing work.
@@ -138,7 +169,6 @@ def render(kind, receipt):
             f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
             f"{detail}\n")
     if kind == "evening":
-        completed = completed_task_titles(receipt.get("tasks"))
         if completed:
             text += "Completed:\n" + "".join(f"- {title}\n" for title in completed)
         text += "".join(sections)

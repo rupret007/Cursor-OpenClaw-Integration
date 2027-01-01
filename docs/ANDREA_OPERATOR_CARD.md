@@ -202,10 +202,12 @@ the Integration line. An evening receipt may also carry a top-level
 `completed` (Unix seconds) records. Evening proof groups them under a
 `Completed · <repository>` heading for each project, even when the records are
 interleaved, and lists each project's work from earliest to latest completion
-time in Central time. A record without a valid `completed` time fails. The
-`Completed · ConsoleIQ` section shows only the task count. It omits repository
-paths, issue numbers and summaries. Invalid records fail before preview or
-save, and morning plans omit completions.
+time in Central time. Completions recorded at the same time keep one order
+(lowest issue first, then summary, then project), so reordering equal-time
+records does not change the digest. A record without a valid `completed` time
+fails. The `Completed · ConsoleIQ` section shows only the task count. It omits
+repository paths, issue numbers, summaries and completion times. Invalid
+records fail before preview or save, and morning plans omit completions.
 
 A receipt with no projects and no recommendation renders a brief empty-day
 summary (`<kind>-empty-<date>.txt`) that reports no recorded Integration work
@@ -218,6 +220,19 @@ fails before preview or save, leaving the SHA available for a valid reading.
 The daily pilot saves only one observation per day, so it cannot supply both.
 The summary heading shows the Central calendar year, including on
 December 31 and January 1.
+
+An evening receipt may include an optional `completions` list. Each entry
+needs a `repository` and a single-line bounded `summary`. The `issue` and the
+integer `completed` epoch time are optional. ConsoleIQ entries contribute
+only to a single count across `completions` and finished `tasks`. The digest
+checks the repository and the completion summary or task title. Open and
+cancelled tasks contribute neither titles nor counts.
+
+The `Completed · ConsoleIQ` section comes first. The other
+`Completed · <repository>` headings follow in the order of each project's first
+completion. Records with a `completed` time are ordered by that time, then
+issue number, then summary, so reversing equal-time records produces the same
+digest. Records without a time keep their recorded order after the timed ones.
 
 Each mode-0600 file is named `morning-<full SHA>.txt` or `evening-<full SHA>.txt`.
 Keep the files in place to suppress repeats across restarts and dates.

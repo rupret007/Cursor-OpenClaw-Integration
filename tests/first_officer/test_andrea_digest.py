@@ -281,6 +281,78 @@ def test_directory_collision_is_not_a_saved_digest(digest, tmp_path, capsys):
     assert target.is_dir() and not capsys.readouterr().out
 
 
+def test_completed_tasks_follow_final_event_time(digest):
+    status = sample("evening")
+    status["events"] = [
+        {"task": "alpha", "state": "complete", "at": 1798322100, "summary": "Revised"},
+        {"task": "alpha", "state": "complete", "at": 1798321800, "summary": "Draft"},
+        {"task": "alpha", "state": "reopen", "at": 1798321900},
+        {"task": "zulu", "state": "complete", "at": 1798322000, "summary": "Reviewed"},
+    ]
+
+    assert digest.completed_tasks(status["events"]) == [("zulu", "Reviewed"), ("alpha", "Revised")]
+    _, text = digest.render("evening", status)
+    assert "Completed: 2\n- zulu · Reviewed\n- alpha · Revised\n" in text
+
+
+def test_duplicate_reopen_events_leave_the_task_open(digest):
+    status = sample("evening")
+    status["recommended"] = None
+    completion = {"task": "task-7", "state": "complete", "at": 1798321800,
+                   "summary": "Merged fix"}
+    reopen = {"task": "task-7", "state": "reopen", "at": 1798322100}
+    status["events"] = [completion, reopen, dict(reopen)]
+
+    states = digest.replay_task_events(status["events"])
+    assert states["task-7"]["state"] == "reopened"
+    assert digest.completed_tasks(status["events"]) == []
+
+    _, text = digest.render("evening", status)
+    assert "Completed: 0\n" in text
+    assert "Open: 1\n" in text
+    assert "- task-7 · reopened\n" in text
+    assert "Merged fix" not in text
+
+    # A repeated copy of one event changes nothing, in any input order.
+    assert digest.replay_task_events([completion, reopen]) == states
+    assert digest.replay_task_events([reopen, completion, reopen]) == states
+
+
+@pytest.mark.parametrize("kind", ["morning", "evening"])
+def test_duplicate_reopen_supersedes_completed_snapshot(digest, tmp_path, kind):
+    status = sample(kind)
+    status["tasks"] = [{"title": "task-7", "status": "completed"}]
+    reopen = {"task": "task-7", "state": "reopen", "at": status["observed"] - 60}
+    status["events"] = [
+        {"task": "task-7", "state": "complete", "at": status["observed"] - 120},
+        reopen, dict(reopen),
+    ]
+    source = tmp_path / "reopened.json"
+    source.write_text(json.dumps(status))
+    directory = tmp_path / "digests"
+    assert invoke(digest, directory, kind, source=source) == 0
+    saved = (directory / f"{kind}-{HEAD}.txt").read_text(encoding="utf-8")
+    expected = TEXT[kind]
+    if kind == "evening":
+        expected += "Completed: 0\nOpen: 1\n- task-7 · reopened\n"
+    assert saved == expected
+
+
+@pytest.mark.parametrize("bad", [
+    {"task": "task-7", "state": {}, "at": 1798321800},
+    {"task": "task-7", "state": "complete", "at": "1798321800"},
+    {"task": "", "state": "complete", "at": 1798321800},
+    {"task": "task-7", "state": "finished", "at": 1798321800},
+])
+def test_malformed_task_events_are_refused(digest, bad):
+    with pytest.raises(ValueError):
+        digest.replay_task_events([bad])
+    status = sample("evening")
+    status["events"] = [bad]
+    with pytest.raises(ValueError):
+        digest.render("evening", status)
+
+
 def test_open_work_stays_out_of_completed_section(digest, tmp_path, capsys):
     status = json.loads((SAMPLES / "evening-tasks-open-work.json").read_text(encoding="utf-8"))
     source = tmp_path / "tasks.json"

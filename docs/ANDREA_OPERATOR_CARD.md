@@ -209,6 +209,12 @@ The daily pilot saves only one observation per day, so it cannot supply both.
 The summary heading shows the Central calendar year, including on
 December 31 and January 1.
 
+An evening receipt can include an `events` list (`task`, `state`, `at`, optional
+`summary`) with states `open`, `complete` and `reopen`. When present, this list
+takes precedence over the `tasks` snapshot. The digest replays each distinct
+event once and lists completed tasks in order of their final event time.
+A repeated `reopen` leaves the task under `Open:` until it is completed again.
+
 Each mode-0600 file is named `morning-<full SHA>.txt` or `evening-<full SHA>.txt`.
 Keep the files in place to suppress repeats across restarts and dates.
 After a save, `--dry-run` still shows the supplied reading, even if CI has

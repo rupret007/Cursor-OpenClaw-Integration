@@ -25,6 +25,65 @@ class ObservationTimeError(ValueError):
     """A fixed, user-facing explanation for a mismatched observation."""
 
 
+TASK_STATES = {
+    "open": "open", "complete": "completed", "completed": "completed",
+    "reopen": "reopened", "reopened": "reopened",
+}
+
+
+def replay_task_events(events):
+    """Replay recorded task events offline and return each task's final state.
+
+    Repeated copies of the same event count once, so a duplicated reopening
+    cannot undo the reopening that already happened. Event time decides the
+    final state; the order of the input list never does.
+    """
+    if not isinstance(events, list) or len(events) > 1000:
+        raise ValueError("Events must be a bounded list")
+    unique = {}
+    for event in events:
+        if not isinstance(event, dict):
+            raise ValueError("Each event must be an object")
+        task, state, at = event.get("task"), event.get("state"), event.get("at")
+        if (not isinstance(task, str) or not task.strip() or len(task) > 80
+                or "\n" in task or "\r" in task):
+            raise ValueError("Each event needs a bounded task id")
+        if not isinstance(state, str) or state not in TASK_STATES or type(at) is not int:
+            raise ValueError("Each event needs a known state and integer time")
+        summary = event.get("summary")
+        if summary is None:
+            summary = ""
+        elif not isinstance(summary, str):
+            raise ValueError("Event summary must be text")
+        else:
+            summary = " ".join(summary.split())[:200]
+        # Identical copies are the same event seen twice, not two events.
+        unique.setdefault((at, TASK_STATES[state], task, summary), True)
+    latest = {}
+    for at, state, task, summary in sorted(unique):
+        latest[task] = (at, state, summary)
+    return {
+        task: {"at": at, "state": state, "summary": summary}
+        for task, (at, state, summary) in sorted(latest.items())
+    }
+
+
+def completed_tasks(events):
+    """Return the tasks that finished, in event-time order.
+
+    A task that was reopened afterwards is open work again, so it is absent.
+    """
+    return _completed_from_states(replay_task_events(events))
+
+
+def _completed_from_states(states):
+    finished = sorted(
+        (state["at"], task, state["summary"])
+        for task, state in states.items() if state["state"] == "completed"
+    )
+    return [(task, summary) for _, task, summary in finished]
+
+
 def completed_task_titles(records):
     """Return only finished task titles; open and cancelled work stays out."""
     if records is None:
@@ -91,7 +150,23 @@ def render(kind, receipt):
     text = (f"{TITLES[kind]} · {stamp}\n"
             f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
             f"{detail}\n")
-    if kind == "evening":
+    if kind != "evening":
+        return head, text
+
+    # A snapshot can still list a task as completed after a recorded reopening.
+    if "events" in receipt:
+        states = replay_task_events(receipt["events"])
+        finished = _completed_from_states(states)
+        still_open = [(task, state) for task, state in states.items()
+                      if state["state"] != "completed"]
+        text += f"Completed: {len(finished)}\n"
+        for task, summary in finished:
+            text += f"- {task} · {summary}\n" if summary else f"- {task}\n"
+        text += f"Open: {len(still_open)}\n"
+        for task, state in still_open:
+            line = f"- {task} · {state['state']}"
+            text += f"{line} · {state['summary']}\n" if state["summary"] else f"{line}\n"
+    else:
         completed = completed_task_titles(receipt.get("tasks"))
         if completed:
             text += "Completed:\n" + "".join(f"- {title}\n" for title in completed)

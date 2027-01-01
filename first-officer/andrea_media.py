@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One approved MiniMax request in, one local preview or plain explanation out."""
+"""Review a caption locally or make one approved MiniMax preview."""
 
 from http.client import HTTPException
 from ipaddress import ip_address

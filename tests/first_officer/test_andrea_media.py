@@ -508,6 +508,8 @@ def test_resume_ignores_linked_or_shared_receipts(media, tool, tmp_path):
     {"kind": "video", "text": "A canoe at dawn", "duration": [15, 30]},
     {"kind": "video", "text": "A canoe at dawn", "duration": ["15 seconds", "0.5 minutes"]},
     {"kind": "video", "text": "A canoe at dawn, 15 seconds", "duration": 30},
+    {"kind": "video", "caption": "Meet at 01:30", "duration": [15, 30]},
+    {"kind": "video", "caption": "Meet at 01:30", "text": "A canoe, 15 seconds", "duration": 30},
 ])
 def test_conflicting_video_durations_ask_without_selecting(media, tool, fields):
     result = media.preview(fields)
@@ -515,6 +517,7 @@ def test_conflicting_video_durations_ask_without_selecting(media, tool, fields):
     error = result["error"]
     assert "duration" in error and error.endswith("?")
     assert "15 seconds" in error and "30 seconds" in error
+    assert "90 seconds" not in error
     assert not re.search(
         r"\b(?:using|chose|chosen|choose|pick|picked|selected|made|default)\b", error, re.I
     )
@@ -611,6 +614,15 @@ def test_fractional_seconds_preview_keeps_2_5_precision(media, tool, tmp_path):
         assert "(2 seconds)" not in result["description"]
         assert len(result["description"]) <= 140
     assert len(tool.calls) == 3
+
+
+def test_caption_clock_preserves_requested_seconds_offline(installed_skill, tmp_path):
+    _, ask = installed_skill
+    caption = "Meet at 01:30"
+    expected = {"kind": "video", "caption": caption, "duration": 12}
+    assert ask("video", caption=caption, duration=12) == expected
+    assert ask("video", '12 seconds, captioned "Meet at 01:30"', caption=caption) == expected
+    assert not (tmp_path / "calls").exists()
 
 
 def test_quoted_caption_colon_leaves_twelve_second_duration(media, tool, tmp_path):

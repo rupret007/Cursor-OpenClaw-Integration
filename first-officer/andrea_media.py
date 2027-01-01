@@ -342,20 +342,24 @@ def preview(request, *, video_get=None, video_submits_only=False):
     if (kind not in MODELS or quality not in ("hd", "turbo")
             or ("quality" in request and kind != "speech")):
         return {"error": "Choose image, video or speech. Only speech takes hd or turbo."}
+    if "duration" in request and kind != "video":
+        return {"error": "Only video takes a duration."}
     duration = None
-    durations = []
-    if "duration" in request:
-        if kind != "video":
-            return {"error": "Only video takes a duration."}
-        if malformed_clock(request["duration"]):
+    if kind == "video":
+        unquoted = outside_quotes(request.get("text", ""))
+        if malformed_clock(unquoted) or malformed_clock(request.get("duration")):
             return {"error": CLARIFY_CLOCK}
         try:
-            durations = parse_duration(request["duration"])
+            requested = set(duration_mentions(unquoted))
+            if "duration" in request:
+                requested.update(parse_duration(request["duration"]))
         except ValueError:
             return {"error": "Video duration takes 1 to 600 seconds, for example 90 seconds or 1.5 minutes."}
-        duration = durations[0]
-    # A caption is reviewed locally and verbatim. Quoted caption text never
-    # adds a duration or conflicts with the requested duration.
+        if len(requested) > 1:
+            return {"error": duration_conflict(sorted(requested))}
+        duration = next(iter(requested), None)
+
+    # Review the caption verbatim without ever submitting its prompt.
     if "caption" in request:
         result = {"kind": kind, "caption": request["caption"]}
         if duration is not None:
@@ -363,18 +367,6 @@ def preview(request, *, video_get=None, video_submits_only=False):
                                   else float(duration))
         return result
     text = request["text"]
-    if kind == "video":
-        unquoted = outside_quotes(text)
-        if malformed_clock(unquoted):
-            return {"error": CLARIFY_CLOCK}
-        mentions = set(duration_mentions(unquoted))
-        requested = {Decimal(value) for value in durations} | mentions
-        if len(requested) > 1:
-            return {"error": duration_conflict(sorted(requested))}
-        if durations:
-            duration = durations[0]
-        elif mentions:
-            duration = next(iter(mentions))
     if kind == "video" and video_submits_only and not callable(video_get):
         return {"error": NO_READER}
     model = "speech-2.8-turbo" if quality == "turbo" else MODELS[kind]

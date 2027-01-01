@@ -54,6 +54,37 @@ def test_recorded_project_status_in_central_time(digest, kind):
     assert digest.render(kind, status) == (HEAD, TEXT[kind])
 
 
+def test_blank_project_label_leaves_named_group_totals_intact(digest):
+    status = sample("evening-blank-project")
+    _, text = digest.render("evening", status)
+    sections = text.split("Completed · ")[1:]
+    assert len(sections) == 3
+    assert sections[0] == (
+        "rupret007/cursor-openclaw-integration · 2 completions\n"
+        "- #40 · Fix digest timestamp\n"
+        "- #41 · Add retry coverage\n"
+    )
+    assert sections[1] == "Unlabeled · 1 completion\n"
+    assert "Ship without project label" not in text
+    assert sections[2] == "example/consoleiq · 3 completions\n"
+    for record in status["completions"]:
+        if record.get("repository") == "example/consoleiq":
+            assert str(record["issue"]) not in text
+            assert record["summary"] not in text
+
+
+def test_consoleiq_completion_without_repository_stays_counts_only(digest):
+    status = sample("evening-blank-project")
+    record = next(item for item in status["completions"]
+                  if item.get("repository") == "example/consoleiq")
+    del record["repository"]
+
+    _, text = digest.render("evening", status)
+    assert "Completed · Unlabeled · 2 completions\n" in text
+    assert str(record["issue"]) not in text
+    assert record["summary"] not in text
+
+
 @pytest.mark.parametrize("utc, kind, heading", [
     ("2026-12-31T14:15:00+00:00", "morning", "Morning plan · Dec 31, 2026 · 8:15 AM CT"),
     ("2027-01-01T02:30:00+00:00", "evening", "Evening proof · Dec 31, 2026 · 8:30 PM CT"),

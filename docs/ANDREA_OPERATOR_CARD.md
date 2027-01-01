@@ -197,12 +197,17 @@ Use a separate private output directory for real receipts. Supply a fresh
 observation for each run. The command reads the receipt's Central `date`,
 Unix `observed` time in seconds, `projects` and `recommended`. It needs the
 Integration row's full `head` SHA and `ci`. Other projects are omitted.
+A receipt with no projects and no recommendation renders a brief empty-day
+summary (`<kind>-empty-<date>.txt`) that reports no recorded Integration work
+and makes no completion, CI or deployment claim.
 
 Use a reading from before noon CT for a morning plan. Evening proof requires
 a reading from 6 PM CT or later, when the overnight progress window begins.
 Both use the receipt's Central date. A reading outside the requested window
 fails before preview or save, leaving the SHA available for a valid reading.
 The daily pilot saves only one observation per day, so it cannot supply both.
+The summary heading shows the Central calendar year, including on
+December 31 and January 1.
 
 A receipt may also carry an optional `events` list that records work state.
 Each event names a `task`, a `state` (`open`, `cancelled`, `restored` or

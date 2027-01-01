@@ -127,9 +127,10 @@ def render(kind, receipt):
     raw_projects = receipt.get("projects")
     if raw_projects == [] and receipt.get("recommended") is None:
         # Project status and completion records are independent evidence.
+        missing = "status" if sections else "work"
         return f"empty-{receipt['date']}", (
             f"{TITLES[kind]} · {stamp}\n"
-            "No Integration work recorded for this day.\n"
+            f"No Integration {missing} recorded for this day.\n"
             f"{sections}")
     projects, _ = validate_snapshot({
         "projects": raw_projects, "recommended": receipt.get("recommended"),

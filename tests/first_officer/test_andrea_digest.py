@@ -307,10 +307,11 @@ def test_empty_day_evening_summary_claims_no_accomplishments(digest, tmp_path, c
     assert "Already saved" in capsys.readouterr().out
 
 
-def test_empty_snapshot_keeps_other_projects_completions(digest, tmp_path, capsys):
+@pytest.mark.parametrize("repository", ["example/storyboard", "rupret007/cursor-openclaw-integration"])
+def test_empty_snapshot_keeps_other_projects_completions(digest, tmp_path, capsys, repository):
     status = sample("evening")
     status.update(projects=[], recommended=None, completions=[
-        {"repository": "example/storyboard", "issue": 7,
+        {"repository": repository, "issue": 7,
          "summary": "Fix the login page", "completed": 1798330500},
         {"repository": "example/reader", "issue": 7,
          "summary": "Restore bookmarks", "completed": 1798331400},
@@ -320,8 +321,8 @@ def test_empty_snapshot_keeps_other_projects_completions(digest, tmp_path, capsy
     directory = tmp_path / "digests"
     expected = (
         "Evening proof · Dec 26, 2026 · 6:30 PM CT\n"
-        "No Integration work recorded for this day.\n"
-        "Completed · example/storyboard\n"
+        "No Integration status recorded for this day.\n"
+        f"Completed · {repository}\n"
         "- 6:15 PM CT · #7 · Fix the login page\n"
         "Completed · example/reader\n"
         "- 6:30 PM CT · #7 · Restore bookmarks\n"

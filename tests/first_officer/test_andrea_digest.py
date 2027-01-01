@@ -339,6 +339,51 @@ def test_evening_only_lists_events_from_verified_integration_project(digest, tmp
     assert saved == TEXT["evening"] + "Finished:\n- 6:25 PM CT · task-8 · Verified the patch\n"
 
 
+@pytest.mark.parametrize("include_other_project", [True, False])
+def test_evening_scopes_both_task_lists_before_preview_and_save(
+        digest, tmp_path, capsys, include_other_project):
+    status = sample("evening")
+    integration = status["projects"][0]["repository"]
+    other = "example/consoleiq"
+    if include_other_project:
+        status["projects"].append({"repository": other, "issue": 913, "action": "verify"})
+    observed = status["observed"]
+    status["events"] = [
+        {"repository": integration, "task": "task-7", "state": "completed",
+         "at": observed - 900, "summary": "Check the patch"},
+        {"repository": integration, "task": "task-7", "state": "reopened", "at": observed - 600},
+        # Another project's later completion must not resurrect Integration's task.
+        {"repository": other, "task": "task-7", "state": "completed",
+         "at": observed - 500, "summary": "Restricted summary"},
+        {"task": "private-914", "state": "completed", "at": observed - 400,
+         "summary": "Unattributed summary"},
+        {"repository": integration, "task": "task-8", "state": "completed",
+         "at": observed - 300, "summary": "Verify the patch"},
+    ]
+    status["tasks"] = [
+        {"repository": other, "title": "Restricted title", "status": "completed"},
+        {"title": "Unattributed title", "status": "completed"},
+        {"repository": integration, "title": "Check release notes", "status": "completed"},
+        {"repository": integration, "title": "Cancelled edit", "status": "cancelled"},
+    ]
+    source = tmp_path / "mixed.json"
+    source.write_text(json.dumps(status))
+    directory = tmp_path / "digests"
+    expected = (TEXT["evening"] + "Finished:\n- 6:25 PM CT · task-8 · Verify the patch\n"
+                "Completed:\n- Check release notes\n")
+    assert invoke(digest, directory, "evening", dry=True, source=source,
+                  at="2026-12-27T04:00+00:00") == 0
+    assert capsys.readouterr().out == expected
+    assert invoke(digest, directory, "evening", source=source) == 0
+    assert (directory / f"evening-{HEAD}.txt").read_text(encoding="utf-8") == expected
+
+
+def test_legacy_titles_require_a_single_verified_project(digest):
+    status = sample("evening-tasks-mixed")
+    status["projects"].append({"repository": "example/consoleiq", "issue": 913, "action": "verify"})
+    assert digest.render("evening", status) == (HEAD, TEXT["evening"])
+
+
 def test_empty_day_evening_summary_claims_no_accomplishments(digest, tmp_path, capsys):
     status = sample("evening")
     status.update(projects=[], recommended=None)

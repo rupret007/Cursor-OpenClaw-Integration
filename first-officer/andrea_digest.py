@@ -27,23 +27,22 @@ class ObservationTimeError(ValueError):
     """A fixed, user-facing explanation for a mismatched observation."""
 
 
-def finished_tasks(records, repository):
-    """Return only tasks whose latest recorded event is still a completion.
+def project_records(records, repository, *, limit, legacy_titles=False):
+    """Scope receipt rows to the validated project before reading any task details."""
+    if (not isinstance(records, list) or len(records) > limit
+            or not all(isinstance(row, dict) for row in records)):
+        raise ValueError("Invalid task records")
+    # Older, single-project snapshots contain only title/status pairs. Never
+    # infer ownership of unlabelled rows in a list that also has scoped rows.
+    if legacy_titles and all(row.keys() <= {"title", "status"} for row in records):
+        return records
+    return [row for row in records if row.get("repository") == repository]
 
-    Events are replayed in time order; a task reopened after its completion has
-    zero finished entries, even if the completion remains in the record.
-    """
-    if records is None:
-        return []
-    if not isinstance(records, list) or len(records) > 200:
-        raise ValueError("Invalid task events")
+
+def finished_tasks(records):
+    """Return only tasks whose latest recorded event is still a completion."""
     latest = {}
     for record in records:
-        if not isinstance(record, dict):
-            raise ValueError("Invalid task event")
-        # Scope before replay so another project's reopen cannot hide a matching ID.
-        if record.get("repository") != repository:
-            continue
         if (not {"task", "state", "at"} <= record.keys()
                 or not record.keys() <= {"repository", "task", "state", "at", "summary"}
                 or not isinstance(record["task"], str)
@@ -76,12 +75,8 @@ def finished_tasks(records, repository):
 
 def completed_task_titles(records):
     """Return only completed task titles; cancelled tasks stay out of completed work."""
-    if not isinstance(records, list) or len(records) > 100:
-        raise ValueError("Invalid task list")
     completed = []
     for record in records:
-        if not isinstance(record, dict):
-            raise ValueError("Invalid task record")
         title, status = record.get("title"), record.get("status")
         if type(title) is not str or type(status) is not str:
             raise ValueError("Invalid task record")
@@ -135,16 +130,22 @@ def render(kind, receipt):
         result, plan = "CI passed", "Check the patch against the issue’s acceptance criteria."
 
     detail = plan if kind == "morning" else "Merge and deployment are unverified."
-    finished = finished_tasks(receipt.get("events"), project["repository"]) if kind == "evening" else []
     text = (f"{TITLES[kind]} · {stamp}\n"
             f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
             f"{detail}\n")
-    if finished:
-        text += "Finished:\n" + "".join(f"- {line}\n" for line in finished)
-    if kind == "evening" and "tasks" in receipt:
-        completed = completed_task_titles(receipt["tasks"])
-        if completed:
-            text += "Completed:\n" + "".join(f"- {title}\n" for title in completed)
+    if kind == "evening":
+        repository = project["repository"]
+        events = receipt.get("events")
+        if events is not None:
+            finished = finished_tasks(project_records(events, repository, limit=200))
+            if finished:
+                text += "Finished:\n" + "".join(f"- {line}\n" for line in finished)
+        if "tasks" in receipt:
+            tasks = project_records(receipt["tasks"], repository, limit=100,
+                                    legacy_titles=len(projects) == 1 and not events)
+            completed = completed_task_titles(tasks)
+            if completed:
+                text += "Completed:\n" + "".join(f"- {title}\n" for title in completed)
     return head, text
 
 

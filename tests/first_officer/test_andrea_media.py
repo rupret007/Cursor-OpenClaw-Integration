@@ -350,6 +350,7 @@ print(json.dumps({"status":"ok", "model":"speech-2.8-hd", "file":str(path)}))
     ("image", "Lake poster. Caption: Sunrise\nCaption: Sunset"),
     ("video", "A lake with captions “Sunrise” and “Sunset”."),
     ("image", "Make a lake poster with captions Sunrise and Sunset."),
+    ("image", "Make a lake poster with captions sunrise and sunset."),
     ("image", "A lake poster with captions: Sunrise, Sunset."),
     ("image", "Caption: Sunrise or Sunset"),
     ("image", 'Captions: "Sunrise" and Sunset'),
@@ -359,6 +360,7 @@ print(json.dumps({"status":"ok", "model":"speech-2.8-hd", "file":str(path)}))
     ("image", "Make a photo of a canoe on a misty lake. Captions:\n- Sunrise\n- Sunset"),
     ("image", 'Make a photo of a canoe on a misty lake. Captions:\n"Sunrise"\n"Sunset"'),
     ("image", "Captions:\nSunrise\nSunset"),
+    ("image", "Captions: Sunrise\nSunset"),
     ("image", 'Captions: "Sunrise"\n"Sunset"'),
     ("video", "Captions:\r\n  1. Sunrise\r\n  2. “Sunset”"),
 ])

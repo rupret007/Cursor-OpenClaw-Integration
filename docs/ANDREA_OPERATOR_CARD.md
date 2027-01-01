@@ -275,6 +275,8 @@ destination project, and never under the project it left. Work that did
 not move stays in its own project. The digest ends with the number of
 listed completions.
 
-The source project is matched first, so a move never pulls an unrelated
-task out of another project. Morning plans ignore completions. A receipt
-with an invalid completion record is refused before anything is written.
+A move replaces any matching entry at the destination and removes only
+the matching source entry. Other projects keep their own entries even
+when they share the same issue number. Morning plans ignore completions.
+A receipt with an invalid completion record is refused before anything
+is written.

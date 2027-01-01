@@ -71,36 +71,23 @@ def completed_sections(records):
     """Return completion entries, honouring tasks explicitly moved between projects."""
     if not isinstance(records, list):
         raise ValueError("Completions must be a list")
-    entries = []
-    homes = {}  # task key -> project the task was explicitly moved to
+    entries = {}
+    moved_away = set()
     for record in records:
         item = _completion(record)
-        repository = item["repository"]
         key = _track_key(item)
+        destination = (item["repository"], key)
         if item["moved_from"] is not None:
-            # An explicit move: the task now lives at its destination project.
-            source = item["moved_from"]
-            existing = next((e for e in entries if e["key"] == key
-                             and e["repository"] == source), None)
-            if existing is None:
-                existing = next((e for e in entries if e["key"] == key), None)
-            homes[key] = repository
-            if existing is None:
-                entries.append({"repository": repository, "summary": item["summary"],
-                                "id": item["id"], "issue": item["issue"], "key": key})
-            else:
-                existing.update(repository=repository, summary=item["summary"], issue=item["issue"])
-            continue
-        if homes.get(key, repository) != repository:
-            continue  # The task was moved to another project already.
-        existing = next((e for e in entries if e["key"] == key
-                         and e["repository"] == repository), None)
-        if existing is None:
-            entries.append({"repository": repository, "summary": item["summary"],
-                            "id": item["id"], "issue": item["issue"], "key": key})
-        else:
-            existing.update(summary=item["summary"], issue=item["issue"])
-    return entries
+            source = (item["moved_from"], key)
+            entries.pop(source, None)
+            moved_away.add(source)
+            moved_away.discard(destination)  # An explicit move can bring a task back.
+        elif destination in moved_away:
+            continue  # Ignore stale copies only in projects this task left.
+
+        entries[destination] = {"repository": item["repository"], "summary": item["summary"],
+                                "id": item["id"], "issue": item["issue"], "key": key}
+    return list(entries.values())
 
 
 def completion_lines(entries):

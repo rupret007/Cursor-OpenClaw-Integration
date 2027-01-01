@@ -504,7 +504,8 @@ def test_recorded_zero_completion_count_remains_visible_in_status(sample):
     assert "Lanes · 10:13 AM CT" in lanes.splitlines()[0]
     # Five recorded tasks, zero complete: the zero stays visible, never unavailable.
     assert "5 waiting" in lanes and "0 done" in lanes
-    assert "unavailable" not in row and "never-show" not in lanes
+    assert "unavailable" not in lanes.splitlines()[1] and "never-show" not in lanes
+    assert sample.ask("status").split("\n\n")[0] == lanes
 
 
 def test_newest_project_record_wins_regardless_of_input_order(sample):

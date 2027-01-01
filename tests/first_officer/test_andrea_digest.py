@@ -230,6 +230,44 @@ def test_consoleiq_completions_are_counts_only(digest, tmp_path, capsys, reposit
     assert (directory / f"evening-{HEAD}.txt").read_text() == expected
 
 
+@pytest.mark.parametrize("dry", [True, False], ids=["preview", "saved"])
+def test_consoleiq_tasks_and_completions_share_only_a_count(digest, tmp_path, capsys, dry):
+    receipt = sample("evening-leap-day")
+    receipt["tasks"] = [
+        {"title": "Write digest replay test", "status": "completed"},
+        {"title": "Private #912 at 9:25 AM CT", "repository": "example/ConsoleIQ", "status": "completed"},
+        {"title": "Private Console IQ milestone", "status": "completed"},
+        {"title": "Private project task", "project": "console-iq", "status": "completed"},
+        {"title": "Cancelled ConsoleIQ task", "status": "cancelled"},
+    ]
+    receipt["completions"].append({
+        "repository": "rupret007/ConsoleIQ", "summary": "Private rollout",
+        "issue": 913, "completed": 1835463660,
+    })
+    source = tmp_path / "mixed.json"
+    source.write_text(json.dumps(receipt))
+    directory = tmp_path / "digests"
+    assert invoke(digest, directory, "evening", dry=dry, source=source, at="2028-03-01T05:00+00:00") == 0
+    out, err = capsys.readouterr()
+    assert not err
+    expected = (
+        "Evening proof · Feb 29, 2028 · 6:30 PM CT\n"
+        "Integration #40 · abcd1234 · CI passed.\n"
+        "Merge and deployment are unverified.\n"
+        "Completed:\n- Write digest replay test\n"
+        "Completed · rupret007/cursor-openclaw-integration\n"
+        "- 12:00 PM CT · #40 · Finished on leap day\n"
+        "ConsoleIQ · 4 completed\n"
+    )
+    path = directory / f"evening-{HEAD}.txt"
+    if dry:
+        assert out == expected
+        assert not directory.exists()
+    else:
+        assert out == f"Saved {path} locally. Nothing sent.\n"
+        assert path.read_text(encoding="utf-8") == expected
+
+
 @pytest.mark.parametrize("kind", ["morning", "evening"])
 def test_cancelled_tasks_stay_out_of_completed_work(digest, tmp_path, capsys, kind):
     status = (json.loads((SAMPLES / "evening-tasks-mixed.json").read_text(encoding="utf-8"))

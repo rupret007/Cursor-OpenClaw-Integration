@@ -491,6 +491,7 @@ def test_resume_ignores_linked_or_shared_receipts(media, tool, tmp_path):
 @pytest.mark.parametrize("fields", [
     {"kind": "video", "text": "A canoe at dawn, 15 seconds or 30 seconds"},
     {"kind": "video", "text": "A canoe at dawn, 15-30 seconds"},
+    {"kind": "video", "text": "A canoe at dawn, 15 seconds - 30 seconds"},
     {"kind": "video", "text": "A canoe at dawn", "duration": "15 seconds and 30 seconds"},
     {"kind": "video", "text": "A canoe at dawn", "duration": [15, 30]},
     {"kind": "video", "text": "A canoe at dawn", "duration": ["15 seconds", "0.5 minutes"]},
@@ -550,7 +551,8 @@ def test_equivalent_duration_units_agree_on_120_seconds(media, tool, tmp_path):
     path.write_bytes(b"fixture")
     tool.reply = {"status": "ok", "model": "MiniMax-H3", "file": str(path)}
     request = {"kind": "video", "text": "A canoe at dawn, 2 minutes and 120 seconds"}
-    assert media.parse_duration("2 minutes and 120 seconds") == [120, 120]
+    assert media.duration_mentions(request["text"]) == [120, 120]
+    assert media.parse_duration("2 minutes and 120 seconds") == [120]
     result = media.preview(request)
     assert result["path"] == str(path)
     assert result["description"].endswith("(120 seconds)")
@@ -559,3 +561,25 @@ def test_equivalent_duration_units_agree_on_120_seconds(media, tool, tmp_path):
         "video", "--project=general", "--model=MiniMax-H3", "--duration=120", "--",
         "A canoe at dawn, 2 minutes and 120 seconds",
     ]]
+
+
+def test_negative_duration_is_not_parsed_as_positive(media):
+    with pytest.raises(ValueError):
+        media.parse_duration("-15 seconds")
+
+
+@pytest.mark.parametrize("fields", [
+    {"duration": "-15 seconds"},
+    {"duration": [15, "−0.25 minutes"]},
+    {"duration": "15 seconds and 10 hours"},
+    {"text": "601 seconds"},
+    {"text": "A canoe at dawn, -15 seconds", "duration": 15},
+    {"text": "A canoe at dawn, 0 minutes"},
+    {"text": "A canoe at dawn, 1.5 seconds"},
+    {"text": "A canoe at dawn, .5 seconds"},
+    {"duration": "1.00000000000000000000000000001 seconds"},
+])
+def test_invalid_video_duration_stops_before_generation(media, tool, fields):
+    result = media.preview({"kind": "video", "text": "A canoe at dawn", **fields})
+    assert tool.calls == []
+    assert "1 to 600 seconds" in result["error"]

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Review a caption locally or make one approved MiniMax preview."""
 
-from decimal import Decimal, InvalidOperation
+from fractions import Fraction
 from http.client import HTTPException
 from ipaddress import ip_address
 import json
@@ -33,11 +33,10 @@ PROTECTED = "I can't use MiniMax for ConsoleIQ, Cisco, AdoptIQ or TACTrack work.
 UNAVAILABLE = "I couldn't verify a saved preview. Please have setup check before resubmitting."
 NO_READER = "Video previews are unavailable until setup connects the result reader."
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
-DURATION_UNITS = {"": 1, "s": 1, "sec": 1, "secs": 1, "second": 1, "seconds": 1,
-                  "m": 60, "min": 60, "mins": 60, "minute": 60, "minutes": 60}
 DURATION_MENTION = re.compile(
-    r"(?<![\w.])(?:(?P<first>\d+(?:\.\d+)?)\s*(?:[-–]|\band\b|\bor\b|\bto\b)\s*)?"
-    r"(?P<amount>\d+(?:\.\d+)?)[\s-]*(?P<unit>seconds?|secs?|s|minutes?|mins?)\b",
+    r"(?<![\w.])(?P<negative>[-−]\s*)?"
+    r"(?:(?P<first>(?:\d*\.)?\d+)\s*(?:[-–]|\band\b|\bor\b|\bto\b)\s*)?"
+    r"(?P<amount>(?:\d*\.)?\d+)[\s-]*(?P<unit>seconds?|secs?|s|minutes?|mins?)\b",
     re.I,
 )
 
@@ -50,60 +49,53 @@ def protected(value):
     return bool(BLOCKED_IDENTIFIER.search(identifiers) or BLOCKED_NAME.search(words.casefold()))
 
 
-def duration_mentions(value):
-    """Every normalized whole-second duration named in a string."""
+def whole_seconds(seconds):
+    if not 1 <= seconds <= 600 or int(seconds) != seconds:
+        raise ValueError("Invalid duration")
+    return int(seconds)
+
+
+def duration_mentions(value, *, field=False):
+    """Validate each mention. Only a description can contain unrelated prose."""
     found = []
+    end = 0
     for match in DURATION_MENTION.finditer(value):
-        scale = DURATION_UNITS[match.group("unit").lower()]
-        for part in (match.group("first"), match.group("amount")):
+        gap = value[end:match.start()].strip().lower()
+        # A spaced hyphen between two lengths denotes a range, e.g. 15 s - 30 s.
+        if match["negative"] and not (found and not gap and re.fullmatch(r"-\s+", match["negative"])):
+            raise ValueError("Invalid duration")
+        if field and gap and (not found or gap not in {",", "and", "or", "to", "–", "-", "/"}):
+            raise ValueError("Invalid duration")
+        scale = 60 if match["unit"].lower().startswith("m") else 1
+        for part in (match["first"], match["amount"]):
             if part is not None:
-                found.append(Decimal(part) * scale)
+                found.append(whole_seconds(Fraction(part) * scale))
+        end = match.end()
+    if field and (not found or value[end:].strip()):
+        raise ValueError("Invalid duration")
     return found
 
 
 def parse_duration(value):
-    """Normalize a duration request to whole seconds from 1 to 600."""
-    if isinstance(value, bool):
+    """Return distinct whole seconds from a duration field or list."""
+    items = value if isinstance(value, list) else [value]
+    if not items:
         raise ValueError("Invalid duration")
-    if isinstance(value, int):
-        raw = [Decimal(value)]
-    elif isinstance(value, str):
-        raw = duration_mentions(value)
-        if not raw and re.fullmatch(r"\s*\d+\s*", value):
-            raw = [Decimal(value.strip())]
-        if not raw:
+    result = set()
+    for item in items:
+        if isinstance(item, str) and re.fullmatch(r"\s*\d+\s*", item):
+            item = int(item)
+        if isinstance(item, int) and not isinstance(item, bool):
+            result.add(whole_seconds(item))
+        elif isinstance(item, str):
+            result.update(duration_mentions(item, field=True))
+        else:
             raise ValueError("Invalid duration")
-    elif isinstance(value, list) and value:
-        raw = []
-        for item in value:
-            if isinstance(item, int) and not isinstance(item, bool):
-                raw.append(Decimal(item))
-            elif isinstance(item, str):
-                if re.fullmatch(r"\s*\d+\s*", item):
-                    raw.append(Decimal(item.strip()))
-                else:
-                    hits = duration_mentions(item)
-                    if not hits:
-                        raise ValueError("Invalid duration")
-                    raw.extend(hits)
-            else:
-                raise ValueError("Invalid duration")
-    else:
-        raise ValueError("Invalid duration")
-    result = []
-    for seconds in raw:
-        try:
-            whole = seconds == seconds.to_integral_value() and 1 <= seconds <= 600
-        except InvalidOperation:
-            whole = False
-        if not whole:
-            raise ValueError("Invalid duration")
-        result.append(int(seconds))
-    return result
+    return sorted(result)
 
 
 def duration_conflict(values):
-    labels = [f"{value.normalize():f} seconds" for value in values]
+    labels = [f"{value} seconds" for value in values]
     if len(labels) == 2:
         listed = f"both {labels[0]} and {labels[1]}"
     else:
@@ -300,22 +292,19 @@ def preview(request, *, video_get=None, video_submits_only=False):
         return {"error": "Choose image, video or speech. Only speech takes hd or turbo."}
     text = request.get("text", "")
     duration = None
-    durations = []
-    if "duration" in request:
-        if kind != "video":
-            return {"error": "Only video takes a duration."}
+    if "duration" in request and kind != "video":
+        return {"error": "Only video takes a duration."}
+    if kind == "video":
         try:
-            durations = parse_duration(request["duration"])
+            requested = set(duration_mentions(text))
+            if "duration" in request:
+                requested.update(parse_duration(request["duration"]))
         except ValueError:
             return {"error": "Video duration takes 1 to 600 seconds, for example 90 seconds or 1.5 minutes."}
-    if kind == "video":
-        requested = {Decimal(value) for value in durations} | set(duration_mentions(text))
         if len(requested) > 1:
             return {"error": duration_conflict(sorted(requested))}
-        if len(requested) == 1:
-            value = next(iter(requested))
-            if value == value.to_integral_value() and 1 <= value <= 600:
-                duration = int(value)
+        if requested:
+            duration = requested.pop()
     # A caption asks for a request review only, even when a prompt is present.
     if "caption" in request:
         return {"kind": kind, "caption": request["caption"]}

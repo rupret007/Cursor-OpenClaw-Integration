@@ -35,7 +35,7 @@ QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
 # Text cues for each frame orientation. Ratios count even without the words.
 ORIENTATION = {
     "portrait": re.compile(r"\b(?:portrait|vertical|upright)\b|\b(?:9:16|4:5|2:3|3:4|3:5)\b", re.I),
-    "landscape": re.compile(r"\b(?:landscape|horizontal|widescreen)\b|\b(?:16:9|4:3|3:2|5:3)\b", re.I),
+    "landscape": re.compile(r"\b(?:landscape|horizontal|widescreen)\b|\b(?:16:9|5:4|4:3|3:2|5:3)\b", re.I),
 }
 ORIENTATION_CONFLICT = (
     "Your request asks for both a portrait and a landscape orientation. "

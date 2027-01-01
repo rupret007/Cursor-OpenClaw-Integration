@@ -104,6 +104,7 @@ def test_reserve_is_plain_and_never_retried(media, tool, reason):
     ("image", "A portrait poster that is also landscape"),
     ("video", "Cliffs at dawn, stay vertical but widescreen"),
     ("image", "A 9:16 vertical flyer laid out in 16:9"),
+    ("image", "A poster in 4:5 and 5:4"),
 ])
 def test_conflicting_orientations_ask_without_choosing(media, tool, kind, text):
     result = media.preview({"kind": kind, "text": text})

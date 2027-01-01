@@ -250,6 +250,39 @@ def test_blank_successful_commands_are_not_an_idle_reading(tmp_path, monkeypatch
     assert reply("status", datetime.fromisoformat(turn["at"])) == "Status checks are paused right now."
 
 
+def test_missing_snapshot_labels_project_unavailable_and_keeps_other_results(sample):
+    snapshot = sample.state.parents[1] / ".openclaw/workspace/MEMORY.md"
+
+    present = json.loads((DATA / "projects-with-snapshot.json").read_text())
+    sample.now = datetime.fromisoformat(present["at"])
+    sample.status = "\n".join(present["status"])
+    snapshot.write_text("\n".join(present["snapshot"]))
+    sample.data["units"] = present["units"]
+    sample.data["leases"] = present["leases"]
+    text = sample.ask("status")
+    assert "BandDuder running · 27 waiting, 1 in progress, 11 released, 14 done, 4 blocked" in text
+    assert "Bands running · 4 waiting, 1 in progress, 1 released, 5 done, 2 blocked" in text
+    assert "current-bandduder-task (2:10 PM CT)" in text
+    assert "MiniMax · current-bands-task" in text
+    counts = "ConsoleIQ · 32 waiting, 0 in progress, 0 released, 8 done, 1 blocked"
+    assert [line for line in text.splitlines() if line.startswith("ConsoleIQ")] == [counts]
+
+    missing = json.loads((DATA / "projects-missing-snapshot.json").read_text())
+    sample.now = datetime.fromisoformat(missing["at"])
+    sample.status = None
+    snapshot.unlink()
+    sample.data["units"] = missing["units"]
+    sample.data["leases"] = missing["leases"]
+    text = sample.ask("status")
+    lanes = text.split("\n\n")[0].splitlines()
+    for row in ("BandDuder unavailable", "Bands unavailable", "ConsoleIQ unavailable"):
+        assert row in lanes
+    assert "Jeff 4 · live-bandduder-task" in lanes
+    assert "waiting-bands-task" not in text and "never-show" not in text
+    for block in ("Open PRs · ", "Health · ", "Usage · "):
+        assert block in text
+
+
 def test_named_project_status_returns_only_that_project(sample):
     data = json.loads((DATA / "three-projects.json").read_text())
     sample.now = datetime.fromisoformat(data["at"])

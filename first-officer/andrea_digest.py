@@ -29,8 +29,8 @@ def completion_text(record, field, limit):
     value = record.get(field)
     if not isinstance(value, str):
         raise ValueError("Invalid completion record")
-    text = " ".join(value.split())
-    if not text or len(text) > limit:
+    text = value if field == "id" else " ".join(value.split())
+    if not text.strip() or len(text) > limit:
         raise ValueError("Invalid completion record")
     return text
 
@@ -48,7 +48,8 @@ def completions_section(records):
         if task_id in seen:
             continue
         seen.add(task_id)
-        lines.append(f"- {task_id} · {title}")
+        display_id = task_id if task_id.isprintable() else repr(task_id)
+        lines.append(f"- {display_id} · {title}")
     return ("Completed:\n" + "\n".join(lines) + "\n") if lines else ""
 
 

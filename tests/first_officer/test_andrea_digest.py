@@ -276,3 +276,17 @@ def test_completions_with_same_title_but_distinct_ids_both_survive(digest):
     assert "- task-1 · Fix the failing check" in text
     assert "- task-2 · Fix the failing check" in text
     assert text.count("Fix the failing check") == 2
+
+
+def test_evening_deduplicates_only_exact_completion_ids(digest):
+    status = sample("evening")
+    status["completions"] = [
+        {"id": "task 1", "title": "Fix the failing check"},
+        {"id": "task  1", "title": "Fix the failing check"},
+        {"id": "task 1", "title": "Fix the failing check"},
+    ]
+    _, text = digest.render("evening", status)
+    assert text.split("Completed:\n")[-1].splitlines() == [
+        "- task 1 · Fix the failing check",
+        "- task  1 · Fix the failing check",
+    ]

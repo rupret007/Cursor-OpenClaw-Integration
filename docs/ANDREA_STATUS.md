@@ -43,11 +43,12 @@ to stdout. It has no send path or mutation commands.
   names workers the last watchdog report found without a build assignment.
   The reader excludes stopped workers and anyone with a live assignment.
   It marks the line stale after five minutes and omits it if it cannot
-  verify the assignments. A project with blocked items and a recorded note
-  gets one short blocker sentence from its board; ConsoleIQ boards are never
-  read. A worker can start between reports. If its service
+  verify the assignments. A worker can start between reports. If its service
   is running but neither an assignment nor an idle reading is confirmed,
   “Running, item unknown” shows the time of the live service check.
+- For blocked work on BandDuder or Bands, the reader shows the first sentence
+  of the recorded blocker, limited to 120 characters including punctuation.
+  It never reads a ConsoleIQ board.
 - Each GitHub lookup uses a fixed repository and a GET search count.
   An incomplete search is unavailable. The release comes from the live
   service, never from GitHub's most recent merge.

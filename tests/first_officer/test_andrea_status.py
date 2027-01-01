@@ -315,6 +315,21 @@ def test_blocked_project_explains_recorded_blocker_once_without_active_work(samp
     assert "previous work" not in lanes
 
 
+@pytest.mark.parametrize(("note", "expected"), [
+    pytest.param("x" * 499 + ".", "x" * 117 + "...", id="long-sentence"),
+    pytest.param("x" * 120, "x" * 117 + "...", id="added-period"),
+    pytest.param("x" * 119 + "!", "x" * 119 + "!", id="exact-limit"),
+    pytest.param("Awaiting review. " + "x" * 500, "Awaiting review.", id="first-sentence"),
+])
+def test_blocker_sentence_fits_120_characters(sample, note, expected):
+    board = sample.state.parent / "bandduder-1224"
+    board.mkdir()
+    (board / "items.json").write_text(json.dumps({"items": [{"status": "blocked", "note": note}]}))
+
+    lines = sample.ask("lanes:bandduder").splitlines()
+    assert [line for line in lines if line.startswith("BandDuder blocked")] == ["BandDuder blocked · " + expected]
+
+
 def test_newest_project_record_wins_regardless_of_input_order(sample):
     older_active = (
         "Jarvis status (2026-12-26 22:00 CT):\n"

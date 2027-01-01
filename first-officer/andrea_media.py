@@ -80,9 +80,16 @@ def parse_duration(value):
             raise ValueError("Invalid duration")
     else:
         raise ValueError("Invalid duration")
-    if any(not seconds.is_finite() or not 1 <= seconds <= 600 for seconds in raw):
-        raise ValueError("Invalid duration")
     return raw
+
+
+def video_durations(request):
+    durations = duration_mentions(outside_quotes(request.get("text", "")))
+    if "duration" in request:
+        durations.extend(parse_duration(request["duration"]))
+    if any(not d.is_finite() or not 1 <= d <= 600 for d in durations):
+        raise ValueError("Invalid duration")
+    return sorted(set(durations))
 
 
 def format_seconds(value):
@@ -293,16 +300,18 @@ def preview(request, *, video_get=None, video_submits_only=False):
     if (kind not in MODELS or quality not in ("hd", "turbo")
             or ("quality" in request and kind != "speech")):
         return {"error": "Choose image, video or speech. Only speech takes hd or turbo."}
+    if "duration" in request and kind != "video":
+        return {"error": "Only video takes a duration."}
     duration = None
-    durations = []
-    if "duration" in request:
-        if kind != "video":
-            return {"error": "Only video takes a duration."}
+    if kind == "video":
         try:
-            durations = parse_duration(request["duration"])
+            requested = video_durations(request)
         except ValueError:
             return {"error": "Video duration takes 1 to 600 seconds, for example 90 seconds or 1.5 minutes."}
-        duration = durations[0]
+        if len(requested) > 1:
+            return {"error": duration_conflict(requested)}
+        duration = requested[0] if requested else None
+
     # A caption is reviewed locally and verbatim. Commas, quotes and numbers
     # inside the caption are never split off or turned into a duration.
     if "caption" in request:
@@ -312,14 +321,6 @@ def preview(request, *, video_get=None, video_submits_only=False):
                                   else float(duration))
         return result
     text = request["text"]
-    if kind == "video":
-        unquoted = outside_quotes(text)
-        mentions = set(duration_mentions(unquoted))
-        requested = {Decimal(value) for value in durations} | mentions
-        if len(requested) > 1:
-            return {"error": duration_conflict(sorted(requested))}
-        if duration is None and requested:
-            duration = next(iter(requested))
     if kind == "video" and video_submits_only and not callable(video_get):
         return {"error": NO_READER}
     model = "speech-2.8-turbo" if quality == "turbo" else MODELS[kind]

@@ -544,3 +544,10 @@ def test_installed_caption_keeps_commas_and_uses_only_unquoted_duration(tmp_path
                  caption="Ready, set, go")
     assert result == {"kind": "video", "caption": "Ready, set, go", "duration": 10}
     assert not (tmp_path / "calls").exists()
+
+
+@pytest.mark.parametrize("text", ["A 0-second sprint", "A 601-second sprint"])
+def test_invalid_prompt_duration_never_reaches_generation(media, tool, text):
+    result = media.preview({"kind": "video", "text": text})
+    assert "1 to 600 seconds" in result["error"]
+    assert not tool.calls

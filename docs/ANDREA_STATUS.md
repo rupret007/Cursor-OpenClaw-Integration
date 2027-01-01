@@ -6,12 +6,11 @@ the same fixed reader for both, even when chat is paused. It skips the model
 and its quota check. Each of the four blocks can also be requested separately.
 Letter case doesn't matter. A question naming one or two projects, such as
 “What’s the status of BandDuder?” or “What’s the status of BandDuder and
-Bands?”, returns only those projects' lanes and current work. Only the fixed
-project names BandDuder, Bands, Andrea and ConsoleIQ are accepted; repeating a
-name returns that project once. A project key may contain digits and is
-always matched in full, so a numeric name is never shortened to a
-neighbouring name. More than two distinct names, other names and
-extra instructions stay on their existing routes.
+Bands?”, returns only those projects' lanes and current work. The reader
+accepts BandDuder, Bands, Andrea and ConsoleIQ. Repeating a name returns that
+project once. Project keys are matched in full, including any digits.
+Requests with more than two distinct known projects or extra instructions
+stay on their existing routes.
 
 If a full status check has no readings or the reader fails, the entire reply
 is “Status checks are paused right now.” Partial results keep their Central
@@ -22,7 +21,9 @@ request instead of a summary. The private dispatcher answers locally without
 calling the reader or a model, and no project readings are shown. If the
 question names one or two known projects and an unfamiliar one, the known
 projects' readings are shown and the clarification is appended, so the unknown
-name never hides the requested statuses.
+name never hides the requested statuses. For example, “status of BandDuder,
+Bands, and Zephyr” shows BandDuder and Bands in that order, then asks which
+project Jeff meant by the unfamiliar name.
 
 | Command | What Jeff sees |
 | --- | --- |
@@ -105,6 +106,9 @@ The [three-project replay](../tests/first_officer/fixtures/andrea_status/three-p
 checks each named-project lookup returns only the requested project, and
 two-name lookups return only those two projects in the order requested. A
 repeated project name returns one status entry.
+The [numeric fixture](../tests/first_officer/fixtures/andrea_status/numeric-projects.json)
+checks separate requests for Studio2 and Studio20. Each reply contains only
+the requested project's row. Both names are confined to offline tests.
 
 ```sh
 python3 -B -m pytest -q -p no:cacheprovider tests/first_officer/test_andrea_status.py

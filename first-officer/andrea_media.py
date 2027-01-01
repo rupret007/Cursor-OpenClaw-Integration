@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Review a caption locally or make one approved MiniMax preview."""
 
+from fractions import Fraction
 from http.client import HTTPException
 from ipaddress import ip_address
 import json
@@ -32,6 +33,13 @@ PROTECTED = "I can't use MiniMax for ConsoleIQ, Cisco, AdoptIQ or TACTrack work.
 UNAVAILABLE = "I couldn't verify a saved preview. Please have setup check before resubmitting."
 NO_READER = "Video previews are unavailable until setup connects the result reader."
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
+DURATION_NUMBER = r"(?:\d*\.)?\d+"
+DURATION_MENTION = re.compile(
+    r"(?<![\w.])(?P<negative>[-−]\s*)?"
+    rf"(?P<amounts>{DURATION_NUMBER}(?:\s*(?:[-–/]|\band\b|\bor\b|\bto\b)\s*{DURATION_NUMBER})*)"
+    r"[\s-]*(?P<unit>seconds?|secs?|s|minutes?|mins?)\b",
+    re.I,
+)
 
 
 def protected(value):
@@ -40,6 +48,57 @@ def protected(value):
     # Allow SanFranciscoBay without hiding a separate camel-case segment (franCisco).
     identifiers = re.sub("Francisco|francisco|FRANCISCO", " ", words)
     return bool(BLOCKED_IDENTIFIER.search(identifiers) or BLOCKED_NAME.search(words.casefold()))
+
+
+def whole_seconds(seconds):
+    if not 1 <= seconds <= 600 or int(seconds) != seconds:
+        raise ValueError("Invalid duration")
+    return int(seconds)
+
+
+def duration_mentions(value, *, field=False):
+    """Validate each mention. Only a description can contain unrelated prose."""
+    found = []
+    end = 0
+    for match in DURATION_MENTION.finditer(value):
+        gap = value[end:match.start()].strip().lower()
+        # A spaced hyphen between two lengths denotes a range, e.g. 15 s - 30 s.
+        if match["negative"] and not (found and not gap and re.fullmatch(r"-\s+", match["negative"])):
+            raise ValueError("Invalid duration")
+        if field and gap and (not found or gap not in {",", "and", "or", "to", "–", "-", "/"}):
+            raise ValueError("Invalid duration")
+        scale = 60 if match["unit"].lower().startswith("m") else 1
+        for part in re.findall(DURATION_NUMBER, match["amounts"]):
+            found.append(whole_seconds(Fraction(part) * scale))
+        end = match.end()
+    if field and (not found or value[end:].strip()):
+        raise ValueError("Invalid duration")
+    return found
+
+
+def parse_duration(value):
+    """Return distinct whole seconds from a duration field or list."""
+    items = value if isinstance(value, list) else [value]
+    if not items:
+        raise ValueError("Invalid duration")
+    result = set()
+    for item in items:
+        if isinstance(item, int) and not isinstance(item, bool):
+            result.add(whole_seconds(item))
+        elif isinstance(item, str):
+            result.update(duration_mentions(item, field=True))
+        else:
+            raise ValueError("Invalid duration")
+    return sorted(result)
+
+
+def duration_conflict(values):
+    labels = [f"{value} seconds" for value in values]
+    if len(labels) == 2:
+        listed = f"both {labels[0]} and {labels[1]}"
+    else:
+        listed = ", ".join(labels[:-1]) + f" and {labels[-1]}"
+    return f"Your video request asks for {listed}. Which duration did you mean?"
 
 
 def media_directory():
@@ -160,10 +219,6 @@ def preview_result(kind, model, text, path, duration=None):
     return {"path": str(path), "description": f"{kind.capitalize()} requested for “{summary}”{suffix}"}
 
 
-def valid_duration(value):
-    return type(value) is int and 1 <= value <= 600
-
-
 def read_pending_task(receipt):
     if receipt.parent.resolve(strict=True) != receipt.parent:
         raise ValueError("Invalid receipt directory")
@@ -172,17 +227,16 @@ def read_pending_task(receipt):
         info = os.fstat(source.fileno())
         if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
             raise ValueError("Invalid receipt")
-        # Up to 40 ID digits, an optional newline and 3 duration digits, plus one to detect overflow.
-        match = re.fullmatch(rb"([0-9]{1,40})(?:\n([1-9][0-9]{0,2}))?", source.read(45))
-        if not match:
-            raise ValueError("Invalid receipt")
-        duration = int(match[2]) if match[2] else None
-        if duration is not None and not valid_duration(duration):
-            raise ValueError("Invalid duration")
-        return match[1].decode("ascii"), duration
+        # Read one byte past the longest valid ID:seconds pair to detect trailing data.
+        payload = source.read(45).decode("ascii")
+    match = re.fullmatch(r"([0-9]{1,40})(?:[:\n]([1-9][0-9]{0,2}))?", payload)
+    if not match:
+        raise ValueError("Invalid receipt")
+    task_id, seconds = match.groups()
+    return task_id, whole_seconds(int(seconds)) if seconds else None
 
 
-def finish_video(get, *, task_id=None, text="", duration=None, code=None):
+def finish_video(get, *, task_id=None, text="", code=None, duration=None):
     """Only a local receipt can authorize a later status check."""
     if task_id is not None:
         if not re.fullmatch(r"[0-9]{1,40}", str(task_id)):
@@ -192,9 +246,7 @@ def finish_video(get, *, task_id=None, text="", duration=None, code=None):
             receipt = prepare_directory() / f".video-{code}.pending"
             fd = os.open(receipt, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             with os.fdopen(fd, "w") as out:
-                out.write(str(task_id))
-                if duration is not None:
-                    out.write(f"\n{duration}")
+                out.write(str(task_id) if duration is None else f"{task_id}:{duration}")
         except (OSError, ValueError):
             return {"error": f"MiniMax accepted the video, but I couldn't save its receipt. {QUOTA_WARNING}"}
     else:
@@ -244,9 +296,21 @@ def preview(request, *, video_get=None, video_submits_only=False):
     if (kind not in MODELS or quality not in ("hd", "turbo")
             or ("quality" in request and kind != "speech")):
         return {"error": "Choose image, video or speech. Only speech takes hd or turbo."}
-    duration = request.get("duration")
-    if "duration" in request and (kind != "video" or not valid_duration(duration)):
-        return {"error": "Only video takes a whole duration of 1 to 600 seconds."}
+    text = request.get("text", "")
+    duration = None
+    if "duration" in request and kind != "video":
+        return {"error": "Only video takes a duration."}
+    if kind == "video":
+        try:
+            requested = set(duration_mentions(text))
+            if "duration" in request:
+                requested.update(parse_duration(request["duration"]))
+        except ValueError:
+            return {"error": "Video duration takes 1 to 600 seconds, for example 90 seconds or 1.5 minutes."}
+        if len(requested) > 1:
+            return {"error": duration_conflict(sorted(requested))}
+        if requested:
+            duration = requested.pop()
     # A caption asks for a request review only, even when a prompt is present.
     if "caption" in request:
         review = {"kind": kind, "caption": request["caption"]}
@@ -254,14 +318,16 @@ def preview(request, *, video_get=None, video_submits_only=False):
             review["duration"] = duration_label(duration)
         return review
 
-    text = request["text"]
     if kind == "video" and video_submits_only and not callable(video_get):
         return {"error": NO_READER}
     model = "speech-2.8-turbo" if quality == "turbo" else MODELS[kind]
     tool = Path.home() / "work/setup/tools/minimax-media"
+    command = [str(tool), kind, "--project=" + project, "--model=" + model]
+    if duration is not None:
+        command.append(f"--duration={duration}")
     try:
         result = subprocess.run(
-            [str(tool), kind, "--project=" + project, "--model=" + model, "--", text],
+            [*command, "--", text],
             stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=90, umask=0o077,
         )
         if result.returncode == 3:

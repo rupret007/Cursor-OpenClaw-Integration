@@ -46,21 +46,29 @@ missing file is never shown as a saved preview. When the tool times out or a
 successful generation cannot be saved, warn Jeff that quota may already
 have been used. Never return or retain an image download URL for a retry.
 
-A video request may include `"duration"` as whole seconds from 1 to 600. The
-saved preview description then states that duration, for example `8 seconds`.
-Other kinds and invalid values are refused before the tool runs.
+A video request may include `"duration"` as whole seconds (1 to 600), a string
+with `seconds` or `minutes` units such as `"90 seconds"` or `"1.5 minutes"`, or
+a list of those values. For example, “2 minutes and 120 seconds” produces
+one `--duration=120` argument before `--`, with the literal prompt unchanged.
+The preview description reports the requested length, for example `(120 seconds)`.
+It does not measure the saved file.
+If the request names two or more different durations, in the field or in the
+description, the adapter asks which duration Jeff meant before running the tool
+and chooses neither. Other kinds and invalid values are refused before the tool
+runs.
 
-For a submitted video the adapter saves the decimal task ID in an owner-only
-`.video-<reference>.pending` file in the media directory. If requested, the
-duration in seconds goes on a second line so a later check can show it.
-Receipts with only a task ID still work. If the bounded checks run out or
-retrieval fails, the reply gives Jeff a random
+For a submitted video the adapter saves the decimal task ID and optional
+requested seconds in an owner-only `.video-<reference>.pending` file in the
+media directory. For example, `42:120` records a 120-second request for task
+42. The adapter also reads older receipts with the duration on a second
+line or just the task ID. If the bounded checks run out or retrieval fails,
+the reply gives Jeff a random
 12-letter local reference. On his explicit follow-up, the [skill](../skills/andrea_media/SKILL.md)
 passes only `{"kind":"video","resume":"<reference>"}`. This checks the
 existing job without running the generation tool. A missing or invalid
 reference cannot trigger generation. The adapter removes the receipt on
-a verified save or a confirmed job failure. Resumed previews use a generic
-video description so the receipt never needs to store the prompt.
+a verified save or a confirmed job failure. Resumed previews include any
+saved duration in a generic description. The receipt never stores the prompt.
 
 ## Unapplied wiring
 
@@ -71,7 +79,10 @@ video description so the receipt never needs to store the prompt.
    `andrea_media/` skill directory for the private owner only. Keep the
    directory outside model-writable storage. The host must verify the
    owner and require the existing execution approval for the specific request.
-2. For video, setup must supply a sibling `minimax_video_reader.py` with
+2. Before enabling video, verify that `minimax-media video` forwards
+   `--duration=<whole seconds>` to the provider and refuses unsupported lengths
+   before submitting. Never retry without the requested duration.
+   For video, setup must supply a sibling `minimax_video_reader.py` with
    `get_json(path)` in that directory. It must use setup's authenticated,
    bounded GET client on `https://api.minimax.io`, refuse redirects, and
    return a parsed JSON object. Allow only the two paths below with decimal IDs.

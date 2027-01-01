@@ -382,3 +382,21 @@ def test_consoleiq_completions_show_only_count_through_preview_time(
     assert not err and out == expected + "Would push only with Jeff’s approval. Preview only.\n"
     assert invoke(digest, directory, "evening", at=noon, source=source) == 0
     assert (directory / f"evening-{HEAD}.txt").read_text(encoding="utf-8") == expected
+
+
+def test_finished_consoleiq_tasks_share_the_private_completion_count(digest):
+    status = sample("evening")
+    status["tasks"] = [
+        {"title": "C\u043ensoleIQ private task", "status": "finished"},
+        {"title": "Private change", "status": "completed", "repository": "example/consoleiq"},
+        {"title": "Private update", "status": "finished", "project": "Console IQ"},
+        {"title": "ConsoleIQ cancelled task", "status": "cancelled"},
+        {"title": "Résumé formatting", "status": "completed"},
+    ]
+    status["completions"] = [
+        {"repository": "example/consoleiq", "issue": 917,
+         "summary": "Private summary", "completed": status["observed"]},
+    ]
+    _, text = digest.render("evening", status)
+    assert text == (TEXT["evening"] + "Completed:\n- Résumé formatting\n"
+                    "ConsoleIQ · 4 completed\n")

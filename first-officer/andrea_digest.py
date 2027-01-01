@@ -39,15 +39,15 @@ def mentions_consoleiq(text):
     return bool(CONSOLEIQ_LOOKALIKES.search(letters))
 
 
-def completed_sections(records, preview_time=None):
-    """Group completions by repository, omitting any after the preview time."""
+def completed_sections(records, preview_time=None, *, tasks=None):
+    """Group finished work, omitting timed completions after the preview."""
     if records is None:
-        return []
+        records = []
     if not isinstance(records, list) or len(records) > 100:
         raise ValueError("Invalid completion records")
     cutoff = None if preview_time is None else preview_time.timestamp()
     groups = {}
-    consoleiq_count = 0
+    titles, consoleiq_count = completed_task_titles(tasks)
     for record in records:
         if (not isinstance(record, dict)
                 or not {"repository", "summary", "completed"} <= record.keys()
@@ -75,23 +75,27 @@ def completed_sections(records, preview_time=None):
         issue = f"#{record['issue']} · " if "issue" in record else ""
         groups.setdefault(record["repository"], []).append(
             (record["completed"], f"{finished.strftime('%-I:%M %p CT')} · {issue}{summary}"))
-    sections = [
+    sections = []
+    if titles:
+        sections.append("Completed:\n" + "".join(f"- {title}\n" for title in titles))
+    sections.extend(
         f"Completed · {repository}\n"
         + "".join(f"- {line}\n" for _, line in sorted(items, key=lambda item: item[0]))
         for repository, items in groups.items()
-    ]
+    )
     if consoleiq_count:
         sections.append(f"ConsoleIQ · {consoleiq_count} completed\n")
     return sections
 
 
 def completed_task_titles(records):
-    """Return only finished task titles; open and cancelled work stays out."""
+    """Return visible finished titles and the count of private finished tasks."""
     if records is None:
-        return []
+        return [], 0
     if not isinstance(records, list) or len(records) > 100:
         raise ValueError("Invalid task list")
     completed = []
+    consoleiq_count = 0
     for record in records:
         if not isinstance(record, dict):
             raise ValueError("Invalid task record")
@@ -104,8 +108,12 @@ def completed_task_titles(records):
         if status not in ("active", "finished", "completed", "cancelled"):
             raise ValueError("Invalid task status")
         if status in ("finished", "completed"):
-            completed.append(title)
-    return completed
+            fields = (title, record.get("repository"), record.get("project"))
+            if any(isinstance(field, str) and mentions_consoleiq(field) for field in fields):
+                consoleiq_count += 1
+            else:
+                completed.append(title)
+    return completed, consoleiq_count
 
 
 def render(kind, receipt, preview_time=None):
@@ -152,10 +160,8 @@ def render(kind, receipt, preview_time=None):
             f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
             f"{detail}\n")
     if kind == "evening":
-        completed = completed_task_titles(receipt.get("tasks"))
-        if completed:
-            text += "Completed:\n" + "".join(f"- {title}\n" for title in completed)
-        text += "".join(completed_sections(receipt.get("completions"), preview_time))
+        text += "".join(completed_sections(
+            receipt.get("completions"), preview_time, tasks=receipt.get("tasks")))
     return head, text
 
 

@@ -244,6 +244,32 @@ def test_directory_collision_is_not_a_saved_digest(digest, tmp_path, capsys):
     assert target.is_dir() and not capsys.readouterr().out
 
 
+def test_empty_day_evening_summary_claims_no_accomplishments(digest, tmp_path, capsys):
+    status = sample("evening")
+    status.update(projects=[], recommended=None)
+    key, text = digest.render("evening", status)
+    assert key == "empty-2026-12-26"
+    assert text == (
+        "Evening proof · Dec 26, 2026 · 6:30 PM CT\n"
+        "No Integration work recorded for this day.\n"
+    )
+    for claim in ("passed", "completed", "complete", "done", "merged", "deployed", "CI "):
+        assert claim not in text
+
+    source = tmp_path / "empty.json"
+    source.write_text(json.dumps(status))
+    directory = tmp_path / "digests"
+    assert invoke(digest, directory, "evening", dry=True, source=source) == 0
+    out = capsys.readouterr().out
+    assert text in out and "Would push" in out and not directory.exists()
+    assert invoke(digest, directory, "evening", source=source) == 0
+    saved = directory / "evening-empty-2026-12-26.txt"
+    assert saved.read_text(encoding="utf-8") == text
+    assert saved.stat().st_mode & 0o777 == 0o600
+    assert invoke(digest, directory, "evening", source=source) == 0
+    assert "Already saved" in capsys.readouterr().out
+
+
 def test_completions_with_same_title_but_distinct_ids_both_survive(digest):
     status = json.loads((SAMPLES / "evening-same-title.json").read_text(encoding="utf-8"))
     _, text = digest.render("evening", status)

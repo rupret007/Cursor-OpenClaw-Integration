@@ -2,6 +2,7 @@
 
 import argparse
 from datetime import datetime
+from itertools import chain
 import json
 import os
 from pathlib import Path
@@ -17,7 +18,9 @@ from zoneinfo import ZoneInfo
 CENTRAL = ZoneInfo("America/Chicago")
 INTEGRATION = "rupret007/cursor-openclaw-integration"
 TITLES = {"morning": "Morning plan", "evening": "Evening proof"}
-COMPLETION_REPOSITORY = re.compile(r"[a-z0-9][a-z0-9_.-]{0,99}/[a-z0-9_-][a-z0-9_.-]{0,99}")
+COMPLETION_REPOSITORY = re.compile(
+    r"[a-z0-9][a-z0-9_.-]{0,99}/[a-z0-9_-][a-z0-9_.-]{0,99}", re.ASCII | re.IGNORECASE
+)
 DATE_ONLY = re.compile(r"\d{4}-\d{2}-\d{2}")
 # Use the same snapshot validator as the broker, without opening Captain state.
 validate_snapshot = runpy.run_path(
@@ -34,18 +37,12 @@ def mentions_consoleiq(text):
     return "consoleiq" in re.sub(r"[\W_]+", "", normalized)
 
 
-def completed_sections(records, day):
-    """List only this Central day's completions, grouped by repository.
-
-    Placement follows the completion time, never an earlier scheduled day, so
-    rescheduled work appears on the day it actually finished.
-    """
+def dated_completions(records, day):
+    """Select by Central completion date, regardless of the scheduled day."""
     if records is None:
-        return []
+        return
     if not isinstance(records, list) or len(records) > 100:
         raise ValueError("Invalid completion records")
-    groups = {}
-    consoleiq_count = 0
     for record in records:
         if (not isinstance(record, dict)
                 or not {"repository", "summary", "completed"} <= record.keys()
@@ -73,29 +70,14 @@ def completed_sections(records, day):
             finished = datetime.fromtimestamp(record["completed"], CENTRAL)
         except (OSError, OverflowError, ValueError):
             raise ValueError("Invalid completion time") from None
-        if finished.date().isoformat() != day:
-            continue
-        if mentions_consoleiq(record["repository"]) or mentions_consoleiq(summary):
-            consoleiq_count += 1
-            continue
-        issue = f"#{record['issue']} · " if "issue" in record else ""
-        groups.setdefault(record["repository"], []).append(
-            (record["completed"], f"{finished.strftime('%-I:%M %p CT')} · {issue}{summary}"))
-    sections = [
-        f"Completed · {repository}\n"
-        + "".join(f"- {line}\n" for _, line in sorted(items, key=lambda item: item[0]))
-        for repository, items in groups.items()
-    ]
-    if consoleiq_count:
-        sections.append(f"Completed · ConsoleIQ · {consoleiq_count}\n")
-    return sections
+        if finished.date().isoformat() == day:
+            yield record, summary, finished
 
 
-def completed_task_titles(records):
-    """Return only completed task titles; cancelled tasks stay out of completed work."""
+def completed_tasks(records):
+    """Keep the repository with each completed title until it is safe to display."""
     if not isinstance(records, list) or len(records) > 100:
         raise ValueError("Invalid task list")
-    completed = []
     for record in records:
         if not isinstance(record, dict):
             raise ValueError("Invalid task record")
@@ -108,8 +90,39 @@ def completed_task_titles(records):
         if status not in ("completed", "cancelled"):
             raise ValueError("Invalid task status")
         if status == "completed":
-            completed.append(title)
-    return completed
+            yield record, title, None
+
+
+def completed_sections(records, day, *, tasks=()):
+    """Only Integration work gets details. Both sources share one ConsoleIQ count."""
+    titles = []
+    dated = []
+    consoleiq_count = 0
+    for record, summary, finished in chain(tasks, dated_completions(records, day)):
+        # Legacy title-only tasks belong to the Integration receipt.
+        repository = record.get("repository", INTEGRATION)
+        if not isinstance(repository, str):
+            raise ValueError("Invalid task repository")
+        if mentions_consoleiq(repository) or mentions_consoleiq(summary):
+            consoleiq_count += 1
+            continue
+        if repository.lower() != INTEGRATION:
+            continue
+        if finished is None:
+            titles.append(f"- {summary}\n")
+        else:
+            issue = f"#{record['issue']} · " if "issue" in record else ""
+            dated.append((record["completed"], f"- {finished:%-I:%M %p CT} · {issue}{summary}\n"))
+
+    sections = []
+    if titles:
+        sections.append("Completed:\n" + "".join(titles))
+    if dated:
+        lines = (line for _, line in sorted(dated, key=lambda item: item[0]))
+        sections.append(f"Completed · {INTEGRATION}\n" + "".join(lines))
+    if consoleiq_count:
+        sections.append(f"Completed · ConsoleIQ · {consoleiq_count}\n")
+    return sections
 
 
 def render(kind, receipt):
@@ -155,12 +168,9 @@ def render(kind, receipt):
     text = (f"{TITLES[kind]} · {stamp}\n"
             f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
             f"{detail}\n")
-    if kind == "evening" and "tasks" in receipt:
-        completed = completed_task_titles(receipt["tasks"])
-        if completed:
-            text += "Completed:\n" + "".join(f"- {title}\n" for title in completed)
     if kind == "evening":
-        text += "".join(completed_sections(receipt.get("completions"), receipt["date"]))
+        tasks = completed_tasks(receipt.get("tasks", []))
+        text += "".join(completed_sections(receipt.get("completions"), receipt["date"], tasks=tasks))
     return head, text
 
 

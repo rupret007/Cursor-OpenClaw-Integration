@@ -24,8 +24,7 @@ const formatLoad = (loads) => loads.map((value) => value.toFixed(2)).join(' / ')
 
 const statusTopics = new Set(['status', 'lanes', 'prs', 'health', 'usage']);
 // Only these fixed project aliases may be named in a lookup, mapped to the
-// canonical key passed to the reader. Matching ignores letter case, so the
-// mixed-case project names Jeff types ("BandDuder", "ConsoleIQ") resolve too.
+// canonical key passed to the reader. Chat text never passes through.
 const statusProjects = new Map([
   ['bandduder', 'bandduder'], ['bands', 'bands'],
   ['andrea', 'andrea-nano'], ['andrea nano', 'andrea-nano'], ['andrea-nano', 'andrea-nano'],
@@ -40,14 +39,13 @@ export function validStatusTopic(topic) {
 
 export function andreaStatusTopic(text) {
   const topic = text.trim().toLowerCase();
-  if (statusTopics.has(topic)) return topic;
   if (validStatusTopic(topic)) return topic;
   // Match the whole question. Never pass chat text or additional instructions to the reader.
   if (topic.length > 160 || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(topic)) return;
-  const ask = topic.replace(/’/g, "'").replace(/ +/g, ' ').replace(/[?!.]+$/, '')
-    .replace(/^(?:hey|hi|hello),? /, '')
+  const question = topic.replace(/’/g, "'").replace(/ +/g, ' ').replace(/[?!.]+$/, '')
+    .replace(/,? (?:please|pls)$/, '');
+  const ask = question.replace(/^(?:hey|hi|hello),? /, '')
     .replace(/^@?andrea(?: nano)?(?:[,:] *| )/, '')
-    .replace(/,? (?:please|pls)$/, '')
     .replace(/^(?:can|could|would) you /, '')
     .replace(/^(?:please|pls) /, '')
     .replace(/^(?:what(?:'?s| is) |check |(?:(?:give|show|tell) me|can i get) (?:a )?)/, '');
@@ -62,11 +60,15 @@ export function andreaStatusTopic(text) {
     /^(.+?) (?:current |latest )?status(?: update| report| check)?$/,
     /^how(?:'s| is) (.+?) (?:doing|going)$/,
   ];
-  for (const pattern of projectPatterns) {
-    const match = pattern.exec(ask);
-    if (!match) continue;
-    const key = projectName(match[1]);
-    if (key) return 'lanes:' + key;
+  // Try the whole question first: “Andrea status?” names the project,
+  // while “Andrea, status?” addresses the assistant.
+  for (const candidate of new Set([question, ask])) {
+    for (const pattern of projectPatterns) {
+      const match = pattern.exec(candidate);
+      if (!match) continue;
+      const key = projectName(match[1]);
+      if (key) return 'lanes:' + key;
+    }
   }
 
   // Strip only whole-request qualifiers. Named lookups and extra instructions

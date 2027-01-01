@@ -183,11 +183,47 @@ test('project status questions match mixed-case project names identically', asyn
   for (const question of ['BandDuder status?', 'BANDDUDER status?', "ConsoleIQ's status?", 'CONSOLEIQ status?']) {
     assert.equal(andreaStatusTopic(question), question.toLowerCase().startsWith('console') ? 'lanes:consoleiq' : 'lanes:bandduder', question);
   }
+});
+
+for (const question of ['Andrea status?', 'Andrea Nano status?', 'Andrea Nano’s status?']) {
+  test(`“${question}” reads only the Andrea project`, async () => {
+    const { ask, calls } = fixture();
+    assert.deepEqual(await ask(question), { handled: true, text: 'Read lanes:andrea-nano' });
+    assert.deepEqual(calls, ['lanes:andrea-nano']);
+  });
+}
+
+test('explicit Andrea greetings leave the status request intact', () => {
+  for (const question of ['Andrea, status?', 'Andrea Nano: status?', 'Hey Andrea status?',
+    '@Andrea Nano status?', 'Andrea what’s the status?']) {
+    assert.equal(andreaStatusTopic(question), 'status', question);
+  }
+  assert.equal(andreaStatusTopic('Andrea, BandDuder status?'), 'lanes:bandduder');
+});
+
+test('a named project status question reads only that project', async () => {
+  for (const [question, topic] of [
+    ["What's the status of BandDuder?", 'lanes:bandduder'],
+    ['BandDuder status?', 'lanes:bandduder'],
+    ['status for Bands', 'lanes:bands'],
+    ['How is Andrea doing?', 'lanes:andrea-nano'],
+    ["What's ConsoleIQ's status?", 'lanes:consoleiq'],
+    ['lanes BandDuder', 'lanes:bandduder'],
+  ]) {
+    assert.equal(andreaStatusTopic(question), topic, question);
+  }
+  for (const question of ["What's the status of BandDuder and send it?", 'status of BandDuder; stop',
+    'status of my order', 'status of nope']) {
+    assert.equal(andreaStatusTopic(question), undefined, question);
+  }
+  const { ask, calls } = fixture();
+  assert.deepEqual(await ask("What's the status of BandDuder?"),
+    { handled: true, text: 'Read lanes:bandduder' });
+  assert.deepEqual(calls, ['lanes:bandduder']);
   for (const topic of ['lanes:nope', 'lanes:andrea', 'lanes:bandduder;stop']) {
     await assert.rejects(readAndreaStatus(topic), /Invalid status request/);
   }
 });
-
 
 test('definitions and specific status lookups stay on their existing routes', () => {
   for (const question of ['What is a status update?', 'What is the gate status?', 'Quota status',

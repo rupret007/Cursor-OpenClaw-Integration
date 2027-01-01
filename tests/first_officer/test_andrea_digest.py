@@ -355,3 +355,18 @@ def test_consoleiq_completions_share_one_count_without_details(digest):
     ]
     _, text = digest.render("evening", status)
     assert text == TEXT["evening"] + "2 completions on 2026-12-26\nConsoleIQ · 2 completions\n"
+
+
+def test_empty_projects_preserve_consoleiq_completion_count(digest):
+    status = sample("evening")
+    status.update(projects=[], recommended=None, completions=[
+        {"repository": "example/consoleiq", "issue": 913,
+         "summary": "Private fix", "completed": status["observed"] - 60},
+    ])
+    key, text = digest.render("evening", status)
+    assert key == "empty-2026-12-26"
+    assert text == (
+        "Evening proof · Dec 26, 2026 · 6:30 PM CT\n"
+        "1 completion on 2026-12-26\n"
+        "ConsoleIQ · 1 completion\n"
+    )

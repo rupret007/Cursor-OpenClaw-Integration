@@ -269,34 +269,31 @@ def preview(request, *, video_get=None, video_submits_only=False):
 
     text = request["text"]
     orientation = None
+    explicit_shapes = set()
     if "orientation" in request:
         value = request["orientation"]
-        if not isinstance(value, str):
-            orientation = None
-        elif value.strip().casefold() in ("portrait", "landscape", "square"):
-            orientation = value.strip().casefold()
-        else:
-            orientation = dimension_orientation(value)
-        if kind != "video" or orientation is None:
+        word = value.strip().casefold() if isinstance(value, str) else None
+        shape = dimension_orientation(value)
+        if kind != "video" or (word not in ORIENTATION_WORDS and not shape):
             return {"error": "Only video takes portrait, landscape or square orientation."}
-        if orientation == "conflict":
-            return {"error": ORIENTATION_CONFLICT}
+        if shape:
+            explicit_shapes.add(shape)
+        else:
+            orientation = word
     if "dimensions" in request:
-        value = request["dimensions"]
-        found = dimension_orientation(value)
-        if kind != "video" or not isinstance(value, str) or not DIMENSIONS.search(value):
+        shape = dimension_orientation(request["dimensions"])
+        if kind != "video" or not shape:
             return {"error": "Only video takes explicit width-by-height dimensions."}
-        if found == "conflict" or (orientation and found and orientation != found):
+        explicit_shapes.add(shape)
+    if kind == "video":
+        shape = dimension_orientation(text)
+        if shape:
+            explicit_shapes.add(shape)
+        if len(explicit_shapes) > 1:
             return {"error": ORIENTATION_CONFLICT}
-        orientation = found or orientation
-    if kind == "video" and orientation is None:
-        orientation = dimension_orientation(text)
+        orientation = next(iter(explicit_shapes), None) or orientation or word_orientation(text)
         if orientation == "conflict":
             return {"error": ORIENTATION_CONFLICT}
-        if orientation is None:
-            orientation = word_orientation(text)
-            if orientation == "conflict":
-                return {"error": ORIENTATION_CONFLICT}
     if kind == "video" and video_submits_only and not callable(video_get):
         return {"error": NO_READER}
     model = "speech-2.8-turbo" if quality == "turbo" else MODELS[kind]

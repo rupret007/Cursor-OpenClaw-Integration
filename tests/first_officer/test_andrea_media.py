@@ -514,3 +514,21 @@ def test_explicit_video_dimensions_determine_orientation(media, tool, tmp_path, 
 def test_video_dimensions_distinguish_period_from_decimal(installed_video, prompt, expected):
     result = installed_video("video", prompt)
     assert result["description"].endswith(f"({expected})")
+
+
+@pytest.mark.parametrize("prompt,fields,expected", [
+    ("A canoe, 1080x1920", {"orientation": "landscape"}, "portrait"),
+    ("A canoe, 1920x1080", {"orientation": "portrait"}, "landscape"),
+    ("A canoe", {"dimensions": "1080x1920", "orientation": "landscape"}, "portrait"),
+    ("A canoe", {"orientation": "landscape"}, "landscape"),
+])
+def test_video_dimensions_override_orientation_field(installed_video, prompt, fields, expected):
+    result = installed_video("video", prompt, **fields)
+    assert result["description"].endswith(f"({expected})")
+
+
+@pytest.mark.parametrize("field", ["dimensions", "orientation"])
+def test_conflicting_video_dimensions_stop_before_generation(media, tool, field):
+    result = media.preview({"kind": "video", "text": "A canoe, 1080x1920", field: "1920x1080"})
+    assert result == {"error": media.ORIENTATION_CONFLICT}
+    assert not tool.calls

@@ -488,18 +488,23 @@ def test_resume_ignores_linked_or_shared_receipts(media, tool, tmp_path):
     assert not tool.calls
 
 
-def test_spaces_around_the_ratio_colon_preserve_the_ratio(media, tool, tmp_path):
+@pytest.mark.parametrize("ending", ["", "."], ids=["bare", "period"])
+def test_spaces_around_the_ratio_colon_preserve_the_ratio(media, tool, tmp_path, ending):
     path = tmp_path / "work/setup/jarvis/media/poster.png"
     path.parent.mkdir(parents=True)
     path.write_bytes(b"fixture")
     tool.reply = {"status": "ok", "model": "MiniMax-H3-Image", "file": str(path)}
-    tight = media.preview({"kind": "image", "text": "A lighthouse poster 16:9"})
-    assert "16:9" in tight["description"]
-    for spaced in ("A lighthouse poster 16 : 9", "A lighthouse poster 16  :  9",
-                   "A lighthouse poster 16 :9", "A lighthouse poster 16: 9"):
+    prompts = [f"A lighthouse poster {ratio}{ending}" for ratio in
+               ("16:9", "16 : 9", "16  :  9", "16 :9", "16: 9")]
+    tight = media.preview({"kind": "image", "text": prompts[0]})
+    assert tight["description"] == f"Image requested for “A lighthouse poster 16:9{ending}”"
+    for spaced in prompts[1:]:
         assert media.preview({"kind": "image", "text": spaced}) == tight
     # The tool still receives Jeff's own words; only the preview description is canonical.
-    assert [call[-1] for call in tool.calls] == [
-        "A lighthouse poster 16:9", "A lighthouse poster 16 : 9",
-        "A lighthouse poster 16  :  9", "A lighthouse poster 16 :9",
-        "A lighthouse poster 16: 9"]
+    assert [call[-1] for call in tool.calls] == prompts
+
+
+def test_ratio_spacing_is_unchanged_for_decimals(media):
+    text = "Compare 16 : 9.5 and 16.5 : 9."
+    result = media.preview_result("image", media.MODELS["image"], text, "poster.png")
+    assert result["description"] == f"Image requested for “{text}”"

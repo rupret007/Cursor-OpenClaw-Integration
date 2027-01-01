@@ -375,6 +375,21 @@ def test_open_work_stays_out_of_completed_section(digest, tmp_path, capsys):
     assert morning == plain
 
 
+@pytest.mark.parametrize("dry", [True, False])
+def test_empty_day_rejects_blank_evening_completion_before_preview_or_save(digest, tmp_path, capsys, dry):
+    status = sample("evening")
+    status.update(projects=[], recommended=None,
+                  completions=[{"repository": "example/widgets", "summary": "  "}])
+    source = tmp_path / "empty.json"
+    source.write_text(json.dumps(status))
+    directory = tmp_path / "digests"
+
+    assert invoke(digest, directory, "evening", dry=dry, source=source) == 1
+    out, err = capsys.readouterr()
+    assert not out and "Need a valid recorded Integration status" in err
+    assert not directory.exists()
+
+
 def test_empty_day_evening_summary_claims_no_accomplishments(digest, tmp_path, capsys):
     status = sample("evening")
     status.update(projects=[], recommended=None)

@@ -35,7 +35,7 @@ NO_READER = "Video previews are unavailable until setup connects the result read
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
 ASPECT_RATIO = re.compile(r"(?<![\w.])(\d{1,5})\s*:\s*(\d{1,5})(?![\w.])")
 # A width and a colon with no height is an unfinished ratio, not a clock time.
-INCOMPLETE_RATIO = re.compile(r"(?<![\w.])(\d{1,5})\s*:(?!\d)(?![\w.])")
+INCOMPLETE_RATIO = re.compile(r"(?<![\w.])(\d{1,5})\s*:(?!\s*\d)(?![\w.])")
 
 
 def explicit_aspect_ratios(text):

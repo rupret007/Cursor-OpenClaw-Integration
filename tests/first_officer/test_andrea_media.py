@@ -554,7 +554,10 @@ def test_incomplete_aspect_ratio_prompts_for_clarification(media, tool, tmp_path
     assert not (tmp_path / "work/setup/jarvis/media").exists()
 
 
-def test_complete_aspect_ratio_is_not_asked_about(media, tool):
-    media.preview({"kind": "image", "text": "A poster in 16:9"})
+@pytest.mark.parametrize("ratio", ["16:9", "16: 9", "16 : 9"])
+def test_complete_aspect_ratio_is_not_asked_about(media, tool, ratio):
+    text = f"A poster in {ratio}"
+    media.preview({"kind": "image", "text": text})
     assert len(tool.calls) == 1
+    assert tool.calls[0][-1] == text
 

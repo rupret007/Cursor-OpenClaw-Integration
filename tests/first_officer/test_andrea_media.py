@@ -430,6 +430,24 @@ def test_caption_keeps_accented_and_non_latin_text_exactly(media, tool):
     assert tool.calls == []
 
 
+def test_caption_decodes_utf8_on_ascii_stdin(tool, monkeypatch):
+    """Check the parsed string before surrogateescape can round-trip the bytes on stdout."""
+    import io
+    import runpy
+    import sys
+
+    entry = Path(__file__).resolve().parents[2] / "skills/andrea_media/preview.py"
+    main = runpy.run_path(str(entry))["main"]
+    stdin = io.TextIOWrapper(
+        io.BytesIO(CAPTION_UNICODE.read_bytes()), encoding="ascii", errors="surrogateescape",
+    )
+    monkeypatch.setattr(sys, "stdin", stdin)
+    monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(io.BytesIO(), encoding="ascii"))
+
+    assert main() == {"kind": "video", "caption": "Café 東京"}
+    assert tool.calls == []
+
+
 def test_installed_skill_returns_unicode_caption_exactly(tmp_path, installed_skill):
     """The skill reads and writes UTF-8 even when the shell locale is not."""
     import os

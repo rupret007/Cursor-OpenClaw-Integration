@@ -46,6 +46,11 @@ def unclosed_quote(caption):
             index += 2
             continue
         if trimmed[index] == closer:
+            # A single quote inside a word (it's or it’s) is an apostrophe.
+            if (closer in ("'", "’") and index + 1 < len(trimmed)
+                    and trimmed[index - 1].isalnum() and trimmed[index + 1].isalnum()):
+                index += 1
+                continue
             return False
         index += 1
     return True

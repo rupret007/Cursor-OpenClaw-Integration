@@ -29,6 +29,9 @@ BLOCKED_NAME = re.compile(r"\b(?:" + "|".join(" ?".join(name) for name in BLOCKE
 # Project slugs and domains can lose both spaces and capitalization.
 BLOCKED_IDENTIFIER = re.compile("|".join(BLOCKED), re.I)
 PROTECTED = "I can't use MiniMax for ConsoleIQ, Cisco, AdoptIQ or TACTrack work."
+# Consume ordinary quoted phrases too, so "No caption" cannot start a caption.
+# A quote after a number (e.g. 8" poster) does not open an ordinary phrase.
+QUOTED_TEXT = re.compile(r'(?:(\bcaptions?\b)[\s:=—-]*|(?<!\w))"([^"]*)("?)', re.I)
 UNAVAILABLE = "I couldn't verify a saved preview. Please have setup check before resubmitting."
 NO_READER = "Video previews are unavailable until setup connects the result reader."
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
@@ -40,6 +43,20 @@ def protected(value):
     # Allow SanFranciscoBay without hiding a separate camel-case segment (franCisco).
     identifiers = re.sub("Francisco|francisco|FRANCISCO", " ", words)
     return bool(BLOCKED_IDENTIFIER.search(identifiers) or BLOCKED_NAME.search(words.casefold()))
+
+
+def caption(text):
+    """Return the first caption (or a blank one) and whether all were closed."""
+    value = None
+    for match in QUOTED_TEXT.finditer(text):
+        label, words, closing_quote = match.groups()
+        if not label:
+            continue
+        if not closing_quote:
+            return None, False
+        if value is None or not words.strip():
+            value = words
+    return value, True
 
 
 def media_directory():
@@ -255,6 +272,14 @@ def preview(request, *, video_get=None, video_submits_only=False):
         return review
 
     text = request["text"]
+    if kind in ("image", "video"):
+        # A caption is only usable when its double quotes are balanced. Never
+        # guess the missing half and never shorten one at an apostrophe.
+        value, closed = caption(text)
+        if not closed:
+            return {"error": "Please close the caption with a double quote so I can use your words exactly."}
+        if value is not None and not value.strip():
+            return {"error": "Please give the caption some words."}
     if kind == "video" and video_submits_only and not callable(video_get):
         return {"error": NO_READER}
     model = "speech-2.8-turbo" if quality == "turbo" else MODELS[kind]

@@ -62,6 +62,7 @@ def test_saved_preview_is_text_only(media, tool, tmp_path, kind, quality, model,
 @pytest.mark.parametrize("kind,text", [
     ("image", "The Golden Gate Bridge in San Francisco at sunset"),
     ("image", "A banner for SanFranciscoBay"),
+    ("image", 'A sign reading "No caption"'),
     ("speech", "The music is cool"),
     ("video", "An intact rack of plates"),
 ])
@@ -323,10 +324,12 @@ if sys.argv[-1] == "quota":
 if sys.argv[1] == "video":
     print(json.dumps({"status":"submitted", "task_id":"42", "model":"MiniMax-H3"}))
     sys.exit(0)
-path = Path.home() / "work/setup/jarvis/media/speech-test.mp3"
+model = next(a.split("=", 1)[1] for a in sys.argv if a.startswith("--model="))
+suffix = {"image": ".png", "video": ".mp4"}.get(sys.argv[1], ".mp3")
+path = Path.home() / "work/setup/jarvis/media" / (sys.argv[1] + "-test" + suffix)
 path.parent.mkdir(parents=True)
 path.write_bytes(b"fixture")
-print(json.dumps({"status":"ok", "model":"speech-2.8-hd", "file":str(path)}))
+print(json.dumps({"status":"ok", "model":model, "file":str(path)}))
 ''')
     executable.chmod(0o700)
 
@@ -400,6 +403,56 @@ def test_cli_with_installed_skill_and_fake_executable(tmp_path, installed_skill)
         ["image", "--project=general", "--model=MiniMax-H3-Image", "--", "quota"],
         ["speech", "--project=general", "--model=speech-2.8-hd", "--", words],
     ]
+
+
+def test_caption_field_keeps_an_apostrophe_inside_double_quotes_literal(installed_skill, tmp_path):
+    _, ask = installed_skill
+    caption = '"It\'s showtime"'
+    result = ask("image", caption=caption)
+    assert result == {"kind": "image", "caption": caption}
+    assert not (tmp_path / "calls").exists()
+
+
+@pytest.mark.parametrize("separator", [" ", ":\n"], ids=["inline", "newline"])
+def test_apostrophe_inside_a_double_quoted_caption_stays_literal(media, installed_skill, tmp_path, separator):
+    _, ask = installed_skill
+    caption = "It's showtime"
+    prompt = f'A poster with caption{separator}"{caption}"'
+    assert media.caption(prompt) == (caption, True)
+    result = ask("image", prompt)
+    assert caption in result["description"]
+    calls = [json.loads(line) for line in (tmp_path / "calls").read_text().splitlines()]
+    assert calls[-1][-1] == prompt
+
+
+@pytest.mark.parametrize("separator", [" ", ":\n"], ids=["inline", "newline"])
+def test_unclosed_caption_asks_instead_of_guessing(installed_skill, tmp_path, separator):
+    _, ask = installed_skill
+    result = ask("image", f'A poster with caption{separator}"It\'s showtime')
+    assert not (tmp_path / "calls").exists()
+    assert "double quote" in result["error"]
+
+
+@pytest.mark.parametrize("prompt,expected", [
+    ('A poster with caption "Hello" and caption "It\'s showtime', "double quote"),
+    ('Choose a caption font and add caption "It\'s showtime', "double quote"),
+    ('A sign reading "No caption" and caption "It\'s showtime', "double quote"),
+    ('An 8" poster with caption "Hello" and caption "It\'s showtime', "double quote"),
+    ('A poster with caption "" and caption "It\'s showtime', "double quote"),
+    ('A poster with caption "Hello" and caption "   "', "some words"),
+])
+def test_invalid_later_caption_stops_before_generation(installed_skill, tmp_path, prompt, expected):
+    _, ask = installed_skill
+    result = ask("image", prompt)
+    assert not (tmp_path / "calls").exists()
+    assert expected in result["error"]
+
+
+def test_multiple_captions_reach_the_tool_unchanged(media, tool):
+    prompt = 'A poster with caption "Hello" and caption "It\'s showtime"'
+    assert media.caption(prompt) == ("Hello", True)
+    media.preview({"kind": "video", "text": prompt})
+    assert tool.calls == [["video", "--project=general", "--model=MiniMax-H3", "--", prompt]]
 
 
 @pytest.mark.parametrize("caption", [

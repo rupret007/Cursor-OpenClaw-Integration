@@ -5,16 +5,19 @@ from datetime import datetime
 import json
 import os
 from pathlib import Path
+import re
 import runpy
 import stat
 import sys
 import tempfile
+import unicodedata
 from zoneinfo import ZoneInfo
 
 
 CENTRAL = ZoneInfo("America/Chicago")
 INTEGRATION = "rupret007/cursor-openclaw-integration"
 TITLES = {"morning": "Morning plan", "evening": "Evening proof"}
+COMPLETION_REPOSITORY = re.compile(r"[a-z0-9][a-z0-9_.-]{0,99}/[a-z0-9_-][a-z0-9_.-]{0,99}")
 # Use the same snapshot validator as the broker, without opening Captain state.
 validate_snapshot = runpy.run_path(
     str(Path(__file__).resolve().parent / "segment1/captain-state.py")
@@ -23,6 +26,54 @@ validate_snapshot = runpy.run_path(
 
 class ObservationTimeError(ValueError):
     """A fixed, user-facing explanation for a mismatched observation."""
+
+
+def mentions_consoleiq(text):
+    words = unicodedata.normalize("NFKC", text).casefold()
+    return "consoleiq" in re.sub(r"[\W_]+", "", words)
+
+
+def completed_sections(records, tasks=None):
+    """Group completions by repository and list finished tasks, sharing one ConsoleIQ count."""
+    if records is None:
+        records = []
+    if not isinstance(records, list) or len(records) > 100:
+        raise ValueError("Invalid completion records")
+    groups = {}
+    for record in records:
+        if (not isinstance(record, dict)
+                or record.keys() not in ({"repository", "summary"},
+                                         {"repository", "issue", "summary"})
+                or not isinstance(record["repository"], str)
+                or not COMPLETION_REPOSITORY.fullmatch(record["repository"])
+                or not isinstance(record["summary"], str)
+                or ("issue" in record and (type(record["issue"]) is not int
+                                           or not 1 <= record["issue"] <= 99_999_999))):
+            raise ValueError("Invalid completion record")
+        summary = " ".join(record["summary"].split())
+        if not 1 <= len(summary) <= 200:
+            raise ValueError("Invalid completion summary")
+        repository = record["repository"]
+        if mentions_consoleiq(repository) or mentions_consoleiq(summary):
+            # Count each completion without retaining its repository, issue or summary.
+            groups.setdefault("ConsoleIQ", []).append("")
+            continue
+        issue = f"#{record['issue']} · " if "issue" in record else ""
+        groups.setdefault(repository, []).append(f"- {issue}{summary}\n")
+    visible_tasks = []
+    for title in completed_task_titles(tasks):
+        if mentions_consoleiq(title):
+            groups.setdefault("ConsoleIQ", []).append("")
+        else:
+            visible_tasks.append(f"- {title}\n")
+
+    sections = []
+    for repository, items in groups.items():
+        noun = "completion" if len(items) == 1 else "completions"
+        sections.append(f"Completed · {repository} · {len(items)} {noun}\n" + "".join(items))
+    if visible_tasks:
+        sections.append("Completed:\n" + "".join(visible_tasks))
+    return sections
 
 
 def completed_task_titles(records):
@@ -92,9 +143,7 @@ def render(kind, receipt):
             f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
             f"{detail}\n")
     if kind == "evening":
-        completed = completed_task_titles(receipt.get("tasks"))
-        if completed:
-            text += "Completed:\n" + "".join(f"- {title}\n" for title in completed)
+        text += "".join(completed_sections(receipt.get("completions"), receipt.get("tasks")))
     return head, text
 
 

@@ -321,3 +321,79 @@ def test_empty_day_evening_summary_claims_no_accomplishments(digest, tmp_path, c
     assert saved.stat().st_mode & 0o777 == 0o600
     assert invoke(digest, directory, "evening", source=source) == 0
     assert "Already saved" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("summaries,heading", [
+    (["Ship digest"], "Completed · rupret007/cursor-openclaw-integration · 1 completion\n- Ship digest\n"),
+    (["Ship digest", "Second task"],
+     "Completed · rupret007/cursor-openclaw-integration · 2 completions\n"
+     "- Ship digest\n- Second task\n"),
+])
+def test_heading_inflects_completion_count(digest, summaries, heading):
+    status = sample("evening")
+    status["completions"] = [
+        {"repository": "rupret007/cursor-openclaw-integration", "summary": item}
+        for item in summaries
+    ]
+    _, text = digest.render("evening", status)
+    assert heading in text
+    assert ("1 completions" if len(summaries) == 1 else "2 completion\n") not in text
+
+
+@pytest.mark.parametrize("count,heading", [(1, "1 completion"), (2, "2 completions")])
+def test_consoleiq_completions_show_only_counts(digest, count, heading):
+    status = sample("evening")
+    restricted = [
+        {"repository": "example/consoleiq", "issue": 913, "summary": "Restricted issue"},
+        {"repository": "example/consoleiq", "summary": "Restricted follow-up"},
+    ]
+    status["completions"] = restricted[:count] + [
+        {"repository": digest.INTEGRATION, "issue": 41, "summary": "Ship digest"},
+    ]
+    _, text = digest.render("evening", status)
+    assert text == (
+        TEXT["evening"]
+        + f"Completed · ConsoleIQ · {heading}\n"
+        + "Completed · rupret007/cursor-openclaw-integration · 1 completion\n"
+        + "- #41 · Ship digest\n"
+    )
+
+
+@pytest.mark.parametrize("summary", [
+    "Resolved ConsoleIQ #913 for customer Acme",
+    "Resolved CONSOLE-IQ #913 for customer Acme",
+    "Resolved Console IQ #913 for customer Acme",
+])
+def test_consoleiq_summary_in_integration_shows_only_count(digest, summary):
+    status = sample("evening")
+    status["completions"] = [
+        {"repository": digest.INTEGRATION, "issue": 42, "summary": summary},
+        {"repository": digest.INTEGRATION, "issue": 41, "summary": "Ship digest"},
+    ]
+    _, text = digest.render("evening", status)
+    assert text == (
+        TEXT["evening"]
+        + "Completed · ConsoleIQ · 1 completion\n"
+        + "Completed · rupret007/cursor-openclaw-integration · 1 completion\n"
+        + "- #41 · Ship digest\n"
+    )
+
+
+@pytest.mark.parametrize("with_completion,heading", [(False, "1 completion"), (True, "2 completions")])
+def test_finished_consoleiq_tasks_contribute_only_to_count(digest, with_completion, heading):
+    status = sample("evening")
+    if with_completion:
+        status["completions"] = [
+            {"repository": "example/consoleiq", "issue": 913, "summary": "Restricted issue"},
+        ]
+    status["tasks"] = [
+        {"title": "Resolved Console IQ #914 for customer Acme", "status": "completed"},
+        {"title": "Reopen ConsoleIQ #915", "status": "cancelled"},
+        {"title": "Ship digest", "status": "finished"},
+    ]
+    _, text = digest.render("evening", status)
+    assert text == (
+        TEXT["evening"]
+        + f"Completed · ConsoleIQ · {heading}\n"
+        + "Completed:\n- Ship digest\n"
+    )

@@ -259,3 +259,29 @@ def test_undated_open_work_never_inflates_dated_completion_totals(digest):
     assert "2 completions" not in text
     assert "6:30 PM CT · #40 · Fix digest completion totals" in text
     assert "Draft release notes" not in text and "Review pull request" not in text
+
+
+def test_empty_day_evening_summary_claims_no_accomplishments(digest, tmp_path, capsys):
+    status = sample("evening")
+    status.update(projects=[], recommended=None)
+    key, text = digest.render("evening", status)
+    assert key == "empty-2026-12-26"
+    assert text == (
+        "Evening proof · Dec 26, 2026 · 6:30 PM CT\n"
+        "No Integration work recorded for this day.\n"
+    )
+    for claim in ("passed", "completed", "complete", "done", "merged", "deployed", "CI "):
+        assert claim not in text
+
+    source = tmp_path / "empty.json"
+    source.write_text(json.dumps(status))
+    directory = tmp_path / "digests"
+    assert invoke(digest, directory, "evening", dry=True, source=source) == 0
+    out = capsys.readouterr().out
+    assert text in out and "Would push" in out and not directory.exists()
+    assert invoke(digest, directory, "evening", source=source) == 0
+    saved = directory / "evening-empty-2026-12-26.txt"
+    assert saved.read_text(encoding="utf-8") == text
+    assert saved.stat().st_mode & 0o777 == 0o600
+    assert invoke(digest, directory, "evening", source=source) == 0
+    assert "Already saved" in capsys.readouterr().out

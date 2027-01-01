@@ -534,6 +534,23 @@ def test_empty_day_still_counts_finished_tasks(digest):
     assert "Ask Jeff about the rollout" not in text
 
 
+@pytest.mark.parametrize("task", [
+    {"repository": "rupret007/cursor-openclaw-integration", "title": "Pending", "status": "pending"},
+    {"repository": "rupret007/cursor-openclaw-integration", "title": "Cancelled", "status": "cancelled"},
+    {"repository": "rupret007/cursor-openclaw-integration", "title": "Open", "status": "active"},
+    {"repository": "example/consoleiq", "title": "Private work", "status": "finished"},
+    {"title": "Unknown source", "status": "finished"},
+])
+def test_empty_day_without_qualifying_tasks_still_reports_no_work(digest, task):
+    status = sample("evening")
+    status.update(projects=[], recommended=None, tasks=[task])
+    assert digest.render("evening", status) == (
+        "empty-2026-12-26",
+        "Evening proof · Dec 26, 2026 · 6:30 PM CT\n"
+        "No Integration work recorded for this day.\n",
+    )
+
+
 @pytest.mark.parametrize("empty_day", [False, True])
 @pytest.mark.parametrize("task_status", ["finished", "completed"])
 def test_evening_never_infers_task_source_from_project_status(digest, empty_day, task_status):

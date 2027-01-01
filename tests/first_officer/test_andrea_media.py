@@ -497,6 +497,37 @@ def test_slow_video_resumes_in_a_later_process_without_generation(tmp_path, inst
     assert len((tmp_path / "calls").read_text().splitlines()) == 1
 
 
+@pytest.mark.parametrize("prompt,fields,expected", [
+    ("A canoe", {"orientation": "1.5:1"}, "landscape"),
+    ("A canoe in 9:16", {}, "portrait"),
+    ("A canoe", {"orientation": "1:1"}, "square"),
+])
+def test_resumed_video_keeps_orientation_without_saving_prompt(
+        tmp_path, installed_video, prompt, fields, expected):
+    (tmp_path / "slow").touch()
+    pending = installed_video("video", prompt, **fields)
+    code = re.search(r"check video ([a-z]{12})\b", pending["error"]).group(1)
+    receipt = tmp_path / "work/setup/jarvis/media" / f".video-{code}.pending"
+    assert receipt.read_text() == f"42\n{expected}"
+    result = installed_video("video", resume=code)
+    assert result["description"].endswith(f"({expected})")
+    assert not receipt.exists()
+    assert len((tmp_path / "calls").read_text().splitlines()) == 1
+
+
+@pytest.mark.parametrize("data", ["42\nvertical", "42\nportrait\nextra", "9" * 40 + "\nlandscape!"])
+def test_resume_rejects_invalid_orientation_receipts(media, tool, data):
+    def unexpected(_path):
+        pytest.fail("malformed receipt reached setup")
+
+    receipt = media.prepare_directory() / ".video-abcdefghijkl.pending"
+    receipt.write_text(data)
+    receipt.chmod(0o600)
+    request = {"kind": "video", "resume": "abcdefghijkl"}
+    assert set(media.preview(request, video_get=unexpected)) == {"error"}
+    assert not tool.calls
+
+
 def test_resume_never_accepts_raw_ids_paths_or_new_requests(media, tool):
     def unexpected(_path):
         pytest.fail("invalid resume reached setup")

@@ -19,9 +19,12 @@ Use `image`, `speech` or `video` for `kind`. A supplied `caption` selects review
 The preview preserves the full caption, including whitespace and line breaks.
 A separate prompt or script in `text` is optional. The usual project and topic
 checks apply. Review runs without MiniMax, a video reader or a saved file.
-Without an explicit `duration`, the result is just `{"kind": kind, "caption": caption}`:
-the adapter returns the caption verbatim, runs no generation tool, and numbers
-inside the caption never set a video duration.
+Numbers inside the caption never set a video duration.
+
+For example, `{"kind":"video","caption":"Ready, set, go","duration":"10 seconds"}`
+returns `{"kind":"video","caption":"Ready, set, go","duration":"10 seconds"}`.
+The adapter compares requested lengths in `duration` and unquoted video
+prompt text before review or generation. Conflicting lengths need clarification.
 
 ## Host contract for generation
 
@@ -32,6 +35,12 @@ The [adapter](../first-officer/andrea_media.py) invokes only
 `~/work/setup/tools/minimax-media` for generation. It checks the project
 and prompt locally before calling the tool. It passes an explicit model and
 one literal prompt after `--`. The setup tool owns quota and credentials.
+For a timed video the adapter passes `--duration=10` (for ten seconds) before
+`--`. The setup helper must forward those seconds to MiniMax or reject the
+request before submission. The current bobserver helper lacks this option.
+It rejects the argument, and the adapter never retries at a default length.
+Caption review works without that helper.
+
 Exit 3 means media is on hold for the chat reserve. Do not retry or fall back.
 
 | Request | Model | Receipt |

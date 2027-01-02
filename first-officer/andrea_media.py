@@ -2,6 +2,7 @@
 """Review a caption locally or make one approved MiniMax preview."""
 
 from decimal import Decimal, InvalidOperation
+from fractions import Fraction
 from http.client import HTTPException
 from ipaddress import ip_address
 import json
@@ -35,6 +36,19 @@ NO_READER = "Video previews are unavailable until setup connects the result read
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
 DURATION_UNITS = {"": 1, "s": 1, "sec": 1, "secs": 1, "second": 1, "seconds": 1,
                   "m": 60, "min": 60, "mins": 60, "minute": 60, "minutes": 60}
+DURATION_MENTION = re.compile(
+    # Match the sign too, so a search cannot restart at the positive digits.
+    r"(?:(?P<negative>[-−]\s*)|(?<![\w.:]))(?:"
+    r"(?:(?P<minutes>\d+(?:\.\d+)?)\s*(?:minutes?|mins?|m)(?:\s*,\s*|\s+)(?:and\s+)?"
+    r"(?P<seconds>\d+(?:\.\d+)?)\s*(?:seconds?|secs?|s)\b)"
+    r"|(?:(?P<first>\d+(?:\.\d+)?)\s*(?:[-–]|\band\b|\bor\b|\bto\b)\s*)?"
+    r"(?P<amount>\d+(?:\.\d+)?)[\s-]*(?P<unit>seconds?|secs?|s|minutes?|mins?)\b)",
+    re.I,
+)
+# Quoted caption text is user content, never a duration instruction.
+QUOTED_TEXT = re.compile(
+    r'"[^"]*"|“[^”]*”|(?<![\w])\'[^\']*\'(?![\w])|‘[^’]*’'
+)
 
 
 def protected(value):
@@ -179,6 +193,46 @@ def parse_duration(value):
     return seconds
 
 
+def duration_mentions(value):
+    found = []
+    for match in DURATION_MENTION.finditer(value):
+        if match.group("negative"):
+            raise ValueError("Invalid duration")
+        if match.group("minutes") is not None:
+            # Sum exactly before checking for a whole number of seconds.
+            total = Fraction(match["minutes"]) * 60 + Fraction(match["seconds"])
+            if total.denominator != 1 or not valid_duration(total.numerator):
+                raise ValueError("Invalid duration")
+            found.append(total.numerator)
+            continue
+        for part in (match["first"], match["amount"]):
+            if part is not None:
+                found.append(parse_duration(part + match["unit"]))
+    return found
+
+
+def video_durations(request):
+    prompt = QUOTED_TEXT.sub(" ", request.get("text", ""))
+    durations = duration_mentions(prompt)
+    if "duration" in request:
+        value = request["duration"]
+        choices = duration_mentions(value) if isinstance(value, str) else []
+        # Multiple lengths require clarification. A single length must consume
+        # the whole field so a partial match can never authorize generation.
+        if len(set(choices)) > 1 or (choices and DURATION_MENTION.fullmatch(value.strip())):
+            durations.extend(choices)
+        else:
+            durations.append(parse_duration(value))
+    return sorted(set(durations))
+
+
+def duration_conflict(values):
+    labels = [duration_label(value) for value in values]
+    listed = (f"both {labels[0]} and {labels[1]}" if len(labels) == 2
+              else ", ".join(labels[:-1]) + f" and {labels[-1]}")
+    return f"Your video request asks for {listed}. Which duration did you mean?"
+
+
 def duration_label(seconds):
     return "1 second" if seconds == 1 else f"{seconds} seconds"
 
@@ -280,14 +334,18 @@ def preview(request, *, video_get=None, video_submits_only=False):
     if (kind not in MODELS or quality not in ("hd", "turbo")
             or ("quality" in request and kind != "speech")):
         return {"error": "Choose image, video or speech. Only speech takes hd or turbo."}
+    if "duration" in request and kind != "video":
+        return {"error": "Only video takes a duration."}
     duration = None
-    if "duration" in request:
-        if kind != "video":
-            return {"error": "Only video takes a duration."}
+    if kind == "video":
         try:
-            duration = parse_duration(request["duration"])
+            requested = video_durations(request)
         except ValueError:
-            return {"error": "Video duration takes 1 to 600 seconds, for example 8 or '008 seconds'."}
+            return {"error": "Video duration must be a whole number from 1 to 600 seconds."}
+        if len(requested) > 1:
+            return {"error": duration_conflict(requested)}
+        duration = requested[0] if requested else None
+
     # A caption asks for a request review only, even when a prompt is present.
     if "caption" in request:
         # Caption review is local and verbatim. Pixel dimensions or orientation
@@ -319,6 +377,9 @@ def preview(request, *, video_get=None, video_submits_only=False):
         if result.returncode == 3:
             return {"error": "MiniMax paused media to protect Andrea's chat reserve. Please try later."}
         if result.returncode:
+            if (duration is not None and result.returncode == 2
+                    and "unrecognized arguments: --duration" in result.stderr):
+                return {"error": "The installed MiniMax tool doesn't support a video duration."}
             if protected(result.stderr):
                 return {"error": PROTECTED}
             return {"error": UNAVAILABLE}

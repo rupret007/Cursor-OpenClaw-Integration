@@ -716,3 +716,91 @@ def test_fractional_duration_never_rounds_to_a_paid_request(media, tool, duratio
     result = media.preview({"kind": "video", "text": "A canoe at dawn", "duration": duration})
     assert tool.calls == []
     assert set(result) == {"error"}
+
+
+def test_quoted_caption_comma_keeps_caption_and_ten_seconds(media, tool, tmp_path):
+    caption = "Ready, set, go"
+    for quoted in (caption, f'"{caption}"', f"“{caption}”"):
+        result = media.preview({"kind": "video", "caption": quoted, "duration": 10})
+        assert result == {"kind": "video", "caption": quoted, "duration": "10 seconds"}
+    assert media.preview({"kind": "video", "caption": caption, "duration": "10 seconds"}) == {
+        "kind": "video", "caption": caption, "duration": "10 seconds",
+    }
+    assert tool.calls == []
+
+    path = tmp_path / "work/setup/jarvis/media/clip.mp4"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"fixture")
+    tool.reply = {"status": "ok", "model": "MiniMax-H3", "file": str(path)}
+    for text in (f'Caption "{caption}", 10 seconds', f"Caption “{caption}”, 10 seconds",
+                 f"Caption '{caption}', 10 seconds"):
+        result = media.preview({"kind": "video", "text": text})
+        assert result["path"] == str(path)
+        assert f"“{text}”" in result["description"]
+        assert caption in result["description"]
+        assert result["description"].endswith("(10 seconds)")
+        assert tool.calls[-1] == [
+            "video", "--project=general", "--model=MiniMax-H3", "--duration=10", "--", text,
+        ]
+        assert len(result["description"]) <= 140
+    assert len(tool.calls) == 3
+
+
+def test_installed_video_submits_explicit_duration_once(tmp_path, installed_video):
+    prompt = 'A runner at the line, caption "Ready, set, go"'
+    result = installed_video("video", prompt, duration="10 seconds")
+    assert result["description"].endswith("(10 seconds)")
+    assert [json.loads(line) for line in (tmp_path / "calls").read_text().splitlines()] == [
+        ["video", "--project=general", "--model=MiniMax-H3", "--duration=10", "--", prompt],
+    ]
+
+
+@pytest.mark.parametrize("fields", [
+    {"duration": "6 or 10 seconds"},
+    {"duration": "6 seconds or 10 seconds"},
+    {"duration": 10, "text": "A 6-second sprint"},
+    {"text": "A 6-second or 10-second sprint"},
+])
+def test_caption_review_asks_about_conflicting_durations(media, tool, fields):
+    result = media.preview({"kind": "video", "caption": "Ready, set, go", **fields})
+    assert set(result) == {"error"}
+    assert "6 seconds" in result["error"] and "10 seconds" in result["error"]
+    assert "Which duration" in result["error"]
+    assert not tool.calls
+
+
+def test_installed_caption_keeps_commas_and_uses_only_unquoted_duration(tmp_path, installed_skill):
+    _, ask = installed_skill
+    result = ask("video", 'A 10-second sprint with a sign reading "5 seconds, left"',
+                 caption="Ready, set, go")
+    assert result == {"kind": "video", "caption": "Ready, set, go", "duration": "10 seconds"}
+    assert not (tmp_path / "calls").exists()
+
+
+@pytest.mark.parametrize("text", ["A 0-second sprint", "A 601-second sprint"])
+def test_invalid_prompt_duration_never_reaches_generation(media, tool, text):
+    result = media.preview({"kind": "video", "text": text})
+    assert "1 to 600 seconds" in result["error"]
+    assert not tool.calls
+
+
+def test_tool_without_duration_support_never_retries_at_default_length(media, tool):
+    tool.code = 2
+    tool.error = "minimax-media: error: unrecognized arguments: --duration=10"
+    result = media.preview({"kind": "video", "text": "A sprint", "duration": 10})
+    assert set(result) == {"error"} and "duration" in result["error"]
+    assert tool.calls == [
+        ["video", "--project=general", "--model=MiniMax-H3", "--duration=10", "--", "A sprint"],
+    ]
+
+
+@pytest.mark.parametrize("fields", [
+    {"duration": "-10 seconds"},
+    {"duration": "−1 minute 30 seconds"},
+    {"text": "A -10-second sprint"},
+    {"text": "A sprint, duration: -10 seconds", "duration": 10},
+])
+def test_negative_duration_never_reaches_generation(media, tool, fields):
+    result = media.preview({"kind": "video", "text": "A sprint", **fields})
+    assert tool.calls == []
+    assert "1 to 600 seconds" in result["error"]

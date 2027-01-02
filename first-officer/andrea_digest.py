@@ -112,15 +112,16 @@ def completed_task_titles(records):
         if not isinstance(record, dict):
             raise ValueError("Invalid task record")
         title, status = record.get("title"), record.get("status")
-        if type(title) is not str or type(status) is not str:
+        if type(status) is not str or (title is not None and type(title) is not str):
             raise ValueError("Invalid task record")
-        title = " ".join(title.split())
-        if not title or len(title) > 120:
+        title = " ".join((title or "").split())
+        if len(title) > 120:
             raise ValueError("Invalid task title")
         if status not in ("active", "finished", "completed", "cancelled"):
             raise ValueError("Invalid task status")
-        if status in ("finished", "completed"):
-            completed.append(title)
+        if status in ("finished", "completed") and record.get("repository", INTEGRATION) == INTEGRATION:
+            # A verified project in the snapshot does not establish ownership of every task.
+            completed.append(title or "Untitled task")
     return completed
 
 

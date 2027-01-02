@@ -292,8 +292,10 @@ def preview(request, *, video_get=None, video_submits_only=False):
 
     text = request["text"]
     if kind == "video":
+        # Match spaced ratios without changing the prompt sent to the tool.
+        orientation_text = re.sub(r"(?<=\d)\s*:\s*(?=\d)", ":", text)
         for name, cue in ORIENTATION.items():
-            if not cue.search(text):
+            if not cue.search(orientation_text):
                 continue
             if orientation is not None and orientation != name:
                 return {"error": ORIENTATION_CONFLICT}

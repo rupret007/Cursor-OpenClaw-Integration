@@ -669,6 +669,8 @@ def test_installed_skill_keeps_landscape_caption_with_dimensions_offline(tmp_pat
 @pytest.mark.parametrize("ratio,word,expected", [
     ("9:16", "portrait", "portrait"),
     ("16:9", "landscape", "landscape"),
+    ("9 : 16", "portrait", "portrait"),
+    ("16 : 9", "landscape", "landscape"),
 ])
 def test_explicit_aspect_ratio_matches_orientation_word(media, tool, tmp_path, ratio, word, expected):
     path = tmp_path / "work/setup/jarvis/media/sample.mp4"
@@ -677,6 +679,7 @@ def test_explicit_aspect_ratio_matches_orientation_word(media, tool, tmp_path, r
     tool.reply = {"status": "ok", "model": "MiniMax-H3", "file": str(path)}
     ratio_result = media.preview({"kind": "video", "text": f"A canoe at dawn, {ratio}"})
     ratio_call = tool.calls[-1]
+    assert ratio_call[-1] == f"A canoe at dawn, {ratio}"
     word_result = media.preview({"kind": "video", "text": f"A canoe at dawn, {word}"})
     assert ratio_result["description"].endswith(f"({expected})")
     assert word_result["description"].endswith(f"({expected})")
@@ -712,6 +715,7 @@ def test_conflicting_aspect_ratio_and_orientation_ask(media, tool):
 
 @pytest.mark.parametrize("orientation,text", [
     ("portrait", "A 16:9 canoe video"),
+    ("portrait", "A canoe in 16 : 9"),
     ("16:9", "A portrait canoe video"),
     ("9:16", "A portrait canoe video in 16:9"),
 ])

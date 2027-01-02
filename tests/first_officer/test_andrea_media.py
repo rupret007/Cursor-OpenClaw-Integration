@@ -694,3 +694,14 @@ def test_installed_video_forwards_eight_seconds(tmp_path, installed_video):
     assert [json.loads(line) for line in (tmp_path / "calls").read_text().splitlines()] == [
         ["video", "--project=general", "--model=MiniMax-H3", "--duration=8", "--", "A canoe at dawn"],
     ]
+
+
+@pytest.mark.parametrize("duration", [
+    "600.0000000000000000000000000001 seconds",
+    "1.5000000000000000000000000001 minutes",
+    "1.50000000000000000000000000001 minutes",
+])
+def test_fractional_duration_never_rounds_to_a_paid_request(media, tool, duration):
+    result = media.preview({"kind": "video", "text": "A canoe at dawn", "duration": duration})
+    assert tool.calls == []
+    assert set(result) == {"error"}

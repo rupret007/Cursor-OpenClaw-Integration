@@ -378,6 +378,8 @@ def test_video_duration_is_visible_without_generation(tmp_path, installed_skill,
     {"kind": "other"}, {"caption": None}, {"caption": ["Hello"]},
     {"caption": "ConsoleIQ"}, {"project": "Cisco"}, {"text": "TACTrack"},
     {"upload": True}, {"kind": "video", "resume": "abcdefghijkl"},
+    {"kind": "video", "orientation": "16:9"}, {"kind": "video", "orientation": None},
+    {"kind": "image", "orientation": "portrait"}, {"kind": "speech", "orientation": "portrait"},
 ])
 def test_invalid_caption_review_stays_local(media, tool, fields):
     request = {"kind": "image", "text": "A bluejay", "caption": "Snow", **fields}

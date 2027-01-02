@@ -578,7 +578,7 @@ def test_resume_ignores_linked_or_shared_receipts(media, tool, tmp_path):
 
 
 @pytest.mark.parametrize("kind", ["image", "video"])
-@pytest.mark.parametrize("ending", ["", "."], ids=["bare", "period"])
+@pytest.mark.parametrize("ending", ["", ".", "!", "?", '."'], ids=["bare", "period", "bang", "question", "quoted"])
 def test_conflicting_aspect_ratios_prompt_for_clarification(media, tool, kind, ending):
     result = media.preview({"kind": kind, "text": "A wide poster, 16:9 and 4:3" + ending})
     assert set(result) == {"error"}
@@ -592,6 +592,8 @@ def test_single_or_equivalent_aspect_ratios_are_not_conflicts(media):
     assert media.conflicting_aspect_ratios("A 16:9 frame, also 32:18") == []
     assert media.conflicting_aspect_ratios("A 16:9 frame, also 4:3.5") == []
     assert media.conflicting_aspect_ratios("A 16:9 and 4:3 frame") == ["16:9", "4:3"]
+
+
 @pytest.mark.parametrize("contents", ["42\n0", "42\n601", "42\n8\n9", "9" * 40 + "\n6000"])
 def test_invalid_pending_duration_stops_before_lookup(media, tool, contents):
     receipt = media.prepare_directory() / ".video-abcdefghijkl.pending"

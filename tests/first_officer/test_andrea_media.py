@@ -62,8 +62,13 @@ def test_saved_preview_is_text_only(media, tool, tmp_path, kind, quality, model,
 @pytest.mark.parametrize("kind,text", [
     ("image", "The Golden Gate Bridge in San Francisco at sunset"),
     ("image", "A banner for SanFranciscoBay"),
+    ("image", "A portrait image of a bluejay, 9:16"),
+    ("video", "A 16:9 landscape video of a lake"),
+    ("speech", "Portrait and 16:9 are different formats."),
     ("speech", "The music is cool"),
     ("video", "An intact rack of plates"),
+    ("image", "A bluejay at dawn, 9:16"),
+    ("speech", "Read -9:16 and 9:-16 aloud"),
 ])
 def test_ordinary_words_reach_the_tool_unchanged(media, tool, kind, text):
     assert not media.protected(text)
@@ -350,6 +355,21 @@ print(json.dumps({"status":"ok", "model":"speech-2.8-hd", "file":str(path)}))
     return skill, ask
 
 
+@pytest.mark.parametrize("kind,prompt,ratio", [
+    ("image", "Make a portrait image of a bluejay in snow, 16:9.", "16:9"),
+    ("video", "Film a lake in 4 : 3, Portrait orientation.", "4:3"),
+    ("image", "A portrait poster, 1.85:1", "1.85:1"),
+])
+def test_portrait_with_landscape_ratio_asks_before_generation(tmp_path, installed_skill, kind, prompt, ratio):
+    _, ask = installed_skill
+    result = ask(kind, prompt)
+    assert set(result) == {"error"}
+    question = result["error"].lower()
+    assert "portrait" in question and "landscape" in question and ratio in question
+    assert question.endswith("?")
+    assert not (tmp_path / "calls").exists()
+
+
 @pytest.mark.parametrize("kind,fields,caption", [
     ("image", {}, "  Bluejay  in the snow ❄️  "),
     ("speech", {"text": "Good morning.", "quality": "turbo"}, "Jeff’s intro\nTake  2"),
@@ -503,6 +523,15 @@ def get_json(path):
     return ask
 
 
+@pytest.mark.parametrize("kind", ["image", "video"])
+@pytest.mark.parametrize("ratio", ["-9:16", "9:-16"])
+def test_negative_aspect_ratio_stops_before_generation(tmp_path, installed_video, kind, ratio):
+    result = installed_video(kind, f"A bluejay at dawn, {ratio}")
+    assert not (tmp_path / "calls").exists()
+    assert set(result) == {"error"}
+    assert "positive" in result["error"] and "aspect ratio" in result["error"]
+
+
 def test_installed_video_reader_fetches_the_preview(tmp_path, installed_video):
     result = installed_video("video", "a bird")
     assert Path(result["path"]).read_bytes() == b"\x00\x00\x00\x18ftypmp42fixture"
@@ -596,6 +625,14 @@ def test_conflicting_aspect_ratios_prompt_for_clarification(media, tool, kind, e
     assert "clarify" in result["error"].lower()
     assert "16:9" in result["error"] and "4:3" in result["error"]
     assert tool.calls == []
+
+
+def test_negative_ratio_is_not_offered_as_a_positive_choice(tmp_path, installed_skill):
+    _, ask = installed_skill
+    result = ask("image", "A poster, -16:9 and 4:3.")
+    assert set(result) == {"error"}
+    assert "positive" in result["error"] and "16:9" not in result["error"]
+    assert not (tmp_path / "calls").exists()
 
 
 def test_single_or_equivalent_aspect_ratios_are_not_conflicts(media):

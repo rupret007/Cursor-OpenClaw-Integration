@@ -402,6 +402,84 @@ def completed_lines(lines, repository):
     return lines[start:end]
 
 
+@pytest.fixture
+def repeated_evening():
+    status = sample("evening-duplicate-completions")
+    first, second, third = status["completions"]
+    assert first == second == third
+    # This sample predates the required completion time. Supply it only in the replay.
+    for record in status["completions"]:
+        record["completed"] = 1798330200
+    return status
+
+
+def test_repeated_completion_records_appear_once_in_evening_summary(
+        digest, repeated_evening, tmp_path, capsys):
+    head, text = digest.render("evening", repeated_evening)
+    assert head == HEAD
+    assert text == TEXT["evening"] + (
+        "Completed · rupret007/cursor-openclaw-integration\n"
+        "- 6:10 PM CT · #40 · Evening proof verified for Integration #40.\n"
+    )
+    assert text.count("Evening proof verified for Integration #40.") == 1
+
+    source = tmp_path / "evening.json"
+    source.write_text(json.dumps(repeated_evening))
+    assert invoke(digest, tmp_path, "evening", source=source, dry=True) == 0
+    assert capsys.readouterr().out == text + "Would push only with Jeff’s approval. Preview only.\n"
+    assert invoke(digest, tmp_path, "evening", source=source) == 0
+    assert (tmp_path / f"evening-{HEAD}.txt").read_text() == text
+
+
+def test_evening_completions_require_the_integration_repository(digest, repeated_evening):
+    status = sample("evening")
+    private = {"repository": "rupret007/consoleiq", "issue": 913, "summary": "Private project detail.",
+               "completed": 1798330200}
+    fork = {"repository": "example/cursor-openclaw-integration", "summary": "Unrelated fork.",
+            "completed": 1798330200}
+    unassigned = {"summary": "Unassigned detail.", "completed": 1798330200}
+    status["completions"] = [private, fork, unassigned]
+    with pytest.raises(ValueError, match="Invalid completion record"):
+        digest.render("evening", status)
+
+    status["completions"].extend(repeated_evening["completions"])
+    with pytest.raises(ValueError, match="Invalid completion record"):
+        digest.render("evening", status)
+
+    first, second, third = repeated_evening["completions"]
+    status["completions"] = [private, first, private, second, third]
+    assert digest.render("evening", status) == (HEAD, TEXT["evening"] + (
+        "Completed · ConsoleIQ\n- 1 task\n"
+        "Completed · rupret007/cursor-openclaw-integration\n"
+        "- 6:10 PM CT · #40 · Evening proof verified for Integration #40.\n"
+    ))
+
+    # A valid record from a different owner cannot enter the Integration section.
+    status["completions"].insert(0, fork)
+    _, text = digest.render("evening", status)
+    assert completed_lines(text.splitlines(), digest.INTEGRATION) == [
+        "- 6:10 PM CT · #40 · Evening proof verified for Integration #40.",
+    ]
+
+
+def test_replays_do_not_hide_distinct_completions_or_reorder_ties(digest):
+    status = sample("evening-grouped")
+    first, other = status["completions"][:2]
+    status["completions"] = [
+        first, dict(first, repository=other["repository"]), dict(first, issue=39),
+        dict(first), dict(first, completed=1798330800),
+    ]
+    _, text = digest.render("evening", status)
+    assert completed_lines(text.splitlines(), digest.INTEGRATION) == [
+        "- 6:10 PM CT · #40 · Fix digest timestamp",
+        "- 6:10 PM CT · #39 · Fix digest timestamp",
+        "- 6:20 PM CT · #40 · Fix digest timestamp",
+    ]
+    assert completed_lines(text.splitlines(), other["repository"]) == [
+        "- 6:10 PM CT · #40 · Fix digest timestamp",
+    ]
+
+
 @pytest.mark.parametrize("case", [1, 2, 3])
 def test_shuffled_completions_render_chronologically_within_each_project(digest, case):
     status = sample(f"evening-chronology-{case}")

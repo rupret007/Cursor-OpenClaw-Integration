@@ -55,6 +55,7 @@ def completed_sections(records, day):
     if not isinstance(records, list) or len(records) > 100:
         raise ValueError("Invalid completion records")
     groups = {}
+    seen = set()
     consoleiq_count = 0
     for record in records:
         if (not isinstance(record, dict)
@@ -78,8 +79,12 @@ def completed_sections(records, day):
         if finished.date().isoformat() != day:
             continue
         repository = record["repository"]
+        key = (repository, record.get("issue"), summary, record["completed"])
+        if key in seen:
+            continue
+        seen.add(key)
         if "consoleiq" in re.sub(r"[-_.]", "", repository):
-            # Reserve the first-seen position without storing any task details.
+            # Reserve the first-seen position without adding task details to the output.
             groups.setdefault("ConsoleIQ", [])
             consoleiq_count += 1
             continue

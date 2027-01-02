@@ -57,9 +57,18 @@ missing file is never shown as a saved preview. When the tool times out or a
 successful generation cannot be saved, warn Jeff that quota may already
 have been used. Never return or retain an image download URL for a retry.
 
-A video request may include `"duration"` as whole seconds from 1 to 600. The
-saved preview description then states that duration, for example `8 seconds`.
-Other kinds and invalid values are refused before the tool runs.
+A video request may include `"duration"` as whole seconds (1 to 600), a string
+with `seconds` or `minutes` units such as `"90 seconds"` or `"1.5 minutes"`,
+a combined minutes-and-seconds phrase such as `"1 minute 15 seconds"`, or
+a list of those values. The adapter converts equivalent durations to whole
+seconds. It replaces duration phrases in the tool prompt with that length or
+appends it when only the field specifies a duration. For example, the tool
+receives `A canoe at dawn (75 seconds)` for a one-minute, 15-second request.
+The saved preview description also states the requested length.
+If the request names two or more different durations, in the field or in the
+description, the adapter asks which duration Jeff meant before running the tool
+and chooses neither. Other kinds and invalid values are refused before the tool
+runs.
 
 For a submitted video the adapter saves the decimal task ID in an owner-only
 `.video-<reference>.pending` file in the media directory. If requested, the

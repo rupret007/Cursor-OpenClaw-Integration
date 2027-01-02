@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Review a caption locally or make one approved MiniMax preview."""
 
+from decimal import Decimal
 from http.client import HTTPException
 from ipaddress import ip_address
 import json
@@ -32,6 +33,18 @@ PROTECTED = "I can't use MiniMax for ConsoleIQ, Cisco, AdoptIQ or TACTrack work.
 UNAVAILABLE = "I couldn't verify a saved preview. Please have setup check before resubmitting."
 NO_READER = "Video previews are unavailable until setup connects the result reader."
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
+DURATION_NUMBER = r"(?:\d+(?:\.\d+)?|\.\d+)"
+DURATION_SEPARATOR = re.compile(r",\s*(?:and|or)?|and|or|to|[-–]", re.I)
+DURATION_MENTION = re.compile(
+    # Capture unsupported forms so a valid-looking suffix cannot authorize generation.
+    r"(?<![\w.])(?P<invalid_prefix>[-−]|(?:\d+,)+)?(?:"
+    rf"(?P<hours>{DURATION_NUMBER})[\s-]*(?:hours?|hrs?|h)\b"
+    rf"|(?P<minutes>{DURATION_NUMBER})\s*(?:minutes?|mins?|m)(?:\s*(?P<comma>,)\s*|\s+)(?:and\s+)?"
+    rf"(?P<seconds>{DURATION_NUMBER})\s*(?:seconds?|secs?|s)\b"
+    rf"|(?:(?P<first>{DURATION_NUMBER})\s*(?:[-–]|\band\b|\bor\b|\bto\b)\s*)?"
+    rf"(?P<amount>{DURATION_NUMBER})[\s-]*(?P<unit>seconds?|secs?|s|minutes?|mins?)\b)",
+    re.I,
+)
 
 
 def protected(value):
@@ -40,6 +53,71 @@ def protected(value):
     # Allow SanFranciscoBay without hiding a separate camel-case segment (franCisco).
     identifiers = re.sub("Francisco|francisco|FRANCISCO", " ", words)
     return bool(BLOCKED_IDENTIFIER.search(identifiers) or BLOCKED_NAME.search(words.casefold()))
+
+
+def whole_seconds(seconds):
+    if not 1 <= seconds <= 600 or int(seconds) != seconds:
+        raise ValueError("Invalid duration")
+    return int(seconds)
+
+
+def duration_mentions(value, *, field=False):
+    """A duration field must contain only durations. A prompt can contain other words."""
+    matches = list(DURATION_MENTION.finditer(value))
+    if field and (not matches or value[:matches[0].start()].strip() or value[matches[-1].end():].strip()):
+        raise ValueError("Invalid duration")
+
+    # A comma can join a single duration or separate choices in a longer list.
+    list_items = set()
+    for left, right in zip(matches, matches[1:]):
+        gap = value[left.end():right.start()].strip()
+        if DURATION_SEPARATOR.fullmatch(gap):
+            list_items.update((left, right))
+        elif field and gap:
+            raise ValueError("Invalid duration")
+
+    found = []
+    for match in matches:
+        if match["invalid_prefix"] or match["hours"]:
+            raise ValueError("Invalid duration")
+        if match["minutes"] is not None:
+            minutes = Decimal(match["minutes"]) * 60
+            seconds = Decimal(match["seconds"])
+            if match["comma"] and match in list_items:
+                found.extend((whole_seconds(minutes), whole_seconds(seconds)))
+            else:
+                found.append(whole_seconds(minutes + seconds))
+        else:
+            scale = 60 if match["unit"].lower().startswith("m") else 1
+            for part in (match["first"], match["amount"]):
+                if part is not None:
+                    found.append(whole_seconds(Decimal(part) * scale))
+    return found
+
+
+def parse_duration(value):
+    """Normalize a duration request to whole seconds from 1 to 600."""
+    items = value if isinstance(value, list) else [value]
+    if not items:
+        raise ValueError("Invalid duration")
+    result = []
+    for item in items:
+        if isinstance(item, int) and not isinstance(item, bool):
+            result.append(whole_seconds(item))
+        elif isinstance(item, str):
+            result.extend(duration_mentions(item, field=True))
+        else:
+            raise ValueError("Invalid duration")
+    return result
+
+
+def duration_conflict(values):
+    labels = [duration_label(value) for value in values]
+    if len(labels) == 2:
+        listed = f"both {labels[0]} and {labels[1]}"
+    else:
+        listed = ", ".join(labels[:-1]) + f" and {labels[-1]}"
+    return f"Your video request asks for {listed}. Which duration did you mean?"
 
 
 def media_directory():
@@ -246,9 +324,21 @@ def preview(request, *, video_get=None, video_submits_only=False):
     if (kind not in MODELS or quality not in ("hd", "turbo")
             or ("quality" in request and kind != "speech")):
         return {"error": "Choose image, video or speech. Only speech takes hd or turbo."}
-    duration = request.get("duration")
-    if "duration" in request and (kind != "video" or not valid_duration(duration)):
-        return {"error": "Only video takes a whole duration of 1 to 600 seconds."}
+    duration = None
+    if "duration" in request and kind != "video":
+        return {"error": "Only video takes a duration."}
+    if kind == "video":
+        try:
+            mentions = [] if "caption" in request else duration_mentions(request["text"])
+            requested = set(mentions)
+            if "duration" in request:
+                requested.update(parse_duration(request["duration"]))
+        except ValueError:
+            return {"error": "Video duration takes 1 to 600 seconds, for example 90 seconds or 1.5 minutes."}
+        if len(requested) > 1:
+            return {"error": duration_conflict(sorted(requested))}
+        if requested:
+            duration, = requested
     # A caption asks for a request review only, even when a prompt is present.
     if "caption" in request:
         # Caption review is local and verbatim. Pixel dimensions or orientation
@@ -265,13 +355,19 @@ def preview(request, *, video_get=None, video_submits_only=False):
     if "orientation" in request:
         return {"error": "Only a video caption can name portrait, landscape or square orientation."}
     text = request["text"]
-    if kind == "video" and video_submits_only and not callable(video_get):
-        return {"error": NO_READER}
+    prompt = text
+    if kind == "video":
+        if duration is not None:
+            # The setup tool takes one literal prompt after --.
+            label = duration_label(duration)
+            prompt = DURATION_MENTION.sub(label, text) if mentions else f"{text} ({label})"
+        if video_submits_only and not callable(video_get):
+            return {"error": NO_READER}
     model = "speech-2.8-turbo" if quality == "turbo" else MODELS[kind]
     tool = Path.home() / "work/setup/tools/minimax-media"
     try:
         result = subprocess.run(
-            [str(tool), kind, "--project=" + project, "--model=" + model, "--", text],
+            [str(tool), kind, "--project=" + project, "--model=" + model, "--", prompt],
             stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=90, umask=0o077,
         )
         if result.returncode == 3:

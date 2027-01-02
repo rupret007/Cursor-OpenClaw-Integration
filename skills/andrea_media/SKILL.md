@@ -34,6 +34,10 @@ No file was created. Stop here.
 - For an image use `{"kind":"image","text":"A watercolor of a bluejay in snow"}`.
 - For a short video use `{"kind":"video","text":"A canoe glides across a lake at dawn"}`.
   Add `"duration":8` for an eight-second request. The preview shows the requested duration.
+  You can also use `"duration":"90 seconds"`, `"duration":"1.5 minutes"` or
+  `"duration":"1 minute 15 seconds"`.
+- If a video request names two different lengths, ask Jeff which duration he wants
+  before generating. Never choose one yourself.
 - To review a caption offline without generating anything, use
   `{"kind":"video","caption":"Wait 30 seconds"}`. The caption is returned verbatim;
   numbers inside it never set a video duration. Only an explicit `"duration"` does.

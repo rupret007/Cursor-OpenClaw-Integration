@@ -404,6 +404,19 @@ def test_cli_with_installed_skill_and_fake_executable(tmp_path, installed_skill)
     ]
 
 
+def test_escaped_quotes_survive_caption_parsing(tmp_path, installed_skill):
+    _, ask = installed_skill
+    fixture = json.loads(
+        (Path(__file__).resolve().parents[1] / "fixtures/andrea_media/caption-escaped-quotes.json").read_text()
+    )
+    assert '"' in fixture["expected"]["caption"]
+    result = ask(**fixture["request"])
+    assert result == fixture["expected"]
+    assert result["caption"] == 'She said "Hold still" and then "Wait 30 seconds!"'
+    assert not (tmp_path / "calls").exists()
+    assert not (tmp_path / "work/setup/jarvis/media").exists()
+
+
 def test_unclosed_quoted_caption_asks_for_clarification(media, tool):
     fixture = Path(__file__).resolve().parents[1] / "fixtures/andrea_media/caption-unclosed.json"
     request = json.loads(fixture.read_text())["request"]

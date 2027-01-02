@@ -32,6 +32,8 @@ PROTECTED = "I can't use MiniMax for ConsoleIQ, Cisco, AdoptIQ or TACTrack work.
 UNAVAILABLE = "I couldn't verify a saved preview. Please have setup check before resubmitting."
 NO_READER = "Video previews are unavailable until setup connects the result reader."
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
+# Width-by-height pairs. A lowercase x, an uppercase X and the multiplication sign separate the same way.
+DIMENSIONS = re.compile(r"(?<![\d.])(\d{2,5})\s*[x×]\s*(\d{2,5})(?!\.?\d)", re.I)
 
 
 def protected(value):
@@ -40,6 +42,19 @@ def protected(value):
     # Allow SanFranciscoBay without hiding a separate camel-case segment (franCisco).
     identifiers = re.sub("Francisco|francisco|FRANCISCO", " ", words)
     return bool(BLOCKED_IDENTIFIER.search(identifiers) or BLOCKED_NAME.search(words.casefold()))
+
+
+def canonical_dimension(found):
+    """One spelling for a pixel size, whatever separator Jeff typed."""
+    return f"{int(found.group(1))}x{int(found.group(2))}"
+
+
+def preview_dimensions(value):
+    """The requested width by height in one canonical form, or None."""
+    if not isinstance(value, str):
+        return None
+    found = DIMENSIONS.search(value)
+    return canonical_dimension(found) if found else None
 
 
 def media_directory():
@@ -152,6 +167,8 @@ def duration_label(seconds):
 def preview_result(kind, model, text, path, duration=None):
     suffix = f" ({duration_label(duration)})" if duration is not None else ""
     summary = " ".join(text.split())
+    # A pixel size reads the same whether it was typed with x, X or ×.
+    summary = DIMENSIONS.sub(canonical_dimension, summary)
     # OpenClaw can treat text as an attachment directive, even inside a quote.
     if not summary or re.search(r"media\s*:|\[\[|://", summary, re.I):
         return {"path": str(path), "description": f"Local {kind} preview from {model}{suffix}"}

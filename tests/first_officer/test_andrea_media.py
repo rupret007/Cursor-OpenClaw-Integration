@@ -664,3 +664,28 @@ def test_installed_skill_keeps_landscape_caption_with_dimensions_offline(tmp_pat
     assert result == {"kind": "video", "caption": "1080x1920 challenge", "orientation": "landscape"}
     assert not (tmp_path / "calls").exists()
     assert not (tmp_path / "work/setup/jarvis/media").exists()
+
+
+@pytest.mark.parametrize("ending", ["", "."], ids=["bare", "period"])
+def test_multiplication_sign_dimensions_match_the_x_separator(media, tool, tmp_path, ending):
+    path = tmp_path / "work/setup/jarvis/media" / "clip.mp4"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"fixture")
+    tool.reply = {"status": "ok", "model": "MiniMax-H3", "file": str(path)}
+    multiplied = "A canoe at dawn, 1080×1920" + ending
+    letter = "A canoe at dawn, 1080x1920" + ending
+
+    assert media.preview_dimensions(multiplied) == "1080x1920"
+    assert media.preview_dimensions(letter) == "1080x1920"
+
+    described = media.preview({"kind": "video", "text": multiplied})["description"]
+    described_letter = media.preview({"kind": "video", "text": letter})["description"]
+    assert described == described_letter
+    assert "1080x1920" + ending in described
+    # The tool still receives Jeff's own words.
+    assert tool.calls == [["video", "--project=general", "--model=MiniMax-H3", "--", multiplied],
+                          ["video", "--project=general", "--model=MiniMax-H3", "--", letter]]
+
+
+def test_dimensions_do_not_match_part_of_a_decimal_height(media):
+    assert media.preview_dimensions("A canoe at dawn, 1080×1920.5") is None

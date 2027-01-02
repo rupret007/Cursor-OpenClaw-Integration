@@ -712,3 +712,17 @@ def test_zero_ratio_still_needs_clarification(media, tool, kind, text, ratio):
     assert set(result) == {"error"}
     assert "clarify" in result["error"].lower() and "positive" in result["error"].lower()
     assert ratio in result["error"]
+
+
+@pytest.mark.parametrize("text,ratio", [
+    ("Make a video with the aspect ratio at 0:09", "0:09"),
+    ("Keep the video ratio set at 00:09. At 0:04, fade out.", "00:09"),
+    ("Make sure the aspect ratio is set at 0:09.", "0:09"),
+])
+def test_labeled_zero_ratio_stops_before_video_generation(tmp_path, installed_video, text, ratio):
+    result = installed_video("video", text)
+    assert not (tmp_path / "calls").exists()
+    assert not (tmp_path / "reads").exists()
+    assert not (tmp_path / "work/setup/jarvis/media").exists()
+    assert set(result) == {"error"}
+    assert "clarify" in result["error"].lower() and ratio in result["error"]

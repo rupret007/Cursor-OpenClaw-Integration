@@ -378,6 +378,8 @@ def test_video_duration_is_visible_without_generation(tmp_path, installed_skill,
     {"kind": "other"}, {"caption": None}, {"caption": ["Hello"]},
     {"caption": "ConsoleIQ"}, {"project": "Cisco"}, {"text": "TACTrack"},
     {"upload": True}, {"kind": "video", "resume": "abcdefghijkl"},
+    {"kind": "video", "orientation": "16:9"}, {"kind": "video", "orientation": None},
+    {"kind": "image", "orientation": "portrait"}, {"kind": "speech", "orientation": "portrait"},
 ])
 def test_invalid_caption_review_stays_local(media, tool, fields):
     request = {"kind": "image", "text": "A bluejay", "caption": "Snow", **fields}
@@ -577,6 +579,30 @@ def test_resume_ignores_linked_or_shared_receipts(media, tool, tmp_path):
     assert not tool.calls
 
 
+@pytest.mark.parametrize("caption", [
+    "Try 16:9",
+    'He said "Try 16:9"',
+    "“Try 16:9”",
+], ids=["proof", "straight-quotes", "curly-quotes"])
+def test_caption_aspect_ratio_does_not_change_portrait_video(media, tool, caption):
+    result = media.preview({"kind": "video", "orientation": "portrait", "caption": caption})
+    assert result == {"kind": "video", "caption": caption, "orientation": "portrait"}
+    assert "aspect_ratio" not in result and "dimensions" not in result
+    assert tool.calls == []
+
+
+def test_installed_skill_reviews_portrait_caption_with_aspect_ratio_offline(tmp_path, installed_skill):
+    skill, ask = installed_skill
+    (skill / "minimax_video_reader.py").write_text('raise SystemExit("unexpected reader import")')
+    result = ask("video", caption="Try 16:9", orientation="portrait")
+    assert result == {"kind": "video", "caption": "Try 16:9", "orientation": "portrait"}
+    review = (skill / "SKILL.md").read_text().split("## Generate a local file")[0]
+    examples = re.findall(r'`(\{.*?\})`', review)
+    assert result in [json.loads(example) for example in examples]
+    assert not (tmp_path / "calls").exists()
+    assert not (tmp_path / "work/setup/jarvis/media").exists()
+
+
 @pytest.mark.parametrize("contents", ["42\n0", "42\n601", "42\n8\n9", "9" * 40 + "\n6000"])
 def test_invalid_pending_duration_stops_before_lookup(media, tool, contents):
     receipt = media.prepare_directory() / ".video-abcdefghijkl.pending"
@@ -664,3 +690,12 @@ def test_installed_skill_keeps_landscape_caption_with_dimensions_offline(tmp_pat
     assert result == {"kind": "video", "caption": "1080x1920 challenge", "orientation": "landscape"}
     assert not (tmp_path / "calls").exists()
     assert not (tmp_path / "work/setup/jarvis/media").exists()
+
+
+def test_portrait_caption_review_keeps_orientation_and_duration(media, tool):
+    caption = 'He said "Try 16:9"'
+    result = media.preview({"kind": "video", "orientation": "portrait", "caption": caption, "duration": 8})
+    assert result == {"kind": "video", "caption": caption, "orientation": "portrait",
+                      "duration": "8 seconds"}
+    assert "aspect_ratio" not in result and "dimensions" not in result
+    assert tool.calls == []

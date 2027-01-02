@@ -36,7 +36,8 @@ No file was created. Stop here.
   Add `"orientation":"portrait"`, `"orientation":"landscape"` or `"orientation":"square"`
   when Jeff names an orientation or explicit aspect ratio (`9:16` is portrait, `16:9` is
   landscape). Ratio or orientation words in the description are labeled the same way.
-  Add `"duration":8` for an eight-second request. The preview shows the requested duration.
+  Add `"duration":8` or `"duration":"008 seconds"` for an eight-second request.
+  The preview shows the requested duration. Leading zeros keep their decimal value.
 - If a video description asks for more than one orientation, ask Jeff which one he wants
   before generating. Never choose one yourself.
 - To review a caption offline without generating anything, use

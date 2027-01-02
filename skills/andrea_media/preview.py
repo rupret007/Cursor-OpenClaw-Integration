@@ -7,21 +7,10 @@ import sys
 from andrea_media import preview
 
 
-def use_utf8(stream):
-    """Captions carry accents and non-Latin text. Never let the shell locale change them."""
-    reconfigure = getattr(stream, "reconfigure", None)
-    if reconfigure is None:
-        return
-    try:
-        reconfigure(encoding="utf-8")
-    except (ValueError, OSError):
-        # A closed or replaced stream keeps its own encoding.
-        pass
-
-
 def main():
-    use_utf8(sys.stdin)
-    use_utf8(sys.stdout)
+    # Decode UTF-8 before parsing, even when the host locale is ASCII.
+    if hasattr(sys.stdin, "reconfigure"):
+        sys.stdin.reconfigure(encoding="utf-8")
     try:
         request = json.load(sys.stdin)
     except ValueError:
@@ -40,4 +29,5 @@ def main():
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
     print(json.dumps(main(), ensure_ascii=False))

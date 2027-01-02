@@ -677,6 +677,27 @@ def test_conflicting_aspect_ratios_prompt_for_clarification(media, tool, kind, t
     assert not media.media_directory().exists()
 
 
+@pytest.mark.parametrize("text", [
+    "Create a 16:9 poster for the 10:30 AM show",
+    "Create a 9:16 poster for the 7:15 p.m. show",
+])
+def test_clock_time_does_not_conflict_with_aspect_ratio(media, tool, text):
+    path = media.prepare_directory() / "poster.png"
+    path.write_bytes(b"fixture")
+    tool.reply = {"status": "ok", "model": "MiniMax-H3-Image", "file": str(path)}
+
+    result = media.preview({"kind": "image", "text": text})
+
+    assert set(result) == {"path", "description"}
+    assert result["path"] == str(path)
+    assert tool.calls == [["image", "--project=general", "--model=MiniMax-H3-Image", "--", text]]
+
+
+def test_clock_time_is_excluded_from_real_ratio_conflict(media):
+    text = "A 16:9 or 9:16 poster for the 10:30 AM show"
+    assert media.conflicting_aspect_ratios(text) == ["16:9", "9:16"]
+
+
 def test_single_or_equivalent_aspect_ratios_are_not_conflicts(media):
     assert media.conflicting_aspect_ratios("A 16:9 frame, 16:9 again") == []
     assert media.conflicting_aspect_ratios("A 16:9 frame, also 32:18") == []

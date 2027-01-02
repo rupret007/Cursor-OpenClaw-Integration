@@ -35,14 +35,18 @@ NO_READER = "Video previews are unavailable until setup connects the result read
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
 # Allow a sentence-ending period, but never match the integer prefix of a decimal.
 ASPECT_RATIO = re.compile(r"(?<![\w.])(\d{1,5})\s*:\s*(\d{1,5})(?!\.?\w)")
+# Require a meridiem marker so portrait ratios such as 9:16 remain valid.
+CLOCK_TIME = re.compile(r"(?:0?[1-9]|1[0-2]):[0-5]\d\s*[ap]\.?m\b", re.I)
 # A width and a colon with no height is an unfinished ratio, not a clock time.
 INCOMPLETE_RATIO = re.compile(r"(?<![\w.])(\d{1,5})\s*:(?!\s*\d)(?!\.?\w)")
 
 
 def explicit_aspect_ratios(text):
     ratios = []
-    for width, height in ASPECT_RATIO.findall(text):
-        width, height = int(width), int(height)
+    for match in ASPECT_RATIO.finditer(text):
+        if CLOCK_TIME.match(text, match.start()):
+            continue
+        width, height = map(int, match.groups())
         if not width or not height:
             continue
         divisor = math.gcd(width, height)

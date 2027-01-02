@@ -202,17 +202,29 @@ def lanes(status, snap, now, units, leases, report, project_filter=None):
                            r"released=(\d+) done=(\d+) blocked=(\d+)$", source, re.M)
         if not at or not counts:
             rows.append(name + " unavailable")
+            # A verified live assignment is still a reading even when the
+            # project's counts or snapshot are missing.
+            if work:
+                observed = True
+                rows.append(", ".join(work[:6]))
             continue
         observed = True
-        state, todo, doing, released, done, blocked = counts.groups()
+        _, todo, doing, released, done, blocked = counts.groups()
+        # ConsoleIQ is counts only, even when requested by itself: its state is
+        # never read, so no row of a named lookup can show running or stopped.
+        state = None if project == "consoleiq" else counts[1]
         if project in JOBS:
-            state = "running" if work or state == "running" else "idle"
+            if work or state == "running":
+                state = "running"
+            elif done != "0" and todo == doing == released == blocked == "0":
+                state = "completed"
+            else:
+                state = "idle"
             if doing != "0" and snap_at:
                 for item in snapshot_items(snap, project, doing):
                     if not any(w.endswith(" · " + item) for w in work):
                         work.append(f"{item} ({reading(snap_at, now, 5)})")
-        # ConsoleIQ is counts only, even when requested by itself.
-        heading = name if project == "consoleiq" else f"{name} {state}"
+        heading = f"{name} {state}" if state else name
         rows.append(f"{heading} · {todo} waiting, {doing} in progress, "
                     f"{released} released, {done} done, {blocked} blocked")
         if work:

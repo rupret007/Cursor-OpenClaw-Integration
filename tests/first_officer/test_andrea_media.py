@@ -364,6 +364,8 @@ def test_caption_review_is_local(tmp_path, installed_skill, kind, fields, captio
     assert not (tmp_path / "work/setup/jarvis/media").exists()
 
 
+# This is a check, not a bug fix: main already returns a caption verbatim, so
+# this passes on main and fails only on a tree that has no caption review.
 def test_literal_backslash_survives_quoted_caption_parsing(tmp_path, installed_skill):
     _, ask = installed_skill
     fixture = Path(__file__).resolve().parents[1] / "fixtures/andrea_media/caption-backslash.json"

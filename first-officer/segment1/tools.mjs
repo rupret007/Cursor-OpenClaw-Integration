@@ -34,7 +34,7 @@ const statusProjects = new Map([
 const genericProjectWords = new Set([
   'a', 'all', 'an', 'and', 'anything', 'build', 'builds', 'calendar', 'captain', 'check', 'checks',
   'ci', 'cluster', 'current', 'dashboard', 'drive', 'everything', 'fleet', 'for', 'fullgate', 'gate',
-  'gates', 'github', 'give', 'health', 'inbox', 'it', 'lanes', 'latest', 'list', 'load', 'machine',
+  'gates', 'github', 'give', 'health', 'inbox', 'it', 'lanes', 'latest', 'list', 'load', 'logs', 'machine',
   'machines', 'me', 'memory', 'messages', 'my', 'node', 'nodes', 'now', 'of', 'on', 'one', 'or',
   'order', 'orders', 'our', 'overall', 'please', 'pls', 'prs', 'project', 'projects', 'quota',
   'quotas', 'repo', 'repos', 'repository', 'repositories', 'report', 'reports', 'right', 'schedule',
@@ -42,7 +42,7 @@ const genericProjectWords = new Set([
   'today', 'update', 'updates', 'usage', 'weather', 'work', 'your',
   // Short instructions such as "restart gateway" also fit the name pattern.
   // Exact aliases are resolved first, so reserve action words in unfamiliar names.
-  'approve', 'call', 'cancel', 'clear', 'close', 'create', 'delete', 'deploy', 'disable', 'draft',
+  'approve', 'archive', 'call', 'cancel', 'clear', 'close', 'create', 'delete', 'deploy', 'disable', 'draft',
   'edit', 'email', 'enable', 'execute', 'fix', 'forward', 'ignore', 'install', 'kill', 'launch',
   'merge', 'message', 'move', 'open', 'pause', 'ping', 'post', 'publish', 'push', 'reboot', 'rebuild',
   'reload', 'remove', 'rename', 'rerun', 'reset', 'restart', 'resume', 'roll', 'rollback', 'run',
@@ -147,9 +147,14 @@ export function andreaStatusTopic(text, projects = statusProjects) {
     if (!parts.length) return;
     const keys = [];
     let unknown = false;
+    let ambiguous = false;
     for (const part of parts) {
       const matches = projectMatches(part);
-      if (matches.length > 1) return 'ambiguous-project';
+      if (matches.length > 1) {
+        // Check the rest for extra instructions before claiming the request.
+        ambiguous = true;
+        continue;
+      }
       const [key] = matches;
       if (key) {
         if (!keys.includes(key)) keys.push(key);
@@ -159,7 +164,9 @@ export function andreaStatusTopic(text, projects = statusProjects) {
         return;
       }
     }
-    if (!keys.length || keys.length > 2) return;
+    if (keys.length > 2) return;
+    if (ambiguous) return 'ambiguous-project';
+    if (!keys.length) return;
     return 'lanes:' + keys.join(',') + (unknown ? '+unknown' : '');
   };
   // Try the whole question first: “Andrea status?” names the project,

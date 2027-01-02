@@ -433,6 +433,10 @@ test('a hyphenated project name stays intact as one project in status lookups', 
 test('extra instructions stay off the project status route', async () => {
   const { ask, calls } = fixture();
   for (const question of [
+    'Status of Bands and archive logs',
+    'Status of Bands and archive files',
+    'Status of Bands, BandDuder, and rotate logs',
+    'Status of band and archive logs',
     'status of Bands and restart gateway',
     'status of Bands and immediately restart gateway',
     'status of Bands and shut down gateway',

@@ -426,6 +426,30 @@ def test_restricted_task_stays_counts_only_under_id_variants(digest, variant):
         )
 
 
+@pytest.mark.parametrize("kind", ["morning", "evening"])
+def test_consoleiq_completion_keeps_unscoped_events_counts_only(digest, kind):
+    import itertools
+
+    status = sample(kind)
+    # Only Integration appears in projects, but the completion belongs to ConsoleIQ.
+    status["completions"] = [
+        {"repository": "example/console-iq", "issue": 913, "completed": "2026-12-26T07:00-06:00",
+         "summary": "Private dashboard fix"},
+    ]
+    events = [
+        {"task": "#913", "state": "open", "at": 1798289400},
+        {"task": "#913", "state": "complete", "at": 1798290000, "summary": "Private dashboard fix"},
+        {"task": "#913", "state": "reopen", "at": 1798290600, "summary": "Private follow-up"},
+        {"task": "task-8", "state": "open", "at": 1798290600, "repository": digest.INTEGRATION},
+    ]
+    expected = TEXT[kind] + "Tasks: 2 tracked\n- task-8 · open\n"
+    if kind == "evening":
+        expected += "Completed · ConsoleIQ\n- 1 task\n"
+    for order in itertools.permutations(events):
+        status["events"] = list(order)
+        assert digest.render(kind, status) == (HEAD, expected)
+
+
 def test_mixed_receipt_keeps_unscoped_tasks_counts_only(digest, tmp_path, capsys):
     status = sample("morning")
     status["projects"].append({"repository": "example/consoleiq", "issue": 913, "action": "verify"})

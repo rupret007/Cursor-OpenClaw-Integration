@@ -364,6 +364,15 @@ def test_caption_review_is_local(tmp_path, installed_skill, kind, fields, captio
     assert not (tmp_path / "work/setup/jarvis/media").exists()
 
 
+def test_offline_video_previews_match_for_seconds_and_minutes(tmp_path, installed_skill):
+    _, ask = installed_skill
+    seconds = ask("video", caption="First light", duration="90 seconds")
+    minutes = ask("video", caption="First light", duration="1.5 minutes")
+    assert seconds == minutes == {"kind": "video", "caption": "First light", "duration": "90 seconds"}
+    assert not (tmp_path / "calls").exists()
+    assert not (tmp_path / "work/setup/jarvis/media").exists()
+
+
 @pytest.mark.parametrize("duration,label", [(8, "8 seconds"), (1, "1 second")])
 def test_video_duration_is_visible_without_generation(tmp_path, installed_skill, duration, label):
     skill, ask = installed_skill

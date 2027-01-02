@@ -108,6 +108,21 @@ def test_consoleiq_without_issue_still_counts_once(digest):
     assert digest.render("evening", status)[1] == TEXT["evening"] + "Completed · ConsoleIQ\n- 1 task\n"
 
 
+@pytest.mark.parametrize("bad", [{}, False, 0, "", None])
+@pytest.mark.parametrize("dry", [True, False], ids=["preview", "save"])
+def test_non_list_completions_rejected_before_output(digest, tmp_path, capsys, bad, dry):
+    status = sample("evening")
+    status["completions"] = bad
+    source = tmp_path / "receipt.json"
+    source.write_text(json.dumps(status))
+    directory = tmp_path / "digests"
+
+    assert invoke(digest, directory, "evening", source=source, dry=dry) == 1
+    out, err = capsys.readouterr()
+    assert not out and "Need a valid recorded Integration status" in err
+    assert not directory.exists()
+
+
 @pytest.mark.parametrize("bad", [
     {"repository": "example/consoleiq", "issue": True, "summary": "x"},
     {"repository": "example/ConsoleIQ", "summary": "x"},

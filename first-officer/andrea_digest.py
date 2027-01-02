@@ -98,8 +98,6 @@ def _apply_moves(records):
 
 def completed_sections(records):
     """Group completion records by their final repository, then by completion time."""
-    if records is None:
-        return []
     if not isinstance(records, list) or len(records) > 100:
         raise ValueError("Invalid completion records")
     has_moves = any(isinstance(r, dict) and "moved_from" in r for r in records)
@@ -169,7 +167,7 @@ def render(kind, receipt):
     if kind == "evening" and observed.hour < 18:
         raise ObservationTimeError("Evening proof needs a reading from 6 PM CT or later.")
     stamp = observed.strftime("%b %-d, %Y · %-I:%M %p CT")
-    sections = completed_sections(receipt.get("completions")) if kind == "evening" else []
+    sections = completed_sections(receipt.get("completions", [])) if kind == "evening" else []
     raw_projects = receipt.get("projects")
     if raw_projects == [] and receipt.get("recommended") is None:
         # An empty day is valid evidence: report the gap without inventing work.

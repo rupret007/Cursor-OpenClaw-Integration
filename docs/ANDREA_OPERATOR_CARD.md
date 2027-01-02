@@ -216,7 +216,9 @@ with moves ends with the number of listed completions.
 Move receipts may also use plain project names such as `Alpha` and `Beta`.
 For these names, `completed` is optional and the one-line summary is limited
 to 120 characters. Repository paths still require a completion time.
-A task can include an `id` as well as an `issue`.
+When both records supply a task `id`, the IDs must match. If either omits
+the ID, the digest matches by `issue` within the two named projects. Two
+records with neither identifier match by summary.
 
 A receipt with no projects and no recommendation renders a brief empty-day
 summary (`<kind>-empty-<date>.txt`) that reports no recorded Integration work

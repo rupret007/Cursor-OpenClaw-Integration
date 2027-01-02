@@ -70,30 +70,30 @@ def _completion(record, has_moves):
             "moved_from": _project(record["moved_from"], has_moves) if "moved_from" in record else None}
 
 
-def _track_key(item):
-    """Identify a task across projects: its id, else its issue, else its summary."""
-    if item["id"] is not None:
-        return ("id", item["id"])
-    if item["issue"] is not None:
-        return ("issue", item["issue"])
-    return ("summary", item["summary"])
+def _same_task(item, move):
+    """Prefer shared IDs. Fall back to an issue when either ID is missing."""
+    if item["id"] and move["id"]:
+        return item["id"] == move["id"]
+    if item["issue"] or move["issue"]:
+        return item["issue"] == move["issue"]
+    # Only two otherwise unidentified tasks can match by summary alone.
+    return item["id"] == move["id"] and item["summary"] == move["summary"]
 
 
 def _apply_moves(records):
-    entries = {}
-    moved_away = set()
+    """The last explicit move at either endpoint supersedes ordinary copies."""
+    moves = [record for record in reversed(records) if record["moved_from"]]
+    entries = []
     for item in records:
-        key = _track_key(item)
-        destination = (item["repository"], key)
-        if item["moved_from"] is not None:
-            source = (item["moved_from"], key)
-            entries.pop(source, None)
-            moved_away.add(source)
-            moved_away.discard(destination)  # An explicit move can bring a task back.
-        elif destination in moved_away:
-            continue  # Ignore stale copies only in projects this task left.
-        entries[destination] = item
-    return list(entries.values())
+        project = item["repository"]
+        move = next((m for m in moves
+                     if project in (m["moved_from"], m["repository"]) and _same_task(item, m)), None)
+        if move is None:
+            entries.append(item)
+        elif project == move["repository"] and move not in entries:
+            # Keep the destination's first position even if its copy came earlier.
+            entries.append(move)
+    return entries
 
 
 def completed_sections(records):

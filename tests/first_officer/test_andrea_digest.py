@@ -445,6 +445,50 @@ def test_move_coalesces_existing_source_and_destination(digest):
     )
 
 
+@pytest.mark.parametrize("id_on_move", [False, True], ids=["issue-only-move", "issue-only-copy"])
+def test_move_matches_shared_issue_when_one_side_omits_id(digest, id_on_move):
+    status = sample("evening")
+    source = {"repository": "Alpha", "issue": 42, "summary": "Old draft"}
+    move = {"repository": "Beta", "issue": 42, "summary": "Final checklist", "moved_from": "Alpha"}
+    if id_on_move:
+        move["id"] = "task-42"
+    else:
+        source["id"] = "task-42"
+    status["completions"] = [
+        source,
+        dict(source, repository="Beta"),
+        {"repository": "Gamma", "id": "task-42", "issue": 42, "summary": "Review the invoice"},
+        move,
+        source,  # Late copies from either endpoint cannot duplicate the move.
+        dict(source, repository="Beta"),
+    ]
+
+    _, text = digest.render("evening", status)
+    assert "Alpha" not in text
+    assert text.count("Completed · Beta") == 1
+    assert section(text, "Beta") == "- Final checklist (#42)"
+    assert section(text, "Gamma") == "- Review the invoice (#42)"
+    assert "Total · 2 completions" in text
+
+
+def test_move_leaves_distinct_tasks_and_unrelated_project_records_alone(digest):
+    status = sample("evening")
+    status["completions"] = [
+        {"repository": "Alpha", "id": "stay", "issue": 42, "summary": "Other task"},
+        {"repository": "Alpha", "id": "move", "issue": 42, "summary": "Old draft"},
+        {"repository": "example/gamma", "issue": 42, "summary": "First task", "completed": 1798330200},
+        {"repository": "Beta", "id": "move", "issue": 42, "summary": "Final", "moved_from": "Alpha"},
+        {"repository": "example/gamma", "issue": 42, "summary": "Second task", "completed": 1798330800},
+    ]
+    _, text = digest.render("evening", status)
+    assert section(text, "Alpha") == "- Other task (#42)"
+    assert section(text, "Beta") == "- Final (#42)"
+    assert section(text, "example/gamma").splitlines() == [
+        "- 6:10 PM CT · #42 · First task", "- 6:20 PM CT · #42 · Second task",
+    ]
+    assert "Total · 4 completions" in text
+
+
 def test_repository_move_keeps_time_order_and_consoleiq_counts(digest):
     status = sample("evening")
     status["completions"] = [

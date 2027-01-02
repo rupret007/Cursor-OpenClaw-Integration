@@ -59,27 +59,27 @@ missing file is never shown as a saved preview. When the tool times out or a
 successful generation cannot be saved, warn Jeff that quota may already
 have been used. Never return or retain an image download URL for a retry.
 
-A video request may include `"duration"` as whole seconds from 1 to 600, or as a
-value with `seconds` or `minutes` units, such as `"8 seconds"` or `"1.5 minutes"`.
-For unitless seconds use a JSON integer, or a string such as `"008"` when
-the digits are zero-padded. The adapter reads them as decimal.
-For `"008 seconds"` it passes
-`--duration=8` before `--` and shows `(8 seconds)` in the preview description.
-This is the requested length. The adapter does not measure the saved MP4.
-Without a duration, the adapter omits the option and makes no length claim.
-Other kinds and invalid values are refused before the tool runs.
+A video request may include `"duration"` as a whole number of seconds from
+1 to 600. For unitless seconds use a JSON integer or a zero-padded string
+such as `"008"`. Both `"008"` and `"008 seconds"` mean eight seconds.
+With units, `"90 seconds"` and `"1.5 minutes"` both give `"duration":"90 seconds"`
+in a local caption review. For generation, both pass `--duration=90` before
+the literal prompt separator `--`. The preview description shows the requested
+length, not a measurement of the saved MP4. Without a duration, the adapter
+omits the option and makes no length claim. Other kinds and invalid values
+are refused before the tool runs. A rejected duration never triggers a retry.
 
 For a submitted video the adapter saves the decimal task ID in an owner-only
-`.video-<reference>.pending` file in the media directory. If requested, the
-duration in seconds goes on a second line so a later check can show it.
-Receipts with only a task ID still work. If the bounded checks run out or
-retrieval fails, the reply gives Jeff a random
-12-letter local reference. On his explicit follow-up, the [skill](../skills/andrea_media/SKILL.md)
+`.video-<reference>.pending` file in the media directory. Only requests with
+a duration add a second line containing the normalized seconds. Older ID-only
+receipts still work. If the bounded checks run out or retrieval fails, Jeff
+gets a random 12-letter local reference. On his explicit follow-up, the
+[skill](../skills/andrea_media/SKILL.md)
 passes only `{"kind":"video","resume":"<reference>"}`. This checks the
 existing job without running the generation tool. A missing or invalid
 reference cannot trigger generation. The adapter removes the receipt on
-a verified save or a confirmed job failure. Resumed previews use a generic
-video description so the receipt never needs to store the prompt.
+a verified save or a confirmed job failure. Resumed previews include the
+requested seconds in a generic description. The receipt never stores the prompt.
 
 ## Unapplied wiring
 
@@ -90,13 +90,14 @@ video description so the receipt never needs to store the prompt.
    `andrea_media/` skill directory for the private owner only. Keep the
    directory outside model-writable storage. The host must verify the
    owner and require the existing execution approval for the specific request.
-2. For explicit video lengths, the setup tool must accept `--duration` and
-   forward the integer seconds in the video request body. The
-   [setup diff](../skills/andrea_media/minimax-media.diff) is staged only.
-   The existing tool rejects the option before submission. Never retry
-   without the requested duration.
-
-   For video, setup must supply a sibling `minimax_video_reader.py` with
+2. The current setup CLI rejects `--duration`. The unapplied
+   [setup patch](../skills/andrea_media/minimax-media.diff) adds the video
+   option and sends integer seconds in the [generation payload](https://platform.minimax.io/docs/api-reference/video-generation-t2v).
+   The offline parser range is wider than the [documented H3 range](https://platform.minimax.io/docs/api-reference/video-generation-v2-create)
+   of 4 to 15 seconds. The patch allows the 90-second example in a dry run
+   and refuses it before a paid submission. The setup owner must verify H3
+   duration support on the configured v1 endpoint before enabling generation.
+3. For video, setup must supply a sibling `minimax_video_reader.py` with
    `get_json(path)` in that directory. It must use setup's authenticated,
    bounded GET client on `https://api.minimax.io`, refuse redirects, and
    return a parsed JSON object. Allow only the two paths below with decimal IDs.
@@ -112,7 +113,7 @@ video description so the receipt never needs to store the prompt.
      matches both IDs before saving the returned video. A timeout or missing
      receipt does not authorize another generation.
 
-3. For a separately authorized installation, merge only
+4. For a separately authorized installation, merge only
    [the config fragment](../skills/andrea_media/openclaw.merge.json) into
    [skills.entries](https://docs.openclaw.ai/tools/skills-config). Preserve all
    other entries, `tools.deny`, exec approvals, model policy and sender restrictions.

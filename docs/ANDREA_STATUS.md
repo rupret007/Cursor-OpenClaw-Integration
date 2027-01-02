@@ -116,3 +116,10 @@ checks each named-project lookup returns only the requested project.
 python3 -B -m pytest -q -p no:cacheprovider tests/first_officer/test_andrea_status.py
 node --test tests/first_officer/andrea-status.test.mjs
 ```
+
+Compare the two BandDuder readings in the offline `lanes` replay.
+With a [missing completion count](../tests/first_officer/fixtures/andrea_status/missing-progress.json),
+the reader shows `BandDuder unavailable` and keeps the other projects visible.
+An unreadable count has the same effect. With an
+[explicit zero](../tests/first_officer/fixtures/andrea_status/explicit-zero-progress.json),
+the BandDuder row shows `0 done`.

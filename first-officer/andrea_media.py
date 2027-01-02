@@ -29,6 +29,9 @@ BLOCKED = ("consoleiq", "adoptiq", "tactrack", "cisco")
 BLOCKED_NAME = re.compile(r"\b(?:" + "|".join(" ?".join(name) for name in BLOCKED) + r")(?=\b|\d)")
 # Project slugs and domains can lose both spaces and capitalization.
 BLOCKED_IDENTIFIER = re.compile("|".join(BLOCKED), re.I)
+# A pixel size: two to five digits per side, with optional spaces around x, X or ×.
+# The guards keep a fractional side (640.5x480) from reading as a whole-number size.
+DIMENSIONS = re.compile(r"(?<!\d)(?<!\d\.)(\d{2,5})[ \t]*[x×][ \t]*(\d{2,5})(?!\d)(?!\.\d)", re.I)
 PROTECTED = "I can't use MiniMax for ConsoleIQ, Cisco, AdoptIQ or TACTrack work."
 UNAVAILABLE = "I couldn't verify a saved preview. Please have setup check before resubmitting."
 NO_READER = "Video previews are unavailable until setup connects the result reader."
@@ -183,14 +186,26 @@ def duration_label(seconds):
     return "1 second" if seconds == 1 else f"{seconds} seconds"
 
 
+def canonical_size(match):
+    """One spelling for a requested pixel size, so spaces around the separator don't change it."""
+    if not int(match[1]) or not int(match[2]):
+        return match[0]
+    return f"{match[1]}x{match[2]}"
+
+
 def preview_result(kind, model, text, path, duration=None):
     suffix = f" ({duration_label(duration)})" if duration is not None else ""
-    summary = " ".join(text.split())
+    summary = DIMENSIONS.sub(canonical_size, " ".join(text.split()))
     # OpenClaw can treat text as an attachment directive, even inside a quote.
     if not summary or re.search(r"media\s*:|\[\[|://", summary, re.I):
         return {"path": str(path), "description": f"Local {kind} preview from {model}{suffix}"}
     if len(summary) > 110 - len(suffix):
-        summary = summary[:109 - len(suffix)].rstrip() + "…"
+        cut = 109 - len(suffix)
+        # A shortened summary must never show half a size (1920x10…), which would misstate it.
+        for match in DIMENSIONS.finditer(summary):
+            if match.start() < cut < match.end():
+                cut = match.start()
+        summary = summary[:cut].rstrip() + "…"
     return {"path": str(path), "description": f"{kind.capitalize()} requested for “{summary}”{suffix}"}
 
 
@@ -287,7 +302,7 @@ def preview(request, *, video_get=None, video_submits_only=False):
         try:
             duration = parse_duration(request["duration"])
         except ValueError:
-            return {"error": "Video duration takes 1 to 600 seconds, for example 8 or '008 seconds'."}
+            return {"error": "Video duration takes 1 to 600 seconds, for example 90 seconds or 1.5 minutes."}
     # A caption asks for a request review only, even when a prompt is present.
     if "caption" in request:
         # Caption review is local and verbatim. Pixel dimensions or orientation
@@ -321,6 +336,8 @@ def preview(request, *, video_get=None, video_submits_only=False):
         if result.returncode:
             if protected(result.stderr):
                 return {"error": PROTECTED}
+            if duration is not None and result.returncode == 2:
+                return {"error": "The video tool rejected this request with the specified duration. I didn't retry it."}
             return {"error": UNAVAILABLE}
         reply = json.loads(result.stdout)
         if (not isinstance(reply, dict) or reply.get("model") != model

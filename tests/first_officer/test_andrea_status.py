@@ -143,6 +143,26 @@ def test_missing_or_malformed_sources_never_mean_zero_or_healthy(sample):
     assert "never-show" not in output
 
 
+def test_absent_progress_count_stays_distinct_from_an_explicit_zero(sample):
+    absent = "\n".join(json.loads((DATA / "missing-progress.json").read_text())["status"])
+    explicit = "\n".join(json.loads((DATA / "explicit-zero-progress.json").read_text())["status"])
+    sample.status = absent
+    without_count = sample.ask("lanes")
+    sample.status = explicit
+    with_zero = sample.ask("lanes")
+    # An absent count is missing evidence, never a recorded zero.
+    assert "BandDuder unavailable" in without_count
+    assert "0 done" not in without_count
+    # Other projects stay readable while that one count is missing.
+    assert "Bands running · 4 waiting, 0 in progress, 1 released, 5 done, 2 blocked" in without_count
+    # A recorded zero stays visible as a zero.
+    assert "BandDuder running · 27 waiting, 0 in progress, 10 released, 0 done, 4 blocked" in with_zero
+    assert without_count != with_zero
+    # An empty count value is missing evidence too, not a zero.
+    sample.status = absent.replace("released=10 ", "released=10 done= ")
+    assert "BandDuder unavailable" in sample.ask("lanes")
+
+
 def test_snapshot_item_ids_cannot_be_invented_by_a_note_or_mixed_project_row(sample):
     sample.status = None
     sample.data["units"] = ""

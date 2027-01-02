@@ -358,8 +358,35 @@ def test_invalid_or_unrelated_evidence_creates_nothing(digest, tmp_path, capsys,
     assert not directory.exists()
 
 
+@pytest.mark.parametrize("day, head, heading, expected", [
+    ("april-30", APRIL_HEAD, "Apr 30, 2026 · 11:59 PM CT",
+     "- 11:59 PM CT · #81 · Archive April notes\n"),
+    ("may-1", MAY_HEAD, "May 1, 2026 · 6:30 PM CT",
+     "- 12:00 AM CT · #82 · Start May notes\n"
+     "Completed · ConsoleIQ\n- 1 task\n"),
+], ids=["april-30", "may-1"])
+def test_month_boundary_evening_completions(digest, tmp_path, capsys, day, head, heading, expected):
+    status = sample(f"month-boundary-{day}")
+    # Both reports see the same work, one second apart across Central midnight.
+    status["completions"] = sample("month-boundary-completions")
+    assert status["completions"][1]["completed"] == status["completions"][0]["completed"] + 1
+    if day == "may-1":
+        status["observed"] = 1777678200  # Evening proof at 6:30 PM CDT, after the midnight work.
+    source = tmp_path / "evening.json"
+    source.write_text(json.dumps(status), encoding="utf-8")
+    directory = tmp_path / "digests"
+
+    assert invoke(digest, directory, "evening", source=source, dry=True) == 0
+    preview = capsys.readouterr().out
+    assert invoke(digest, directory, "evening", source=source) == 0
+    saved = (directory / f"evening-{head}.txt").read_text(encoding="utf-8")
+    assert saved.startswith(f"Evening proof · {heading}\n")
+    assert saved.partition("Completed · ")[2] == "example/docs\n" + expected
+    assert preview == saved + "Would push only with Jeff’s approval. Preview only.\n"
+
+
 def test_month_boundary_keeps_each_completion_on_its_own_central_day(digest, tmp_path, capsys):
-    """Two completions one second apart across the April 30 / May 1 Central midnight."""
+    """Check the two receipt windows and the Captain daily schedule at Central midnight."""
     directory = tmp_path / "digests"
     april = SAMPLES / "month-boundary-april-30.json"   # 2026-04-30 11:59:59 PM CDT
     may = SAMPLES / "month-boundary-may-1.json"       # 2026-05-01 12:00:00 AM CDT
@@ -378,7 +405,7 @@ def test_month_boundary_keeps_each_completion_on_its_own_central_day(digest, tmp
     assert f"Integration #42 · {MAY_HEAD[:8]}" in saved[may_file]
     assert "Apr" not in saved[may_file]
 
-    # Neither completion can be filed under the neighbouring day.
+    # Neither observation can be filed under the neighbouring day.
     for kind, source, observed in (("evening", april, 1777611600), ("morning", may, 1777611599)):
         status = json.loads(source.read_text(encoding="utf-8"))
         status["observed"] = observed

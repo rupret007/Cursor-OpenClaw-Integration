@@ -1,0 +1,10 @@
+{
+  "request": {
+    "kind": "image",
+    "caption": "Ready?"
+  },
+  "expected": {
+    "kind": "image",
+    "caption": "Ready?"
+  }
+}

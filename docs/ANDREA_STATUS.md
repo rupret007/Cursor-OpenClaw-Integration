@@ -43,9 +43,10 @@ to stdout. It has no send path or mutation commands.
   order. A newer timestamp wins even when its completion count is lower, so a
   reopened task's recalculated count supersedes an older higher count. It marks
   project evidence over five minutes old stale.
-- A recorded count of zero stays visible as 0. A project record with no count
-  at all, or an unreadable one, is missing evidence: that project reads
-  unavailable and is never presented as a zero. Other projects stay readable.
+- A record stamped after the current time cannot describe the project yet, so
+  it never replaces the current project state. The reader ignores such a
+  record and keeps the state an earlier valid record already shows. One minute
+  of clock skew between the writer and the reader is tolerated.
 - An active Codex or MiniMax assignment can precede a change to the project
   counts. The reader checks unexpired building or repair assignments against
   running services. Completed work awaiting review is excluded. Andrea has
@@ -104,11 +105,15 @@ checks the 2:34 AM CT starts after the 2:33 AM CT report. Jeff 1 has a
 confirmed item. Jeff 2 and Jeff 3 are running with no confirmed item.
 The [three-project replay](../tests/first_officer/fixtures/andrea_status/three-projects.json)
 checks each named-project lookup returns only the requested project.
-The [missing progress](../tests/first_officer/fixtures/andrea_status/missing-progress.json)
-and [explicit zero](../tests/first_officer/fixtures/andrea_status/explicit-zero-progress.json)
-recordings compare a project with no completion count against a recorded zero.
 
 ```sh
 python3 -B -m pytest -q -p no:cacheprovider tests/first_officer/test_andrea_status.py
 node --test tests/first_officer/andrea-status.test.mjs
 ```
+
+Compare the two BandDuder readings in the offline `lanes` replay.
+With a [missing completion count](../tests/first_officer/fixtures/andrea_status/missing-progress.json),
+the reader shows `BandDuder unavailable` and keeps the other projects visible.
+An unreadable count has the same effect. With an
+[explicit zero](../tests/first_officer/fixtures/andrea_status/explicit-zero-progress.json),
+the BandDuder row shows `0 done`.

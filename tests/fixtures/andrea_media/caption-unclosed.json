@@ -1,0 +1,4 @@
+{
+  "request": {"kind": "video", "caption": "\"A canoe at dawn"},
+  "expected": {"error": "caption clarify"}
+}

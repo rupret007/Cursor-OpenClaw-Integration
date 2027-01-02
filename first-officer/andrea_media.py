@@ -34,6 +34,28 @@ NO_READER = "Video previews are unavailable until setup connects the result read
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
 
 
+def unclosed_quote(caption):
+    trimmed = caption.lstrip()
+    closers = {'"': '"', "\u201c": "\u201d", "'": "'", "\u2018": "\u2019"}
+    if not trimmed or trimmed[0] not in closers:
+        return False
+    opener, closer = trimmed[0], closers[trimmed[0]]
+    index = 1
+    while index < len(trimmed):
+        if trimmed[index] == "\\" and opener in "\"'":
+            index += 2
+            continue
+        if trimmed[index] == closer:
+            # A single quote inside a word (it's or it’s) is an apostrophe.
+            if (closer in ("'", "’") and index + 1 < len(trimmed)
+                    and trimmed[index - 1].isalnum() and trimmed[index + 1].isalnum()):
+                index += 1
+                continue
+            return False
+        index += 1
+    return True
+
+
 def protected(value):
     normalized = unicodedata.normalize("NFKC", value)
     words = re.sub(r"[\W_]+", " ", normalized)
@@ -251,6 +273,8 @@ def preview(request, *, video_get=None, video_submits_only=False):
         return {"error": "Only video takes a whole duration of 1 to 600 seconds."}
     # A caption asks for a request review only, even when a prompt is present.
     if "caption" in request:
+        if unclosed_quote(request["caption"]):
+            return {"error": "Your caption starts with a quote that isn't closed. Please clarify the full caption."}
         # Caption review is local and verbatim. Pixel dimensions or orientation
         # words inside the caption never change the requested video format.
         review = {"kind": kind, "caption": request["caption"]}

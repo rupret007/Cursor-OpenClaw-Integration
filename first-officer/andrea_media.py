@@ -5,6 +5,7 @@ from decimal import Decimal, InvalidOperation
 from http.client import HTTPException
 from ipaddress import ip_address
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -35,6 +36,48 @@ NO_READER = "Video previews are unavailable until setup connects the result read
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
 DURATION_UNITS = {"": 1, "s": 1, "sec": 1, "secs": 1, "second": 1, "seconds": 1,
                   "m": 60, "min": 60, "mins": 60, "minute": 60, "minutes": 60}
+ASPECT_RATIO = re.compile(r"(?<![\w.])(\d{1,5})\s*:\s*(\d{1,5})(?!\w|\.\w)")
+# Only exclude clock readings and video cues from the text used for ratio checks.
+# A bare "16:00" or an explicit "16:00 aspect ratio" still needs clarification.
+CLOCK_READING = re.compile(
+    r"\b(?:stopwatch|timer|clock)\s+(?:(?:showing|shows|reading|reads|set to|at)\s+)?"
+    r"\d{1,2}:[0-5]\d\b(?!\s+(?:aspect\s+)?ratio\b)", re.I,
+)
+# Match a leading ratio label and its value together, before "at 0:09"
+# can be mistaken for a scene cue. A trailing label also rules out a cue.
+VIDEO_TIME = re.compile(
+    r"(?:(?P<label>\bratio(?:\s+is)?(?:\s+(?:set|fixed|locked))?[:=,]?)\s+at\s+\d{1,2}"
+    r"|(?:^|[.!?,;])\s*at\s+\d{1,2}"
+    r"|\bat\s+0{1,2}):[0-5]\d\b(?!\s+(?:aspect\s+)?ratio\b)", re.I,
+)
+
+
+def zero_aspect_ratios(text):
+    labels = []
+    for width, height in ASPECT_RATIO.findall(text):
+        if int(width) == 0 or int(height) == 0:
+            label = f"{width}:{height}"
+            if label not in labels:
+                labels.append(label)
+    return labels
+
+
+def explicit_aspect_ratios(text):
+    ratios = []
+    for width, height in ASPECT_RATIO.findall(text):
+        width, height = int(width), int(height)
+        if not width or not height:
+            continue
+        divisor = math.gcd(width, height)
+        reduced = (width // divisor, height // divisor)
+        if reduced not in [entry[0] for entry in ratios]:
+            ratios.append((reduced, f"{width}:{height}"))
+    return ratios
+
+
+def conflicting_aspect_ratios(text):
+    ratios = explicit_aspect_ratios(text)
+    return [label for _reduced, label in ratios] if len(ratios) > 1 else []
 
 
 def protected(value):
@@ -304,6 +347,16 @@ def preview(request, *, video_get=None, video_submits_only=False):
     if "orientation" in request:
         return {"error": "Only a video caption can name portrait, landscape or square orientation."}
     text = request["text"]
+    ratio_text = CLOCK_READING.sub(" ", text) if kind in ("image", "video") else ""
+    if kind == "video":
+        ratio_text = VIDEO_TIME.sub(lambda m: m[0] if m["label"] else " ", ratio_text)
+    zero_ratios = zero_aspect_ratios(ratio_text)
+    if zero_ratios:
+        return {"error": "Please clarify which aspect ratio you want; " + " and ".join(zero_ratios)
+                + " has a zero side. Use two positive numbers like 16:9."}
+    ratios = conflicting_aspect_ratios(ratio_text)
+    if ratios:
+        return {"error": "Please clarify which aspect ratio you want: " + " or ".join(ratios) + "."}
     if kind == "video" and video_submits_only and not callable(video_get):
         return {"error": NO_READER}
     model = "speech-2.8-turbo" if quality == "turbo" else MODELS[kind]

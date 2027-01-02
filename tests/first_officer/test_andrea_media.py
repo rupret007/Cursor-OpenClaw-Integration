@@ -64,6 +64,11 @@ def test_saved_preview_is_text_only(media, tool, tmp_path, kind, quality, model,
     ("image", "A banner for SanFranciscoBay"),
     ("speech", "The music is cool"),
     ("video", "An intact rack of plates"),
+    ("image", "Draw a stopwatch showing 0:09 in a square 1:1 image."),
+    ("video", "Make a 16:9 video of a sleepy fox. At 0:04 it yawns."),
+    ("video", "Make a 16:9 video. At 1:05 the lights fade."),
+    ("video", "Make a 16:9 video of a fox yawning at 0:04."),
+    ("video", "Use a 16:9 aspect ratio. At 0:09, fade out."),
 ])
 def test_ordinary_words_reach_the_tool_unchanged(media, tool, kind, text):
     assert not media.protected(text)
@@ -675,6 +680,66 @@ def test_installed_skill_keeps_landscape_caption_with_dimensions_offline(tmp_pat
     assert result == {"kind": "video", "caption": "1080x1920 challenge", "orientation": "landscape"}
     assert not (tmp_path / "calls").exists()
     assert not (tmp_path / "work/setup/jarvis/media").exists()
+
+
+@pytest.mark.parametrize("kind", ["image", "video"])
+@pytest.mark.parametrize("text", ["A wide poster, 16:9 and 4:3", "A poster in 16:9 and 4:3."])
+def test_conflicting_aspect_ratios_prompt_for_clarification(media, tool, kind, text):
+    result = media.preview({"kind": kind, "text": text})
+    assert tool.calls == []
+    assert set(result) == {"error"}
+    assert "clarify" in result["error"].lower()
+    assert "16:9" in result["error"] and "4:3" in result["error"]
+
+
+def test_single_or_equivalent_aspect_ratios_are_not_conflicts(media):
+    assert media.conflicting_aspect_ratios("A 16:9 frame, 16:9 again") == []
+    assert media.conflicting_aspect_ratios("A 16:9 frame, also 32:18") == []
+    assert media.conflicting_aspect_ratios("A 16:9 and 4:3.5 frame") == []
+    assert media.conflicting_aspect_ratios("A 16:9 and 4:3 frame") == ["16:9", "4:3"]
+
+
+@pytest.mark.parametrize("kind,ratio", [
+    ("image", "0:9"), ("video", "16:0"),
+    ("image", "00:9"), ("video", "16:00"),
+])
+def test_zero_component_aspect_ratios_prompt_for_clarification(media, tool, tmp_path, kind, ratio):
+    result = media.preview({"kind": kind, "text": f"A poster in {ratio}"})
+    assert tool.calls == []
+    assert set(result) == {"error"}
+    assert "clarify" in result["error"].lower() and "positive" in result["error"].lower()
+    assert ratio in result["error"]
+    assert not (tmp_path / "work/setup/jarvis/media").exists()
+
+
+@pytest.mark.parametrize("kind,text,ratio", [
+    ("image", "Make a poster at 16:00.", "16:00"),
+    ("image", "At 16:00 aspect ratio, draw a fox.", "16:00"),
+    ("video", "At 16:00 aspect ratio, animate a fox.", "16:00"),
+    ("image", "Draw a stopwatch showing 0:09 with an aspect ratio of 00:09.", "00:09"),
+])
+def test_zero_ratio_still_needs_clarification(media, tool, kind, text, ratio):
+    result = media.preview({"kind": kind, "text": text})
+    assert tool.calls == []
+    assert set(result) == {"error"}
+    assert "clarify" in result["error"].lower() and "positive" in result["error"].lower()
+    assert ratio in result["error"]
+
+
+@pytest.mark.parametrize("text,ratio", [
+    ("Make a video with the aspect ratio at 0:09", "0:09"),
+    ("Keep the video ratio set at 00:09. At 0:04, fade out.", "00:09"),
+    ("Make sure the aspect ratio is set at 0:09.", "0:09"),
+    ("Make a video with the aspect ratio locked at 0:09", "0:09"),
+    ("Keep the aspect ratio fixed at 00:09. At 0:02, pan right.", "00:09"),
+])
+def test_labeled_zero_ratio_stops_before_video_generation(tmp_path, installed_video, text, ratio):
+    result = installed_video("video", text)
+    assert not (tmp_path / "calls").exists()
+    assert not (tmp_path / "reads").exists()
+    assert not (tmp_path / "work/setup/jarvis/media").exists()
+    assert set(result) == {"error"}
+    assert "clarify" in result["error"].lower() and ratio in result["error"]
 
 
 @pytest.mark.parametrize("requested,seconds", [

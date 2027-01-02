@@ -1,0 +1,10 @@
+{
+  "request": {
+    "kind": "image",
+    "caption": "First line of the caption\nSecond line, kept as written.\nThird line — with punctuation!"
+  },
+  "expected": {
+    "kind": "image",
+    "caption": "First line of the caption\nSecond line, kept as written.\nThird line — with punctuation!"
+  }
+}

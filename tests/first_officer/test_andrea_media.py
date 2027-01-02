@@ -402,6 +402,38 @@ def test_cli_with_installed_skill_and_fake_executable(tmp_path, installed_skill)
     ]
 
 
+def test_caption_linebreaks_survive_preview_verbatim(media, tool):
+    fixture = json.loads(
+        (Path(__file__).resolve().parents[1] / "fixtures/andrea_media/caption-three-lines.json").read_text()
+    )
+    caption = fixture["request"]["caption"]
+    assert caption.count("\n") == 2
+    result = media.preview(fixture["request"])
+    assert result == fixture["expected"]
+    assert result["caption"] == caption
+    assert tool.calls == []
+
+
+@pytest.mark.parametrize("escaped", [True, False], ids=["escaped", "utf8"])
+def test_quoted_caption_linebreaks_survive_cli_formatting(tmp_path, escaped):
+    import os
+    import sys
+
+    repo = Path(__file__).resolve().parents[2]
+    request = json.loads((repo / "tests/fixtures/andrea_media/caption-quoted-lines.json").read_bytes())
+    assert len(request["caption"].splitlines()) == 3
+    # Exercise the documented offline command with a stream that cannot encode U+2028.
+    result = subprocess.run(
+        [sys.executable, "-s", "-B", "skills/andrea_media/preview.py"],
+        cwd=repo, env={"HOME": str(tmp_path), "PATH": os.defpath, "PYTHONPATH": "first-officer",
+                       "PYTHONIOENCODING": "ascii:replace"},
+        input=json.dumps(request, ensure_ascii=escaped).encode("utf-8"),
+        capture_output=True, check=True, timeout=10,
+    )
+    assert json.loads(result.stdout)["caption"] == request["caption"]
+    assert not result.stderr
+
+
 @pytest.mark.parametrize("caption", [
     "30 seconds!",
     'He said "wait 30 seconds!"',

@@ -196,7 +196,26 @@ done
 Use a separate private output directory for real receipts. Supply a fresh
 observation for each run. The command reads the receipt's Central `date`,
 Unix `observed` time in seconds, `projects` and `recommended`. It needs the
-Integration row's full `head` SHA and `ci`. Other projects are omitted.
+Integration row's full `head` SHA and `ci`. Other projects are omitted from
+the Integration line.
+
+An evening receipt may also carry a top-level `completions` list. Each record
+uses one of two formats.
+
+- For records with a `project` and a `title`, the digest lists titles in input
+  order under `Completed · <project>`. Spaces around a project name are ignored,
+  so `Alpha` and `  Alpha  ` share one heading.
+- Repository records have a `repository`, optional `issue`, single-line `summary`
+  and `completed` time (Unix seconds). The digest lists each repository's work
+  under `Completed · <repository>` from earliest to latest in Central time,
+  even for interleaved records. A repository record without a valid
+  `completed` time fails.
+
+The `Completed · ConsoleIQ` section shows only the combined count across
+`completions` and `tasks`. It omits titles, repository paths, issue numbers,
+times and summaries. Active and cancelled tasks do not count. Invalid records
+fail before preview or save, and morning plans omit completions.
+
 A receipt with no projects and no recommendation renders a brief empty-day
 summary (`<kind>-empty-<date>.txt`) that reports no recorded Integration work
 and makes no completion, CI or deployment claim.
@@ -214,13 +233,6 @@ Keep the files in place to suppress repeats across restarts and dates.
 After a save, `--dry-run` still shows the supplied reading, even if CI has
 changed for that SHA. It leaves the original file unchanged and omits the
 “Would push” line.
-
-An evening receipt may carry an optional `completions` list. Each record has a
-`project` name and a `title`, and the tasks are grouped under one
-`Completed · <project>` heading. Spaces around a project name are ignored, so a
-padded name stays in the same group as the unpadded one. When the project
-or title identifies ConsoleIQ, the digest shows only a combined completion
-count across `completions` and `tasks`. Cancelled tasks do not count.
 
 When run from 10 PM until 7 AM in `America/Chicago`, the command still prepares the
 digest but omits the “Would push” line. That line is only a preview on

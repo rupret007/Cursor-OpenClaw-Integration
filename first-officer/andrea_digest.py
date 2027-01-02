@@ -48,6 +48,11 @@ def counts_only(event, default_repository):
     return False
 
 
+def task_key(task):
+    # One task is one task however its id is cased or spaced.
+    return "".join(unicodedata.normalize("NFKC", task).casefold().split())
+
+
 def task_states(events, *, default_repository):
     """Return the total distinct tasks and only the details safe to display."""
     if not isinstance(events, list) or len(events) > 1000:
@@ -70,7 +75,7 @@ def task_states(events, *, default_repository):
         # Check the full history before clipping summaries. A later unmarked
         # event cannot release a restricted task, regardless of arrival order.
         if counts_only(event, default_repository):
-            restricted.add(task)
+            restricted.add(task_key(task))
         summary = " ".join((summary or "").split())[:200]
         ordered.append((at, TASK_STATES[state], task, summary))
     # Event time decides; identical timestamps break ties by content, never list order.
@@ -79,7 +84,7 @@ def task_states(events, *, default_repository):
     return len(latest), {
         task: (state, summary)
         for task, (_, state, summary) in sorted(latest.items())
-        if task not in restricted
+        if task_key(task) not in restricted
     }
 def completed_sections(records):
     """Group completion records by repository and sort each project by completion time."""

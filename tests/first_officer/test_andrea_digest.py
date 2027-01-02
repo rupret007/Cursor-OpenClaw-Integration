@@ -408,6 +408,24 @@ def test_consoleiq_task_only_contributes_to_count_in_every_order(digest, marker)
         )
 
 
+@pytest.mark.parametrize("variant", ["private-7 ", " Private-7", "PRIVATE-7"])
+def test_restricted_task_stays_counts_only_under_id_variants(digest, variant):
+    import itertools
+
+    status = sample("evening")
+    events = [
+        {"task": "private-7", "state": "open", "at": 1798321500, "countsOnly": True},
+        {"task": variant, "state": "reopen", "at": 1798322100, "summary": "private update"},
+        {"task": "task-8", "state": "complete", "at": 1798322400, "summary": "Merged fix"},
+    ]
+    for order in itertools.permutations(events):
+        status["events"] = list(order)
+        # Three ids as written are tracked; only the unrestricted one shows detail.
+        assert digest.render("evening", status) == (
+            HEAD, TEXT["evening"] + "Tasks: 3 tracked\n- task-8 · completed · Merged fix\n"
+        )
+
+
 def test_mixed_receipt_keeps_unscoped_tasks_counts_only(digest, tmp_path, capsys):
     status = sample("morning")
     status["projects"].append({"repository": "example/consoleiq", "issue": 913, "action": "verify"})

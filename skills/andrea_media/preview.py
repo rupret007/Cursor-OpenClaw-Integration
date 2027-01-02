@@ -13,7 +13,7 @@ def main():
     except ValueError:
         request = None
     reader = None
-    if isinstance(request, dict) and request.get("kind") == "video":
+    if isinstance(request, dict) and request.get("kind") == "video" and "caption" not in request:
         # The installed CLI only submits jobs. Don't spend quota on an orphan.
         if Path(__file__).with_name("minimax_video_reader.py").is_file():
             try:
@@ -26,4 +26,7 @@ def main():
 
 
 if __name__ == "__main__":
+    # The skill exchanges UTF-8 JSON even when the host locale is ASCII.
+    sys.stdin.reconfigure(encoding="utf-8")
+    sys.stdout.reconfigure(encoding="utf-8")
     print(json.dumps(main(), ensure_ascii=False))

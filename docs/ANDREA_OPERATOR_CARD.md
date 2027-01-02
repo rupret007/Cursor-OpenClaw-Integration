@@ -196,7 +196,20 @@ done
 Use a separate private output directory for real receipts. Supply a fresh
 observation for each run. The command reads the receipt's Central `date`,
 Unix `observed` time in seconds, `projects` and `recommended`. It needs the
-Integration row's full `head` SHA and `ci`. Other projects are omitted.
+Integration row's full `head` SHA and `ci`. Other projects are omitted from
+the Integration line. An evening receipt may also carry a top-level
+`completions` list of records with `repository`, single-line `summary` and
+`completed`. The `issue` and `started` fields are optional. Both timestamps
+use Unix seconds. Only work completed on the receipt's Central date appears.
+A task started at 11 PM CT and finished at 1 AM CT the next day counts on
+the later day. Evening proof groups records under a
+`Completed · <repository>` heading for each project, even when the records are
+interleaved, and lists each project's work from earliest to latest completion
+time in Central time. A record without a valid `completed` time fails. If the
+repository or summary mentions ConsoleIQ, the `Completed · ConsoleIQ`
+section shows only the daily task count. Invalid records fail before preview or
+save, and morning plans omit completions.
+
 A receipt with no projects and no recommendation renders a brief empty-day
 summary (`<kind>-empty-<date>.txt`) that reports no recorded Integration work
 and makes no completion, CI or deployment claim.
@@ -206,6 +219,8 @@ a reading from 6 PM CT or later, when the overnight progress window begins.
 Both use the receipt's Central date. A reading outside the requested window
 fails before preview or save, leaving the SHA available for a valid reading.
 The daily pilot saves only one observation per day, so it cannot supply both.
+The summary heading shows the Central calendar year, including on
+December 31 and January 1.
 
 Each mode-0600 file is named `morning-<full SHA>.txt` or `evening-<full SHA>.txt`.
 Keep the files in place to suppress repeats across restarts and dates.
@@ -217,16 +232,6 @@ When run from 10 PM until 7 AM in `America/Chicago`, the command still prepares 
 digest but omits the “Would push” line. That line is only a preview on
 standard output. No timer is installed, no message is queued and there is
 no send option. Scheduling and delivery remain off pending Jeff's approval.
-
-An evening proof may carry an optional `completions` list of finished work.
-Each record needs `repository`, `summary` and `completed` (Unix seconds), and
-may carry `issue` and `started`. A record is listed under
-`Completed · <repository>` only when `completed` falls on the receipt's
-Central day. The day it finished decides the count: a task started at 11 PM
-and finished at 1 AM the next day counts on the later day, not on the day
-it was started. If the repository or summary mentions ConsoleIQ, the digest
-shows only a combined daily count, such as `Completed · ConsoleIQ · 2`.
-Morning plans ignore `completions`, and a receipt without them renders unchanged.
 
 ## Overnight progress
 

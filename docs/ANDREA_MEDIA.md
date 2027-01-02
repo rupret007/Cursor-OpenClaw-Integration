@@ -9,7 +9,7 @@ or callback URL and never attaches, uploads, sends or automatically retries medi
 From the repository root, pass one JSON request on standard input.
 
 ```sh
-printf '%s\n' '{"kind":"video","text":"A canoe at dawn","caption":"First light  🛶","duration":8}' |
+printf '%s\n' '{"kind":"video","text":"A canoe at dawn","caption":"First light  🛶","duration":"8 seconds"}' |
   PYTHONPATH=first-officer python3 -s -B skills/andrea_media/preview.py
 ```
 
@@ -57,13 +57,19 @@ missing file is never shown as a saved preview. When the tool times out or a
 successful generation cannot be saved, warn Jeff that quota may already
 have been used. Never return or retain an image download URL for a retry.
 
-A video request may include `"duration"` as whole seconds from 1 to 600. The
-saved preview description then states that duration, for example `8 seconds`.
-Other kinds and invalid values are refused before the tool runs.
+An optional video `duration` must include a unit (milliseconds, seconds,
+minutes or hours). A bare `15` asks Jeff which unit he meant and stops before
+generation. The adapter converts explicit durations to seconds and passes
+`--duration=<seconds>` before `--`. For example, `"15 seconds"` becomes
+`--duration=15` and `"1500 ms"` becomes `--duration=1.5`. The description
+shows the same requested length. Without a duration, the adapter omits the
+flag and makes no length claim. It rejects durations outside 1 to 600 seconds,
+unknown units and durations for other media types before calling the tool.
 
 For a submitted video the adapter saves the decimal task ID in an owner-only
-`.video-<reference>.pending` file in the media directory. If requested, the
-duration in seconds goes on a second line so a later check can show it.
+`.video-<reference>.pending` file in the media directory. For whole-second
+requests, the duration goes on a second line so a later check can show it.
+Fractional requests resume with a generic description and no duration.
 Receipts with only a task ID still work. If the bounded checks run out or
 retrieval fails, the reply gives Jeff a random
 12-letter local reference. On his explicit follow-up, the [skill](../skills/andrea_media/SKILL.md)

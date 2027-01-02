@@ -364,7 +364,7 @@ def test_caption_review_is_local(tmp_path, installed_skill, kind, fields, captio
     assert not (tmp_path / "work/setup/jarvis/media").exists()
 
 
-@pytest.mark.parametrize("duration,label", [(8, "8 seconds"), (1, "1 second")])
+@pytest.mark.parametrize("duration,label", [("8 seconds", "8 seconds"), ("1 second", "1 second")])
 def test_video_duration_is_visible_without_generation(tmp_path, installed_skill, duration, label):
     skill, ask = installed_skill
     (skill / "minimax_video_reader.py").write_text('raise SystemExit("unexpected reader import")')
@@ -504,9 +504,28 @@ def test_installed_video_reader_fetches_the_preview(tmp_path, installed_video):
     ]
 
 
-def test_slow_video_resumes_in_a_later_process_without_generation(tmp_path, installed_video):
+@pytest.mark.parametrize("duration,seconds", [("15 seconds", "15"), ("1500 ms", "1.5")])
+def test_installed_video_passes_requested_seconds_to_tool(tmp_path, installed_video, duration, seconds):
+    result = installed_video("video", "a bird", duration=duration)
+    assert [json.loads(line) for line in (tmp_path / "calls").read_text().splitlines()] == [
+        ["video", "--project=general", "--model=MiniMax-H3", f"--duration={seconds}", "--", "a bird"],
+    ]
+    assert result["description"].endswith(f"({seconds} seconds)")
+
+
+@pytest.mark.parametrize("fields", [{}, {"caption": "First light  🛶"}])
+def test_installed_video_asks_for_duration_unit_before_generation(tmp_path, installed_video, fields):
+    result = installed_video("video", "A canoe at dawn", duration=15, **fields)
+    assert set(result) == {"error"}
+    assert "unit" in result["error"] and "?" in result["error"] and "15" not in result["error"]
+    assert not (tmp_path / "calls").exists()
+    assert not (tmp_path / "reads").exists()
+
+
+@pytest.mark.parametrize("fields", [{}, {"duration": "1500 ms"}])
+def test_slow_video_resumes_in_a_later_process_without_generation(tmp_path, installed_video, fields):
     (tmp_path / "slow").touch()
-    pending = installed_video("video", "a bird")
+    pending = installed_video("video", "a bird", **fields)
     assert set(pending) == {"error"} and "42" not in pending["error"]
     assert "Don't resubmit" in pending["error"]
     query = "/v1/query/video_generation?task_id=42"
@@ -532,7 +551,7 @@ def test_slow_video_resumes_in_a_later_process_without_generation(tmp_path, inst
 def test_installed_video_keeps_requested_duration(tmp_path, installed_video, resume):
     if resume:
         (tmp_path / "slow").touch()
-    result = installed_video("video", "A canoe at dawn", duration=8)
+    result = installed_video("video", "A canoe at dawn", duration="8000 ms")
     if resume:
         code = re.search(r"check video ([a-z]{12})\b", result["error"]).group(1)
         receipt = tmp_path / f"work/setup/jarvis/media/.video-{code}.pending"
@@ -577,6 +596,29 @@ def test_resume_ignores_linked_or_shared_receipts(media, tool, tmp_path):
     assert not tool.calls
 
 
+def test_duration_without_unit_asks_for_the_unit(media, tool, tmp_path):
+    for bare in (15, "15", 15.0, " 15 "):
+        with pytest.raises(media.DurationUnitNeeded):
+            media.parse_duration(bare)
+    result = media.preview({"kind": "video", "text": "A canoe glides across a lake at dawn",
+                            "duration": 15})
+    assert set(result) == {"error"}
+    assert "unit" in result["error"].lower()
+    assert "seconds" in result["error"].lower() and "minutes" in result["error"].lower()
+    # No duration is inferred, so no number of seconds is stated.
+    assert "15" not in result["error"]
+    assert tool.calls == []
+
+    path = tmp_path / "work/setup/jarvis/media/clip.mp4"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"fixture")
+    tool.reply = {"status": "ok", "model": "MiniMax-H3", "file": str(path)}
+    stated = media.preview({"kind": "video", "text": "A canoe glides across a lake at dawn",
+                            "duration": "15 s"})
+    assert stated["description"].endswith("(15 seconds)")
+    assert len(stated["description"]) <= 140
+
+
 @pytest.mark.parametrize("contents", ["42\n0", "42\n601", "42\n8\n9", "9" * 40 + "\n6000"])
 def test_invalid_pending_duration_stops_before_lookup(media, tool, contents):
     receipt = media.prepare_directory() / ".video-abcdefghijkl.pending"
@@ -593,14 +635,14 @@ def test_video_preview_shows_requested_duration(media, tool, tmp_path):
     path.parent.mkdir(parents=True)
     path.write_bytes(b"fixture")
     tool.reply = {"status": "ok", "model": "MiniMax-H3", "file": str(path)}
-    request = {"kind": "video", "text": "A canoe glides across a lake at dawn", "duration": 8}
+    request = {"kind": "video", "text": "A canoe glides across a lake at dawn", "duration": "8 seconds"}
     result = media.preview(request)
     assert set(result) == {"path", "description"}
     assert result["path"] == str(path)
     assert "8 seconds" in result["description"] and "canoe" in result["description"]
     assert len(result["description"]) <= 140
-    assert tool.calls == [["video", "--project=general", "--model=MiniMax-H3", "--",
-                           "A canoe glides across a lake at dawn"]]
+    assert tool.calls == [["video", "--project=general", "--model=MiniMax-H3", "--duration=8",
+                           "--", "A canoe glides across a lake at dawn"]]
 
 
 @pytest.mark.parametrize("fields", [

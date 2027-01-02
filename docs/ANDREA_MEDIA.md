@@ -9,17 +9,19 @@ or callback URL and never attaches, uploads, sends or automatically retries medi
 From the repository root, pass one JSON request on standard input.
 
 ```sh
-printf '%s\n' '{"kind":"video","text":"A canoe at dawn","caption":"First light  🛶"}' |
+printf '%s\n' '{"kind":"video","text":"A canoe at dawn","caption":"First light  🛶","duration":8}' |
   PYTHONPATH=first-officer python3 -s -B skills/andrea_media/preview.py
 ```
 
-The result is `{"kind":"video","caption":"First light  🛶"}`. Use `image`,
-`speech` or `video` for `kind`. A supplied `caption` selects review only.
+The result is `{"kind":"video","caption":"First light  🛶","duration":"8 seconds"}`.
+Only video requests with a duration include that field in the result.
+Use `image`, `speech` or `video` for `kind`. A supplied `caption` selects review only.
 The preview preserves the full caption, including whitespace and line breaks.
 A separate prompt or script in `text` is optional. The usual project and topic
-checks apply. A range in the separate video prompt or duration field still
-prompts for clarification. A range inside the caption stays literal.
-Review runs without MiniMax, a video reader or a saved file.
+checks apply. Review runs without MiniMax, a video reader or a saved file.
+A range in the separate video prompt or duration field prompts for clarification.
+Numbers and ranges inside the caption stay literal. Only an explicit `duration`
+adds a length to the caption review.
 
 ## Host contract for generation
 
@@ -37,6 +39,14 @@ Exit 3 means media is on hold for the chat reserve. Do not retry or fall back.
 | Image | `MiniMax-H3-Image` | Save the single [image result](https://platform.minimax.io/docs/api-reference/image-generation-t2i) from `data.image_urls` locally. |
 | Short video | `MiniMax-H3` | A submitted task needs the setup reader below before it can yield an MP4. |
 | Spoken clip | `speech-2.8-hd` by default, `speech-2.8-turbo` on request | Verify the MP3 under the tool's media directory. |
+
+A request with `caption` is a local review only: it returns
+`{"kind": kind, "caption": caption}` verbatim without calling the generation
+tool or creating a file. Pixel dimensions or other words inside the caption
+never change the requested video format. A video caption may carry an explicit
+`"orientation"` of `portrait`, `landscape` or `square`; that value is returned
+unchanged alongside the caption. Invalid kinds, protected names, non-string
+captions or orientation on other kinds are refused locally.
 
 An `ok` receipt with a matching model and a nonempty regular `file` under
 `~/work/setup/jarvis/media` can be used directly. Downloaded results use
@@ -70,9 +80,11 @@ printf '%s\n' '{"kind":"video","text":"A canoe at dawn","duration":"10–15 seco
 The reply names both endpoints and asks “Which single duration did you mean?”
 No length is selected and no job is submitted.
 
-For a submitted video the adapter saves just the decimal task ID in an
-owner-only `.video-<reference>.pending` file in the media directory. If the
-bounded checks run out or retrieval fails, the reply gives Jeff a random
+For a submitted video the adapter saves the decimal task ID in an owner-only
+`.video-<reference>.pending` file in the media directory. If requested, the
+duration in seconds goes on a second line so a later check can show it.
+Receipts with only a task ID still work. If the bounded checks run out or
+retrieval fails, the reply gives Jeff a random
 12-letter local reference. On his explicit follow-up, the [skill](../skills/andrea_media/SKILL.md)
 passes only `{"kind":"video","resume":"<reference>"}`. This checks the
 existing job without running the generation tool. A missing or invalid
@@ -89,14 +101,7 @@ video description so the receipt never needs to store the prompt.
    `andrea_media/` skill directory for the private owner only. Keep the
    directory outside model-writable storage. The host must verify the
    owner and require the existing execution approval for the specific request.
-2. Before enabling timed video, setup must support `--duration=<seconds>`.
-   The [unapplied setup patch](../skills/andrea_media/minimax-media.diff)
-   passes the integer as `duration` in the video request body. Its H3 guard
-   allows 4 to 15 seconds for submission. Verify that limit on the setup
-   host before enabling it. The adapter can compare longer requests such
-   as 90 seconds, but the patched helper refuses them before submission.
-   A rejected option or length never triggers a retry with a default length.
-3. For video, setup must supply a sibling `minimax_video_reader.py` with
+2. For video, setup must supply a sibling `minimax_video_reader.py` with
    `get_json(path)` in that directory. It must use setup's authenticated,
    bounded GET client on `https://api.minimax.io`, refuse redirects, and
    return a parsed JSON object. Allow only the two paths below with decimal IDs.
@@ -112,7 +117,7 @@ video description so the receipt never needs to store the prompt.
      matches both IDs before saving the returned video. A timeout or missing
      receipt does not authorize another generation.
 
-4. For a separately authorized installation, merge only
+3. For a separately authorized installation, merge only
    [the config fragment](../skills/andrea_media/openclaw.merge.json) into
    [skills.entries](https://docs.openclaw.ai/tools/skills-config). Preserve all
    other entries, `tools.deny`, exec approvals, model policy and sender restrictions.

@@ -111,8 +111,15 @@ The [blank blocker replay](../tests/first_officer/fixtures/andrea_status/blank-b
 checks a blocked project whose recorded reason is whitespace only.
 The [three-project replay](../tests/first_officer/fixtures/andrea_status/three-projects.json)
 checks each named-project lookup returns only the requested project.
+The daylight saving tests replay UTC timestamps through status, digest
+headings and spoken time. On March 8, 2026, 1:59 AM CST advances to
+3:00 AM CDT. On November 1, 1:59 AM CDT rolls back to 1:00 AM CST. The
+usage and lanes checks verify that readings and deadlines stay in order
+through the repeated hour.
 
 ```sh
 python3 -B -m pytest -q -p no:cacheprovider tests/first_officer/test_andrea_status.py
+python3 -B -m pytest -q -p no:cacheprovider tests/first_officer/test_andrea_digest.py
 node --test tests/first_officer/andrea-status.test.mjs
+node --test tests/first_officer/central-daylight.test.mjs
 ```

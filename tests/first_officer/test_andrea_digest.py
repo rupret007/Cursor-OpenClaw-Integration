@@ -162,6 +162,25 @@ def test_summer_pending_checks_are_not_a_pass(digest):
     assert "Wait for CI" in digest.render("morning", status)[1]
 
 
+@pytest.mark.parametrize("utc, kind, expected", [
+    ("2026-03-08T07:59:00+00:00", "morning", "Morning plan · Mar 8, 2026 · 1:59 AM CT"),
+    ("2026-03-08T08:00:00+00:00", "morning", "Morning plan · Mar 8, 2026 · 3:00 AM CT"),
+    ("2026-11-01T06:30:00+00:00", "morning", "Morning plan · Nov 1, 2026 · 1:30 AM CT"),
+    ("2026-11-01T07:30:00+00:00", "morning", "Morning plan · Nov 1, 2026 · 1:30 AM CT"),
+    ("2026-03-08T23:59:00+00:00", "evening", "Evening proof · Mar 8, 2026 · 6:59 PM CT"),
+    ("2026-11-01T23:59:00+00:00", "evening", None),  # 5:59 PM CST, before the evening cutoff
+])
+def test_digest_central_times_follow_2026_daylight_saving_transitions(digest, utc, kind, expected):
+    at = datetime.fromisoformat(utc)
+    status = sample(kind)
+    status.update(date=at.astimezone(digest.CENTRAL).date().isoformat(), observed=int(at.timestamp()))
+    if expected is None:
+        with pytest.raises(digest.ObservationTimeError, match="6 PM CT"):
+            digest.render(kind, status)
+    else:
+        assert digest.render(kind, status)[1].splitlines()[0] == expected
+
+
 @pytest.mark.parametrize("ci", ["passing", "changed", "unavailable"])
 def test_refresh_cannot_claim_success(digest, ci):
     status = sample("evening")

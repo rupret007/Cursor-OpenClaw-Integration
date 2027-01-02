@@ -2,9 +2,10 @@
 import json
 import runpy
 import subprocess
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -167,6 +168,64 @@ def test_summer_ct_and_expired_cooldowns_and_readings(sample):
     )
     sample.now = datetime.fromisoformat("2027-07-04T13:50:00-05:00")
     assert "Grok/Cursor week unavailable" in sample.ask("usage")
+
+
+@pytest.mark.parametrize("utc, offset, rendered", [
+    ("2026-03-08T07:59:00+00:00", -6, "1:59 AM CT"),
+    ("2026-03-08T08:00:00+00:00", -5, "3:00 AM CT"),
+    ("2026-11-01T06:30:00+00:00", -5, "1:30 AM CT"),
+    ("2026-11-01T07:30:00+00:00", -6, "1:30 AM CT"),
+])
+def test_displayed_central_times_follow_2026_daylight_saving_transitions(utc, offset, rendered):
+    status = runpy.run_path(str(TOOL))
+    at = status["timestamp"](utc)
+    assert at.utcoffset() == timedelta(hours=offset)
+    now = status["timestamp"](at.date().isoformat() + "T18:00:00+00:00")
+    assert now.date() == at.date()
+    assert status["clock"](at, now) == rendered
+
+
+@pytest.mark.parametrize("utc, deadline, heading, week, cooldown", [
+    ("2026-03-08T07:59:00Z", "2026-03-08T08:00:00Z", "1:59 AM CT",
+     "25% used (1:59 AM CT)", "cooling down until 3:00 AM CT"),
+    ("2026-11-01T06:59:00Z", "2026-11-01T07:00:00Z", "1:59 AM CT",
+     "25% used (1:59 AM CT)", "cooling down until 1:00 AM CT"),
+    ("2026-11-01T07:00:00Z", "2026-11-01T06:59:00Z", "1:00 AM CT",
+     "unavailable", "no cooldown"),
+])
+def test_usage_deadlines_across_central_clock_changes(sample, utc, deadline, heading, week, cooldown):
+    sample.now = datetime.fromisoformat(utc).astimezone(ZoneInfo("America/Chicago"))
+    sample.status = "- Shared Grok/Cursor week: REFUSE"
+    (sample.state / "shared-week.json").write_text(json.dumps({
+        "percent": 25, "read_at": utc, "resets_at": deadline,
+    }))
+    (sample.state / "model-cooldowns.json").write_text(json.dumps({
+        "jeff-claude": {"until": deadline},
+    }))
+    lines = sample.ask("usage").splitlines()
+    assert lines[0] == f"Usage · {heading}"
+    assert (lines[1], lines[3]) == (f"Grok/Cursor week {week}", f"Claude {cooldown}")
+
+
+@pytest.mark.parametrize("topic, expected", [
+    ("usage", "MiniMax 50% left (1:00 AM CT)"),
+    ("lanes", "Idle (1:00 AM CT) · Jeff 1"),
+])
+def test_repeated_hour_shows_new_capacity_and_idle_time_after_lease_expires(sample, topic, expected):
+    sample.now = datetime.fromisoformat("2026-11-01T07:00:00Z").astimezone(ZoneInfo("America/Chicago"))
+    sample.data["units"] = "codex-jeff-nuc.service loaded active running"
+    sample.data["leases"]["andrea-nano"] = (
+        "andrea-nano old-work codex-jeff held until 2026-11-01T06:59:00Z | working on it"
+    )
+    (sample.state.parent / "setup/health-alerts.json").write_text(json.dumps({
+        "at": "2026-11-01T07:00:00Z",
+        "active_without_build_lease": ["codex-jeff-nuc"],
+        "alerts": [{"kind": "capacity", "where": "minimax", "message": "50% left."}],
+    }))
+    (sample.state / "minimax-pace.log").write_text(
+        "2026-11-01 01:59:00 builder item after left=55.0 floor=5\n"
+    )
+    assert expected in sample.ask(topic).splitlines()
 
 
 def test_idle_workers_need_a_report_and_a_running_service_and_yield_to_new_work(sample):
@@ -465,6 +524,30 @@ def test_blocker_summary_fits_120_characters_including_punctuation(sample, reaso
 def test_blank_blocker_uses_first_nonblank_reason(sample, blocked_reason, expected):
     lanes = blocked_lanes(sample, blocker=" \n ", blocked_reason=blocked_reason, note=" Missing  artwork ")
     assert f"BandDuder blocked · {expected}" in lanes.splitlines()
+
+
+@pytest.mark.parametrize("utc, record, expected_time, done", [
+    # 3:00 CDT is only one minute ahead of 1:59 CST.
+    ("2026-03-08T07:59:00Z", "03:00", "3:00 AM CT", 2),
+    # 2:00 CST is 61 minutes ahead of 1:59 CDT. Keep the snapshot.
+    ("2026-11-01T06:59:00Z", "02:00", "1:58 AM CT", 1),
+    # The last reading before the clock rolled back is one minute old.
+    ("2026-11-01T07:00:00Z", "01:59", "1:59 AM CT", 2),
+])
+def test_lane_record_skew_across_central_clock_changes(sample, utc, record, expected_time, done):
+    sample.now = datetime.fromisoformat(utc).astimezone(ZoneInfo("America/Chicago"))
+
+    def status(time, count):
+        return (f"Jarvis status ({sample.now.date()} {time} CT):\n"
+                f"- bands: running | todo=0 doing=0 released=0 done={count} blocked=0")
+
+    sample.status = status(record, 2)
+    snapshot = sample.state.parents[1] / ".openclaw/workspace/MEMORY.md"
+    snapshot.write_text("## Live Jarvis Project Snapshot (test)\n" + status("01:58", 1))
+    assert sample.ask("lanes:bands").splitlines() == [
+        f"Lanes · {expected_time}",
+        f"Bands running · 0 waiting, 0 in progress, 0 released, {done} done, 0 blocked",
+    ]
 
 
 def test_a_future_record_cannot_replace_the_current_project_state(sample):

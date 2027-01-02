@@ -378,6 +378,14 @@ def test_open_work_stays_out_of_completed_section(digest, tmp_path, capsys):
     assert morning == plain
 
 
+def test_task_title_whitespace_is_trimmed_in_digest_entry(digest):
+    status = sample("evening")
+    status["tasks"] = [{"title": "  Review draft  ", "status": "completed"}]
+    _, text = digest.render("evening", status)
+    assert text == TEXT["evening"] + "Completed:\n- Review draft\n"
+    assert "  Review draft" not in text
+
+
 @pytest.mark.parametrize("dry", [True, False])
 def test_empty_day_rejects_blank_evening_completion_before_preview_or_save(digest, tmp_path, capsys, dry):
     status = sample("evening")

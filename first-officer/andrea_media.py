@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Review a caption locally or make one approved MiniMax preview."""
 
+from decimal import Decimal, InvalidOperation
 from http.client import HTTPException
 from ipaddress import ip_address
 import json
@@ -32,6 +33,8 @@ PROTECTED = "I can't use MiniMax for ConsoleIQ, Cisco, AdoptIQ or TACTrack work.
 UNAVAILABLE = "I couldn't verify a saved preview. Please have setup check before resubmitting."
 NO_READER = "Video previews are unavailable until setup connects the result reader."
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
+DURATION_UNITS = {"": 1, "s": 1, "sec": 1, "secs": 1, "second": 1, "seconds": 1,
+                  "m": 60, "min": 60, "mins": 60, "minute": 60, "minutes": 60}
 
 
 DIMENSION = re.compile(r"\b(\d{2,5})(?:\s*px)?\s*[x×]\s*(\d{2,5})(?:\s*px)?\b", re.I)
@@ -162,6 +165,37 @@ def video_url(task_id, get):
     return None
 
 
+def parse_duration(value):
+    """Normalize a duration request to whole seconds from 1 to 600.
+
+    The digits are read as plain decimal, so leading zeros keep their value:
+    "008 seconds" is eight seconds, never an octal reading or a zero.
+    """
+    if valid_duration(value):
+        return value
+    if not isinstance(value, str):
+        raise ValueError("Invalid duration")
+    match = re.fullmatch(r"([0-9]+(?:\.[0-9]+)?)\s*([a-z]*)", value.strip(), re.I)
+    if not match:
+        raise ValueError("Invalid duration")
+    amount, unit = match.groups()
+    # Unitless seconds use JSON integers unless padding requires a string.
+    if not unit and not re.fullmatch(r"0[0-9]+", amount):
+        raise ValueError("Invalid duration")
+    scale = DURATION_UNITS.get(unit.lower())
+    if scale is None:
+        raise ValueError("Invalid duration")
+    try:
+        numerator, denominator = Decimal(amount).as_integer_ratio()
+    except InvalidOperation:
+        raise ValueError("Invalid duration") from None
+    # Scale integers so decimal context rounding cannot hide a fractional second.
+    seconds, remainder = divmod(numerator * scale, denominator)
+    if remainder or not valid_duration(seconds):
+        raise ValueError("Invalid duration")
+    return seconds
+
+
 def duration_label(seconds):
     return "1 second" if seconds == 1 else f"{seconds} seconds"
 
@@ -248,12 +282,14 @@ def preview(request, *, video_get=None, video_submits_only=False):
         if not callable(video_get):
             return {"error": NO_READER}
         return finish_video(video_get, code=request["resume"])
-    if not isinstance(request, dict) or request.keys() - {"kind", "text", "caption", "project", "quality", "duration"}:
+    if not isinstance(request, dict) or request.keys() - {
+            "kind", "text", "caption", "orientation", "project", "quality", "duration"}:
         return {"error": "I can only make a local preview. I can't send or upload it."}
     kind = request.get("kind")
     project = request.get("project", "general")
     content = [request[key] for key in ("text", "caption") if key in request]
-    if not content or not all(isinstance(s, str) and s.strip() and "\0" not in s for s in (kind, project, *content)):
+    if not content or not all(isinstance(s, str) and s.strip() and "\0" not in s
+                              for s in (kind, project, *content)):
         return {"error": "Please give me a media type and a caption, description or words to speak."}
     if protected(project) or any(protected(value) for value in content):
         return {"error": PROTECTED}
@@ -261,16 +297,29 @@ def preview(request, *, video_get=None, video_submits_only=False):
     if (kind not in MODELS or quality not in ("hd", "turbo")
             or ("quality" in request and kind != "speech")):
         return {"error": "Choose image, video or speech. Only speech takes hd or turbo."}
-    duration = request.get("duration")
-    if "duration" in request and (kind != "video" or not valid_duration(duration)):
-        return {"error": "Only video takes a whole duration of 1 to 600 seconds."}
+    duration = None
+    if "duration" in request:
+        if kind != "video":
+            return {"error": "Only video takes a duration."}
+        try:
+            duration = parse_duration(request["duration"])
+        except ValueError:
+            return {"error": "Video duration takes 1 to 600 seconds, for example 8 or '008 seconds'."}
     # A caption asks for a request review only, even when a prompt is present.
     if "caption" in request:
+        # Caption review is local and verbatim. Pixel dimensions or orientation
+        # words inside the caption never change the requested video format.
         review = {"kind": kind, "caption": request["caption"]}
+        if "orientation" in request:
+            orientation = request["orientation"]
+            if kind != "video" or orientation not in ("portrait", "landscape", "square"):
+                return {"error": "Only a video caption can name portrait, landscape or square orientation."}
+            review["orientation"] = orientation
         if duration is not None:
             review["duration"] = duration_label(duration)
         return review
-
+    if "orientation" in request:
+        return {"error": "Only a video caption can name portrait, landscape or square orientation."}
     text = request["text"]
     sizes = conflicting_dimensions(text)
     if sizes:
@@ -279,9 +328,12 @@ def preview(request, *, video_get=None, video_submits_only=False):
         return {"error": NO_READER}
     model = "speech-2.8-turbo" if quality == "turbo" else MODELS[kind]
     tool = Path.home() / "work/setup/tools/minimax-media"
+    command = [str(tool), kind, "--project=" + project, "--model=" + model]
+    if duration is not None:
+        command.append(f"--duration={duration}")
     try:
         result = subprocess.run(
-            [str(tool), kind, "--project=" + project, "--model=" + model, "--", text],
+            [*command, "--", text],
             stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=90, umask=0o077,
         )
         if result.returncode == 3:

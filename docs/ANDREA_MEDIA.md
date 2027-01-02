@@ -40,6 +40,14 @@ Exit 3 means media is on hold for the chat reserve. Do not retry or fall back.
 | Short video | `MiniMax-H3` | A submitted task needs the setup reader below before it can yield an MP4. |
 | Spoken clip | `speech-2.8-hd` by default, `speech-2.8-turbo` on request | Verify the MP3 under the tool's media directory. |
 
+A request with `caption` is a local review only: it returns
+`{"kind": kind, "caption": caption}` verbatim without calling the generation
+tool or creating a file. Pixel dimensions or other words inside the caption
+never change the requested video format. A video caption may carry an explicit
+`"orientation"` of `portrait`, `landscape` or `square`; that value is returned
+unchanged alongside the caption. Invalid kinds, protected names, non-string
+captions or orientation on other kinds are refused locally.
+
 An `ok` receipt with a matching model and a nonempty regular `file` under
 `~/work/setup/jarvis/media` can be used directly. Downloaded results use
 one public HTTPS GET to the result URL with pinned addresses, no redirect,
@@ -49,8 +57,14 @@ missing file is never shown as a saved preview. When the tool times out or a
 successful generation cannot be saved, warn Jeff that quota may already
 have been used. Never return or retain an image download URL for a retry.
 
-A video request may include `"duration"` as whole seconds from 1 to 600. The
-saved preview description then states that duration, for example `8 seconds`.
+A video request may include `"duration"` as whole seconds from 1 to 600, or as a
+value with `seconds` or `minutes` units, such as `"8 seconds"` or `"1.5 minutes"`.
+For unitless seconds use a JSON integer, or a string such as `"008"` when
+the digits are zero-padded. The adapter reads them as decimal.
+For `"008 seconds"` it passes
+`--duration=8` before `--` and shows `(8 seconds)` in the preview description.
+This is the requested length. The adapter does not measure the saved MP4.
+Without a duration, the adapter omits the option and makes no length claim.
 Other kinds and invalid values are refused before the tool runs.
 
 For a submitted video the adapter saves the decimal task ID in an owner-only
@@ -74,7 +88,13 @@ video description so the receipt never needs to store the prompt.
    `andrea_media/` skill directory for the private owner only. Keep the
    directory outside model-writable storage. The host must verify the
    owner and require the existing execution approval for the specific request.
-2. For video, setup must supply a sibling `minimax_video_reader.py` with
+2. For explicit video lengths, the setup tool must accept `--duration` and
+   forward the integer seconds in the video request body. The
+   [setup diff](../skills/andrea_media/minimax-media.diff) is staged only.
+   The existing tool rejects the option before submission. Never retry
+   without the requested duration.
+
+   For video, setup must supply a sibling `minimax_video_reader.py` with
    `get_json(path)` in that directory. It must use setup's authenticated,
    bounded GET client on `https://api.minimax.io`, refuse redirects, and
    return a parsed JSON object. Allow only the two paths below with decimal IDs.

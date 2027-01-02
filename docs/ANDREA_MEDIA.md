@@ -16,7 +16,8 @@ printf '%s\n' '{"kind":"video","text":"A canoe at dawn","caption":"First light  
 The result is `{"kind":"video","caption":"First light  🛶","duration":"8 seconds"}`.
 Only video requests with a duration include that field in the result.
 Use `image`, `speech` or `video` for `kind`. A supplied `caption` selects review only.
-The preview preserves the full caption, including whitespace and line breaks.
+The skill reads and writes UTF-8 JSON. It preserves the full caption, including
+accented letters, non-Latin text, whitespace and line breaks.
 For example, `{"kind":"image","caption":"Ready?"}` returns exactly the same JSON object.
 The question mark is part of the caption. Any surrounding quotation marks are preserved too.
 A separate prompt or script in `text` is optional. The usual project and topic
@@ -140,4 +141,7 @@ At 3:47 PM Central on December 26, 2026, the read-only command
 The live percentage was unavailable. This confirms the advertised models only.
 Run `python3 -m pytest -q tests/first_officer/test_andrea_media.py` for the
 offline checks. They use a temporary home, mocked media and synthetic reads.
-No paid generation or live OpenClaw turn is part of this check.
+The Unicode check reads `tests/fixtures/media_caption_unicode.json` through an
+ASCII input stream and verifies that the parsed caption equals `Café 東京`
+before the skill writes its reply. No paid generation or live OpenClaw turn
+is part of this check.

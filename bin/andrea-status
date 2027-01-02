@@ -5,7 +5,7 @@ import re
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -17,6 +17,9 @@ REPOS = ("StoryBoard", "RadDadSite", "StalemateSite", "Cursor-OpenClaw-Integrati
 PROJECTS = {"bandduder": "BandDuder", "bands": "Bands", "andrea-nano": "Andrea", "consoleiq": "ConsoleIQ"}
 # Only these projects may contribute item IDs. Never request ConsoleIQ leases.
 JOBS = {"bandduder": "bandduder-1224", "bands": "bands", "andrea-nano": "andrea-nano"}
+# Only public project boards may supply a recorded blocker sentence. ConsoleIQ
+# is never read beyond jarvis-ctl counts.
+BOARDS = {"bandduder": "work/bandduder-1224", "bands": "work/bands-1224/day"}
 MINIMAX_WORKERS = {
     "m4-bandduder": "BandDuder 1", "m4-bandduder-2": "BandDuder 2",
     "m4-bands": "Bands", "m4-andrea-nano": "Andrea",
@@ -29,6 +32,8 @@ LANES = {
     **{unit: (unit, "MiniMax 2" if unit == "m4-bandduder-2" else "MiniMax") for unit in MINIMAX_WORKERS},
 }
 TOPICS = ("lanes", "prs", "health", "usage")
+# A record stamped later than the current time is not a reading of the present.
+FUTURE_SKEW = timedelta(seconds=60)
 
 
 def run(*args):
@@ -91,6 +96,20 @@ def status_record(text):
     return timestamp(match[1]), int(match[2]) if match[2] is not None else 0
 
 
+def current_record(text, now):
+    """Return the (time, revision) of a record that can describe the present state.
+
+    A record stamped after the current time cannot describe the project yet,
+    so it never replaces the state an earlier valid record already shows.
+    One minute of clock skew between the writer and this reader is tolerated.
+    A missing record is not a current one.
+    """
+    at, revision = status_record(text)
+    if at is None or at > now + FUTURE_SKEW:
+        return None, 0
+    return at, revision
+
+
 def safe_id(item):
     return (re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,60}", item) and
             not re.search("consoleiq|cisco|adoptiq|tactrack", re.sub("[-_]", "", item), re.I))
@@ -150,15 +169,64 @@ def snapshot_items(snap, project, doing):
     return items
 
 
+def blocker(project):
+    """Return the recorded blocker sentence for a project board, if it records one.
+
+    A blocked item whose reason is blank still leaves the project blocked, so
+    the reason is named as unrecorded instead of an empty label.
+    """
+    board = BOARDS.get(project)
+    if not board:
+        return None
+    data = object_from(HOME / board / "items.json")
+    items = data.get("items") if data else None
+    if not isinstance(items, list):
+        return None
+    reasons = []
+    blocked = False
+    for item in items:
+        if not isinstance(item, dict) or item.get("status") != "blocked":
+            continue
+        blocked = True
+        for field in ("blocker", "blocked_reason", "note"):
+            note = item.get(field)
+            if not isinstance(note, str):
+                continue
+            reason = " ".join(note.split())
+            if not reason:
+                continue
+            if reason not in reasons:
+                reasons.append(reason)
+            break
+    if not blocked:
+        return None
+    if not reasons:
+        return "no reason recorded."
+    # One short sentence from the most recent recorded blocked item.
+    reason = reasons[-1]
+    match = re.match(r"(.+?[.!?])(?:\s|$)", reason)
+    if match:
+        reason = match[1]
+    elif reason[-1] not in ".!?":
+        reason += "."
+    if len(reason) > 120:
+        reason = reason[:117].rstrip() + "..."
+    return reason
+
+
 def lanes(status, snap, now, units, leases, report, project_filter=None):
-    status_at, status_rev = status_record(status)
-    snap_at, snap_rev = status_record(snap)
-    # Use the newest record, breaking equal times by the latest revision.
+    # A record dated in the future cannot replace the current project state.
+    status_at, status_rev = current_record(status, now)
+    snap_at, snap_rev = current_record(snap, now)
+    # Among the records that can describe the present, use the newest,
+    # breaking equal times by the latest revision.
     if status_at and snap_at:
         source = status if (status_at, status_rev) >= (snap_at, snap_rev) else snap
+    elif snap_at:
+        source = snap
     else:
-        source = status if status_at else snap
-    at, _ = status_record(source)
+        source = status
+    at = status_at if source is status else snap_at
     rows = ["Lanes · " + reading(at or now, now, 5)]
     observed = False
     running = {line.split()[0] for line in (units or "").splitlines() if line.strip()}
@@ -191,7 +259,10 @@ def lanes(status, snap, now, units, leases, report, project_filter=None):
                 rows.append(", ".join(work[:6]))
             continue
         observed = True
-        state, todo, doing, released, done, blocked = counts.groups()
+        _, todo, doing, released, done, blocked = counts.groups()
+        # ConsoleIQ is counts only, even when requested by itself: its state is
+        # never read, so no row of a named lookup can show running or stopped.
+        state = None if project == "consoleiq" else counts[1]
         if project in JOBS:
             if work or state == "running":
                 state = "running"
@@ -203,10 +274,13 @@ def lanes(status, snap, now, units, leases, report, project_filter=None):
                 for item in snapshot_items(snap, project, doing):
                     if not any(w.endswith(" · " + item) for w in work):
                         work.append(f"{item} ({reading(snap_at, now, 5)})")
-        # ConsoleIQ is counts only, even when requested by itself.
-        heading = name if project == "consoleiq" else f"{name} {state}"
+        heading = f"{name} {state}" if state else name
         rows.append(f"{heading} · {todo} waiting, {doing} in progress, "
                     f"{released} released, {done} done, {blocked} blocked")
+        if blocked != "0":
+            reason = blocker(project)
+            if reason:
+                rows.append(f"{name} blocked · {reason}")
         if work:
             rows.append(", ".join(work[:6]))
     if project_filter is None and None not in leases.values():

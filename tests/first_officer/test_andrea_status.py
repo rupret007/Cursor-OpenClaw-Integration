@@ -363,12 +363,39 @@ def test_missing_snapshot_labels_project_unavailable_and_keeps_other_results(sam
         assert block in text
 
 
-def test_named_project_status_returns_only_that_project(sample):
+@pytest.fixture
+def three_projects(sample):
     data = json.loads((DATA / "three-projects.json").read_text())
     sample.now = datetime.fromisoformat(data["at"])
     sample.status = "\n".join(data["status"])
     sample.data["units"] = "\n".join(data["units"])
     sample.data["leases"] = data["leases"]
+    return sample
+
+
+def test_named_project_status_matches_mixed_case_project_names(three_projects):
+    sample = three_projects
+    outputs = [sample.ask(topic) for topic in ("lanes:BandDuder", "lanes:bandduder", "lanes:BANDDUDER")]
+    assert len(set(outputs)) == 1
+    text = outputs[0]
+    assert text.startswith("Lanes · ")
+    assert "BandDuder running · " in text and "progress-events" in text
+    for absent in ("Bands", "ConsoleIQ", "Andrea", "fan-and-booker", "Idle"):
+        assert absent not in text
+
+
+@pytest.mark.parametrize("state", ["running", "stopped"])
+@pytest.mark.parametrize("topic", ["lanes:consoleiq", "lanes:ConsoleIQ", "lanes:CONSOLEIQ"])
+def test_named_consoleiq_status_is_counts_only(three_projects, state, topic):
+    three_projects.status = three_projects.status.replace("consoleiq: running", f"consoleiq: {state}")
+    assert three_projects.ask(topic) == (
+        "Lanes · 11:42 PM CT\n"
+        "ConsoleIQ · 32 waiting, 1 in progress, 0 released, 8 done, 1 blocked"
+    )
+
+
+def test_named_project_status_returns_only_that_project(three_projects):
+    sample = three_projects
     expected = {
         "lanes:bandduder": [
             "BandDuder running · 27 waiting, 0 in progress, 10 released, 14 done, 4 blocked",
@@ -458,6 +485,88 @@ def test_workers_started_after_the_idle_report_stay_visible_without_guessing_ite
     assert "Jeff 4" not in lanes and "Travis" not in lanes
     assert "codex-unknown" not in lanes and "m4-consoleiq" not in lanes
     assert sample.ask("status").split("\n\n")[0] == lanes
+
+
+def blocked_lanes(sample, **reason_fields):
+    data = json.loads((DATA / "blank-blocker.json").read_text())
+    data["board"]["items"][-1].update(reason_fields)
+    sample.now = datetime.fromisoformat(data["at"])
+    sample.status = "\n".join(data["status"])
+    board = sample.state.parents[1] / "work/bandduder-1224"
+    board.mkdir(parents=True)
+    (board / "items.json").write_text(json.dumps(data["board"]))
+    sample.data["leases"]["bandduder-1224"] = ""
+    return sample.ask("lanes")
+
+
+def test_blocked_project_with_a_blank_reason_stays_named_without_an_empty_reason_label(sample):
+    lanes = blocked_lanes(sample)
+    lines = lanes.splitlines()
+    # The project is still identified and still reads as blocked.
+    assert "BandDuder idle · 2 waiting, 0 in progress, 1 released, 2 done, 1 blocked" in lines
+    assert "BandDuder blocked · no reason recorded." in lines
+    # The reason label is never empty and the blank reason never leaks.
+    assert not any(line.endswith("blocked ·") or line.endswith("blocked · ") for line in lines)
+    assert "· ." not in lanes and "·  " not in lanes
+    assert "blank-blocker" not in lanes and "previous work" not in lanes
+
+
+@pytest.mark.parametrize("reason", ["x" * 130 + "!", "x" * 120], ids=["punctuated", "needs-period"])
+def test_blocker_summary_fits_120_characters_including_punctuation(sample, reason):
+    lanes = blocked_lanes(sample, blocker=reason)
+    assert "BandDuder blocked · " + "x" * 117 + "..." in lanes.splitlines()
+
+
+@pytest.mark.parametrize(("blocked_reason", "expected"), [
+    ("  Waiting\n for approval. More details.", "Waiting for approval."),
+    (" \t ", "Missing artwork."),
+])
+def test_blank_blocker_uses_first_nonblank_reason(sample, blocked_reason, expected):
+    lanes = blocked_lanes(sample, blocker=" \n ", blocked_reason=blocked_reason, note=" Missing  artwork ")
+    assert f"BandDuder blocked · {expected}" in lanes.splitlines()
+
+
+def test_a_future_record_cannot_replace_the_current_project_state(sample):
+    morning = (
+        "Jarvis status (2026-12-26 11:00 CT):\n"
+        "- bandduder: running | todo=1 doing=0 released=0 done=2 blocked=0\n"
+        "- bands: running | todo=1 doing=0 released=0 done=3 blocked=0\n"
+        "- consoleiq: running | todo=1 doing=0 released=0 done=4 blocked=0"
+    )
+    afternoon = (
+        "Jarvis status (2026-12-26 13:00 CT):\n"
+        "- bandduder: stopped | todo=0 doing=0 released=0 done=9 blocked=0\n"
+        "- bands: stopped | todo=0 doing=0 released=0 done=9 blocked=0\n"
+        "- consoleiq: stopped | todo=0 doing=0 released=0 done=9 blocked=0"
+    )
+    snapshot = sample.state.parents[1] / ".openclaw/workspace/MEMORY.md"
+    sample.now = datetime.fromisoformat("2026-12-26T12:00:00-06:00")
+    sample.data["units"] = ""
+    sample.data["leases"] = {"bandduder-1224": "", "bands": "", "andrea-nano": ""}
+
+    # The future record arrives from the live status.
+    sample.status = afternoon
+    snapshot.write_text("## Live Jarvis Project Snapshot (test)\n\n" + morning + "\n")
+    first = sample.ask("lanes")
+
+    # The future record arrives from the snapshot.
+    sample.status = morning
+    snapshot.write_text("## Live Jarvis Project Snapshot (test)\n\n" + afternoon + "\n")
+    second = sample.ask("lanes")
+
+    assert first == second
+    assert first.splitlines()[0].startswith("Lanes · 11:00 AM CT")
+    for project, done in (("BandDuder", 2), ("Bands", 3), ("ConsoleIQ", 4)):
+        # ConsoleIQ shows counts only, without a running or idle word.
+        heading = project if project == "ConsoleIQ" else f"{project} running"
+        assert (f"{heading} · 1 waiting, 0 in progress, 0 released, "
+                f"{done} done, 0 blocked") in first.splitlines()
+    assert "9 done" not in first and "1:00 PM CT" not in first
+
+    # With no valid record at all there is no state to show.
+    sample.status = afternoon
+    snapshot.write_text("## Live Jarvis Project Snapshot (test)\n\n" + afternoon + "\n")
+    assert "9 done" not in sample.ask("lanes")
 
 
 def test_newest_project_record_wins_regardless_of_input_order(sample):

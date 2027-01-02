@@ -81,7 +81,7 @@ function unknownProjectName(value, projects) {
   if (!name || name.length > 60) return false;
   // An instruction after a list separator must stay on its existing route.
   // Exact aliases have already been matched before this fallback.
-  if (/^(?:delete|deploy|pause|reboot|restart|resume|start|stop)\b/.test(name)) return false;
+  if (/^(?:delete|deploy|pause|reboot|restart|resume|run|start|stop)\b/.test(name)) return false;
   const words = name.split(' ');
   if (words.length > 3 || !words.every((word) => /^[a-z0-9][a-z0-9._-]{0,23}$/.test(word))) return false;
   if (projects.has(name)) return false;
@@ -143,10 +143,13 @@ export function andreaStatusTopic(text, projects = statusProjects) {
     if (!parts.length) return;
     const keys = [];
     let unknown = false;
+    let ambiguous = false;
     for (const part of parts) {
       const key = projectName(part);
-      if (key === 'ambiguous-project') return key;
-      if (key) {
+      if (key === 'ambiguous-project') {
+        // Check the rest of the request for instructions before clarifying.
+        ambiguous = true;
+      } else if (key) {
         if (!keys.includes(key)) keys.push(key);
       } else if (unknownProjectName(part, projects)) {
         unknown = true;
@@ -154,6 +157,7 @@ export function andreaStatusTopic(text, projects = statusProjects) {
         return;
       }
     }
+    if (ambiguous) return 'ambiguous-project';
     if (!keys.length || keys.length > 2) return;
     return 'lanes:' + keys.join(',') + (unknown ? '+unknown' : '');
   };

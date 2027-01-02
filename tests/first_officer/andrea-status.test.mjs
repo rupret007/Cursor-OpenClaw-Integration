@@ -429,7 +429,8 @@ test('a hyphenated project name stays intact as one project in status lookups', 
 test('extra instructions after a project stay off the status route', async () => {
   const { ask, calls } = fixture();
   for (const question of ['status of Bands and restart workers', 'status of Bands, stop workers',
-    'status of Bands and deploy', 'status of Bands and delete files']) {
+    'status of Bands and deploy', 'status of Bands and delete files',
+    'status of Bands and run tests', 'status of band and run tests']) {
     assert.equal(andreaStatusTopic(question), undefined, question);
     await ask(question);
   }

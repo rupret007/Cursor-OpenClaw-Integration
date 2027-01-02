@@ -674,6 +674,7 @@ def test_video_preview_without_orientation_claims_no_portrait_or_landscape(media
 
 @pytest.mark.parametrize("prompt,fields,expected", [
     ("A canoe", {"orientation": "21:9"}, "landscape"),
+    ("A canoe in 21:9", {}, "landscape"),
     ("A canoe in 9:21", {}, "portrait"),
     ("A canoe in 1.0000000000000001:1", {}, "landscape"),
 ])

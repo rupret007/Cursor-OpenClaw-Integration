@@ -194,9 +194,42 @@ for (const question of ['Andrea status?', 'Andrea status today?', 'Andrea status
   });
 }
 
+test('qualified status questions keep the named project through private dispatch', async () => {
+  for (const [question, project] of [
+    ['Andrea Nano status today?', 'andrea-nano'],
+    ['Andrea overall status right now?', 'andrea-nano'],
+    ['Andrea Nano project status?', 'andrea-nano'],
+    ['BandDuder status for me?', 'bandduder'],
+    ['What’s the project status for Bands?', 'bands'],
+    ['What’s the status of the Bands project?', 'bands'],
+    ['ConsoleIQ’s current status right now?', 'consoleiq'],
+  ]) {
+    const { ask, calls } = fixture();
+    const topic = 'lanes:' + project;
+    assert.deepEqual(await ask(question), { handled: true, text: 'Read ' + topic }, question);
+    assert.deepEqual(calls, [topic], question);
+  }
+});
+
+test('current time qualifiers keep both question orders on the same private project reader', async () => {
+  for (const [name, key] of [['Bands', 'bands'], ['Andrea Nano', 'andrea-nano'], ['BandDuder', 'bandduder']]) {
+    const { ask, calls } = fixture();
+    const topic = 'lanes:' + key;
+    for (const question of [`${name} status as of now?`, `What is the status of ${name} as of now?`]) {
+      assert.deepEqual(await ask(question), { handled: true, text: 'Read ' + topic }, question);
+    }
+    assert.deepEqual(calls, [topic, topic]);
+  }
+  for (const when of ['now', 'as of today', 'as of right now']) {
+    assert.equal(andreaStatusTopic(`Bands status ${when}?`), 'lanes:bands', when);
+  }
+  assert.equal(andreaStatusTopic('Bands status as of yesterday?'), undefined);
+  assert.equal(andreaStatusTopic('Bands status as of now and send it?'), undefined);
+});
+
 test('explicit Andrea greetings leave the status request intact', () => {
   for (const question of ['Andrea, status?', 'Andrea, status today?', 'Andrea Nano: status?', 'Hey Andrea status?',
-    '@Andrea Nano status?', 'Andrea what’s the status?']) {
+    '@Andrea Nano status?', 'Andrea what’s the status?', 'Andrea Nano, status today?']) {
     assert.equal(andreaStatusTopic(question), 'status', question);
   }
   assert.equal(andreaStatusTopic('Andrea, BandDuder status?'), 'lanes:bandduder');

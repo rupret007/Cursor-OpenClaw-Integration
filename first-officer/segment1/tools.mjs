@@ -45,7 +45,9 @@ export function andreaStatusTopic(text, projects = statusProjects) {
   // Match the whole question. Never pass chat text or additional instructions to the reader.
   if (topic.length > 160) return;
   const question = topic.replace(/’/g, "'").replace(/ +/g, ' ').replace(/[?!.]+$/, '').trim()
-    .replace(/,? (?:please|pls)$/, '');
+    .replace(/,? (?:please|pls)$/, '')
+    .replace(/ for me$/, '')
+    .replace(/ (?:as of )?(?:(?:right )?now|today)$/, '');
   const ask = question.replace(/^(?:hey|hi|hello),? /, '')
     .replace(/^@?andrea(?: nano)?(?:[,:] *| )/, '')
     .replace(/^(?:can|could|would) you /, '')
@@ -64,7 +66,7 @@ export function andreaStatusTopic(text, projects = statusProjects) {
   const projectTopic = (value) => {
     const name = value.trim()
       .replace(/^(?:the|our|your|my) /, '')
-      .replace(/ (?:right now|today)$/, '');
+      .replace(/ project$/, '');
     const exact = projects.get(name);
     if (exact) return 'lanes:' + exact;
     if (name.length < 2 || name.length > 24 || !/^[a-z0-9][a-z0-9 -]*$/.test(name)) return;
@@ -76,18 +78,15 @@ export function andreaStatusTopic(text, projects = statusProjects) {
     if (matches.size > 1) return 'ambiguous-project';
   };
   const projectPatterns = [
-    /^(?:(?:the|our|your|my) )?(?:current |latest |overall )?(?:status|lanes)(?: update| report| check)? (?:of|for|on) (.+)$/,
-    /^(?:(?:the|our|your|my) )?(?:current |latest |overall )?(?:status|lanes)(?: update| report| check)?[ ,:]+(.+)$/,
-    /^(.+?)'s (?:current |latest )?status(?: update| report| check)?$/,
-    /^(.+?) (?:current |latest )?status(?: update| report| check)?$/,
+    /^(?:(?:the|our|your|my) )?(?:current |latest |overall )?(?:project status|status|lanes)(?: update| report| check)?(?: (?:of|for|on) |[ ,:]+)(.+)$/,
+    /^(.+?)(?:'s)? (?:current |latest |overall )?(?:project )?status(?: update| report| check)?$/,
     /^how(?:'s| is) (.+?) (?:doing|going)$/,
   ];
   // Try the whole question first: “Andrea status?” names the project,
   // while “Andrea, status?” addresses the assistant.
   for (const request of new Set([question, ask])) {
-    const candidate = request.replace(/ (?:right now|today)$/, '');
     for (const pattern of projectPatterns) {
-      const match = pattern.exec(candidate);
+      const match = pattern.exec(request);
       if (!match) continue;
       const topic = projectTopic(match[1]);
       if (topic) return topic;
@@ -96,9 +95,7 @@ export function andreaStatusTopic(text, projects = statusProjects) {
 
   // Strip only whole-request qualifiers. Named lookups and extra instructions
   // must leave words behind so they cannot match the general status request.
-  const subject = ask.replace(/ for me$/, '')
-    .replace(/ (?:right now|today)$/, '')
-    .replace(/ (?:of|on) (?:everything|(?:our|my|the) projects)$/, '')
+  const subject = ask.replace(/ (?:of|on) (?:everything|(?:our|my|the) projects)$/, '')
     .replace(/^(?:the|our|your|my) /, '')
     .replace(/^(?:current|latest|overall) /, '');
   if (/^(?:project )?status(?: update| report| check)?$/.test(subject) ||

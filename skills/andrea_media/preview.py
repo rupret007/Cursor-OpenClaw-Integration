@@ -26,4 +26,7 @@ def main():
 
 
 if __name__ == "__main__":
+    # The skill exchanges UTF-8 JSON even when the host locale is ASCII.
+    sys.stdin.reconfigure(encoding="utf-8")
+    sys.stdout.reconfigure(encoding="utf-8")
     print(json.dumps(main(), ensure_ascii=False))

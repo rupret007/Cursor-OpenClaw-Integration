@@ -34,9 +34,10 @@ UNAVAILABLE = "I couldn't verify a saved preview. Please have setup check before
 NO_READER = "Video previews are unavailable until setup connects the result reader."
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
 DURATION_NUMBER = r"(?:\d+(?:\.\d+)?|\.\d+)"
+DURATION_SEPARATOR = re.compile(r",\s*(?:and|or)?|and|or|to|[-–]", re.I)
 DURATION_MENTION = re.compile(
     r"(?<![\w.])(?P<negative>[-−])?(?:"
-    rf"(?P<minutes>{DURATION_NUMBER})\s*(?:minutes?|mins?|m)(?:\s*,\s*|\s+)(?:and\s+)?"
+    rf"(?P<minutes>{DURATION_NUMBER})\s*(?:minutes?|mins?|m)(?:\s*(?P<comma>,)\s*|\s+)(?:and\s+)?"
     rf"(?P<seconds>{DURATION_NUMBER})\s*(?:seconds?|secs?|s)\b"
     rf"|(?:(?P<first>{DURATION_NUMBER})\s*(?:[-–]|\band\b|\bor\b|\bto\b)\s*)?"
     rf"(?P<amount>{DURATION_NUMBER})[\s-]*(?P<unit>seconds?|secs?|s|minutes?|mins?)\b)",
@@ -60,26 +61,35 @@ def whole_seconds(seconds):
 
 def duration_mentions(value, *, field=False):
     """A duration field must contain only durations. A prompt can contain other words."""
+    matches = list(DURATION_MENTION.finditer(value))
+    if field and (not matches or value[:matches[0].start()].strip() or value[matches[-1].end():].strip()):
+        raise ValueError("Invalid duration")
+
+    # A comma can join a single duration or separate choices in a longer list.
+    list_items = set()
+    for left, right in zip(matches, matches[1:]):
+        gap = value[left.end():right.start()].strip()
+        if DURATION_SEPARATOR.fullmatch(gap):
+            list_items.update((left, right))
+        elif field and gap:
+            raise ValueError("Invalid duration")
+
     found = []
-    end = 0
-    for match in DURATION_MENTION.finditer(value):
-        if field:
-            gap = value[end:match.start()].strip().lower()
-            if gap and (not found or gap not in (",", "and", "or", "to", "-", "–")):
-                raise ValueError("Invalid duration")
-            end = match.end()
+    for match in matches:
         if match["negative"]:
             raise ValueError("Invalid duration")
         if match["minutes"] is not None:
-            total = Decimal(match["minutes"]) * 60 + Decimal(match["seconds"])
-            found.append(whole_seconds(total))
+            minutes = Decimal(match["minutes"]) * 60
+            seconds = Decimal(match["seconds"])
+            if match["comma"] and match in list_items:
+                found.extend((whole_seconds(minutes), whole_seconds(seconds)))
+            else:
+                found.append(whole_seconds(minutes + seconds))
         else:
             scale = 60 if match["unit"].lower().startswith("m") else 1
             for part in (match["first"], match["amount"]):
                 if part is not None:
                     found.append(whole_seconds(Decimal(part) * scale))
-    if field and (not found or value[end:].strip()):
-        raise ValueError("Invalid duration")
     return found
 
 

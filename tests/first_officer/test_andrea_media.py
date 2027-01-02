@@ -364,7 +364,10 @@ def test_caption_review_is_local(tmp_path, installed_skill, kind, fields, captio
     assert not (tmp_path / "work/setup/jarvis/media").exists()
 
 
-@pytest.mark.parametrize("duration,label", [(8, "8 seconds"), (1, "1 second")])
+@pytest.mark.parametrize("duration,label", [
+    (8, "8 seconds"), (1, "1 second"),
+    ("1 minute 15 seconds", "75 seconds"), ("1 minute, 15 seconds", "75 seconds"),
+])
 def test_video_duration_is_visible_without_generation(tmp_path, installed_skill, duration, label):
     skill, ask = installed_skill
     (skill / "minimax_video_reader.py").write_text('raise SystemExit("unexpected reader import")')
@@ -625,6 +628,22 @@ def test_conflicting_video_durations_ask_without_selecting(media, tool, fields):
         r"\b(?:using|chose|chosen|choose|pick|picked|selected|made|default)\b", error, re.I
     )
     assert tool.calls == []
+
+
+@pytest.mark.parametrize("fields", [
+    {"text": "A canoe for 1 minute, 30 seconds, or 90 seconds"},
+    {"duration": "1 minute, 30 seconds, or 90 seconds"},
+    {"text": "A canoe for 1 minute, 30 seconds,  or 90 seconds"},
+    {"text": "A canoe for 90 seconds, 1 minute, or 30 seconds"},
+    {"text": "A canoe for 90 seconds or 1 minute, 30 seconds"},
+])
+def test_comma_separated_video_choices_ask_before_generation(media, tool, fields):
+    result = media.preview({"kind": "video", "text": "A canoe", **fields})
+    assert tool.calls == []
+    assert set(result) == {"error"}
+    assert result["error"].endswith("Which duration did you mean?")
+    for label in ("30 seconds", "60 seconds", "90 seconds"):
+        assert label in result["error"]
 
 
 @pytest.mark.parametrize("fields", [

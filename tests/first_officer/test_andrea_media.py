@@ -446,7 +446,6 @@ def test_caption_review_is_local_through_installed_skill(tmp_path, installed_ski
     assert result == {"kind": "video", "caption": "30 seconds!"}
     assert "duration" not in result
     assert not (tmp_path / "calls").exists()
-    assert not (tmp_path / "calls").exists()
 
 
 def test_summary_cannot_instruct_openclaw_to_attach_media(media, tool, tmp_path):

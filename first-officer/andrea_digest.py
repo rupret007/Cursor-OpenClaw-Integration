@@ -10,6 +10,7 @@ import runpy
 import stat
 import sys
 import tempfile
+import unicodedata
 from zoneinfo import ZoneInfo
 
 
@@ -27,17 +28,40 @@ class ObservationTimeError(ValueError):
     """A fixed, user-facing explanation for a mismatched observation."""
 
 
-def completed_sections(records):
-    """Group completion records by repository and sort each project by completion time."""
+def is_consoleiq(project, title):
+    """Recognize protected names even when a task has no project label."""
+    for value in (project, title):
+        words = unicodedata.normalize("NFKC", value).casefold()
+        if "consoleiq" in re.sub(r"[\W_]+", "", words):
+            return True
+    return False
+
+
+def completed_sections(records, consoleiq_count=0):
+    """Group completions by project and show only the combined count for ConsoleIQ."""
     if records is None:
-        return []
+        records = []
     if not isinstance(records, list) or len(records) > 100:
         raise ValueError("Invalid completion records")
     groups = {}
-    consoleiq_count = 0
     for record in records:
-        if (not isinstance(record, dict)
-                or not {"repository", "summary", "completed"} <= record.keys()
+        if not isinstance(record, dict):
+            raise ValueError("Invalid completion record")
+        if record.keys() == {"project", "title"}:
+            if not isinstance(record["project"], str) or not isinstance(record["title"], str):
+                raise ValueError("Invalid completion record")
+            project = " ".join(record["project"].split())
+            title = " ".join(record["title"].split())
+            if not 1 <= len(project) <= 100 or not 1 <= len(title) <= 200:
+                raise ValueError("Invalid completion record")
+            if is_consoleiq(project, title):
+                consoleiq_count += 1
+            else:
+                # Untimed titles keep their input order under the normalized heading.
+                groups.setdefault(project, []).append((0, title))
+            continue
+
+        if (not {"repository", "summary", "completed"} <= record.keys()
                 or not record.keys() <= {"repository", "issue", "summary", "completed"}
                 or not isinstance(record["repository"], str)
                 or not COMPLETION_REPOSITORY.fullmatch(record["repository"])
@@ -54,7 +78,7 @@ def completed_sections(records):
         except (OSError, OverflowError, ValueError):
             raise ValueError("Invalid completion time") from None
         repository = record["repository"]
-        if "consoleiq" in re.sub(r"[-_.]", "", repository):
+        if is_consoleiq(repository, summary):
             # Reserve the first-seen position without storing any task details.
             groups.setdefault("ConsoleIQ", [])
             consoleiq_count += 1
@@ -64,19 +88,20 @@ def completed_sections(records):
             (record["completed"], f"{finished.strftime('%-I:%M %p CT')} · {issue}{summary}"))
     if consoleiq_count:
         unit = "task" if consoleiq_count == 1 else "tasks"
-        groups["ConsoleIQ"].append((0, f"{consoleiq_count} {unit}"))
+        groups.setdefault("ConsoleIQ", []).append((0, f"{consoleiq_count} {unit}"))
     return [f"Completed · {repository}\n"
             + "".join(f"- {item}\n" for _, item in sorted(items, key=lambda item: item[0]))
             for repository, items in groups.items()]
 
 
-def completed_task_titles(records):
-    """Return only finished task titles; open and cancelled work stays out."""
+def summarize_tasks(records):
+    """Return public titles and a protected count, omitting cancelled tasks."""
     if records is None:
-        return []
+        return [], 0
     if not isinstance(records, list) or len(records) > 100:
         raise ValueError("Invalid task list")
     completed = []
+    consoleiq_count = 0
     for record in records:
         if not isinstance(record, dict):
             raise ValueError("Invalid task record")
@@ -89,8 +114,14 @@ def completed_task_titles(records):
         if status not in ("active", "finished", "completed", "cancelled"):
             raise ValueError("Invalid task status")
         if status in ("finished", "completed"):
-            completed.append(title)
-    return completed
+            project = record.get("project", "")
+            if not isinstance(project, str):
+                raise ValueError("Invalid task project")
+            if is_consoleiq(project, title):
+                consoleiq_count += 1
+            else:
+                completed.append(title)
+    return completed, consoleiq_count
 
 
 def render(kind, receipt):
@@ -106,7 +137,9 @@ def render(kind, receipt):
     if kind == "evening" and observed.hour < 18:
         raise ObservationTimeError("Evening proof needs a reading from 6 PM CT or later.")
     stamp = observed.strftime("%b %-d, %Y · %-I:%M %p CT")
-    sections = completed_sections(receipt.get("completions")) if kind == "evening" else []
+    if kind == "evening":
+        completed, consoleiq_count = summarize_tasks(receipt.get("tasks"))
+        sections = completed_sections(receipt.get("completions"), consoleiq_count)
     raw_projects = receipt.get("projects")
     if raw_projects == [] and receipt.get("recommended") is None:
         # An empty day is valid evidence: report the gap without inventing work.
@@ -138,7 +171,6 @@ def render(kind, receipt):
             f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
             f"{detail}\n")
     if kind == "evening":
-        completed = completed_task_titles(receipt.get("tasks"))
         if completed:
             text += "Completed:\n" + "".join(f"- {title}\n" for title in completed)
         text += "".join(sections)

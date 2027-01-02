@@ -101,6 +101,19 @@ def test_consoleiq_completions_show_only_a_count(digest):
     )
 
 
+def test_finished_consoleiq_task_joins_repository_count_without_its_title(digest):
+    status = sample("evening")
+    status["completions"] = [
+        {"repository": "example/consoleiq", "completed": 1798330200, "summary": "Private change"},
+    ]
+    status["tasks"] = [
+        {"project": "  ConsoleIQ  ", "title": "Private finished work", "status": "finished"},
+        {"project": "  ConsoleIQ  ", "title": "Private active work", "status": "active"},
+    ]
+    _, text = digest.render("evening", status)
+    assert text == TEXT["evening"] + "Completed · ConsoleIQ\n- 2 tasks\n"
+
+
 def test_consoleiq_without_issue_still_counts_once(digest):
     status = sample("evening")
     status["completions"] = [{"repository": "example/console-iq", "completed": 1798330200,
@@ -353,6 +366,47 @@ def test_invalid_or_unrelated_evidence_creates_nothing(digest, tmp_path, capsys,
     out, err = capsys.readouterr()
     assert not out and "private" not in err and "consoleiq" not in err
     assert not directory.exists()
+
+
+def test_padded_project_name_stays_in_one_digest_group(digest):
+    status = json.loads((SAMPLES / "evening-padded-project.json").read_text(encoding="utf-8"))
+    _, text = digest.render("evening", status)
+    headings = [line for line in text.splitlines() if line.startswith("Completed · ")]
+    assert headings == ["Completed · Alpha"]
+    body = text.split("Completed · Alpha\n", 1)[1]
+    assert "- Ship the digest preview" in body
+    assert "- Close the release note" in body
+
+
+def test_evening_consoleiq_completions_show_only_a_count(digest):
+    status = sample("evening")
+    status["completions"] = [
+        {"project": "ConsoleIQ", "title": "Private first task"},
+        {"project": "Alpha", "title": "Ship the preview"},
+        {"project": "  consoleIQ  ", "title": "Private second task"},
+    ]
+    status["tasks"] = [
+        {"project": "ConsoleIQ", "title": "Private third task", "status": "completed"},
+        {"project": "ConsoleIQ", "title": "Private cancelled task", "status": "cancelled"},
+        {"title": "Write the release note", "status": "completed"},
+    ]
+    _, text = digest.render("evening", status)
+    assert text == TEXT["evening"] + (
+        "Completed:\n- Write the release note\n"
+        "Completed · Alpha\n- Ship the preview\n"
+        "Completed · ConsoleIQ\n- 3 tasks\n"
+    )
+
+
+@pytest.mark.parametrize("field, record", [
+    ("completions", {"project": "  Console IQ ", "title": "Private task"}),
+    ("tasks", {"title": "ConsoleIQ private task", "status": "completed"}),
+])
+def test_one_consoleiq_completion_hides_the_title(digest, field, record):
+    status = sample("evening")
+    status[field] = [record]
+    _, text = digest.render("evening", status)
+    assert text == TEXT["evening"] + "Completed · ConsoleIQ\n- 1 task\n"
 
 
 def test_directory_collision_is_not_a_saved_digest(digest, tmp_path, capsys):

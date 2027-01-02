@@ -58,7 +58,8 @@ const projectStatusPatterns = [
 ];
 
 function looksLikeProject(name, explicit) {
-  if (/ (?:and|then) (?:send|email|text|show|give|tell|stop)\b/.test(name)) return false;
+  // A second clause can start with any verb. Leave the entire turn to normal routing.
+  if (/ (?:and|then) /.test(name)) return false;
   const words = name.split(' ');
   if (!words.every((word) => /^[\p{L}\p{N}][\p{L}\p{M}\p{N}._'&+-]*$/u.test(word) ||
     (explicit && word === '&'))) return false;

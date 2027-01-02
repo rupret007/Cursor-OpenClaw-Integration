@@ -155,7 +155,7 @@ for (const question of ['whats the status', "Hey Andrea, what's the status?", 'H
 for (const question of ['What’s the status of Project Zephyr?', 'Zephyr status?',
   'How is Project Zephyr doing?', 'Status for Project Zephyr', 'lanes Zephyr',
   'What’s Zephyr’s status?', 'Status of Project Atlas Drive', 'Status of Project Blue Sky Labs',
-  'Status of the Atlas Drive project', 'Status of Project Today',
+  'Status of the Atlas Drive project', 'Status of Project Today', 'Status of Project Blue Sky Drive Labs',
   'Status of the Bands Today project', 'Status of Project Bands Today',
   "What's the status of Project Cóbalt?", "What's the status of Project O’Malley?",
   'O’Malley status?', 'Status of Project Blue & Gold', 'Status of the Atlas Drive project today',
@@ -174,6 +174,16 @@ for (const question of ['What’s the status of Project Zephyr?', 'Zephyr status
     assert.doesNotMatch(reply.text, /Lanes|BandDuder|ConsoleIQ|Open PRs|running|waiting|unavailable/i, question);
   });
 }
+
+test('replay: extra instructions after a project name stay on their existing route', async () => {
+  const { ask, calls } = fixture();
+  for (const question of ['Status of Project Zephyr and restart the gateway',
+    'Any updates on Project Zephyr then archive it?']) {
+    assert.equal(await ask(question), undefined, question);
+    assert.equal(andreaStatusTopic(question), undefined, question);
+  }
+  assert.deepEqual(calls, []);
+});
 
 test('known projects never get the unfamiliar project clarification', () => {
   for (const name of ['BandDuder', 'Bands', 'Andrea', 'ConsoleIQ']) {

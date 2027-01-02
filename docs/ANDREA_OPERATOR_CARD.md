@@ -247,8 +247,10 @@ python3 -IB first-officer/andrea_progress.py "$samples/tasks-morning.json" "$sam
 
 The plan is a JSON object with `date`, `observed` and `tasks`, where each task
 has an `id` and `text`. The evening record has `date`, `observed` and
-`completed`, where each record has an `id` and `evidence`. The command is a
-preview: it saves no file, queues nothing and has no send option.
+`completed`, where each record has an `id` and `evidence`. If a record also
+specifies a `status`, it must be `finished` or `completed` to count. A record's
+own `date`, if present, must match the evening date. The preview saves no
+file, queues nothing and has no send option.
 
 ## Overnight progress
 

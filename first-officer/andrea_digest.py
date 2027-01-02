@@ -202,6 +202,8 @@ def planned_versus_done(plan, evening):
         ident = record.get("id")
         proof = record.get("evidence")
         if (isinstance(ident, str) and ident in ordered and ident not in evidence
+                and record.get("status", "completed") in ("finished", "completed")
+                and record.get("date", evening["date"]) == evening["date"]
                 and isinstance(proof, str) and proof.split()):
             evidence[ident] = _one_line(proof, "completion evidence")
         else:

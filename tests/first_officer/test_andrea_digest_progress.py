@@ -73,6 +73,19 @@ def test_unverified_or_unplanned_records_are_not_accomplishments(digest, record)
     assert "commit abcd1234" not in summary["text"]
 
 
+def test_only_finished_work_for_this_day_counts(digest):
+    evening = sample("tasks-evening")
+    evening["completed"].extend([
+        {"id": "digest-review", "status": "active", "evidence": "Review started"},
+        {"id": "operator-card", "status": "cancelled", "evidence": "Cancelled at noon"},
+        {"id": "operator-card", "date": "2026-12-25", "evidence": "Yesterday's edit"},
+    ])
+    summary = digest.planned_versus_done(sample("tasks-morning"), evening)
+    assert summary["done"] == [("Fix the failing Integration check", "commit abcd1234")]
+    assert summary["open"] == ["Review the evening digest wording", "Update the operator card"]
+    assert summary["not_counted"] == 3
+
+
 def test_repeated_completion_record_counts_once(digest):
     evening = sample("tasks-evening")
     evening["completed"] = evening["completed"] * 3

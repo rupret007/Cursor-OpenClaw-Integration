@@ -63,6 +63,7 @@ def test_saved_preview_is_text_only(media, tool, tmp_path, kind, quality, model,
     ("image", "The Golden Gate Bridge in San Francisco at sunset"),
     ("image", "A banner for SanFranciscoBay"),
     ("speech", "The music is cool"),
+    ("speech", "The display changed from 1280x720 to 1920x1080."),
     ("video", "An intact rack of plates"),
 ])
 def test_ordinary_words_reach_the_tool_unchanged(media, tool, kind, text):
@@ -354,7 +355,9 @@ print(json.dumps({"status":"ok", "model":"speech-2.8-hd", "file":str(path)}))
     ("image", {}, "  Bluejay  in the snow ❄️  "),
     ("speech", {"text": "Good morning.", "quality": "turbo"}, "Jeff’s intro\nTake  2"),
     ("video", {"text": "A canoe at dawn"}, "Across the lake — " + "quiet water " * 12 + "🛶"),
-], ids=["image", "speech", "video"])
+    ("video", {}, "'It's a beautiful morning'"),
+    ("video", {}, "‘It’s a beautiful morning’"),
+], ids=["image", "speech", "video", "straight-quotes", "curly-quotes"])
 def test_caption_review_is_local(tmp_path, installed_skill, kind, fields, caption):
     skill, ask = installed_skill
     (skill / "minimax_video_reader.py").write_text('raise SystemExit("unexpected reader import")')
@@ -413,6 +416,31 @@ def test_escaped_quotes_survive_caption_parsing(tmp_path, installed_skill):
     assert result["caption"] == 'She said "Hold still" and then "Wait 30 seconds!"'
     assert not (tmp_path / "calls").exists()
     assert not (tmp_path / "work/setup/jarvis/media").exists()
+
+
+def test_unclosed_quoted_caption_asks_for_clarification(media, tool):
+    fixture = Path(__file__).resolve().parents[1] / "fixtures/andrea_media/caption-unclosed.json"
+    request = json.loads(fixture.read_text())["request"]
+    result = media.preview(request)
+    assert set(result) == {"error"}
+    error = result["error"].lower()
+    assert "caption" in error and "clarif" in error
+    assert tool.calls == []
+
+
+@pytest.mark.parametrize("caption", [
+    "'It's a beautiful morning",
+    "‘It’s a beautiful morning",
+], ids=["straight", "curly"])
+def test_apostrophe_does_not_close_quoted_caption(installed_skill, tmp_path, caption):
+    _, ask = installed_skill
+    result = ask("video", caption=caption)
+    assert set(result) == {"error"}
+    error = result["error"].lower()
+    assert "caption" in error and "clarif" in error
+    assert not (tmp_path / "calls").exists()
+
+
 @pytest.mark.parametrize("caption", [
     "30 seconds!",
     'He said "wait 30 seconds!"',
@@ -586,6 +614,44 @@ def test_resume_ignores_linked_or_shared_receipts(media, tool, tmp_path):
     receipt.chmod(0o666)
     assert set(media.preview(request, video_get=unexpected)) == {"error"}
     assert not tool.calls
+
+
+@pytest.mark.parametrize("kind", ["image", "video"])
+@pytest.mark.parametrize("text", [
+    "A poster at 1920x1080, also 1080x1920",
+    "A poster at 1920x1080px and 1080x1920px",
+    "A poster at 1920px × 1080px and 1080x1920",
+])
+def test_conflicting_pixel_dimensions_prompt_for_clarification(media, tool, kind, text):
+    result = media.preview({"kind": kind, "text": text})
+    assert tool.calls == []
+    assert set(result) == {"error"}
+    assert "clarify" in result["error"].lower()
+    assert "1920x1080" in result["error"] and "1080x1920" in result["error"]
+
+
+def test_repeated_same_pixel_dimensions_reach_the_tool(media, tool):
+    media.preview({"kind": "image", "text": "A 1920 x 1080 banner, 16:9, 1920X1080"})
+    assert tool.calls == [["image", "--project=general", "--model=MiniMax-H3-Image", "--",
+                           "A 1920 x 1080 banner, 16:9, 1920X1080"]]
+
+
+@pytest.mark.parametrize("text", [
+    "A lake at 1280x720 and again at 1280x720",
+    "A lake at 1280x720 and again at 1280 x 720",
+    "A lake at 1280x720px and again at 1280x720PX",
+])
+def test_repeated_1280x720_parses_to_one_size_without_clarification(media, tool, tmp_path, text):
+    assert media.pixel_sizes(text) == ["1280x720"]
+    assert media.conflicting_dimensions(text) == []
+    path = tmp_path / "work/setup/jarvis/media" / "lake.mp4"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"fixture")
+    tool.reply = {"status": "ok", "model": "MiniMax-H3", "file": str(path)}
+    result = media.preview({"kind": "video", "text": text})
+    assert set(result) == {"path", "description"}
+    assert "clarify" not in result["description"].lower()
+    assert tool.calls == [["video", "--project=general", "--model=MiniMax-H3", "--", text]]
 
 
 @pytest.mark.parametrize("contents", ["42\n0", "42\n601", "42\n8\n9", "9" * 40 + "\n6000"])

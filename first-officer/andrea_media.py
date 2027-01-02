@@ -37,6 +37,45 @@ DURATION_UNITS = {"": 1, "s": 1, "sec": 1, "secs": 1, "second": 1, "seconds": 1,
                   "m": 60, "min": 60, "mins": 60, "minute": 60, "minutes": 60}
 
 
+DIMENSION = re.compile(r"\b(\d{2,5})(?:\s*px)?\s*[x×]\s*(\d{2,5})(?:\s*px)?\b", re.I)
+
+
+def pixel_sizes(text):
+    sizes = []
+    for width, height in DIMENSION.findall(text):
+        size = f"{int(width)}x{int(height)}"
+        if size not in sizes:
+            sizes.append(size)
+    return sizes
+
+
+def conflicting_dimensions(text):
+    sizes = pixel_sizes(text)
+    return sizes if len(sizes) > 1 else []
+
+
+def unclosed_quote(caption):
+    trimmed = caption.lstrip()
+    closers = {'"': '"', "\u201c": "\u201d", "'": "'", "\u2018": "\u2019"}
+    if not trimmed or trimmed[0] not in closers:
+        return False
+    opener, closer = trimmed[0], closers[trimmed[0]]
+    index = 1
+    while index < len(trimmed):
+        if trimmed[index] == "\\" and opener in "\"'":
+            index += 2
+            continue
+        if trimmed[index] == closer:
+            # A single quote inside a word (it's or it’s) is an apostrophe.
+            if (closer in ("'", "’") and index + 1 < len(trimmed)
+                    and trimmed[index - 1].isalnum() and trimmed[index + 1].isalnum()):
+                index += 1
+                continue
+            return False
+        index += 1
+    return True
+
+
 def protected(value):
     normalized = unicodedata.normalize("NFKC", value)
     words = re.sub(r"[\W_]+", " ", normalized)
@@ -290,6 +329,8 @@ def preview(request, *, video_get=None, video_submits_only=False):
             return {"error": "Video duration takes 1 to 600 seconds, for example 8 or '008 seconds'."}
     # A caption asks for a request review only, even when a prompt is present.
     if "caption" in request:
+        if unclosed_quote(request["caption"]):
+            return {"error": "Your caption starts with a quote that isn't closed. Please clarify the full caption."}
         # Caption review is local and verbatim. Pixel dimensions or orientation
         # words inside the caption never change the requested video format.
         review = {"kind": kind, "caption": request["caption"]}
@@ -304,6 +345,10 @@ def preview(request, *, video_get=None, video_submits_only=False):
     if "orientation" in request:
         return {"error": "Only a video caption can name portrait, landscape or square orientation."}
     text = request["text"]
+    if kind in ("image", "video"):
+        sizes = conflicting_dimensions(text)
+        if sizes:
+            return {"error": "Please clarify which pixel size you want: " + " or ".join(sizes) + "."}
     if kind == "video" and video_submits_only and not callable(video_get):
         return {"error": NO_READER}
     model = "speech-2.8-turbo" if quality == "turbo" else MODELS[kind]

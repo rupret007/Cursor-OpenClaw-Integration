@@ -716,3 +716,63 @@ def test_fractional_duration_never_rounds_to_a_paid_request(media, tool, duratio
     result = media.preview({"kind": "video", "text": "A canoe at dawn", "duration": duration})
     assert tool.calls == []
     assert set(result) == {"error"}
+
+
+@pytest.mark.parametrize("ratio,word,expected", [
+    ("9:16", "portrait", "portrait"),
+    ("16:9", "landscape", "landscape"),
+    ("9 : 16", "portrait", "portrait"),
+    ("16 : 9", "landscape", "landscape"),
+])
+def test_explicit_aspect_ratio_matches_orientation_word(media, tool, tmp_path, ratio, word, expected):
+    path = tmp_path / "work/setup/jarvis/media/sample.mp4"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"fixture")
+    tool.reply = {"status": "ok", "model": "MiniMax-H3", "file": str(path)}
+    ratio_result = media.preview({"kind": "video", "text": f"A canoe at dawn, {ratio}"})
+    ratio_call = tool.calls[-1]
+    assert ratio_call[-1] == f"A canoe at dawn, {ratio}"
+    word_result = media.preview({"kind": "video", "text": f"A canoe at dawn, {word}"})
+    assert ratio_result["description"].endswith(f"({expected})")
+    assert word_result["description"].endswith(f"({expected})")
+    assert tool.calls[-1][:-1] == ratio_call[:-1] and len(tool.calls) == 2
+    assert len(ratio_result["description"]) <= 140
+    field_result = media.preview({"kind": "video", "text": "A canoe at dawn", "orientation": ratio})
+    word_field_result = media.preview({"kind": "video", "text": "A canoe at dawn", "orientation": word})
+    assert field_result == word_field_result
+    assert field_result["description"].endswith(f"({expected})")
+    assert tool.calls[-1] == tool.calls[-2] and len(tool.calls) == 4
+    combined = media.preview({"kind": "video", "text": f"A canoe at dawn, {ratio}", "orientation": word})
+    assert combined == ratio_result
+    assert tool.calls[-1] == ratio_call and len(tool.calls) == 5
+
+
+@pytest.mark.parametrize("request_fields", [
+    {"kind": "image", "text": "A portrait bluejay", "orientation": "portrait"},
+    {"kind": "video", "text": "A canoe", "orientation": "wide"},
+    {"kind": "video", "text": "A canoe", "orientation": None},
+])
+def test_orientation_field_only_accepts_video_aspects(media, tool, request_fields):
+    assert set(media.preview(request_fields)) == {"error"}
+    assert not tool.calls
+
+
+def test_conflicting_aspect_ratio_and_orientation_ask(media, tool):
+    for prompt in ("A 9:16 landscape video of a canoe", "A portrait 16:9 video of a canoe"):
+        result = media.preview({"kind": "video", "text": prompt})
+        assert set(result) == {"error"} and "orientation" in result["error"]
+        assert result["error"].endswith("?")
+    assert not tool.calls
+
+
+@pytest.mark.parametrize("orientation,text", [
+    ("portrait", "A 16:9 canoe video"),
+    ("portrait", "A canoe in 16 : 9"),
+    ("16:9", "A portrait canoe video"),
+    ("9:16", "A portrait canoe video in 16:9"),
+])
+def test_video_orientation_field_conflicts_with_text(media, tool, orientation, text):
+    result = media.preview({"kind": "video", "orientation": orientation, "text": text})
+    assert tool.calls == []
+    assert set(result) == {"error"} and "orientation" in result["error"]
+    assert result["error"].endswith("?")

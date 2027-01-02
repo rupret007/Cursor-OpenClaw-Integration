@@ -1,0 +1,10 @@
+{
+  "request": {
+    "kind": "image",
+    "caption": "She said \"Hold still\" and then \"Wait 30 seconds!\""
+  },
+  "expected": {
+    "kind": "image",
+    "caption": "She said \"Hold still\" and then \"Wait 30 seconds!\""
+  }
+}

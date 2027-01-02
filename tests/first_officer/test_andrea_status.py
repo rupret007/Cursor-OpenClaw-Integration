@@ -336,6 +336,86 @@ def test_named_project_status_returns_only_that_project(sample):
     assert len(sample.calls) == calls
 
 
+def test_two_named_projects_status_returns_only_those_projects(sample):
+    data = json.loads((DATA / "three-projects.json").read_text())
+    sample.now = datetime.fromisoformat(data["at"])
+    sample.status = "\n".join(data["status"])
+    sample.data["units"] = "\n".join(data["units"])
+    sample.data["leases"] = data["leases"]
+    labels = ("BandDuder", "Bands", "ConsoleIQ", "Andrea")
+    expected = {
+        "lanes:bandduder,bands": (("BandDuder", "Bands"), "ConsoleIQ",
+                                  ("progress-events", "fan-and-booker")),
+        "lanes:consoleiq,bandduder": (("ConsoleIQ", "BandDuder"), "Bands",
+                                      ("progress-events",)),
+    }
+    for topic, (present, absent, items) in expected.items():
+        text = sample.ask(topic)
+        assert text.startswith("Lanes · ")
+        assert sorted((name for name in labels if name in text), key=text.index) == list(present)
+        assert absent not in text
+        for item in items:
+            assert item in text
+        if topic == "lanes:consoleiq,bandduder":
+            assert "fan-and-booker" not in text
+        assert "Idle" not in text
+    calls = len(sample.calls)
+    for bad in ("lanes:bandduder,bands,consoleiq",
+                "lanes:bandduder,nope", "lanes:bandduder,"):
+        with pytest.raises(ValueError):
+            sample.ask(bad)
+    assert len(sample.calls) == calls
+
+
+def test_two_named_projects_follow_request_order(sample):
+    data = json.loads((DATA / "three-projects.json").read_text())
+    sample.now = datetime.fromisoformat(data["at"])
+    sample.status = "\n".join(data["status"])
+    sample.data["units"] = "\n".join(data["units"])
+    sample.data["leases"] = data["leases"]
+    labels = ("BandDuder", "Bands", "ConsoleIQ", "Andrea")
+    orders = {
+        "lanes:bandduder,consoleiq": ["BandDuder", "ConsoleIQ"],
+        "lanes:consoleiq,bandduder": ["ConsoleIQ", "BandDuder"],
+        "lanes:bands,bandduder": ["Bands", "BandDuder"],
+        "lanes:bandduder,bands": ["BandDuder", "Bands"],
+    }
+    for topic, expected in orders.items():
+        text = sample.ask(topic)
+        assert sorted((name for name in labels if name in text), key=text.index) == expected, topic
+    forward = sample.ask("lanes:bandduder,consoleiq")
+    reverse = sample.ask("lanes:consoleiq,bandduder")
+    assert (sorted((name for name in labels if name in reverse), key=reverse.index)
+            == list(reversed(sorted((name for name in labels if name in forward), key=forward.index))))
+
+
+def test_repeated_project_name_returns_its_status_once(sample):
+    data = json.loads((DATA / "three-projects.json").read_text())
+    sample.now = datetime.fromisoformat(data["at"])
+    sample.status = "\n".join(data["status"])
+    sample.data["units"] = "\n".join(data["units"])
+    sample.data["leases"] = data["leases"]
+    labels = ("BandDuder", "Bands", "ConsoleIQ", "Andrea")
+    repeats = {
+        "lanes:bandduder,bandduder": ("BandDuder", None),
+        "lanes:bandduder,bands,bandduder": ("BandDuder", "Bands"),
+        "lanes:consoleiq,consoleiq": ("ConsoleIQ", None),
+    }
+    for topic, present in repeats.items():
+        text = sample.ask(topic)
+        assert text.startswith("Lanes · ")
+        expected = [name for name in present if name]
+        assert [name for name in labels if name in text] == expected
+        for name in expected:
+            assert text.count(name) == 1
+    calls = len(sample.calls)
+    for bad in ("lanes:bandduder,bandduder,bands,bands,consoleiq",
+                "lanes:bandduder,bandduder,nope", "lanes:bandduder,"):
+        with pytest.raises(ValueError):
+            sample.ask(bad)
+    assert len(sample.calls) == calls
+
+
 def test_exact_project_name_returns_only_its_own_fixture(sample):
     data = json.loads((DATA / "atlas-projects.json").read_text())
     sample.now = datetime.fromisoformat(data["at"])

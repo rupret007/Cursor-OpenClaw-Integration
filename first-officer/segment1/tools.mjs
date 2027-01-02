@@ -31,17 +31,65 @@ const statusProjects = new Map([
   ['andrea', 'andrea-nano'], ['andrea nano', 'andrea-nano'], ['andrea-nano', 'andrea-nano'],
   ['consoleiq', 'consoleiq'], ['console iq', 'consoleiq'],
 ]);
+const knownStatusProjects = new Set(statusProjects.keys());
+const genericProjectWords = new Set([
+  'a', 'all', 'an', 'and', 'anything', 'build', 'builds', 'calendar', 'captain', 'check', 'checks',
+  'ci', 'cluster', 'current', 'dashboard', 'drive', 'everything', 'fleet', 'for', 'fullgate', 'gate',
+  'gates', 'github', 'give', 'health', 'inbox', 'it', 'lanes', 'latest', 'list', 'load', 'machine',
+  'machines', 'me', 'memory', 'messages', 'my', 'node', 'nodes', 'now', 'of', 'on', 'one', 'or',
+  'order', 'orders', 'our', 'overall', 'please', 'pls', 'prs', 'project', 'projects', 'quota',
+  'quotas', 'repo', 'repos', 'repository', 'repositories', 'report', 'reports', 'right', 'schedule',
+  'send', 'show', 'status', 'statuses', 'tasks', 'tell', 'texts', 'that', 'the', 'then', 'this',
+  'today', 'update', 'updates', 'usage', 'weather', 'work', 'your',
+]);
+const projectStatusPatterns = [
+  /^(?:(?:the|our|your|my) )?(?:current |latest |overall )?(?:status|lanes)(?: update| report| check)? (?:of|for|on) (.+)$/,
+  /^(?:(?:the|our|your|my) )?(?:current |latest |overall )?(?:status|lanes)(?: update| report| check)?[ ,:]+(.+)$/,
+  /^(.+?)'s (?:current |latest )?status(?: update| report| check)?$/,
+  /^(.+?) (?:current |latest )?status(?: update| report| check)?$/,
+  /^how(?:'s| is) (.+?) (?:doing|going)$/,
+];
 
 export function validStatusTopic(topic, projects = statusProjects) {
   if (statusTopics.has(topic)) return true;
-  const match = /^lanes:([a-z]+(?:-[a-z]+)?)$/.exec(topic);
-  return Boolean(match && projects.get(match[1]) === match[1]);
+  const match = /^lanes:([a-z]+(?:-[a-z]+)?(?:,[a-z]+(?:-[a-z]+)?)?)$/.exec(topic);
+  if (!match) return false;
+  const keys = [...new Set(match[1].split(','))];
+  return keys.length <= 2 && keys.every((key) => projects.get(key) === key);
+}
+
+// A mixed lookup names known project(s) plus an unfamiliar one. The lookup
+// reads the known projects and keeps the clarification for the unknown name.
+export function mixedStatusTopic(topic) {
+  if (typeof topic !== 'string') return;
+  const match = /^lanes:([a-z]+(?:-[a-z]+)?(?:,[a-z]+(?:-[a-z]+)?)?)\+unknown$/.exec(topic);
+  if (!match) return;
+  const keys = [...new Set(match[1].split(','))];
+  return keys.every((key) => statusProjects.get(key) === key) ? 'lanes:' + keys.join(',') : undefined;
+}
+
+// Known project aliases are handled by the named-project route. Anything else
+// that clearly names a project gets a local clarification instead of a summary.
+function unknownProjectName(value) {
+  const name = value.trim()
+    .replace(/ (?:right now|today|for me|please|pls)$/, '')
+    .replace(/^(?:the|our|your|my) /, '');
+  if (!name || name.length > 60) return false;
+  // Keep commands like “email Jeff” and “restart gateway” out of project
+  // lists. Explicit names like “Project Email” still qualify.
+  if (/^(?:call|deploy|e-?mail|message|reboot|restart|start|stop|text)(?: |$)/.test(name)) return false;
+  const words = name.split(' ');
+  if (words.length > 3 || !words.every((word) => /^[a-z0-9][a-z0-9._-]{0,23}$/.test(word))) return false;
+  if (knownStatusProjects.has(name)) return false;
+  if (words.length === 1 ? genericProjectWords.has(words[0])
+      : words.some((word) => word !== 'project' && genericProjectWords.has(word))) return false;
+  return true;
 }
 
 export function andreaStatusTopic(text, projects = statusProjects) {
   const topic = text.trim().toLowerCase();
   if (statusTopics.has(topic)) return topic;
-  if (validStatusTopic(topic)) return topic;
+  if (validStatusTopic(topic, projects)) return topic;
   // Match the whole question. Never pass chat text or additional instructions to the reader.
   if (topic.length > 160) return;
   const question = topic.replace(/’/g, "'").replace(/ +/g, ' ').replace(/[?!.]+$/, '').trim()
@@ -61,37 +109,56 @@ export function andreaStatusTopic(text, projects = statusProjects) {
 
   // Exact aliases win. A shorter shorthand may resolve to one project, but a
   // shorthand matching more than one project must not pick either of them.
-  const projectTopic = (value) => {
+  const projectName = (value) => {
     const name = value.trim()
       .replace(/^(?:the|our|your|my) /, '')
       .replace(/ (?:right now|today)$/, '');
     const exact = projects.get(name);
-    if (exact) return 'lanes:' + exact;
+    if (exact) return exact;
     if (name.length < 2 || name.length > 24 || !/^[a-z0-9][a-z0-9 -]*$/.test(name)) return;
     const matches = new Set();
     for (const [alias, key] of projects) {
       if (alias.startsWith(name)) matches.add(key);
     }
-    if (matches.size === 1) return 'lanes:' + [...matches][0];
+    if (matches.size === 1) return [...matches][0];
     if (matches.size > 1) return 'ambiguous-project';
   };
-  const projectPatterns = [
-    /^(?:(?:the|our|your|my) )?(?:current |latest |overall )?(?:status|lanes)(?: update| report| check)? (?:of|for|on) (.+)$/,
-    /^(?:(?:the|our|your|my) )?(?:current |latest |overall )?(?:status|lanes)(?: update| report| check)?[ ,:]+(.+)$/,
-    /^(.+?)'s (?:current |latest )?status(?: update| report| check)?$/,
-    /^(.+?) (?:current |latest )?status(?: update| report| check)?$/,
-    /^how(?:'s| is) (.+?) (?:doing|going)$/,
-  ];
-  // Try the whole question first: “Andrea status?” names the project,
-  // while “Andrea, status?” addresses the assistant.
-  for (const request of new Set([question, ask])) {
-    const candidate = request.replace(/ (?:right now|today)$/, '');
-    for (const pattern of projectPatterns) {
-      const match = pattern.exec(candidate);
-      if (!match) continue;
-      const topic = projectTopic(match[1]);
-      if (topic) return topic;
+  // Validate every part before choosing a reply. Only known projects are
+  // read, once each, in the order of their first mention.
+  const projectTopic = (value) => {
+    const parts = value.split(/\s*(?:,|\band\b)\s*/).filter(Boolean);
+    if (!parts.length) return;
+    const keys = [];
+    let unknown = false;
+    let ambiguous = false;
+    for (const part of parts) {
+      const key = projectName(part);
+      if (key === 'ambiguous-project') {
+        ambiguous = true;
+      } else if (key) {
+        if (!keys.includes(key)) keys.push(key);
+      } else if (unknownProjectName(part)) {
+        unknown = true;
+      } else {
+        return;
+      }
     }
+    if (keys.length > 2) return;
+    if (ambiguous) return 'ambiguous-project';
+    if (!keys.length) return 'unknown-project';
+    return 'lanes:' + keys.join(',') + (unknown ? '+unknown' : '');
+  };
+  const fullQuestion = question.replace(/ (?:right now|today)$/, '');
+  const request = ask.replace(/ (?:right now|today)$/, '');
+  for (const pattern of projectStatusPatterns) {
+    // “Andrea and Bands status?” names Andrea. “Andrea, Bands status?”
+    // addresses her. Never retry a rejected list with its first name removed.
+    const full = pattern.exec(fullQuestion);
+    if (full && /^andrea(?: nano)?(?: and |$)/.test(full[1])) return projectTopic(full[1]);
+    const match = pattern.exec(request);
+    if (!match) continue;
+    const topic = projectTopic(match[1]);
+    if (topic) return topic;
   }
 
   // Strip only whole-request qualifiers. Named lookups and extra instructions

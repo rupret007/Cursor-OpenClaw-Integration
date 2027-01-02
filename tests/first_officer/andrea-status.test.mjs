@@ -323,6 +323,44 @@ test('padded project status questions replay identically to unpadded ones', asyn
   }
 });
 
+for (const [query, topic] of [
+  ['status bands', 'lanes:bands'],
+  ['Andrea status', 'lanes:andrea-nano'],
+  ['Andrea Nano status', 'lanes:andrea-nano'],
+  ['Andrea, status', 'status'],
+]) {
+  test(`trailing punctuation leaves “${query}” on ${topic}`, async () => {
+    const { ask, calls } = fixture();
+    const plain = await ask(query);
+    assert.equal(andreaStatusTopic(query), topic, query);
+    for (const suffix of ['?', '.', '!']) {
+      assert.equal(andreaStatusTopic(query + suffix), topic, query + suffix);
+      assert.deepEqual(await ask(query + suffix), plain, query + suffix);
+    }
+    assert.deepEqual(plain, { handled: true, text: 'Read ' + topic });
+    assert.deepEqual(calls, [topic, topic, topic, topic]);
+  });
+}
+
+test('Andrea project queries match before any greeting is stripped', async () => {
+  for (const query of ['Andrea status', 'Andrea Nano status', 'andrea-nano status', 'the Andrea status',
+    'Andrea status report', 'Andrea current status', 'status bands']) {
+    const topic = query === 'status bands' ? 'lanes:bands' : 'lanes:andrea-nano';
+    for (const suffix of ['', '?', '.', '!', ' ?', '  !']) {
+      const question = query + suffix;
+      const { ask, calls } = fixture();
+      assert.equal(andreaStatusTopic(question), topic, question);
+      assert.deepEqual(await ask(question), { handled: true, text: 'Read ' + topic }, question);
+      assert.deepEqual(calls, [topic], question);
+    }
+  }
+  // An explicit greeting still addresses the assistant and returns the full status.
+  for (const question of ['Andrea, status?', 'Andrea Nano: status?', 'Hey Andrea status?',
+    '@Andrea Nano status?', 'Andrea what’s the status?', '@Andrea status?']) {
+    assert.equal(andreaStatusTopic(question), 'status', question);
+  }
+});
+
 test('definitions and specific status lookups stay on their existing routes', () => {
   for (const question of ['What is a status update?', 'What is the gate status?', 'Quota status',
     'Captain status', 'Repo status', 'What is the status of my order?', 'Any status updates on my order?',

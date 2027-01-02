@@ -16,6 +16,10 @@ wins over longer project names sharing its prefix, so “Atlas” selects only
 Atlas even when Atlas Blue also exists. A status or lanes filter with no
 project after it, such as “lanes:   ” or “What’s the status of   ?”, prompts
 for a project name without calling the reader.
+Trailing punctuation such as `?`, `!` or `.` does not change the lookup, so
+`status bands` and `status bands?` return the same result. “Andrea status?”
+names the Andrea project, while “Andrea, status?” addresses the assistant and
+returns the full status.
 
 If a full status check has no readings or the reader fails, the entire reply
 is “Status checks are paused right now.” Partial results keep their Central

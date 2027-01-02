@@ -110,6 +110,45 @@ def test_consoleiq_progress_shows_counts_only_in_each_section(digest):
         assert detail not in repr(summary)
 
 
+@pytest.mark.parametrize("source", ["task", "completion"])
+def test_nested_consoleiq_metadata_hides_only_the_matching_task(digest, source):
+    plan = sample("tasks-morning")
+    evening = sample("tasks-evening")
+    if source == "task":
+        plan["tasks"][0]["repository"] = {"name": "ConsoleIQ"}
+    else:
+        evening["completed"][0]["metadata"] = [{"repository": {"name": "Console-IQ"}}]
+
+    summary = digest.planned_versus_done(plan, evening)
+    assert summary["text"] == (
+        "Planned vs done · Dec 26, 2026\n"
+        "Planned this morning: 3\n"
+        "Done this evening: 1\n"
+        "Still open from this morning (2):\n"
+        "- Review the evening digest wording\n"
+        "- Update the operator card\n"
+        "Done this evening (1):\n"
+        "- ConsoleIQ: 1 task\n"
+    )
+    assert summary["done"] == [("ConsoleIQ", "")]
+    assert "Integration check" not in repr(summary)
+    assert "abcd1234" not in repr(summary)
+
+
+def test_nested_consoleiq_repository_for_whole_plan_protects_both_sections(digest):
+    plan = sample("tasks-morning")
+    plan["repository"] = {"name": "ConsoleIQ"}
+    summary = digest.planned_versus_done(plan, sample("tasks-evening"))
+    assert summary["open"] == ["ConsoleIQ", "ConsoleIQ"]
+    assert summary["done"] == [("ConsoleIQ", "")]
+    assert summary["text"].splitlines()[3:] == [
+        "Still open from this morning (2):",
+        "- ConsoleIQ: 2 tasks",
+        "Done this evening (1):",
+        "- ConsoleIQ: 1 task",
+    ]
+
+
 def test_repeated_completion_record_counts_once(digest):
     evening = sample("tasks-evening")
     evening["completed"] = evening["completed"] * 3

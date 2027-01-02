@@ -60,20 +60,46 @@ def completed_sections(records, day):
         except (OSError, OverflowError, ValueError):
             raise ValueError("Invalid completion time") from None
         # Midnight opens the new Central day, so adjacent days never share it.
-        if finished.date().isoformat() != day:
+        if finished.date() != day:
             continue
-        if mentions_consoleiq(record["repository"]) or mentions_consoleiq(summary):
+        repository = record["repository"]
+        if mentions_consoleiq(repository) or mentions_consoleiq(summary):
+            # Reserve the first-seen position without storing any task details.
+            groups.setdefault("ConsoleIQ", [])
             consoleiq_count += 1
             continue
         issue = f"#{record['issue']} · " if "issue" in record else ""
-        groups.setdefault(record["repository"], []).append(
+        groups.setdefault(repository, []).append(
             (record["completed"], f"{finished.strftime('%-I:%M %p CT')} · {issue}{summary}"))
-    sections = [f"Completed · {repository}\n"
-                + "".join(f"- {line}\n" for _, line in sorted(items, key=lambda item: item[0]))
-                for repository, items in groups.items()]
     if consoleiq_count:
-        sections.append(f"ConsoleIQ · {consoleiq_count} completed\n")
-    return sections
+        unit = "task" if consoleiq_count == 1 else "tasks"
+        groups["ConsoleIQ"].append((0, f"{consoleiq_count} {unit}"))
+    return [f"Completed · {repository}\n"
+            + "".join(f"- {item}\n" for _, item in sorted(items, key=lambda item: item[0]))
+            for repository, items in groups.items()]
+
+
+def completed_task_titles(records):
+    """Return only finished task titles; open and cancelled work stays out."""
+    if records is None:
+        return []
+    if not isinstance(records, list) or len(records) > 100:
+        raise ValueError("Invalid task list")
+    completed = []
+    for record in records:
+        if not isinstance(record, dict):
+            raise ValueError("Invalid task record")
+        title, status = record.get("title"), record.get("status")
+        if type(title) is not str or type(status) is not str:
+            raise ValueError("Invalid task record")
+        title = " ".join(title.split())
+        if not title or len(title) > 120:
+            raise ValueError("Invalid task title")
+        if status not in ("active", "finished", "completed", "cancelled"):
+            raise ValueError("Invalid task status")
+        if status in ("finished", "completed"):
+            completed.append(title)
+    return completed
 
 
 def render(kind, receipt):
@@ -89,6 +115,7 @@ def render(kind, receipt):
     if kind == "evening" and observed.hour < 18:
         raise ObservationTimeError("Evening proof needs a reading from 6 PM CT or later.")
     stamp = observed.strftime("%b %-d, %Y · %-I:%M %p CT")
+    sections = completed_sections(receipt.get("completions"), observed.date()) if kind == "evening" else []
     raw_projects = receipt.get("projects")
     if raw_projects == [] and receipt.get("recommended") is None:
         # An empty day is valid evidence: report the gap without inventing work.
@@ -116,12 +143,15 @@ def render(kind, receipt):
         result, plan = "CI passed", "Check the patch against the issue’s acceptance criteria."
 
     detail = plan if kind == "morning" else "Merge and deployment are unverified."
-    completed = ("".join(completed_sections(receipt.get("completions"), observed.date().isoformat()))
-                 if kind == "evening" else "")
-    return head, (f"{TITLES[kind]} · {stamp}\n"
-                  f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
-                  f"{detail}\n"
-                  f"{completed}")
+    text = (f"{TITLES[kind]} · {stamp}\n"
+            f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
+            f"{detail}\n")
+    if kind == "evening":
+        completed = completed_task_titles(receipt.get("tasks"))
+        if completed:
+            text += "Completed:\n" + "".join(f"- {title}\n" for title in completed)
+        text += "".join(sections)
+    return head, text
 
 
 def save_once(target, text):

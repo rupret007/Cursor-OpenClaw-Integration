@@ -936,3 +936,21 @@ def test_native_evidence_requires_reviewed_dispatch_and_receipt_anchors(tmp_path
     assert "evidence.end" in root.read_text()
     with pytest.raises(ValueError, match="expected edit"):
         stage.wire_native_evidence(tmp_path)
+
+
+def test_private_project_upgrade_uses_verified_local_reader_and_metadata_only(tmp_path):
+    old = "fc260b8fdc3b10ddf0444fa5ba13a8a806ccc3b042b4e470ed3af6f977458fe9"
+    new = "8ca247adb8d92e104557082a6e6d9b926291945bc9cdf9a236b69a33c87bd020"
+    args = ["activate", new, str(tmp_path/"test.tar"), str(tmp_path), "--from-release", old]
+    plan = release.activate_plan(ROOT, new, tmp_path/"test.tar", tmp_path, tmp_path/"switch", old)
+    names = [step["what"] for step in plan]
+    assert all(step["stdin"] != release.ANDREA_PREFLIGHT for step in plan)
+    assert names.index("Verify the pinned project upgrade and read-only source") < names.index(
+        "Prepare the switch and record the private rollback")
+    assert names.index("Check private transport before switching") < names.index("Switch the gateway to the reviewed release")
+    assert names[-1] == "Check private transport after switching"
+    assert release.main(["--dry-run", *args], Recorder()) == 0
+    with pytest.raises(ValueError):
+        release.activate_plan(ROOT, new, tmp_path/"test.tar", tmp_path, tmp_path/"switch", ACTIVE)
+    args[1] = "1" * 64
+    assert release.main(args, Recorder()) == 1

@@ -1051,3 +1051,75 @@ def test_private_relay_preflight_and_automatic_recovery(controller, monkeypatch)
     monkeypatch.setattr(installer, "relay_ready", lambda **kw: False)
     installer.switch(backup, config, restore=True)
     assert (config.read_bytes(), pin.read_bytes()) == original
+
+
+def test_project_transition_only_for_exact_reviewed_pair(controller, tmp_path):
+    installer, _, config, pin, _, calls = controller
+    previous = "fc260b8fdc3b10ddf0444fa5ba13a8a806ccc3b042b4e470ed3af6f977458fe9"
+    target = "8ca247adb8d92e104557082a6e6d9b926291945bc9cdf9a236b69a33c87bd020"
+    assert previous not in importlib.import_module("stage").SUPPORTED_BASES
+    active = installer.candidate_config(config.read_bytes(), previous)
+    config.write_bytes(active)
+    pin.write_text("[Service]\n" + installer.pin_line(previous) + "\n")
+    original = config.read_bytes(), pin.read_bytes()
+    with pytest.raises(ValueError):
+        installer.candidate_config(active, "a" * 64, previous)
+    with pytest.raises(ValueError):
+        installer.candidate_config(active, target, previous, text_relay=True)
+    with pytest.raises(ValueError):
+        installer.candidate_config(active, target, previous, budgeted_litellm=True)
+    with pytest.raises(ValueError):
+        installer.candidate_config(active, target, installer.BASELINE)
+    for zone in ("", None, "Mars/Olympus"):
+        invalid = json.loads(active)
+        invalid["agents"]["defaults"]["userTimezone"] = zone
+        with pytest.raises(ValueError):
+            installer.candidate_config(json.dumps(invalid), target, previous)
+    candidate = json.loads(installer.candidate_config(active, target, previous))
+    expected = json.loads(active)
+    expected["agents"]["defaults"]["userTimezone"] = "America/Chicago"
+    paths = expected["plugins"]["load"]["paths"]
+    expected["plugins"]["load"]["paths"] = [p.replace(previous, target) for p in paths]
+    assert candidate == expected
+    other = json.loads(active)
+    other["agents"]["defaults"]["userTimezone"] = "Europe/Paris"
+    assert json.loads(installer.candidate_config(json.dumps(other), target, previous))["agents"]["defaults"]["userTimezone"] == "Europe/Paris"
+    assert original == (config.read_bytes(), pin.read_bytes())
+    assert "stop" not in calls
+
+
+@pytest.mark.parametrize("stop_at", ["before", "after", "none"])
+def test_exact_project_switch_recovers_previous_transport(controller, monkeypatch, tmp_path, stop_at):
+    installer, _, config, pin, _, calls = controller
+    prior, target = installer.PROJECT_PRIOR, installer.PROJECT_TARGET
+    config.write_bytes(installer.candidate_config(config.read_bytes(), prior))
+    pin.write_text("[Service]\n" + installer.pin_line(prior) + "\n")
+    old = config.read_bytes(), pin.read_bytes()
+    backup = tmp_path / "project"
+    monkeypatch.setattr(installer, "verify_inventory", lambda *a: None)
+    installer.prepare(target, backup, config, prior, candidate=tmp_path)
+    for member in backup.iterdir():
+        member.chmod(0o600)
+    phases = []
+
+    def gate(phase):
+        phases.append(phase)
+        if phase == stop_at:
+            raise ValueError("Unhealthy transport")
+
+    monkeypatch.setattr(installer, "project_transport", gate)
+    if stop_at == "none":
+        installer.switch(backup, config, restore=False)
+        assert target in pin.read_text()
+        assert json.loads(config.read_bytes())["agents"]["defaults"]["userTimezone"] == "America/Chicago"
+        installer.switch(backup, config, restore=True)
+    else:
+        with pytest.raises(ValueError, match="Unhealthy transport|prior configuration and service were restored"):
+            installer.switch(backup, config, restore=False)
+    if stop_at == "before":
+        assert "stop" not in calls
+        assert phases == ["before"]
+    else:
+        assert phases == ["before", "after", "restored"]
+    assert (config.read_bytes(), pin.read_bytes()) == old
+    assert not (backup / "switch-journal.json").exists()

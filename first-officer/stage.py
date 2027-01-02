@@ -26,6 +26,11 @@ PRO_RECEIPTS = "f07564936486600346d10ebe68bbf982d92a025f581a34d1c494ba0f03008178
 PRO_SUMMARY_RECEIPTS = "452489ce6c23093549875d3819f593a257bb2c972d9d21d7beeaa4916dba2e78"
 SUPPORTED_BASES = (BASELINE, SEGMENT1, CAPTAIN, ANDREA_SUMMARY, PRO_PATCH, PRO_TYPING, PRO_WEATHER,
                    PRO_RECEIPTS, PRO_SUMMARY_RECEIPTS)
+# An installed overlay is a rollback source only. Do not apply the older
+# style/receipt/router transforms to code that already contains them.
+PROJECT_PRIOR = "fc260b8fdc3b10ddf0444fa5ba13a8a806ccc3b042b4e470ed3af6f977458fe9"
+PROJECT_TARGET = "8ca247adb8d92e104557082a6e6d9b926291945bc9cdf9a236b69a33c87bd020"
+SWITCH_BASES = (*SUPPORTED_BASES, PROJECT_PRIOR)
 ROLLBACK_SLOT = "4759047e8a16d1691499d55c4b6656882e67bc2275a3297d2283aa9b01538753"
 RUNTIME = Path("round6/runtime")
 MODULES = ("andrea-mac.mjs", "andrea-ssh.mjs", "benchmark.mjs", "captain.mjs", "captain-state.py", "continuity.mjs", "direct-receipts.mjs",

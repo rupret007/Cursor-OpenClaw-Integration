@@ -17,7 +17,10 @@ import tempfile
 import time
 from http.client import HTTPConnection, HTTPException, HTTPSConnection
 
-from stage import BASELINE, ROLLBACK_SLOT, SUPPORTED_BASES, verify_inventory
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from stage import BASELINE, PROJECT_PRIOR, PROJECT_TARGET, ROLLBACK_SLOT, verify_inventory
+from stage import SWITCH_BASES as SUPPORTED_BASES
 
 
 STORE = Path("/opt/openclaw-fo")
@@ -220,6 +223,20 @@ TEXT_ROOT = "http://127.0.0.1:38742"
 
 def candidate_config(original, release, previous=BASELINE, *, budgeted_litellm=None, text_relay=False):
     cfg = json.loads(original)
+    if previous == PROJECT_PRIOR or release == PROJECT_TARGET:
+        if previous != PROJECT_PRIOR or release != PROJECT_TARGET or text_relay or budgeted_litellm is not None:
+            raise ValueError("Only the verified Pro project upgrade is supported for this release")
+        # Jeff's Central-time reporting window. Preserve any explicit owner preference.
+        defaults = cfg.get("agents", {}).get("defaults")
+        if not isinstance(defaults, dict):
+            raise ValueError("Missing owner defaults")
+        zone = defaults.setdefault("userTimezone", "America/Chicago")
+        if not isinstance(zone, str) or (zone != "UTC" and "/" not in zone):
+            raise ValueError("Missing or invalid owner reporting zone")
+        try:
+            ZoneInfo(zone)
+        except (ZoneInfoNotFoundError, ValueError):
+            raise ValueError("Invalid owner reporting zone") from None
     if text_relay:
         channel = cfg["channels"]["telegram"]
         owners = channel.get("allowFrom")
@@ -571,6 +588,15 @@ def verify_installed_candidate(backup, config):
         raise
 
 
+def project_transport(phase):
+    guard = Path(__file__).resolve().with_name("project_upgrade.py")
+    try:
+        subprocess.run([sys.executable, "-B", str(guard), phase], check=True, timeout=130,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        raise ValueError(f"Project transport check failed ({phase})") from None
+
+
 def switch(backup, config, restore):
     info = backup.lstat()
     if not stat.S_ISDIR(info.st_mode) or info.st_mode & 0o077 or info.st_uid != os.getuid():
@@ -606,6 +632,8 @@ def switch(backup, config, restore):
         raise
     if not restore and plan.get("text_relay") and not relay_ready(polling=False):
         raise ValueError("Private relay unavailable before shutdown")
+    if previous == PROJECT_PRIOR and not restore:
+        project_transport("before")
     _write_journal(backup, "original" if restore else "candidate")
     if live_identity[0] != os.getuid():
         authorize_root_pin()
@@ -629,6 +657,8 @@ def switch(backup, config, restore):
         if owner_file(config, 512 * 1024, private=True) != after[0]:
             replace_file(config, after[0])
         start(after[0])
+        if previous == PROJECT_PRIOR:
+            project_transport("restored" if restore else "after")
         _clear_journal(backup)
     except (Exception, KeyboardInterrupt):
         try:
@@ -637,6 +667,8 @@ def switch(backup, config, restore):
             if pin_file(pin) != (recovery[1], identity):
                 replace_pin(pin, recovery[1], identity)
             start(recovery[0])
+            if previous == PROJECT_PRIOR:
+                project_transport("restored")
             _clear_journal(backup)
         except (Exception, KeyboardInterrupt):
             raise ValueError("Switch failed and automatic recovery failed. Use the private backup to recover.") from None

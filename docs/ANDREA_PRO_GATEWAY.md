@@ -40,6 +40,46 @@ Use the private switch directory on bobserver from the operator record. The vers
 
 Use the release workflow in first-officer/release.py with a reviewed commit, the installed inventory digest as --from-release and a fresh private backup directory. The December 14 weather release starts with 74a18ac1. The narrow summary and receipt release starts with 452489ce. It already tracks direct replies but still needs the router adapter upgrade when staging the next full bundle. Keep its receipt hooks intact. Verify the entire digest against the approved inventory in stage.py. Keep the old immutable release and the matching config and systemd pin together. Validate the candidate before stopping the unit. For a Pro-only rollback, start from a known working Pro release. Never activate an old LiteLLM plan.
 
+## Project questions on the existing private gateway
+
+The project-only upgrade pairs the verified `fc260b8f` installation with
+`8ca247ad`, the regular bundle built from Integration `7b82a289` and the
+supported `452489ce` source. The full digests are in `first-officer/stage.py`.
+The installed overlay is eligible only as a prior switch and rollback
+target. Never apply a second set of receipt transforms to it. Keep both
+original plugin entry points. This path leaves the separate
+[native evidence pilot](ANDREA_OPENCLAW_EVIDENCE.md) off.
+
+Use a private operator directory with the existing audit chain, the
+pinned clean source for the build, the tested release tools for the switch,
+and Node 24. Check the active invocation and the read-only transport
+diagnostic first. Ensure a complete private backup and sufficient time for
+rollback. Run `release.py --dry-run activate` with the reviewed digest,
+private archive and fresh backup parent, and the actual prior digest as
+`--from-release`. Verify the archive inventory and dry-run steps before
+the attended activation. This exact transition checks unchanged bridge
+code and a read of approved Integration metadata. It makes no private
+message query. All other releases retain their original preflight.
+
+The installer preserves an explicit reporting zone, uses America/Chicago
+when absent and rejects invalid zones. Validate the owner preference
+before use. A busy Telegram queue, missing consent, quota uncertainty
+or failed health check blocks the switch. Verify the new invocation,
+two plugin paths, new bundle digest, model, poll freshness and queue
+counts. A failed transport check restores and rechecks the prior pair.
+Keep the private switch directory. To reverse the switch from the same
+release tooling and service account, run
+`python3 -B first-officer/release.py rollback "$BACKUP_PARENT/switch"`
+and verify `python3 -B first-officer/andrea_health.py --transport`.
+Leave all delivery history and pending inputs intact. Never retry a
+message to prove recovery.
+
+An owner can ask “What changed since midnight?” followed by “What went
+live?” The answer covers the Integration main branch. A partial count is
+a lower bound. A merge cannot establish deployment. Verify an actual
+owner turn separately. A successful local read and a fresh Telegram poll
+cannot prove that a reply reached the owner.
+
 ## Health and recovery
 
 As rupret007 on bobserver, check the user service and loopback readiness. The installer waits up to 120 seconds for two consecutive probes two seconds apart showing active service, ready core, no failing components and no reported event loop degradation. A failed switch restores the saved config and pin, reloads systemd, starts the old release and checks readiness again. A failed recovery needs operator attention. Activation and rollback require the same active systemd invocation before and after both probes. A restart or failed probe resets the streak. Results arriving at or after the 120-second deadline cannot pass. During warm-up the top-level readiness flag can turn true while eventLoop.degraded is still true. Wait for both complete samples before checking Telegram transport.

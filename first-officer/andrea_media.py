@@ -43,10 +43,12 @@ CLOCK_READING = re.compile(
     r"\b(?:stopwatch|timer|clock)\s+(?:(?:showing|shows|reading|reads|set to|at)\s+)?"
     r"\d{1,2}:[0-5]\d\b(?!\s+(?:aspect\s+)?ratio\b)", re.I,
 )
-RATIO_AT = re.compile(r"\bratio(?:\s+is)?(?:\s+set)?[:=,]?\s+at\b", re.I)
-VIDEO_CUE = re.compile(
-    r"(?:(?:^|[.!?,;])\s*at\s+\d{1,2}|\bat\s+0{1,2}):[0-5]\d\b"
-    r"(?!\s+(?:aspect\s+)?ratio\b)", re.I,
+# Match a leading ratio label and its value together, before "at 0:09"
+# can be mistaken for a scene cue. A trailing label also rules out a cue.
+VIDEO_TIME = re.compile(
+    r"(?:(?P<label>\bratio(?:\s+is)?(?:\s+(?:set|fixed|locked))?[:=,]?)\s+at\s+\d{1,2}"
+    r"|(?:^|[.!?,;])\s*at\s+\d{1,2}"
+    r"|\bat\s+0{1,2}):[0-5]\d\b(?!\s+(?:aspect\s+)?ratio\b)", re.I,
 )
 
 
@@ -347,9 +349,7 @@ def preview(request, *, video_get=None, video_submits_only=False):
     text = request["text"]
     ratio_text = CLOCK_READING.sub(" ", text) if kind in ("image", "video") else ""
     if kind == "video":
-        # Keep "aspect ratio at 0:09" visible when filtering out scene cues.
-        ratio_text = RATIO_AT.sub("ratio", ratio_text)
-        ratio_text = VIDEO_CUE.sub(" ", ratio_text)
+        ratio_text = VIDEO_TIME.sub(lambda m: m[0] if m["label"] else " ", ratio_text)
     zero_ratios = zero_aspect_ratios(ratio_text)
     if zero_ratios:
         return {"error": "Please clarify which aspect ratio you want; " + " and ".join(zero_ratios)

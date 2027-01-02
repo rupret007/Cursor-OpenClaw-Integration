@@ -672,6 +672,8 @@ def test_installed_skill_keeps_landscape_caption_with_dimensions_offline(tmp_pat
     "A canoe at 640.5x480.",
     "A canoe at 640x480.5.",
     "A canoe at 640.5 by 480 pixels.",
+    "Render at a pixel resolution of 640.5 by 480",
+    "Pixel dimensions: 640 by 480.5.",
     "A canoe at 640.5px x 480px.",
 ])
 def test_fractional_pixel_dimensions_prompt_for_whole_numbers(media, tool, text):

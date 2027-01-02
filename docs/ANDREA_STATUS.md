@@ -5,10 +5,12 @@
 the same fixed reader for both, even when chat is paused. It skips the model
 and its quota check. Each of the four blocks can also be requested separately.
 Letter case and extra spaces around project names do not affect the reply.
-A question naming one project, such as “What’s the status of BandDuder?”,
-returns only that project's lane and current work.
-Only the fixed project names BandDuder, Bands, Andrea and ConsoleIQ are
-accepted. Other names and extra instructions stay on their existing routes.
+A question naming one or two projects, such as “What’s the status of
+BandDuder and Bands?”, returns only those projects' lanes in the order
+requested. Repeating a name returns that project once. The fixed projects
+are BandDuder, Bands, Andrea and ConsoleIQ. Multiword aliases resolve as one
+project. Numeric project names must match in full. Requests with more than
+two distinct known projects or extra instructions stay on their existing routes.
 A unique project shorthand, such as “bandd”, selects that project. A shorthand
 that matches more than one project, such as “band”, prompts a clarification
 without calling the reader or selecting a project. An exact project name always
@@ -21,10 +23,18 @@ If a full status check has no readings or the reader fails, the entire reply
 is “Status checks are paused right now.” Partial results keep their Central
 times and mark missing readings as unavailable.
 
+An unfamiliar project name in a status question gets a short clarification
+request instead of a summary. The private dispatcher answers locally without
+calling the reader or a model, and no project readings are shown. If the
+question names one or two known projects and an unfamiliar one, the known
+projects' readings are shown and the clarification is appended, so the unknown
+name never hides the requested statuses.
+
 | Command | What Jeff sees |
 | --- | --- |
 | `lanes` | Project counts, current items by worker and a timestamped list of idle workers when available. ConsoleIQ shows counts only. |
 | `lanes:<project>` | Counts and current work for one named project, with no idle-worker lines. ConsoleIQ shows counts only. Canonical project keys are `bandduder`, `bands`, `andrea-nano` and `consoleiq`. |
+| `lanes:<project>,<project>` | Up to two distinct named projects, in the order requested, with no idle-worker lines. A repeated project appears once. |
 | `PRs` | Open PR counts including drafts for StoryBoard, RadDadSite, StalemateSite, Cursor-OpenClaw-Integration and ConsoleIQ. |
 | `health` | BandDuder's live health and release SHA from its [health endpoint](https://bandduder.com/api/health). |
 | `usage` | Grok/Cursor weekly percentage used, MiniMax weekly percentage left and the latest active Claude cooldown. |
@@ -104,7 +114,9 @@ The [Dec 28 replay](../tests/first_officer/fixtures/andrea_status/dec28-starts.j
 checks the 2:34 AM CT starts after the 2:33 AM CT report. Jeff 1 has a
 confirmed item. Jeff 2 and Jeff 3 are running with no confirmed item.
 The [three-project replay](../tests/first_officer/fixtures/andrea_status/three-projects.json)
-checks each named-project lookup returns only the requested project.
+checks each named-project lookup returns only the requested project, and
+two-name lookups return only those two projects in the order requested. A
+repeated project name returns one status entry.
 
 ```sh
 python3 -B -m pytest -q -p no:cacheprovider tests/first_officer/test_andrea_status.py

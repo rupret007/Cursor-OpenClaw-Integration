@@ -1,0 +1,24 @@
+{
+  "at": "2026-12-26T23:42:30-06:00",
+  "projects": {
+    "game-night": "Game Night",
+    "game": "Game"
+  },
+  "aliases": [
+    ["game-night", "game-night"],
+    ["game night", "game-night"],
+    ["game", "game"]
+  ],
+  "status": [
+    "Jarvis status (2026-12-26 23:42 CT):",
+    "- Shared Grok/Cursor week: ALLOW: 51.2% is within today's line 55.0% (read 2026-12-26T18:55:37-06:00)",
+    "- game-night: running | todo=2 doing=0 released=0 done=1 blocked=0",
+    "- game: running | todo=5 doing=0 released=0 done=3 blocked=0",
+    "- Plans: 0 total | Grok Bot outbox queued: 0"
+  ],
+  "units": [],
+  "leases": {
+    "game-night": "",
+    "game": ""
+  }
+}

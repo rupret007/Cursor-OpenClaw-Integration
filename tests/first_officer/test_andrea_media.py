@@ -515,6 +515,29 @@ def test_invalid_video_description_stops_before_generation(tmp_path, installed_v
     assert set(result) == {"error"} and "1 to 600" in result["error"]
 
 
+@pytest.mark.parametrize("length", [
+    "1/2 second", "1,200 seconds", "1 / 2 minute", "1 200 seconds",
+    "1.2.3 seconds", "1e3 seconds", "1:30 seconds", "½ second",
+])
+@pytest.mark.parametrize("source", ["text", "duration"])
+def test_invalid_numeric_expression_never_generates(media, tool, length, source):
+    request = {"kind": "video", "text": "A canoe at dawn"}
+    if source == "text":
+        request["text"] += f" for {length}"
+    else:
+        request["duration"] = length
+    result = media.preview(request)
+    assert tool.calls == []
+    assert set(result) == {"error"} and "1 to 600" in result["error"]
+
+
+@pytest.mark.parametrize("duration", [["5 seconds", "1/2 second"], "1 hour 5 seconds", "5 seconds / 2"])
+def test_invalid_duration_cannot_hide_behind_valid_length(media, tool, duration):
+    result = media.preview({"kind": "video", "text": "A canoe for 5 seconds", "duration": duration})
+    assert tool.calls == []
+    assert set(result) == {"error"} and "1 to 600" in result["error"]
+
+
 def test_installed_negative_video_asks_without_preview(tmp_path, installed_video):
     result = installed_video("video", "A canoe at dawn for minus five seconds")
     assert set(result) == {"error"}

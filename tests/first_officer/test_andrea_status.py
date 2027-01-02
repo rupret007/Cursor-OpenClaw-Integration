@@ -428,6 +428,49 @@ def test_workers_started_after_the_idle_report_stay_visible_without_guessing_ite
     assert sample.ask("status").split("\n\n")[0] == lanes
 
 
+def test_a_future_record_cannot_replace_the_current_project_state(sample):
+    morning = (
+        "Jarvis status (2026-12-26 11:00 CT):\n"
+        "- bandduder: running | todo=1 doing=0 released=0 done=2 blocked=0\n"
+        "- bands: running | todo=1 doing=0 released=0 done=3 blocked=0\n"
+        "- consoleiq: running | todo=1 doing=0 released=0 done=4 blocked=0"
+    )
+    afternoon = (
+        "Jarvis status (2026-12-26 13:00 CT):\n"
+        "- bandduder: stopped | todo=0 doing=0 released=0 done=9 blocked=0\n"
+        "- bands: stopped | todo=0 doing=0 released=0 done=9 blocked=0\n"
+        "- consoleiq: stopped | todo=0 doing=0 released=0 done=9 blocked=0"
+    )
+    snapshot = sample.state.parents[1] / ".openclaw/workspace/MEMORY.md"
+    sample.now = datetime.fromisoformat("2026-12-26T12:00:00-06:00")
+    sample.data["units"] = ""
+    sample.data["leases"] = {"bandduder-1224": "", "bands": "", "andrea-nano": ""}
+
+    # The future record arrives from the live status.
+    sample.status = afternoon
+    snapshot.write_text("## Live Jarvis Project Snapshot (test)\n\n" + morning + "\n")
+    first = sample.ask("lanes")
+
+    # The future record arrives from the snapshot.
+    sample.status = morning
+    snapshot.write_text("## Live Jarvis Project Snapshot (test)\n\n" + afternoon + "\n")
+    second = sample.ask("lanes")
+
+    assert first == second
+    assert first.splitlines()[0].startswith("Lanes · 11:00 AM CT")
+    for project, done in (("BandDuder", 2), ("Bands", 3), ("ConsoleIQ", 4)):
+        # ConsoleIQ shows counts only, without a running or idle word.
+        heading = project if project == "ConsoleIQ" else f"{project} running"
+        assert (f"{heading} · 1 waiting, 0 in progress, 0 released, "
+                f"{done} done, 0 blocked") in first.splitlines()
+    assert "9 done" not in first and "1:00 PM CT" not in first
+
+    # With no valid record at all there is no state to show.
+    sample.status = afternoon
+    snapshot.write_text("## Live Jarvis Project Snapshot (test)\n\n" + afternoon + "\n")
+    assert "9 done" not in sample.ask("lanes")
+
+
 def test_newest_project_record_wins_regardless_of_input_order(sample):
     older_active = (
         "Jarvis status (2026-12-26 22:00 CT):\n"

@@ -173,6 +173,18 @@ test('replay: a fictional project gets a short clarification with no project sum
   }
 });
 
+test('a list of unfamiliar projects gets one local clarification without any reads', async () => {
+  const { ask, calls } = fixture();
+  for (const question of ['status of Zephyr and Apollo', 'Apollo and Zephyr status?',
+    'What’s the status of Project Zephyr, Project Apollo?']) {
+    assert.equal(andreaStatusTopic(question), 'unknown-project', question);
+    assert.deepEqual(await ask(question), { handled: true,
+      text: 'I don’t recognize that project. Which project do you mean?' }, question);
+  }
+  assert.equal(andreaStatusTopic('status of Zephyr and email Jeff'), undefined);
+  assert.deepEqual(calls, []);
+});
+
 test('status questions keep the private, standalone, opt-in boundary', async () => {
   const { ask, config, calls } = fixture();
   await ask(dec25.question, { senderId: '8' });

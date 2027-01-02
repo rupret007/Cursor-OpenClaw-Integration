@@ -86,14 +86,6 @@ function unknownProjectName(value) {
   return true;
 }
 
-function unknownStatusProject(ask) {
-  for (const pattern of projectStatusPatterns) {
-    const match = pattern.exec(ask);
-    if (match && unknownProjectName(match[1])) return true;
-  }
-  return false;
-}
-
 export function andreaStatusTopic(text, projects = statusProjects) {
   const topic = text.trim().toLowerCase();
   if (statusTopics.has(topic)) return topic;
@@ -131,8 +123,8 @@ export function andreaStatusTopic(text, projects = statusProjects) {
     if (matches.size === 1) return [...matches][0];
     if (matches.size > 1) return 'ambiguous-project';
   };
-  // One or two distinct explicitly named projects only. A repeated name is
-  // read once. Anything else leaves the request off the project route.
+  // Validate every part before choosing a reply. Only known projects are
+  // read, once each, in the order of their first mention.
   const projectTopic = (value) => {
     const parts = value.split(/\s*(?:,|\band\b)\s*/).filter(Boolean);
     if (!parts.length) return;
@@ -153,7 +145,7 @@ export function andreaStatusTopic(text, projects = statusProjects) {
     }
     if (keys.length > 2) return;
     if (ambiguous) return 'ambiguous-project';
-    if (!keys.length) return;
+    if (!keys.length) return 'unknown-project';
     return 'lanes:' + keys.join(',') + (unknown ? '+unknown' : '');
   };
   const fullQuestion = question.replace(/ (?:right now|today)$/, '');
@@ -178,7 +170,6 @@ export function andreaStatusTopic(text, projects = statusProjects) {
     .replace(/^(?:current|latest|overall) /, '');
   if (/^(?:project )?status(?: update| report| check)?$/.test(subject) ||
       /^any (?:project )?status updates?$/.test(subject)) return 'status';
-  if (unknownStatusProject(ask)) return 'unknown-project';
 }
 
 // Fixed owner-installed reader. No chat text, model tool, shell or gateway secrets.

@@ -539,6 +539,37 @@ def test_slow_video_resumes_in_a_later_process_without_generation(tmp_path, inst
     assert len((tmp_path / "calls").read_text().splitlines()) == 1
 
 
+@pytest.mark.parametrize("prompt,fields,expected", [
+    ("A canoe", {"orientation": "1.5:1"}, "landscape"),
+    ("A canoe in 9:16", {}, "portrait"),
+    ("A canoe", {"orientation": "1:1"}, "square"),
+])
+def test_resumed_video_keeps_orientation_without_saving_prompt(
+        tmp_path, installed_video, prompt, fields, expected):
+    (tmp_path / "slow").touch()
+    pending = installed_video("video", prompt, **fields)
+    code = re.search(r"check video ([a-z]{12})\b", pending["error"]).group(1)
+    receipt = tmp_path / "work/setup/jarvis/media" / f".video-{code}.pending"
+    assert receipt.read_text() == f"42\n{expected}"
+    result = installed_video("video", resume=code)
+    assert result["description"].endswith(f"({expected})")
+    assert not receipt.exists()
+    assert len((tmp_path / "calls").read_text().splitlines()) == 1
+
+
+@pytest.mark.parametrize("data", ["42\nvertical", "42\nportrait\nextra", "9" * 40 + "\nlandscape!"])
+def test_resume_rejects_invalid_orientation_receipts(media, tool, data):
+    def unexpected(_path):
+        pytest.fail("malformed receipt reached setup")
+
+    receipt = media.prepare_directory() / ".video-abcdefghijkl.pending"
+    receipt.write_text(data)
+    receipt.chmod(0o600)
+    request = {"kind": "video", "resume": "abcdefghijkl"}
+    assert set(media.preview(request, video_get=unexpected)) == {"error"}
+    assert not tool.calls
+
+
 @pytest.mark.parametrize("resume", [False, True], ids=["submitted", "resumed"])
 def test_installed_video_keeps_requested_duration(tmp_path, installed_video, resume):
     if resume:
@@ -639,6 +670,62 @@ def test_video_preview_without_orientation_claims_no_portrait_or_landscape(media
         "portrait", "landscape", "vertical", "horizontal", "16:9", "9:16", "orientation"
     ))
     assert tool.calls == [["video", "--project=general", "--model=MiniMax-H3", "--", prompt]]
+
+
+@pytest.mark.parametrize("prompt,fields,expected", [
+    ("A canoe", {"orientation": "21:9"}, "landscape"),
+    ("A canoe in 21:9", {}, "landscape"),
+    ("A canoe in 9:21", {}, "portrait"),
+    ("A canoe in 1.0000000000000001:1", {}, "landscape"),
+])
+def test_unlisted_video_ratios_use_exact_proportions(installed_video, prompt, fields, expected):
+    result = installed_video("video", prompt, **fields)
+    assert result["description"].endswith(f"({expected})")
+
+
+@pytest.mark.parametrize("orientation,text", [
+    ("portrait", "A canoe in 16:9"),
+    ("portrait", "A canoe in 21:9"),
+    ("9:21", "A canoe in landscape"),
+    ("1.5:1", "A vertical canoe shot"),
+    ("landscape", "A square canoe shot in 1.5:1"),
+])
+def test_explicit_orientation_cannot_hide_text_conflicts(media, tool, orientation, text):
+    result = media.preview({"kind": "video", "text": text, "orientation": orientation})
+    assert tool.calls == []
+    assert result == {"error": media.ORIENTATION_CONFLICT}
+
+
+def test_equivalent_aspect_ratios_produce_the_same_video_preview_format(media, tool, tmp_path):
+    path = tmp_path / "work/setup/jarvis/media/sample.mp4"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"fixture")
+    tool.reply = {"status": "ok", "model": "MiniMax-H3", "file": str(path)}
+    wide = media.preview({"kind": "video", "text": "A canoe at dawn", "orientation": "16:9"})
+    equivalent = media.preview({"kind": "video", "text": "A canoe at dawn", "orientation": "32:18"})
+    assert equivalent == wide
+    assert wide["description"].endswith("(landscape)")
+    text_wide = media.preview({"kind": "video", "text": "A canoe at dawn, 16:9"})
+    text_equivalent = media.preview({"kind": "video", "text": "A canoe at dawn, 32:18"})
+    assert text_wide["description"].endswith("(landscape)")
+    assert text_equivalent["description"].endswith("(landscape)")
+    assert len(text_equivalent["description"]) <= 140
+
+
+def test_decimal_aspect_ratio_keeps_its_exact_proportions(media, tool, tmp_path):
+    assert media.normalize_ratio("1.5:1") == "3:2"
+    path = tmp_path / "work/setup/jarvis/media/sample.mp4"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"fixture")
+    tool.reply = {"status": "ok", "model": "MiniMax-H3", "file": str(path)}
+    decimal = media.preview({"kind": "video", "text": "A canoe at dawn", "orientation": "1.5:1"})
+    exact = media.preview({"kind": "video", "text": "A canoe at dawn", "orientation": "3:2"})
+    assert decimal == exact
+    assert decimal["description"].endswith("(landscape)")
+    described = media.preview({"kind": "video", "text": "A canoe at dawn, 1.5:1"})
+    assert described["description"].endswith("(landscape)")
+    matching = media.preview({"kind": "video", "text": "A canoe at dawn, 1.5:1", "orientation": "3:2"})
+    assert matching == described
 
 
 def test_caption_numbers_do_not_set_duration(media, tool):

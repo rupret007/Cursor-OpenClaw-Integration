@@ -19,7 +19,7 @@ Use `image`, `speech` or `video` for `kind`. A supplied `caption` selects review
 The preview preserves the full caption, including whitespace and line breaks.
 A separate prompt or script in `text` is optional. The usual project and topic
 checks apply. Review runs without MiniMax, a video reader or a saved file.
-Without an explicit `duration`, the result is just `{"kind": kind, "caption": caption}`:
+Without an explicit `duration` or `orientation`, the result is just `{"kind": kind, "caption": caption}`:
 the adapter returns the caption verbatim, runs no generation tool, and numbers
 inside the caption never set a video duration.
 
@@ -37,7 +37,7 @@ Exit 3 means media is on hold for the chat reserve. Do not retry or fall back.
 | Request | Model | Receipt |
 | --- | --- | --- |
 | Image | `MiniMax-H3-Image` | Save the single [image result](https://platform.minimax.io/docs/api-reference/image-generation-t2i) from `data.image_urls` locally. |
-| Short video | `MiniMax-H3` | A submitted task needs the setup reader below before it can yield an MP4. |
+| Short video | `MiniMax-H3` | Optional `orientation` of `portrait`, `landscape` or `square`, or an explicit aspect ratio such as `9:16` or `16:9`, is normalized to the same orientation and stated in the preview description. Equivalent ratios reduce to the same format, so `32:18` matches `16:9`. A decimal ratio keeps its exact proportions, so `1.5:1` normalizes to `3:2` and matches the `3:2` format. Ratios or orientation words in the request text label the preview too. Conflicting orientations are refused before the tool runs. A submitted task needs the setup reader below before it can yield an MP4. |
 | Spoken clip | `speech-2.8-hd` by default, `speech-2.8-turbo` on request | Verify the MP3 under the tool's media directory. |
 
 A request with `caption` is a local review only: it returns
@@ -69,15 +69,16 @@ Other kinds and invalid values are refused before the tool runs.
 
 For a submitted video the adapter saves the decimal task ID in an owner-only
 `.video-<reference>.pending` file in the media directory. If requested, the
-duration in seconds goes on a second line so a later check can show it.
+duration in seconds and normalized orientation follow on separate lines
+so a later check can show them.
 Receipts with only a task ID still work. If the bounded checks run out or
 retrieval fails, the reply gives Jeff a random
 12-letter local reference. On his explicit follow-up, the [skill](../skills/andrea_media/SKILL.md)
 passes only `{"kind":"video","resume":"<reference>"}`. This checks the
 existing job without running the generation tool. A missing or invalid
 reference cannot trigger generation. The adapter removes the receipt on
-a verified save or a confirmed job failure. Resumed previews use a generic
-video description so the receipt never needs to store the prompt.
+a verified save or a confirmed job failure. Resumed previews include the saved
+orientation in a generic description. The receipt never stores the prompt.
 
 ## Unapplied wiring
 

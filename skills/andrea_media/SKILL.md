@@ -33,6 +33,11 @@ No file was created. Stop here.
 
 - For an image use `{"kind":"image","text":"A watercolor of a bluejay in snow"}`.
 - For a short video use `{"kind":"video","text":"A canoe glides across a lake at dawn"}`.
+  Add `"orientation":"portrait"`, `"orientation":"landscape"` or `"orientation":"square"`
+  when Jeff names an orientation or explicit aspect ratio (`9:16` is portrait, `16:9` is
+  landscape, and equivalent ratios such as `32:18` reduce to the same format). A decimal
+  ratio keeps its exact proportions, so `1.5:1` is the same format as `3:2`. Ratio or
+  orientation words in the description are labeled the same way.
   Add `"duration":8` or `"duration":"008 seconds"` for an eight-second request.
   The preview shows the requested duration. Leading zeros keep their decimal value.
 - To review a caption offline without generating anything, use
@@ -45,8 +50,7 @@ No file was created. Stop here.
   `{"kind":"video","caption":"1080x1920 challenge"}` with Jeff's exact caption.
   The caption is returned verbatim and pixel dimensions or other words in it
   never choose the video format. If Jeff states the video orientation, add
-  `"orientation"` (`portrait`, `landscape` or `square`), allowed only with a
-  video caption.
+  `"orientation"` (`portrait`, `landscape` or `square`) for video only.
 
 If a video is pending, give Jeff the plain explanation including its local reference.
 Only when Jeff explicitly asks to check that video, use the same approved command

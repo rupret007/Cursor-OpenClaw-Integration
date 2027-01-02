@@ -21,9 +21,10 @@ A separate prompt or script in `text` is optional. The usual project and topic
 checks apply. Review runs without MiniMax, a video reader or a saved file.
 
 Without an explicit `duration` or `orientation`, the result contains only
-`kind` and `caption`. Numbers in the caption never set a duration, and ratios
-or orientation words in it never change the format. Only a video caption review
-accepts `orientation` (`portrait`, `landscape` or `square`). For example,
+`kind` and `caption`. Numbers in the caption never set a duration. Aspect ratios,
+pixel dimensions and orientation words in the caption never change the video
+format. Only a video caption review accepts `orientation` (`portrait`,
+`landscape` or `square`). For example,
 `{"kind":"video","orientation":"portrait","caption":"Try 16:9"}` returns
 the same three fields unchanged. Invalid kinds, protected names, non-string
 captions and orientation on other kinds are refused locally.

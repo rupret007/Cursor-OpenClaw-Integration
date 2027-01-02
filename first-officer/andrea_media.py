@@ -250,18 +250,18 @@ def preview(request, *, video_get=None, video_submits_only=False):
     if "duration" in request and (kind != "video" or not valid_duration(duration)):
         return {"error": "Only video takes a whole duration of 1 to 600 seconds."}
     # A caption asks for a request review only, even when a prompt is present.
-    # The review is offline and verbatim. Aspect ratios or orientation words
-    # inside the caption never change the requested video format.
     if "caption" in request:
-        result = {"kind": kind, "caption": request["caption"]}
+        # Caption review is local and verbatim. Pixel dimensions or orientation
+        # words inside the caption never change the requested video format.
+        review = {"kind": kind, "caption": request["caption"]}
         if "orientation" in request:
             orientation = request["orientation"]
             if kind != "video" or orientation not in ("portrait", "landscape", "square"):
                 return {"error": "Only a video caption can name portrait, landscape or square orientation."}
-            result["orientation"] = orientation
+            review["orientation"] = orientation
         if duration is not None:
-            result["duration"] = duration_label(duration)
-        return result
+            review["duration"] = duration_label(duration)
+        return review
     if "orientation" in request:
         return {"error": "Only a video caption can name portrait, landscape or square orientation."}
     text = request["text"]

@@ -28,10 +28,13 @@ For a video, include only the settings Jeff requests outside the caption.
 Use whole seconds for `duration` (for example, `"duration":8`). Numbers in a
 caption never set a duration, so `{"kind":"video","caption":"Wait 30 seconds"}`
 leaves it unset.
-For a portrait video captioned “Try 16:9”, use
-`{"kind":"video","orientation":"portrait","caption":"Try 16:9"}`.
+
 Only a video caption review accepts `orientation` (`portrait`, `landscape` or
-`square`). Never infer the format from words or ratios inside the caption.
+`square`). Never infer the format from words, aspect ratios or pixel dimensions
+inside the caption. For a portrait video captioned “Try 16:9”, use
+`{"kind":"video","orientation":"portrait","caption":"Try 16:9"}`.
+If Jeff gives no orientation, leave it out, as in
+`{"kind":"video","caption":"1080x1920 challenge"}`.
 
 Show Jeff the returned kind, any orientation or duration, and the unchanged
 caption as plain text.

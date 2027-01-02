@@ -62,6 +62,9 @@ def test_saved_preview_is_text_only(media, tool, tmp_path, kind, quality, model,
 @pytest.mark.parametrize("kind,text", [
     ("image", "The Golden Gate Bridge in San Francisco at sunset"),
     ("image", "A banner for SanFranciscoBay"),
+    ("image", "A portrait image of a bluejay, 9:16"),
+    ("video", "A 16:9 landscape video of a lake"),
+    ("speech", "Portrait and 16:9 are different formats."),
     ("speech", "The music is cool"),
     ("video", "An intact rack of plates"),
 ])
@@ -348,6 +351,21 @@ print(json.dumps({"status":"ok", "model":"speech-2.8-hd", "file":str(path)}))
         return json.loads(result.stdout)
 
     return skill, ask
+
+
+@pytest.mark.parametrize("kind,prompt,ratio", [
+    ("image", "Make a portrait image of a bluejay in snow, 16:9.", "16:9"),
+    ("video", "Film a lake in 4 : 3, Portrait orientation.", "4:3"),
+    ("image", "A portrait poster, 1.85:1", "1.85:1"),
+])
+def test_portrait_with_landscape_ratio_asks_before_generation(tmp_path, installed_skill, kind, prompt, ratio):
+    _, ask = installed_skill
+    result = ask(kind, prompt)
+    assert set(result) == {"error"}
+    question = result["error"].lower()
+    assert "portrait" in question and "landscape" in question and ratio in question
+    assert question.endswith("?")
+    assert not (tmp_path / "calls").exists()
 
 
 @pytest.mark.parametrize("kind,fields,caption", [
@@ -675,3 +693,25 @@ def test_installed_skill_keeps_landscape_caption_with_dimensions_offline(tmp_pat
     assert result == {"kind": "video", "caption": "1080x1920 challenge", "orientation": "landscape"}
     assert not (tmp_path / "calls").exists()
     assert not (tmp_path / "work/setup/jarvis/media").exists()
+
+
+@pytest.mark.parametrize("ending", ["", "."], ids=["bare", "period"])
+def test_spaces_around_the_ratio_colon_preserve_the_ratio(media, tool, tmp_path, ending):
+    path = tmp_path / "work/setup/jarvis/media/poster.png"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"fixture")
+    tool.reply = {"status": "ok", "model": "MiniMax-H3-Image", "file": str(path)}
+    prompts = [f"A lighthouse poster {ratio}{ending}" for ratio in
+               ("16:9", "16 : 9", "16  :  9", "16 :9", "16: 9")]
+    tight = media.preview({"kind": "image", "text": prompts[0]})
+    assert tight["description"] == f"Image requested for “A lighthouse poster 16:9{ending}”"
+    for spaced in prompts[1:]:
+        assert media.preview({"kind": "image", "text": spaced}) == tight
+    # The tool still receives Jeff's own words; only the preview description is canonical.
+    assert [call[-1] for call in tool.calls] == prompts
+
+
+def test_ratio_spacing_is_unchanged_for_decimals(media):
+    text = "Compare 16 : 9.5 and 16.5 : 9."
+    result = media.preview_result("image", media.MODELS["image"], text, "poster.png")
+    assert result["description"] == f"Image requested for “{text}”"

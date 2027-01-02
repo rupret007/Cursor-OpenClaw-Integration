@@ -19,6 +19,12 @@ Use `image`, `speech` or `video` for `kind`. A supplied `caption` selects review
 The preview preserves the full caption, including whitespace and line breaks.
 A separate prompt or script in `text` is optional. The usual project and topic
 checks apply. Review runs without MiniMax, a video reader or a saved file.
+A video caption may include an explicit `orientation` of `portrait`, `landscape`
+or `square`. The review returns that value unchanged alongside the caption.
+Numbers and pixel dimensions in the caption never set duration or orientation.
+Without either field, the result is just `{"kind": kind, "caption": caption}`.
+Invalid kinds, protected names, non-string captions or orientation on other
+kinds are refused locally.
 
 ## Host contract for generation
 
@@ -34,7 +40,7 @@ Exit 3 means media is on hold for the chat reserve. Do not retry or fall back.
 | Request | Model | Receipt |
 | --- | --- | --- |
 | Image | `MiniMax-H3-Image` | Save the single [image result](https://platform.minimax.io/docs/api-reference/image-generation-t2i) from `data.image_urls` locally. |
-| Short video | `MiniMax-H3` | Optional `orientation` of `portrait` or `landscape` is stated in the preview description. A submitted task needs the setup reader below before it can yield an MP4. |
+| Short video | `MiniMax-H3` | A submitted task needs the setup reader below before it can yield an MP4. |
 | Spoken clip | `speech-2.8-hd` by default, `speech-2.8-turbo` on request | Verify the MP3 under the tool's media directory. |
 
 An `ok` receipt with a matching model and a nonempty regular `file` under
@@ -48,6 +54,9 @@ have been used. Never return or retain an image download URL for a retry.
 
 A video request may include `"duration"` as whole seconds from 1 to 600. The
 saved preview description then states that duration, for example `8 seconds`.
+For `"orientation":"portrait"` or `"orientation":"landscape"`, the description
+also states the requested orientation, for example `(8 seconds) (portrait)`.
+The label does not change generation settings or verify the file's dimensions.
 Other kinds and invalid values are refused before the tool runs.
 
 For a submitted video the adapter saves the decimal task ID in an owner-only

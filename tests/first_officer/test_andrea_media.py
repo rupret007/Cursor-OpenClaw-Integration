@@ -737,6 +737,21 @@ def test_installed_skill_asks_about_shared_unit_without_submitting(tmp_path, ins
     assert not (tmp_path / "work/setup/jarvis/media").exists()
 
 
+@pytest.mark.parametrize("fields", [
+    {"text": "A canoe, 5, 10, or 15 seconds"},
+    {"text": "A canoe, 5, 10 and 15 seconds"},
+    {"text": "A canoe", "duration": "5, 10, 15 seconds"},
+])
+def test_comma_separated_durations_ask_before_generation(tmp_path, installed_video, fields):
+    result = installed_video("video", **fields)
+    assert not (tmp_path / "calls").exists()
+    assert not (tmp_path / "reads").exists()
+    assert not (tmp_path / "work/setup/jarvis/media").exists()
+    assert result == {
+        "error": "Your video request asks for 5 seconds, 10 seconds and 15 seconds. Which duration did you mean?"
+    }
+
+
 def test_prompt_duration_reaches_installed_video_tool_once(tmp_path, installed_video):
     prompt = "A 15-second video of a canoe"
     result = installed_video("video", prompt)

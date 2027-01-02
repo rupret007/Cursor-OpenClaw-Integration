@@ -254,6 +254,17 @@ test('a status question naming two projects reads only those two', async () => {
   }
 });
 
+test('normalize a question before matching the first name in a project list', async () => {
+  const { ask, calls } = fixture();
+  const question = 'What is BandDuder and ConsoleIQ status?';
+  assert.equal(andreaStatusTopic(question), 'lanes:bandduder,consoleiq');
+  assert.deepEqual(await ask(question), { handled: true, text: 'Read lanes:bandduder,consoleiq' });
+  assert.deepEqual(calls, ['lanes:bandduder,consoleiq']);
+  assert.equal(andreaStatusTopic('What is band and ConsoleIQ status?'), 'ambiguous-project');
+  assert.equal(andreaStatusTopic('What is BandDuder and ConsoleIQ and Bands status?'), undefined);
+  assert.equal(andreaStatusTopic('Andrea and ConsoleIQ status?'), 'lanes:andrea-nano,consoleiq');
+});
+
 test('a status question naming two projects keeps the requested order', async () => {
   const forward = "What's the status of BandDuder and ConsoleIQ?";
   const reverse = "What's the status of ConsoleIQ and BandDuder?";

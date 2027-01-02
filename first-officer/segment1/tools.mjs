@@ -157,10 +157,11 @@ export function andreaStatusTopic(text, projects = statusProjects) {
     if (!keys.length || keys.length > 2) return;
     return 'lanes:' + keys.join(',') + (unknown ? '+unknown' : '');
   };
-  // “Andrea status?” names the project. Strip explicit greetings before
-  // splitting project lists so “Andrea, Bands status?” reads only Bands.
-  const greeting = /^(?:(?:hey|hi|hello),? |@|andrea(?: nano)?[,:])/.test(question);
-  for (const request of greeting ? [ask] : new Set([question, ask])) {
+  // Parse the normalized question so “what is” cannot become part of a name.
+  // Only an unpunctuated “Andrea” could itself be the first project.
+  const greeting = /^andrea(?: nano)?[,:]/.test(question);
+  const requests = question.startsWith('andrea ') && !greeting ? [ask, question] : [ask];
+  for (const request of requests) {
     const candidate = request.replace(/ (?:right now|today)$/, '');
     for (const pattern of projectStatusPatterns) {
       const match = pattern.exec(candidate);

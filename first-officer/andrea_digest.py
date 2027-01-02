@@ -198,13 +198,16 @@ def _one_line(value, what):
     return text if len(text) <= 200 else text[:199] + "…"
 
 
-def _mentions_consoleiq(record):
-    # Check the full fields before shortening any text for display.
-    for value in record.values():
-        if isinstance(value, str):
-            words = unicodedata.normalize("NFKC", value).casefold()
-            if "consoleiq" in re.sub(r"[\W_]+", "", words):
-                return True
+def _mentions_consoleiq(value, *, skip_field=None):
+    """Check JSON metadata before shortening any text for display."""
+    if isinstance(value, str):
+        words = unicodedata.normalize("NFKC", value).casefold()
+        return "consoleiq" in re.sub(r"[\W_]+", "", words)
+    if isinstance(value, dict):
+        return any(_mentions_consoleiq(key) or _mentions_consoleiq(item)
+                   for key, item in value.items() if key != skip_field)
+    if isinstance(value, list):
+        return any(_mentions_consoleiq(item) for item in value)
     return False
 
 
@@ -237,7 +240,9 @@ def planned_versus_done(plan, evening):
         raise ValueError("Missing planned tasks")
     ordered = {}
     protected = set()
-    counts_only = _mentions_consoleiq(plan) or _mentions_consoleiq(evening)
+    # Check individual records below so one private task doesn't hide its siblings.
+    counts_only = (_mentions_consoleiq(plan, skip_field="tasks")
+                   or _mentions_consoleiq(evening, skip_field="completed"))
     for task in tasks:
         if not isinstance(task, dict) or not _has_visible_text(task.get("id")):
             raise ValueError("Every planned task needs an id")

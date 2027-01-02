@@ -35,6 +35,13 @@ NO_READER = "Video previews are unavailable until setup connects the result read
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
 DURATION_UNITS = {"": 1, "s": 1, "sec": 1, "secs": 1, "second": 1, "seconds": 1,
                   "m": 60, "min": 60, "mins": 60, "minute": 60, "minutes": 60}
+DURATION_AMOUNT = r"\d+(?:\.\d+)?"
+DURATION_SEPARATOR = r"(?:,(?:\s*(?:and|or)\b)?|[-–&/]|(?:-\s*)?\b(?:and|or|to)\b)"
+DURATION_MENTION = re.compile(
+    rf"(?<![\w.])(?P<amounts>{DURATION_AMOUNT}(?:\s*{DURATION_SEPARATOR}\s*{DURATION_AMOUNT})*)"
+    r"\s*(?:-\s*)?(?P<unit>seconds?|secs?|s|minutes?|mins?)\b",
+    re.I,
+)
 
 
 def protected(value):
@@ -179,6 +186,55 @@ def parse_duration(value):
     return seconds
 
 
+def duration_mentions(value, *, field=False):
+    """Allow prose around durations only in a prompt, never in the duration field."""
+    found = []
+    end = 0
+    minimum = 1
+    for match in DURATION_MENTION.finditer(value):
+        gap = value[end:match.start()].strip()
+        if field and not found and gap.lower() == "both":
+            minimum = 2
+            gap = ""
+        # A dash between durations can be a range. A leading minus is a sign.
+        if found and re.fullmatch(DURATION_SEPARATOR, gap, re.I):
+            gap = ""
+        if (field and gap) or gap.endswith(("-", "−", "+")):
+            raise ValueError("Invalid duration")
+        for amount in re.findall(DURATION_AMOUNT, match.group("amounts")):
+            found.append(parse_duration(amount + match.group("unit")))
+        end = match.end()
+    if field and (len(found) < minimum or value[end:].strip()):
+        raise ValueError("Invalid duration")
+    return found
+
+
+def requested_durations(request):
+    """Collect all lengths before choosing whether generation can proceed."""
+    requested = set(duration_mentions(request["text"]))
+    if "duration" not in request:
+        return requested
+    value = request["duration"]
+    items = value if isinstance(value, list) else [value]
+    if not items:
+        raise ValueError("Invalid duration")
+    for item in items:
+        if isinstance(item, str) and DURATION_MENTION.search(item):
+            requested.update(duration_mentions(item, field=True))
+        else:
+            requested.add(parse_duration(item))
+    return requested
+
+
+def duration_conflict(values):
+    labels = [duration_label(value) for value in values]
+    if len(labels) == 2:
+        listed = f"both {labels[0]} and {labels[1]}"
+    else:
+        listed = ", ".join(labels[:-1]) + f" and {labels[-1]}"
+    return f"Your video request asks for {listed}. Which duration did you mean?"
+
+
 def duration_label(seconds):
     return "1 second" if seconds == 1 else f"{seconds} seconds"
 
@@ -280,14 +336,8 @@ def preview(request, *, video_get=None, video_submits_only=False):
     if (kind not in MODELS or quality not in ("hd", "turbo")
             or ("quality" in request and kind != "speech")):
         return {"error": "Choose image, video or speech. Only speech takes hd or turbo."}
-    duration = None
-    if "duration" in request:
-        if kind != "video":
-            return {"error": "Only video takes a duration."}
-        try:
-            duration = parse_duration(request["duration"])
-        except ValueError:
-            return {"error": "Video duration takes 1 to 600 seconds, for example 8 or '008 seconds'."}
+    if "duration" in request and kind != "video":
+        return {"error": "Only video takes a duration."}
     # A caption asks for a request review only, even when a prompt is present.
     if "caption" in request:
         # Caption review is local and verbatim. Pixel dimensions or orientation
@@ -298,14 +348,27 @@ def preview(request, *, video_get=None, video_submits_only=False):
             if kind != "video" or orientation not in ("portrait", "landscape", "square"):
                 return {"error": "Only a video caption can name portrait, landscape or square orientation."}
             review["orientation"] = orientation
-        if duration is not None:
-            review["duration"] = duration_label(duration)
+        if "duration" in request:
+            try:
+                review["duration"] = duration_label(parse_duration(request["duration"]))
+            except ValueError:
+                return {"error": "Video duration takes 1 to 600 seconds, for example 8 or '008 seconds'."}
         return review
     if "orientation" in request:
         return {"error": "Only a video caption can name portrait, landscape or square orientation."}
     text = request["text"]
-    if kind == "video" and video_submits_only and not callable(video_get):
-        return {"error": NO_READER}
+    duration = None
+    if kind == "video":
+        try:
+            requested = requested_durations(request)
+        except ValueError:
+            return {"error": "Video duration must be 1 to 600 whole seconds, for example 15 seconds or 0.25 minutes."}
+        if len(requested) > 1:
+            return {"error": duration_conflict(sorted(requested))}
+        if requested:
+            duration = requested.pop()
+        if video_submits_only and not callable(video_get):
+            return {"error": NO_READER}
     model = "speech-2.8-turbo" if quality == "turbo" else MODELS[kind]
     tool = Path.home() / "work/setup/tools/minimax-media"
     command = [str(tool), kind, "--project=" + project, "--model=" + model]
@@ -321,6 +384,8 @@ def preview(request, *, video_get=None, video_submits_only=False):
         if result.returncode:
             if protected(result.stderr):
                 return {"error": PROTECTED}
+            if duration is not None and result.returncode == 2:
+                return {"error": "The video tool rejected the request with that duration. I didn't retry it."}
             return {"error": UNAVAILABLE}
         reply = json.loads(result.stdout)
         if (not isinstance(reply, dict) or reply.get("model") != model

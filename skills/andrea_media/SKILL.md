@@ -33,8 +33,10 @@ No file was created. Stop here.
 
 - For an image use `{"kind":"image","text":"A watercolor of a bluejay in snow"}`.
 - For a short video use `{"kind":"video","text":"A canoe glides across a lake at dawn"}`.
-  Add `"duration":8` or `"duration":"008 seconds"` for an eight-second request.
-  The preview shows the requested duration. Leading zeros keep their decimal value.
+  Include the requested length in `duration`, for example `8`, `"15 seconds"` or `"0.25 minutes"`.
+  Leading zeros keep their decimal value, so `"008 seconds"` means eight seconds.
+  The preview shows the requested duration. If the tool rejects it, stop. Never drop or change it.
+  If Jeff names different lengths, ask which duration he wants before generating. Never choose one yourself.
 - To review a caption offline without generating anything, use
   `{"kind":"video","caption":"Wait 30 seconds"}`. The caption is returned verbatim;
   numbers inside it never set a video duration. Only an explicit `"duration"` does.

@@ -397,6 +397,28 @@ def test_evening_replays_reopenings_only_through_observation(digest, reopen_dela
     assert text == TEXT["evening"] + expected
 
 
+def test_saved_evening_keeps_recompleted_task_after_midnight_reopen(digest, tmp_path):
+    status = sample("evening")
+    observed = status["observed"]
+    midnight = "2026-12-27T00:00:00-06:00"
+    status["events"] = [
+        {"task": "task-7", "state": "completed", "at": observed - 3600,
+         "summary": "First finish"},
+        {"task": "task-7", "state": "reopened", "at": observed - 1800},
+        {"task": "task-7", "state": "completed", "at": observed,
+         "summary": "Final finish"},
+        {"task": "task-7", "state": "reopened",
+         "at": int(datetime.fromisoformat(midnight).timestamp())},
+    ]
+    source = tmp_path / "events.json"
+    source.write_text(json.dumps(status))
+    directory = tmp_path / "digests"
+    assert invoke(digest, directory, "evening", source=source, at=midnight) == 0
+    assert (directory / f"evening-{HEAD}.txt").read_text() == (
+        TEXT["evening"] + "Completed: 1\n- 6:30 PM CT · task-7 · Final finish\n"
+    )
+
+
 def test_open_work_stays_out_of_completed_section(digest, tmp_path, capsys):
     status = json.loads((SAMPLES / "evening-tasks-open-work.json").read_text(encoding="utf-8"))
     source = tmp_path / "tasks.json"

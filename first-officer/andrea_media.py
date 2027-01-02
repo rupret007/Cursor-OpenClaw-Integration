@@ -25,7 +25,7 @@ import pinhttp
 MODELS = {"image": "MiniMax-H3-Image", "video": "MiniMax-H3", "speech": "speech-2.8-hd"}
 # A sentence period can end a size. Never stop before a decimal or another axis.
 PIXEL_SIZE = re.compile(
-    r"(?<![\d.])(\d{1,5}(?:\s*[x×]\s*\d{1,5})+)(?!\d|\.\d|\s*[x×]\s*\d)", re.I
+    r"(?<![\d.])(\d+(?:\s*[x×]\s*\d+)+)(?!\d|\.\d|\s*[x×]\s*\d)", re.I
 )
 SIZE_SEPARATOR = re.compile(r"\s*[x×]\s*", re.I)
 SUFFIXES = {"image": {".jpg", ".jpeg", ".png", ".webp"}, "video": {".mp4"}, "speech": {".mp3"}}

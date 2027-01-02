@@ -722,6 +722,7 @@ def test_fractional_duration_never_rounds_to_a_paid_request(media, tool, duratio
 @pytest.mark.parametrize("text,size", [
     ("A city skyline 1920x1080x720", "1920x1080x720"),
     ("A skyline 1920x1080x720.", "1920x1080x720"),
+    ("A skyline 001920x1080x720 pixels", "001920x1080x720"),
     ("An icon 64x64x32 pixels", "64x64x32"),
     ("An icon 8x64x32 pixels", "8x64x32"),
 ])

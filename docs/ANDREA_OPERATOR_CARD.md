@@ -249,8 +249,9 @@ The plan is a JSON object with `date`, `observed` and `tasks`, where each task
 has an `id` and `text`. The evening record has `date`, `observed` and
 `completed`, where each record has an `id` and `evidence`. If a record also
 specifies a `status`, it must be `finished` or `completed` to count. A record's
-own `date`, if present, must match the evening date. The preview saves no
-file, queues nothing and has no send option.
+own `date`, if present, must match the evening date. Each section shows
+only a count for ConsoleIQ tasks, even if only the evidence mentions the
+project. The preview saves no file, queues nothing and has no send option.
 
 ## Overnight progress
 

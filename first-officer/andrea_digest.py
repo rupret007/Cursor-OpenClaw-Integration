@@ -10,6 +10,7 @@ import runpy
 import stat
 import sys
 import tempfile
+import unicodedata
 from zoneinfo import ZoneInfo
 
 
@@ -168,6 +169,28 @@ def _one_line(value, what):
     return text if len(text) <= 200 else text[:199] + "…"
 
 
+def _mentions_consoleiq(record):
+    # Check the full fields before shortening any text for display.
+    for value in record.values():
+        if isinstance(value, str):
+            words = unicodedata.normalize("NFKC", value).casefold()
+            if "consoleiq" in re.sub(r"[\W_]+", "", words):
+                return True
+    return False
+
+
+def _progress_section(heading, entries):
+    if not entries:
+        return [f"{heading}: none."]
+    lines = [f"{heading} ({len(entries)}):"]
+    lines.extend(f"- {entry}" for entry in entries if entry != "ConsoleIQ")
+    count = entries.count("ConsoleIQ")
+    if count:
+        unit = "task" if count == 1 else "tasks"
+        lines.append(f"- ConsoleIQ: {count} {unit}")
+    return lines
+
+
 def planned_versus_done(plan, evening):
     """Split one morning's plan into work still open and work finished that evening.
 
@@ -184,46 +207,50 @@ def planned_versus_done(plan, evening):
     if not isinstance(tasks, list):
         raise ValueError("Missing planned tasks")
     ordered = {}
+    protected = set()
+    counts_only = _mentions_consoleiq(plan) or _mentions_consoleiq(evening)
     for task in tasks:
         if not isinstance(task, dict) or not isinstance(task.get("id"), str) or not task["id"]:
             raise ValueError("Every planned task needs an id")
         if task["id"] in ordered:
             raise ValueError("Duplicate planned task id")
         ordered[task["id"]] = _one_line(task.get("text"), "planned task text")
+        if counts_only or _mentions_consoleiq(task):
+            protected.add(task["id"])
 
     records = evening.get("completed")
     if not isinstance(records, list):
         raise ValueError("Missing completion records")
     evidence = {}
-    not_counted = 0
     for record in records:
         if not isinstance(record, dict):
             raise ValueError("Every completion record must be an object")
         ident = record.get("id")
+        if not isinstance(ident, str) or ident not in ordered:
+            continue
+        if _mentions_consoleiq(record):
+            protected.add(ident)
         proof = record.get("evidence")
-        if (isinstance(ident, str) and ident in ordered and ident not in evidence
+        if (ident not in evidence
                 and record.get("status", "completed") in ("finished", "completed")
                 and record.get("date", evening["date"]) == evening["date"]
                 and isinstance(proof, str) and proof.split()):
             evidence[ident] = _one_line(proof, "completion evidence")
-        else:
-            not_counted += 1
+    not_counted = len(records) - len(evidence)
 
-    done = [(text, evidence[ident]) for ident, text in ordered.items() if ident in evidence]
-    still_open = [text for ident, text in ordered.items() if ident not in evidence]
+    # Keep one entry per task without returning protected titles or proof.
+    done, still_open = [], []
+    for ident, text in ordered.items():
+        if ident in evidence:
+            done.append(("ConsoleIQ", "") if ident in protected else (text, evidence[ident]))
+        else:
+            still_open.append("ConsoleIQ" if ident in protected else text)
     lines = [f"Planned vs done · {planned_at.strftime('%b %-d, %Y')}",
              f"Planned this morning: {len(ordered)}",
              f"Done this evening: {len(done)}"]
-    if still_open:
-        lines.append(f"Still open from this morning ({len(still_open)}):")
-        lines.extend(f"- {text}" for text in still_open)
-    else:
-        lines.append("Still open from this morning: none.")
-    if done:
-        lines.append(f"Done this evening ({len(done)}):")
-        lines.extend(f"- {text} · {proof}" for text, proof in done)
-    else:
-        lines.append("Done this evening: none.")
+    lines.extend(_progress_section("Still open from this morning", still_open))
+    lines.extend(_progress_section("Done this evening", [
+        f"{text} · {proof}" if proof else text for text, proof in done]))
     if not_counted:
         lines.append(f"Evening records not counted: {not_counted}.")
     return {"planned": len(ordered), "done": done, "open": still_open,

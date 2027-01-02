@@ -86,6 +86,29 @@ def test_only_finished_work_for_this_day_counts(digest):
     assert summary["not_counted"] == 3
 
 
+def test_consoleiq_progress_shows_counts_only_in_each_section(digest):
+    plan = sample("tasks-morning")
+    plan["tasks"][0]["repository"] = "example/console-iq"
+    plan["tasks"][1]["text"] = "Console IQ confidential follow-up"
+    evening = sample("tasks-evening")
+    evening["completed"].append({"id": "operator-card", "evidence": "ConsoleIQ issue 913"})
+
+    summary = digest.planned_versus_done(plan, evening)
+    assert len(summary["open"]) == 1
+    assert len(summary["done"]) == 2
+    assert summary["text"] == (
+        "Planned vs done · Dec 26, 2026\n"
+        "Planned this morning: 3\n"
+        "Done this evening: 2\n"
+        "Still open from this morning (1):\n"
+        "- ConsoleIQ: 1 task\n"
+        "Done this evening (2):\n"
+        "- ConsoleIQ: 2 tasks\n"
+    )
+    for detail in ("Integration check", "abcd1234", "confidential", "operator card", "913"):
+        assert detail not in repr(summary)
+
+
 def test_repeated_completion_record_counts_once(digest):
     evening = sample("tasks-evening")
     evening["completed"] = evening["completed"] * 3

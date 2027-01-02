@@ -36,15 +36,25 @@ QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
 DURATION_UNITS = {"": 1, "s": 1, "sec": 1, "secs": 1, "second": 1, "seconds": 1,
                   "m": 60, "min": 60, "mins": 60, "minute": 60, "minutes": 60}
 PIXEL_SIZE = re.compile(r"(?<![\w.])(\d{2,5})\s*[x\u00d7]\s*(\d{2,5})(?:px)?(?!\w|\.\d)", re.I)
+TIMELINE_CUE = re.compile(
+    r"(?<![\w.])\d+:[0-5]\d\s*(?:to|[-–—])\s*\d+:[0-5]\d\b"
+    r"|^[ \t]*\d+:[0-5]\d[ \t]*[-–—][ \t]+(?=[^\W\d_])",
+    re.I | re.M,
+)
 # Allow "ratio:9:16" without matching the tail of a three-part timecode.
 ASPECT_RATIO = re.compile(r"(?<![\w.])(?<!\d:)(\d{1,5})\s*:\s*(\d{1,5})(?![\w:]|\.\d)")
 
 
 def _aspect_ratio_match(text, size_match):
+    # Mask whole time ranges and line-leading timeline markers while preserving
+    # the pixel size's position for "1920x1080 at 9:16".
+    text = TIMELINE_CUE.sub(lambda cue: " " * len(cue[0]), text)
     adjacent_ratio = None
     for match in ASPECT_RATIO.finditer(text):
         if not all(map(int, match.groups())):
             continue
+        if re.match(r"\s+(?:aspect\s+)?ratio\b", text[match.end():], re.I):
+            return match
         # Treat "at 1:23" as timing unless paired with a size ("1920x1080 at 9:16").
         if re.fullmatch(r"\d+:[0-5]\d", match[0]) and re.search(r"\bat\s+$", text[:match.start()], re.I):
             if size_match and text[size_match.end():match.start()].strip().lower() == "at":

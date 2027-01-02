@@ -37,14 +37,16 @@ DURATION_UNITS = {"s": 1, "sec": 1, "secs": 1, "second": 1, "seconds": 1,
                   "m": 60, "min": 60, "mins": 60, "minute": 60, "minutes": 60}
 DURATION_DECIMAL = r"(?:[-+−]\s*)?(?:\d+(?:\.\d+)?|\.\d+)"
 # Capture unsupported fractions in full so the denominator cannot become a duration.
-DURATION_FRACTION = r"(?:\d+\s*[/⁄∕]\s*\d+|\d*[¼½¾⅐-⅞])(?:\s+(?:of\s+)?a\b|[‐‑])?"
+DURATION_FRACTION = r"(?:\d+\s*[/⁄∕]\s*\d+|\d*[¼½¾⅐-⅞])(?:\s+(?:of\s+)?a\b)?"
 DURATION_NUMBER = rf"(?:{DURATION_FRACTION}|{DURATION_DECIMAL})"
 DURATION_UNIT = r"(?:seconds?|secs?|s|minutes?|mins?)\b"
+# Treat typographic hyphens consistently in both "10‑15" and "15‑second".
+DURATION_DASHES = "-‐‑–—−"
 DURATION_MENTION = re.compile(
     r"(?<![\w.])(?:(?:(?P<prefix>between|from)\s+)?"
-    rf"(?P<first>{DURATION_NUMBER})(?:[\s-]*(?P<first_unit>{DURATION_UNIT}))?"
-    r"\s*(?:(?P<range>[-–—]|\bto\b)|\band\b|\bor\b)\s*)?"
-    rf"(?P<amount>{DURATION_NUMBER})[\s-]*(?P<unit>{DURATION_UNIT})",
+    rf"(?P<first>{DURATION_NUMBER})(?:[{DURATION_DASHES}\s]*(?P<first_unit>{DURATION_UNIT}))?"
+    rf"\s*(?:(?P<range>[{DURATION_DASHES}]|\bto\b)|\band\b|\bor\b)\s*)?"
+    rf"(?P<amount>{DURATION_NUMBER})[{DURATION_DASHES}\s]*(?P<unit>{DURATION_UNIT})",
     re.I,
 )
 

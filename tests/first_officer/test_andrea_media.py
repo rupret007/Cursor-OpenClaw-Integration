@@ -719,7 +719,7 @@ def test_invalid_video_duration_stops_before_submission(media, tool, fields):
 @pytest.mark.parametrize("text", [
     "A 1/4-second clip", "A 1 / 4 second clip", "A 1⁄4-second clip",
     "A ¼-second clip", "A 1½-second clip", "A 1/4–5 second clip",
-    "A clip lasting 1/4 of a second", "A 1/4‑second clip",
+    "A clip lasting 1/4 of a second", "A 1/4‑second clip", "A 1/4–second clip",
 ])
 def test_fractional_video_prompt_stops_before_submission(media, tool, text):
     result = media.preview({"kind": "video", "text": text})
@@ -784,6 +784,7 @@ def test_equivalent_repeated_text_duration_needs_no_clarification(media, tool, t
 
 @pytest.mark.parametrize("length", [
     "10–15 seconds", "10—15 seconds", "10 seconds-15 seconds", "10 seconds to 0.25 minutes",
+    "10‐15 seconds", "10‑15 seconds", "10−15 seconds", "10–15‑second",
     "between 10 and 15 seconds", "Between 10 seconds and 15 seconds", "from 10 to 15 seconds",
 ])
 def test_duration_range_prompts_for_one_definite_length(media, tool, length):

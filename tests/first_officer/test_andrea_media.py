@@ -394,6 +394,18 @@ def test_caption_review_is_local(tmp_path, installed_skill, kind, fields, captio
     assert not (tmp_path / "work/setup/jarvis/media").exists()
 
 
+# This is a check, not a bug fix: main already returns a caption verbatim, so
+# this passes on main and fails only on a tree that has no caption review.
+def test_literal_backslash_survives_quoted_caption_parsing(tmp_path, installed_skill):
+    _, ask = installed_skill
+    fixture = Path(__file__).resolve().parents[1] / "fixtures/andrea_media/caption-backslash.json"
+    result = ask(**json.loads(fixture.read_text()))
+    assert result == {"kind": "image", "caption": r'Compare "alpha\beta" exactly'}
+    assert result["caption"].count("\\") == 1
+    assert not (tmp_path / "calls").exists()
+    assert not (tmp_path / "work/setup/jarvis/media").exists()
+
+
 def test_offline_video_previews_match_for_seconds_and_minutes(tmp_path, installed_skill):
     _, ask = installed_skill
     seconds = ask("video", caption="First light", duration="90 seconds")

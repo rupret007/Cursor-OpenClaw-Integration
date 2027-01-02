@@ -4,6 +4,7 @@
 from http.client import HTTPException
 from ipaddress import ip_address
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -28,10 +29,34 @@ BLOCKED = ("consoleiq", "adoptiq", "tactrack", "cisco")
 BLOCKED_NAME = re.compile(r"\b(?:" + "|".join(" ?".join(name) for name in BLOCKED) + r")(?=\b|\d)")
 # Project slugs and domains can lose both spaces and capitalization.
 BLOCKED_IDENTIFIER = re.compile("|".join(BLOCKED), re.I)
+NEGATIVE_ASPECT_RATIO = re.compile(
+    r"(?<!\w)[-−]\d+(?:\.\d+)?\s*:\s*[-−]?\d+\b|\b\d+\s*:\s*[-−]\d+\b"
+)
+INTEGER_ASPECT_RATIO = re.compile(r"(?<![\w.])(\d{1,5})\s*:\s*(\d{1,5})(?!\w|\.\w)")
+RATIO_SIDE = r"((?:0|[1-9][0-9]{0,3})(?:\.[0-9]{1,4})?)"
+ORIENTATION_ASPECT_RATIO = re.compile(rf"\b{RATIO_SIDE}\s*:\s*{RATIO_SIDE}\b")
 PROTECTED = "I can't use MiniMax for ConsoleIQ, Cisco, AdoptIQ or TACTrack work."
 UNAVAILABLE = "I couldn't verify a saved preview. Please have setup check before resubmitting."
 NO_READER = "Video previews are unavailable until setup connects the result reader."
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
+
+
+def explicit_aspect_ratios(text):
+    ratios = []
+    for width, height in INTEGER_ASPECT_RATIO.findall(text):
+        width, height = int(width), int(height)
+        if not width or not height:
+            continue
+        divisor = math.gcd(width, height)
+        reduced = (width // divisor, height // divisor)
+        if reduced not in [entry[0] for entry in ratios]:
+            ratios.append((reduced, f"{width}:{height}"))
+    return ratios
+
+
+def conflicting_aspect_ratios(text):
+    ratios = explicit_aspect_ratios(text)
+    return [label for _reduced, label in ratios] if len(ratios) > 1 else []
 
 
 def protected(value):
@@ -265,6 +290,16 @@ def preview(request, *, video_get=None, video_submits_only=False):
     if "orientation" in request:
         return {"error": "Only a video caption can name portrait, landscape or square orientation."}
     text = request["text"]
+    if kind in ("image", "video"):
+        if NEGATIVE_ASPECT_RATIO.search(text):
+            return {"error": "Please use positive values for both sides of the aspect ratio, such as 9:16."}
+        ratios = conflicting_aspect_ratios(text)
+        if ratios:
+            return {"error": "Please clarify which aspect ratio you want: " + " or ".join(ratios) + "."}
+        if re.search(r"\bportrait\b", text, re.I):
+            for width, height in ORIENTATION_ASPECT_RATIO.findall(text):
+                if 0 < float(height) < float(width):
+                    return {"error": f"Do you want portrait orientation or the landscape ratio {width}:{height}?"}
     if kind == "video" and video_submits_only and not callable(video_get):
         return {"error": NO_READER}
     model = "speech-2.8-turbo" if quality == "turbo" else MODELS[kind]

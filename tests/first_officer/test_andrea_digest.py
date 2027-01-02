@@ -108,6 +108,21 @@ def test_consoleiq_without_issue_still_counts_once(digest):
     assert digest.render("evening", status)[1] == TEXT["evening"] + "Completed · ConsoleIQ\n- 1 task\n"
 
 
+@pytest.mark.parametrize("bad", [{}, False, 0, "", None])
+@pytest.mark.parametrize("dry", [True, False], ids=["preview", "save"])
+def test_non_list_completions_rejected_before_output(digest, tmp_path, capsys, bad, dry):
+    status = sample("evening")
+    status["completions"] = bad
+    source = tmp_path / "receipt.json"
+    source.write_text(json.dumps(status))
+    directory = tmp_path / "digests"
+
+    assert invoke(digest, directory, "evening", source=source, dry=dry) == 1
+    out, err = capsys.readouterr()
+    assert not out and "Need a valid recorded Integration status" in err
+    assert not directory.exists()
+
+
 @pytest.mark.parametrize("bad", [
     {"repository": "example/consoleiq", "issue": True, "summary": "x"},
     {"repository": "example/ConsoleIQ", "summary": "x"},
@@ -353,6 +368,147 @@ def test_invalid_or_unrelated_evidence_creates_nothing(digest, tmp_path, capsys,
     out, err = capsys.readouterr()
     assert not out and "private" not in err and "consoleiq" not in err
     assert not directory.exists()
+
+
+def test_moved_task_appears_only_under_its_destination(digest, tmp_path):
+    status = sample("evening")
+    status["completions"] = json.loads(
+        (SAMPLES / "evening-moved-task.json").read_text(encoding="utf-8")
+    )["completions"]
+    _, text = digest.render("evening", status)
+    assert "Completed · Beta" in text
+    assert "Alpha" not in text
+    assert text.count("Draft the release checklist") == 1
+    assert "Total · 1 completion" in text
+
+    source = tmp_path / "moved.json"
+    source.write_text(json.dumps(status), encoding="utf-8")
+    directory = tmp_path / "digests"
+    assert invoke(digest, directory, "evening", source=source) == 0
+    saved = (directory / f"evening-{HEAD}.txt").read_text(encoding="utf-8")
+    assert "Completed · Beta" in saved
+    assert "Alpha" not in saved
+    assert saved.count("Draft the release checklist") == 1
+
+
+def section(text, heading):
+    """Return the lines listed under one completion heading."""
+    body = text.split(f"Completed · {heading}\n", 1)[1]
+    return body.split("\nCompleted · ", 1)[0].split("\nTotal · ", 1)[0]
+
+
+def test_move_identified_by_issue_leaves_other_work_in_its_project(digest):
+    status = sample("evening")
+    status["completions"] = [
+        {"repository": "Alpha", "issue": 42, "summary": "Draft the release checklist"},
+        {"repository": "Beta", "issue": 42, "summary": "Draft the release checklist",
+         "moved_from": "Alpha"},
+        {"repository": "Alpha", "issue": 7, "summary": "Confirm the vendor invoice"},
+    ]
+    _, text = digest.render("evening", status)
+    assert "Draft the release checklist" not in section(text, "Alpha")
+    assert "Confirm the vendor invoice" in section(text, "Alpha")
+    assert "Draft the release checklist" in section(text, "Beta")
+    assert "Total · 2 completions" in text
+
+
+@pytest.mark.parametrize("gamma_first", [True, False], ids=["before-move", "after-move"])
+def test_move_preserves_same_issue_in_unrelated_project(digest, gamma_first):
+    status = sample("evening")
+    gamma = {"repository": "Gamma", "issue": 42, "summary": "Review the invoice"}
+    move = {"repository": "Beta", "issue": 42, "summary": "Draft the checklist",
+            "moved_from": "Alpha"}
+    status["completions"] = [gamma, move] if gamma_first else [move, gamma]
+    # A late copy from the source must still stay out of the digest.
+    status["completions"].append({"repository": "Alpha", "issue": 42, "summary": "Old draft"})
+
+    _, text = digest.render("evening", status)
+    assert "Completed · Alpha" not in text
+    assert "Completed · Gamma\n- Review the invoice (#42)\n" in text
+    assert "Completed · Beta\n- Draft the checklist (#42)\n" in text
+    assert "Total · 2 completions" in text
+
+
+def test_move_coalesces_existing_source_and_destination(digest):
+    status = sample("evening")
+    status["completions"] = [
+        {"repository": "Alpha", "issue": 42, "summary": "Original draft"},
+        {"repository": "Beta", "issue": 42, "summary": "Earlier copy"},
+        {"repository": "Beta", "issue": 42, "summary": "Final checklist", "moved_from": "Alpha"},
+    ]
+
+    _, text = digest.render("evening", status)
+    assert text == TEXT["evening"] + (
+        "Completed · Beta\n"
+        "- Final checklist (#42)\n"
+        "Total · 1 completion\n"
+    )
+
+
+@pytest.mark.parametrize("id_on_move", [False, True], ids=["issue-only-move", "issue-only-copy"])
+def test_move_matches_shared_issue_when_one_side_omits_id(digest, id_on_move):
+    status = sample("evening")
+    source = {"repository": "Alpha", "issue": 42, "summary": "Old draft"}
+    move = {"repository": "Beta", "issue": 42, "summary": "Final checklist", "moved_from": "Alpha"}
+    if id_on_move:
+        move["id"] = "task-42"
+    else:
+        source["id"] = "task-42"
+    status["completions"] = [
+        source,
+        dict(source, repository="Beta"),
+        {"repository": "Gamma", "id": "task-42", "issue": 42, "summary": "Review the invoice"},
+        move,
+        source,  # Late copies from either endpoint cannot duplicate the move.
+        dict(source, repository="Beta"),
+    ]
+
+    _, text = digest.render("evening", status)
+    assert "Alpha" not in text
+    assert text.count("Completed · Beta") == 1
+    assert section(text, "Beta") == "- Final checklist (#42)"
+    assert section(text, "Gamma") == "- Review the invoice (#42)"
+    assert "Total · 2 completions" in text
+
+
+def test_move_leaves_distinct_tasks_and_unrelated_project_records_alone(digest):
+    status = sample("evening")
+    status["completions"] = [
+        {"repository": "Alpha", "id": "stay", "issue": 42, "summary": "Other task"},
+        {"repository": "Alpha", "id": "move", "issue": 42, "summary": "Old draft"},
+        {"repository": "example/gamma", "issue": 42, "summary": "First task", "completed": 1798330200},
+        {"repository": "Beta", "id": "move", "issue": 42, "summary": "Final", "moved_from": "Alpha"},
+        {"repository": "example/gamma", "issue": 42, "summary": "Second task", "completed": 1798330800},
+    ]
+    _, text = digest.render("evening", status)
+    assert section(text, "Alpha") == "- Other task (#42)"
+    assert section(text, "Beta") == "- Final (#42)"
+    assert section(text, "example/gamma").splitlines() == [
+        "- 6:10 PM CT · #42 · First task", "- 6:20 PM CT · #42 · Second task",
+    ]
+    assert "Total · 4 completions" in text
+
+
+def test_repository_move_keeps_time_order_and_consoleiq_counts(digest):
+    status = sample("evening")
+    status["completions"] = [
+        {"repository": "example/alpha", "issue": 42, "summary": "Old draft",
+         "completed": 1798330200},
+        {"repository": "example/beta", "issue": 7, "summary": "Later work",
+         "completed": 1798330800},
+        {"repository": "example/console-iq", "issue": 42, "summary": "Private work",
+         "completed": 1798330200},
+        {"repository": "example/beta", "issue": 42, "summary": "Final checklist",
+         "completed": 1798330200, "moved_from": "example/alpha"},
+    ]
+    assert digest.render("evening", status)[1] == TEXT["evening"] + (
+        "Completed · example/beta\n"
+        "- 6:10 PM CT · #42 · Final checklist\n"
+        "- 6:20 PM CT · #7 · Later work\n"
+        "Completed · ConsoleIQ\n"
+        "- 1 task\n"
+        "Total · 3 completions\n"
+    )
 
 
 def test_directory_collision_is_not_a_saved_digest(digest, tmp_path, capsys):

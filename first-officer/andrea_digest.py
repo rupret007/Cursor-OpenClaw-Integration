@@ -27,47 +27,108 @@ class ObservationTimeError(ValueError):
     """A fixed, user-facing explanation for a mismatched observation."""
 
 
-def completed_sections(records):
-    """Group completion records by repository and sort each project by completion time."""
-    if records is None:
-        return []
-    if not isinstance(records, list) or len(records) > 100:
-        raise ValueError("Invalid completion records")
-    groups = {}
-    consoleiq_count = 0
-    for record in records:
-        if (not isinstance(record, dict)
-                or not {"repository", "summary", "completed"} <= record.keys()
-                or not record.keys() <= {"repository", "issue", "summary", "completed"}
-                or not isinstance(record["repository"], str)
-                or not COMPLETION_REPOSITORY.fullmatch(record["repository"])
-                or not isinstance(record["summary"], str)
-                or type(record["completed"]) is not int
-                or ("issue" in record and (type(record["issue"]) is not int
-                                           or not 1 <= record["issue"] <= 99_999_999))):
-            raise ValueError("Invalid completion record")
-        summary = " ".join(record["summary"].split())
+def _single_line(value):
+    return isinstance(value, str) and value.strip() and value.splitlines() == [value]
+
+
+def _project(value, has_moves):
+    if isinstance(value, str) and COMPLETION_REPOSITORY.fullmatch(value):
+        return value
+    # Move receipts also use plain project names such as Alpha and Beta.
+    if has_moves and _single_line(value) and "/" not in value:
+        return value.strip()
+    raise ValueError("Invalid completion project")
+
+
+def _completion(record, has_moves):
+    """Validate every record, including copies that a later move may supersede."""
+    if (not isinstance(record, dict)
+            or not {"repository", "summary"} <= record.keys()
+            or not record.keys() <= {"repository", "issue", "summary", "completed", "id", "moved_from"}
+            or not isinstance(record["summary"], str)
+            or ("id" in record and not _single_line(record["id"]))
+            or ("issue" in record and (type(record["issue"]) is not int
+                                       or not 1 <= record["issue"] <= 99_999_999))):
+        raise ValueError("Invalid completion record")
+    repository = _project(record["repository"], has_moves)
+    summary = " ".join(record["summary"].split())
+    if "/" in repository:
         if not 1 <= len(summary) <= 200:
             raise ValueError("Invalid completion summary")
+    elif not _single_line(record["summary"]) or len(record["summary"]) > 120:
+        raise ValueError("Invalid completion summary")
+    finished = None
+    if "/" in repository or "completed" in record:
+        if type(record.get("completed")) is not int:
+            raise ValueError("Invalid completion time")
         try:
             finished = datetime.fromtimestamp(record["completed"], CENTRAL)
         except (OSError, OverflowError, ValueError):
             raise ValueError("Invalid completion time") from None
-        repository = record["repository"]
-        if "consoleiq" in re.sub(r"[-_.]", "", repository):
-            # Reserve the first-seen position without storing any task details.
+    return {"repository": repository, "summary": summary, "finished": finished,
+            "id": record["id"].strip() if "id" in record else None, "issue": record.get("issue"),
+            "moved_from": _project(record["moved_from"], has_moves) if "moved_from" in record else None}
+
+
+def _same_task(item, move):
+    """Prefer shared IDs. Fall back to an issue when either ID is missing."""
+    if item["id"] and move["id"]:
+        return item["id"] == move["id"]
+    if item["issue"] or move["issue"]:
+        return item["issue"] == move["issue"]
+    # Only two otherwise unidentified tasks can match by summary alone.
+    return item["id"] == move["id"] and item["summary"] == move["summary"]
+
+
+def _apply_moves(records):
+    """The last explicit move at either endpoint supersedes ordinary copies."""
+    moves = [record for record in reversed(records) if record["moved_from"]]
+    entries = []
+    for item in records:
+        project = item["repository"]
+        move = next((m for m in moves
+                     if project in (m["moved_from"], m["repository"]) and _same_task(item, m)), None)
+        if move is None:
+            entries.append(item)
+        elif project == move["repository"] and move not in entries:
+            # Keep the destination's first position even if its copy came earlier.
+            entries.append(move)
+    return entries
+
+
+def completed_sections(records):
+    """Group completion records by their final repository, then by completion time."""
+    if not isinstance(records, list) or len(records) > 100:
+        raise ValueError("Invalid completion records")
+    has_moves = any(isinstance(r, dict) and "moved_from" in r for r in records)
+    entries = [_completion(record, has_moves) for record in records]
+    if has_moves:
+        entries = _apply_moves(entries)
+    groups = {}
+    consoleiq_count = 0
+    for item in entries:
+        repository = item["repository"]
+        if "consoleiq" in re.sub(r"[-_. ]", "", repository.lower()):
             groups.setdefault("ConsoleIQ", [])
             consoleiq_count += 1
             continue
-        issue = f"#{record['issue']} · " if "issue" in record else ""
-        groups.setdefault(repository, []).append(
-            (record["completed"], f"{finished.strftime('%-I:%M %p CT')} · {issue}{summary}"))
+        finished, issue, summary = item["finished"], item["issue"], item["summary"]
+        if finished is None:
+            line = f"{summary} (#{issue})" if issue else summary
+        else:
+            prefix = f"#{issue} · " if issue else ""
+            line = f"{finished.strftime('%-I:%M %p CT')} · {prefix}{summary}"
+        groups.setdefault(repository, []).append((finished.timestamp() if finished else 0, line))
     if consoleiq_count:
         unit = "task" if consoleiq_count == 1 else "tasks"
         groups["ConsoleIQ"].append((0, f"{consoleiq_count} {unit}"))
-    return [f"Completed · {repository}\n"
-            + "".join(f"- {item}\n" for _, item in sorted(items, key=lambda item: item[0]))
-            for repository, items in groups.items()]
+    sections = [f"Completed · {repository}\n"
+                + "".join(f"- {item}\n" for _, item in sorted(items, key=lambda item: item[0]))
+                for repository, items in groups.items()]
+    if has_moves:
+        total = len(entries)
+        sections.append(f"Total · {total} completion" + ("" if total == 1 else "s") + "\n")
+    return sections
 
 
 def completed_task_titles(records):
@@ -106,7 +167,7 @@ def render(kind, receipt):
     if kind == "evening" and observed.hour < 18:
         raise ObservationTimeError("Evening proof needs a reading from 6 PM CT or later.")
     stamp = observed.strftime("%b %-d, %Y · %-I:%M %p CT")
-    sections = completed_sections(receipt.get("completions")) if kind == "evening" else []
+    sections = completed_sections(receipt.get("completions", [])) if kind == "evening" else []
     raw_projects = receipt.get("projects")
     if raw_projects == [] and receipt.get("recommended") is None:
         # An empty day is valid evidence: report the gap without inventing work.

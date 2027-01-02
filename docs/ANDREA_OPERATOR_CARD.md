@@ -207,6 +207,19 @@ time in Central time. A record without a valid `completed` time fails. The
 paths, issue numbers and summaries. Invalid records fail before preview or
 save, and morning plans omit completions.
 
+For an explicit move, set `repository` to the destination and `moved_from`
+to the source. The task appears once at its destination, replacing any
+matching copy there. Later copies from the source stay out. Other projects
+keep their own work even when they share the same issue number. A digest
+with moves ends with the number of listed completions.
+
+Move receipts may also use plain project names such as `Alpha` and `Beta`.
+For these names, `completed` is optional and the one-line summary is limited
+to 120 characters. Repository paths still require a completion time.
+When both records supply a task `id`, the IDs must match. If either omits
+the ID, the digest matches by `issue` within the two named projects. Two
+records with neither identifier match by summary.
+
 A receipt with no projects and no recommendation renders a brief empty-day
 summary (`<kind>-empty-<date>.txt`) that reports no recorded Integration work
 and makes no completion, CI or deployment claim.

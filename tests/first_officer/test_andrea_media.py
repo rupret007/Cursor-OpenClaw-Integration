@@ -697,6 +697,18 @@ def test_pixel_size_and_aspect_ratio_mismatch_prompts_once(media, tool, text):
     assert tool.calls == []
 
 
+@pytest.mark.parametrize("kind", ["image", "video"])
+def test_installed_format_clarification_names_requested_kind(tmp_path, installed_skill, kind):
+    _, ask = installed_skill
+    result = ask(kind, "1920x1080 with 9:16")
+    assert set(result) == {"error"}
+    assert result["error"].lower().count("clarify") == 1
+    assert kind in result["error"]
+    assert "1920x1080" in result["error"] and "9:16" in result["error"]
+    assert not (tmp_path / "calls").exists()
+    assert not (tmp_path / "work/setup/jarvis/media").exists()
+
+
 def test_media_format_ignores_decimal_suffixes(media):
     assert media.media_format("A 1920x1080.5 clip framed for 9:16.5.") == {}
 

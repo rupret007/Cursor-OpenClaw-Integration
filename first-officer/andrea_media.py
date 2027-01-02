@@ -371,7 +371,7 @@ def preview(request, *, video_get=None, video_submits_only=False):
     text = request["text"]
     mismatch = size_ratio_mismatch(text) if kind in ("image", "video") else None
     if mismatch:
-        return {"error": "Please clarify the video format: the pixel size and aspect ratio conflict (" + mismatch + ")."}
+        return {"error": f"Please clarify the {kind} format. The pixel size and aspect ratio conflict ({mismatch})."}
     if kind == "video" and video_submits_only and not callable(video_get):
         return {"error": NO_READER}
     model = "speech-2.8-turbo" if quality == "turbo" else MODELS[kind]

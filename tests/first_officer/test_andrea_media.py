@@ -402,6 +402,17 @@ def test_cli_with_installed_skill_and_fake_executable(tmp_path, installed_skill)
     ]
 
 
+def test_escaped_quotes_survive_caption_parsing(tmp_path, installed_skill):
+    _, ask = installed_skill
+    fixture = json.loads(
+        (Path(__file__).resolve().parents[1] / "fixtures/andrea_media/caption-escaped-quotes.json").read_text()
+    )
+    assert '"' in fixture["expected"]["caption"]
+    result = ask(**fixture["request"])
+    assert result == fixture["expected"]
+    assert result["caption"] == 'She said "Hold still" and then "Wait 30 seconds!"'
+    assert not (tmp_path / "calls").exists()
+    assert not (tmp_path / "work/setup/jarvis/media").exists()
 @pytest.mark.parametrize("caption", [
     "30 seconds!",
     'He said "wait 30 seconds!"',
@@ -642,5 +653,25 @@ def test_caption_numbers_do_not_set_duration_through_installed_skill(tmp_path, i
     result = ask("video", caption="Wait 30 seconds")
     assert result == {"kind": "video", "caption": "Wait 30 seconds"}
     assert "duration" not in result
+    assert not (tmp_path / "calls").exists()
+    assert not (tmp_path / "work/setup/jarvis/media").exists()
+
+
+@pytest.mark.parametrize("caption", [
+    "1080x1920 challenge",
+    'He said "1080x1920 challenge"',
+    "“1080x1920 challenge”",
+], ids=["proof", "straight-quotes", "curly-quotes"])
+def test_caption_dimensions_do_not_change_landscape_video(media, tool, caption):
+    result = media.preview({"kind": "video", "orientation": "landscape", "caption": caption})
+    assert result == {"kind": "video", "caption": caption, "orientation": "landscape"}
+    assert tool.calls == []
+
+
+def test_installed_skill_keeps_landscape_caption_with_dimensions_offline(tmp_path, installed_skill):
+    skill, ask = installed_skill
+    (skill / "minimax_video_reader.py").write_text('raise SystemExit("unexpected reader import")')
+    result = ask("video", caption="1080x1920 challenge", orientation="landscape")
+    assert result == {"kind": "video", "caption": "1080x1920 challenge", "orientation": "landscape"}
     assert not (tmp_path / "calls").exists()
     assert not (tmp_path / "work/setup/jarvis/media").exists()

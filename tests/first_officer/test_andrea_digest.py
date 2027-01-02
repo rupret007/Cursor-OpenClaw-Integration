@@ -54,6 +54,87 @@ def test_recorded_project_status_in_central_time(digest, kind):
     assert digest.render(kind, status) == (HEAD, TEXT[kind])
 
 
+def test_interleaved_completions_stay_under_their_project_heading(digest):
+    status = sample("evening-grouped")
+    _, text = digest.render("evening", status)
+    assert text == (
+        "Evening proof · Dec 26, 2026 · 6:30 PM CT\n"
+        "Integration #40 · abcd1234 · CI passed.\n"
+        "Merge and deployment are unverified.\n"
+        "Completed · rupret007/cursor-openclaw-integration\n"
+        "- 6:10 PM CT · #40 · Fix digest timestamp\n"
+        "- 6:20 PM CT · #41 · Add retry coverage\n"
+        "Completed · example/widgets\n"
+        "- 6:15 PM CT · #82 · Fix digest timestamp\n"
+        "- 6:25 PM CT · #83 · Document release steps\n"
+    )
+    sections = text.split("Completed · ")[1:]
+    assert len(sections) == 2
+    integration, widgets = sections
+    assert integration.startswith("rupret007/cursor-openclaw-integration\n")
+    assert widgets.startswith("example/widgets\n")
+    assert "#41 · Add retry coverage" in integration and "#41" not in widgets
+    assert "#83 · Document release steps" in widgets and "#83" not in integration
+    assert integration.count("Fix digest timestamp") == 1
+    assert widgets.count("Fix digest timestamp") == 1
+
+
+def test_consoleiq_completions_show_only_a_count(digest):
+    status = sample("evening")
+    status["completions"] = [
+        {"repository": "example/consoleiq", "issue": 913, "summary": "Private dashboard fix",
+         "completed": 1798330200},
+        {"repository": digest.INTEGRATION, "issue": 41, "summary": "Add retry coverage",
+         "completed": 1798330800},
+        {"repository": "example/consoleiq", "issue": 914, "summary": "Document release steps",
+         "completed": 1798331100},
+    ]
+    _, text = digest.render("evening", status)
+    for detail in ("913", "914", "Private dashboard fix", "Document release steps"):
+        assert detail not in text
+    assert text == (
+        TEXT["evening"]
+        + "Completed · ConsoleIQ\n"
+        "- 2 tasks\n"
+        "Completed · rupret007/cursor-openclaw-integration\n"
+        "- 6:20 PM CT · #41 · Add retry coverage\n"
+    )
+
+
+def test_consoleiq_without_issue_still_counts_once(digest):
+    status = sample("evening")
+    status["completions"] = [{"repository": "example/console-iq", "completed": 1798330200,
+                              "summary": "Private note\nCompleted · forged"}]
+    assert digest.render("evening", status)[1] == TEXT["evening"] + "Completed · ConsoleIQ\n- 1 task\n"
+
+
+@pytest.mark.parametrize("bad", [
+    {"repository": "example/consoleiq", "issue": True, "summary": "x"},
+    {"repository": "example/ConsoleIQ", "summary": "x"},
+    {"repository": "example/consoleiq", "summary": "  "},
+    {"repository": "example/consoleiq", "summary": "x" * 201},
+])
+def test_invalid_completion_creates_nothing_and_morning_omits_completions(digest, tmp_path, capsys, bad):
+    status = json.loads((SAMPLES / "evening-grouped.json").read_text(encoding="utf-8"))
+    status["completions"] = [bad]
+    source = tmp_path / "receipt.json"
+    source.write_text(json.dumps(status))
+    directory = tmp_path / "digests"
+    assert invoke(digest, directory, "evening", source=source) == 1
+    out, err = capsys.readouterr()
+    assert not out and "consoleiq" not in err.lower()
+    assert not directory.exists()
+
+    morning = sample("morning")
+    morning["completions"] = [{"repository": "example/consoleiq", "summary": "Done"},
+                              {"repository": "example/widgets", "summary": "Done"}]
+    assert digest.render("morning", morning)[1] == TEXT["morning"]
+    # A single-line summary keeps its heading intact even with embedded whitespace.
+    status["completions"] = [{"repository": "example/widgets", "completed": 1798330200,
+                              "summary": "Done\nCompleted · forged"}]
+    assert "- 6:10 PM CT · Done Completed · forged\n" in digest.render("evening", status)[1]
+
+
 @pytest.mark.parametrize("utc, kind, heading", [
     ("2026-12-31T14:15:00+00:00", "morning", "Morning plan · Dec 31, 2026 · 8:15 AM CT"),
     ("2027-01-01T02:30:00+00:00", "evening", "Evening proof · Dec 31, 2026 · 8:30 PM CT"),
@@ -147,9 +228,10 @@ def test_only_integration_events_affect_open_work(digest, kind):
     )
 
 
-def test_evening_omits_other_repositories_completed_tasks(digest):
+@pytest.mark.parametrize("state", ["completed", "finished"])
+def test_evening_omits_other_repositories_completed_tasks(digest, state):
     status = sample("evening-tasks-mixed")
-    status["tasks"].append({"repository": "example/consoleiq", "status": "completed",
+    status["tasks"].append({"repository": "example/consoleiq", "status": state,
                             "title": "Private completion"})
     assert digest.render("evening", status) == (
         HEAD, TEXT["evening"] + "Completed:\n- Write digest replay test\n"
@@ -342,6 +424,112 @@ def test_directory_collision_is_not_a_saved_digest(digest, tmp_path, capsys):
     target.mkdir()
     assert invoke(digest, tmp_path) == 1
     assert target.is_dir() and not capsys.readouterr().out
+
+
+def test_open_work_stays_out_of_completed_section(digest, tmp_path, capsys):
+    status = json.loads((SAMPLES / "evening-tasks-open-work.json").read_text(encoding="utf-8"))
+    source = tmp_path / "tasks.json"
+    source.write_text(json.dumps(status))
+    directory = tmp_path / "digests"
+    assert invoke(digest, directory, "evening", source=source) == 0
+    saved = (directory / f"evening-{HEAD}.txt").read_text(encoding="utf-8")
+    # Exactly one task is counted, the finished one; the active one is not listed.
+    assert saved == TEXT["evening"] + "Completed:\n- Finish the digest section\n"
+    assert "Write release notes" not in saved
+    morning_status = dict(status, observed=sample("morning")["observed"])
+    _, plain = digest.render("morning", {k: v for k, v in morning_status.items() if k != "tasks"})
+    _, morning = digest.render("morning", morning_status)
+    assert morning == plain
+
+
+@pytest.mark.parametrize("dry", [True, False])
+def test_empty_day_rejects_blank_evening_completion_before_preview_or_save(digest, tmp_path, capsys, dry):
+    status = sample("evening")
+    status.update(projects=[], recommended=None,
+                  completions=[{"repository": "example/widgets", "summary": "  "}])
+    source = tmp_path / "empty.json"
+    source.write_text(json.dumps(status))
+    directory = tmp_path / "digests"
+
+    assert invoke(digest, directory, "evening", dry=dry, source=source) == 1
+    out, err = capsys.readouterr()
+    assert not out and "Need a valid recorded Integration status" in err
+    assert not directory.exists()
+
+
+def completed_lines(lines, repository):
+    """Return the completion lines directly under one project heading."""
+    start = lines.index(f"Completed · {repository}") + 1
+    end = start
+    while end < len(lines) and lines[end].startswith("- "):
+        end += 1
+    return lines[start:end]
+
+
+@pytest.mark.parametrize("case", [1, 2, 3])
+def test_shuffled_completions_render_chronologically_within_each_project(digest, case):
+    status = sample(f"evening-chronology-{case}")
+    _, text = digest.render("evening", status)
+    lines = text.splitlines()
+    repositories = {record["repository"] for record in status["completions"]}
+    assert repositories == {digest.INTEGRATION, "example/docs", "example/consoleiq"}
+    for repository in repositories - {"example/consoleiq"}:
+        expected = sorted((r for r in status["completions"] if r["repository"] == repository),
+                          key=lambda r: r["completed"])
+        actual = completed_lines(lines, repository)
+        assert len(actual) == len(expected) >= 2
+        times = [datetime.strptime(line.split(" · ")[0], "- %I:%M %p CT") for line in actual]
+        assert times == sorted(times)
+        for line, record in zip(actual, expected):
+            time = datetime.fromtimestamp(record["completed"], digest.CENTRAL).strftime("%-I:%M %p CT")
+            assert line == f"- {time} · #{record['issue']} · {record['summary']}"
+
+
+@pytest.mark.parametrize("case", [1, 2, 3])
+def test_consoleiq_completions_are_counts_only_in_preview_and_file(digest, tmp_path, capsys, case):
+    source = SAMPLES / f"evening-chronology-{case}.json"
+    status = sample(f"evening-chronology-{case}")
+    protected = [r for r in status["completions"] if r["repository"] == "example/consoleiq"]
+    order = []
+    for record in status["completions"]:
+        name = "ConsoleIQ" if record["repository"] == "example/consoleiq" else record["repository"]
+        if name not in order:
+            order.append(name)
+    status["completions"] = [r for r in status["completions"] if r["repository"] != "example/consoleiq"]
+    _, public = digest.render("evening", status)
+    # Each project keeps its first-seen position, so the count sits where the first protected record was.
+    sections = {"ConsoleIQ": "Completed · ConsoleIQ\n- 2 tasks\n"}
+    for part in public[len(TEXT["evening"]):].split("Completed · ")[1:]:
+        name, body = part.split("\n", 1)
+        sections[name] = f"Completed · {name}\n{body}"
+    expected = TEXT["evening"] + "".join(sections[name] for name in order)
+
+    assert invoke(digest, tmp_path, "evening", source=source, dry=True) == 0
+    preview = capsys.readouterr().out
+    assert preview == expected + "Would push only with Jeff’s approval. Preview only.\n"
+    assert invoke(digest, tmp_path, "evening", source=source) == 0
+    saved = (tmp_path / f"evening-{HEAD}.txt").read_text()
+    assert saved == expected
+    for output in (preview, saved):
+        assert completed_lines(output.splitlines(), "ConsoleIQ") == ["- 2 tasks"]
+        for record in protected:
+            time = datetime.fromtimestamp(record["completed"], digest.CENTRAL).strftime("%-I:%M %p CT")
+            for detail in (str(record["issue"]), record["summary"], time, record["repository"]):
+                assert detail not in output
+
+
+def test_completion_without_a_time_fails_before_preview_or_save(digest, tmp_path, capsys):
+    status = sample("evening-chronology-1")
+    status["completions"] = [{"repository": "example/consoleiq", "issue": 913,
+                              "summary": "Verified release notes"}]
+    source = tmp_path / "receipt.json"
+    source.write_text(json.dumps(status))
+    directory = tmp_path / "digests"
+    for dry in (True, False):
+        assert invoke(digest, directory, "evening", dry=dry, source=source) == 1
+        out, err = capsys.readouterr()
+        assert not out and "consoleiq" not in err.lower()
+        assert not directory.exists()
 
 
 def test_empty_day_evening_summary_claims_no_accomplishments(digest, tmp_path, capsys):

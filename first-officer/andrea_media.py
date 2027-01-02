@@ -42,28 +42,34 @@ ORIENTATION_WORDS = {
     "square": "square",
 }
 ORIENTATION = re.compile(r"\b(?:" + "|".join(ORIENTATION_WORDS) + r")\b", re.I)
+SIZE_SEPARATOR = re.compile(r"\s*(?:,|/|(?:,\s*)?(?:and|or))\s*", re.I)
 CONVERSION = re.compile(r"\b(?:into|to|from|as)\b|->|→", re.I)
 
 
 def size_orientation_conflict(text):
     """Compare each pixel size with the orientation words describing it."""
     sizes = list(PIXEL_SIZE.finditer(text))
-    if not sizes:
+    words = list(ORIENTATION.finditer(text))
+    if not sizes or not words:
         return None
 
     # A conversion separates source and output, even if the output description
     # is long. Otherwise associate words with the nearest size.
     boundaries = []
     for left, right in zip(sizes, sizes[1:]):
+        # A single label applies to a whole list such as "portrait 720x1280 and 1280x720".
+        if len(words) == 1 and SIZE_SEPARATOR.fullmatch(text, left.end(), right.start()):
+            continue
         change = CONVERSION.search(text, left.end(), right.start())
         boundaries.append(change.start() if change else (left.end() + right.start()) // 2)
 
-    orientations = [set() for _ in sizes]
-    for word in ORIENTATION.finditer(text):
+    orientations = [set() for _ in range(len(boundaries) + 1)]
+    for word in words:
         index = bisect_right(boundaries, (word.start() + word.end()) // 2)
         orientations[index].add(ORIENTATION_WORDS[word[0].casefold()])
 
-    for size, requested in zip(sizes, orientations):
+    for size in sizes:
+        requested = orientations[bisect_right(boundaries, size.start())]
         if not requested:
             continue
         width, height = map(int, size.groups())

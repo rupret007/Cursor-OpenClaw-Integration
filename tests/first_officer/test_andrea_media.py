@@ -112,6 +112,7 @@ def test_no_delivery_or_model_options(media, tool):
     "Make a portrait {kind} at 1280x720.",
     "Paper boat in portrait orientation, 1280x720px",
     "Paper boat in portrait orientation, 1280px × 720px",
+    "Make portrait images in sizes 720x1280 and 1280x720",
     "Convert my 1920x1080 landscape photo into a 1280x720 portrait image",
     "Use my 720x1280 sketch to make a portrait poster of a boat. Output size 1280x720.",
 ])

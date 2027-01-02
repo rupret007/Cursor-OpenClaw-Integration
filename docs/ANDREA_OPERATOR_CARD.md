@@ -196,7 +196,17 @@ done
 Use a separate private output directory for real receipts. Supply a fresh
 observation for each run. The command reads the receipt's Central `date`,
 Unix `observed` time in seconds, `projects` and `recommended`. It needs the
-Integration row's full `head` SHA and `ci`. Other projects are omitted.
+Integration row's full `head` SHA and `ci`. Other projects are omitted from
+the Integration line. An evening receipt may also carry a top-level
+`completions` list of `repository`, optional `issue`, single-line `summary` and
+`completed` (Unix seconds) records. Evening proof groups them under a
+`Completed · <repository>` heading for each project, even when the records are
+interleaved, and lists each project's work from earliest to latest completion
+time in Central time. A record without a valid `completed` time fails. The
+`Completed · ConsoleIQ` section shows only the task count. It omits repository
+paths, issue numbers and summaries. Invalid records fail before preview or
+save, and morning plans omit completions.
+
 A receipt with no projects and no recommendation renders a brief empty-day
 summary (`<kind>-empty-<date>.txt`) that reports no recorded Integration work
 and makes no completion, CI or deployment claim.

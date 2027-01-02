@@ -217,9 +217,24 @@ def read_pending_task(receipt):
         return match[1].decode("ascii"), duration
 
 
+def read_pending_orientation(path):
+    """A missing or invalid display label must never block an authorized lookup."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as source:
+            info = os.fstat(source.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+                return None
+            label = source.read(1 + max(map(len, ORIENTATION_WORDS))).decode("ascii")
+            return label if label in ORIENTATION_WORDS else None
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
 def finish_video(get, *, task_id=None, text="", duration=None, orientation=None, code=None):
     """Only a local receipt can authorize a later status check."""
-    if task_id is not None:
+    submitted = task_id is not None
+    if submitted:
         if not re.fullmatch(r"[0-9]{1,40}", str(task_id)):
             return {"error": UNAVAILABLE}
         code = "".join(secrets.choice(string.ascii_lowercase) for _ in range(12))
@@ -241,20 +256,36 @@ def finish_video(get, *, task_id=None, text="", duration=None, orientation=None,
         except (OSError, ValueError):
             return {"error": "I couldn't find that pending video. Don't resubmit it."}
 
-    followup = f"Ask me to check video {code} later. Don't resubmit it."
+    label_path = receipt.with_suffix(".orientation")
+    if not submitted:
+        orientation = read_pending_orientation(label_path)
+
+    def pending(message):
+        # Save only the resolved label, separately from the authorization receipt.
+        if submitted and orientation:
+            try:
+                fd = os.open(label_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                with os.fdopen(fd, "w", encoding="ascii") as out:
+                    out.write(orientation)
+            except OSError:
+                message += " I couldn't save the orientation."
+        return {"error": f"{message} Ask me to check video {code} later. Don't resubmit it."}
+
     try:
         url = video_url(task_id, get) if get else None
         if not url:
-            return {"error": f"MiniMax accepted the video, but there's no saved preview yet. {followup}"}
+            return pending("MiniMax accepted the video, but there's no saved preview yet.")
         path = saved_path("video", save_download("video", url))
         result = preview_result("video", MODELS["video"], text, path, duration, orientation)
     except VideoFailed:
         result = {"error": f"MiniMax couldn't finish the video. {QUOTA_WARNING}"}
     except Exception:
         # Setup exceptions can contain private HTTP diagnostics.
-        return {"error": f"I couldn't retrieve the accepted video. {followup}"}
+        return pending("I couldn't retrieve the accepted video.")
     try:
         receipt.unlink(missing_ok=True)
+        if not submitted and orientation:
+            label_path.unlink(missing_ok=True)
     except OSError:
         # A cleanup failure must not hide a saved file or invite another generation.
         pass

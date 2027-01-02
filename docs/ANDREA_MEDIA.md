@@ -70,8 +70,10 @@ retrieval fails, the reply gives Jeff a random
 passes only `{"kind":"video","resume":"<reference>"}`. This checks the
 existing job without running the generation tool. A missing or invalid
 reference cannot trigger generation. The adapter removes the receipt on
-a verified save or a confirmed job failure. Resumed previews use a generic
-video description so the receipt never needs to store the prompt.
+a verified save or a confirmed job failure. For a pending video with a known
+orientation, an owner-only `.video-<reference>.orientation` file holds just
+the resolved label. The resumed preview includes that label without storing
+the prompt. The adapter removes the label when it removes the receipt.
 
 ## Unapplied wiring
 

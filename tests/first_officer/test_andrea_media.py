@@ -546,6 +546,30 @@ def test_installed_video_keeps_requested_duration(tmp_path, installed_video, res
     assert len((tmp_path / "calls").read_text().splitlines()) == 1
 
 
+@pytest.mark.parametrize("prompt,fields,expected", [
+    ("A canoe, 1080x1920", {}, "portrait"),
+    ("A portrait of a canoe, 1920x1080", {"duration": 8}, "landscape"),
+])
+def test_resumed_video_keeps_resolved_orientation(tmp_path, installed_video, prompt, fields, expected):
+    (tmp_path / "slow").touch()
+    pending = installed_video("video", prompt, **fields)
+    code = re.search(r"check video ([a-z]{12})\b", pending["error"]).group(1)
+    directory = tmp_path / "work/setup/jarvis/media"
+    receipt = directory / f".video-{code}.pending"
+    assert receipt.read_text() == ("42\n8" if "duration" in fields else "42")
+    labels = [(path.stat().st_mode & 0o077, path.read_text())
+              for path in directory.glob("*.orientation")]
+
+    result = installed_video("video", resume=code)
+    assert result["description"].endswith(f"({expected})")
+    assert labels == [(0, expected)]
+    if "duration" in fields:
+        assert "8 seconds" in result["description"]
+    assert "canoe" not in result["description"]
+    assert list(directory.iterdir()) == [Path(result["path"])]
+    assert len((tmp_path / "calls").read_text().splitlines()) == 1
+
+
 def test_resume_never_accepts_raw_ids_paths_or_new_requests(media, tool):
     def unexpected(_path):
         pytest.fail("invalid resume reached setup")

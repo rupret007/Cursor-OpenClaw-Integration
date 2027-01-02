@@ -35,14 +35,14 @@ to stdout. It has no send path or mutation commands.
 
 ## How to read the reply
 
-- The five project counts come from `jarvis-ctl status`. The generated
-  Jarvis snapshot in `~/.openclaw/workspace/MEMORY.md` supplies in-progress
-  IDs and a fallback if that command fails. The reader never runs the snapshot
-  writer. When both records carry the same time, an optional revision in the
-  `Jarvis status (…, revision N):` header selects the latest revision in either
-  order. A newer timestamp wins even when its completion count is lower, so a
-  reopened task's recalculated count supersedes an older higher count. It marks
-  project evidence over five minutes old stale.
+- The reader compares the first valid record from `jarvis-ctl status` with
+  the first valid record in the generated Jarvis snapshot in
+  `~/.openclaw/workspace/MEMORY.md`. It never runs the snapshot writer.
+  It skips records with unreadable timestamps. Only the newer record supplies
+  project counts, even when its completion count is lower. At equal times,
+  the higher revision in a `Jarvis status (…, revision N):` header wins.
+  Only the selected snapshot record supplies in-progress IDs. The reader
+  marks project evidence over five minutes old stale.
 - A record stamped after the current time cannot describe the project yet, so
   it never replaces the current project state. The reader ignores such a
   record and keeps the state an earlier valid record already shows. One minute

@@ -84,25 +84,27 @@ def snapshot():
     return ""
 
 
-def status_record(text):
-    match = re.search(r"^Jarvis status \(([0-9-]+ [0-9:]+) CT(?:, revision ([0-9]{1,6}))?\):$", text, re.M)
-    if not match:
-        return None, 0
-    return timestamp(match[1]), int(match[2]) if match[2] is not None else 0
-
-
 def current_record(text, now):
-    """Return the (time, revision) of a record that can describe the present state.
+    """Return the first valid record's timestamp, revision and body.
 
-    A record stamped after the current time cannot describe the project yet,
-    so it never replaces the state an earlier valid record already shows.
-    One minute of clock skew between the writer and this reader is tolerated.
-    A missing record is not a current one.
+    Ignore future readings beyond the one minute allowed for clock skew.
     """
-    at, revision = status_record(text)
-    if at is None or at > now + FUTURE_SKEW:
-        return None, 0
-    return at, revision
+    at, revision, body = None, 0, []
+    for line in (text or "").splitlines():
+        # Even an unreadable header ends the preceding record.
+        header = re.fullmatch(r"Jarvis status \(([^)]*)\):", line)
+        if header:
+            if at is not None:
+                break
+            stamp = re.fullmatch(r"([0-9-]+ [0-9:]+) CT(?:, revision ([0-9]{1,6}))?", header[1].strip())
+            if stamp:
+                candidate = timestamp(stamp[1])
+                if candidate is not None and candidate <= now + FUTURE_SKEW:
+                    at = candidate
+                    revision = int(stamp[2] or 0)
+        elif at is not None:
+            body.append(line)
+    return at, revision, "\n".join(body)
 
 
 def safe_id(item):
@@ -165,18 +167,13 @@ def snapshot_items(snap, project, doing):
 
 
 def lanes(status, snap, now, units, leases, report, project_filter=None):
-    # A record dated in the future cannot replace the current project state.
-    status_at, status_rev = current_record(status, now)
-    snap_at, snap_rev = current_record(snap, now)
-    # Among the records that can describe the present, use the newest,
-    # breaking equal times by the latest revision.
-    if status_at and snap_at:
-        source = status if (status_at, status_rev) >= (snap_at, snap_rev) else snap
-    elif snap_at:
-        source = snap
+    status_at, status_rev, status_body = current_record(status, now)
+    snap_at, snap_rev, snap_body = current_record(snap, now)
+    # Use the newest valid record, breaking equal times by the latest revision.
+    if status_at and (not snap_at or (status_at, status_rev) >= (snap_at, snap_rev)):
+        at, source = status_at, status_body
     else:
-        source = status
-    at = status_at if source is status else snap_at
+        at, source = snap_at, snap_body
     rows = ["Lanes · " + reading(at or now, now, 5)]
     observed = False
     running = {line.split()[0] for line in (units or "").splitlines() if line.strip()}
@@ -221,7 +218,7 @@ def lanes(status, snap, now, units, leases, report, project_filter=None):
             else:
                 state = "idle"
             if doing != "0" and snap_at:
-                for item in snapshot_items(snap, project, doing):
+                for item in snapshot_items(snap_body, project, doing):
                     if not any(w.endswith(" · " + item) for w in work):
                         work.append(f"{item} ({reading(snap_at, now, 5)})")
         heading = f"{name} {state}" if state else name

@@ -428,6 +428,68 @@ def test_workers_started_after_the_idle_report_stay_visible_without_guessing_ite
     assert sample.ask("status").split("\n\n")[0] == lanes
 
 
+def test_invalid_timestamp_record_cannot_displace_valid_active_status(sample):
+    data = json.loads((DATA / "mixed-invalid-timestamp.json").read_text())
+    invalid = "\n".join(data["invalid_record"])
+    unreadable = "\n".join(data["unreadable_record"])
+    active = "\n".join(data["active_record"])
+    snapshot = sample.state.parents[1] / ".openclaw/workspace/MEMORY.md"
+    sample.now = datetime.fromisoformat(data["at"])
+    sample.data["units"] = ""
+    sample.data["leases"] = {"bandduder-1224": "", "bands": "", "andrea-nano": ""}
+
+    def lanes_for(status_text, snapshot_text):
+        sample.status = status_text
+        snapshot.write_text(snapshot_text)
+        return sample.ask("lanes").splitlines()
+
+    active_row = "BandDuder running · 1 waiting, 1 in progress, 0 released, 0 done, 0 blocked"
+    bands_row = "Bands running · 1 waiting, 1 in progress, 0 released, 0 done, 0 blocked"
+    empty = "## Live Jarvis Project Snapshot (test)\n"
+
+    # With a readable timestamp the competing record would report idle.
+    dated_idle = "\n".join([data["active_record"][0], *data["invalid_record"][1:]])
+    assert any(line.startswith("BandDuder idle · ") for line in lanes_for(dated_idle, empty))
+
+    # One text holds both records. The malformed one cannot hide the valid one.
+    for mixed in (active + "\n" + invalid, invalid + "\n" + active,
+                  active + "\n" + unreadable, unreadable + "\n" + active):
+        lines = lanes_for(mixed, empty)
+        assert active_row in lines
+        assert bands_row in lines
+        assert "ConsoleIQ · 1 waiting, 1 in progress, 0 released, 0 done, 0 blocked" in lines
+        assert not any("idle" in line for line in lines)
+
+    # A malformed snapshot record cannot displace the valid status record.
+    lines = lanes_for(active, empty + "\n" + invalid + "\n")
+    assert active_row in lines
+
+    # A malformed status record cannot displace the valid snapshot record.
+    lines = lanes_for(invalid, empty + "\n" + active + "\n")
+    assert active_row in lines
+
+
+def test_snapshot_item_ids_only_come_from_the_valid_record(sample):
+    data = json.loads((DATA / "mixed-invalid-timestamp.json").read_text())
+    sample.now = datetime.fromisoformat(data["at"])
+    sample.status = "\n".join(data["active_record"])
+    sample.data["units"] = ""
+    snapshot = sample.state.parents[1] / ".openclaw/workspace/MEMORY.md"
+    snapshot.write_text("\n".join([
+        "## Live Jarvis Project Snapshot (test)",
+        *data["unreadable_record"],
+        "- bandduder in progress: wrong-before (note)",
+        *data["active_record"],
+        "- bandduder in progress: valid-work (note)",
+        *data["invalid_record"],
+        "- bands in progress: wrong-after (note)",
+    ]))
+
+    lanes = sample.ask("lanes")
+    assert "wrong-before" not in lanes and "wrong-after" not in lanes
+    assert "valid-work (11:00 PM CT)" in lanes.splitlines()
+
+
 def test_a_future_record_cannot_replace_the_current_project_state(sample):
     morning = (
         "Jarvis status (2026-12-26 11:00 CT):\n"

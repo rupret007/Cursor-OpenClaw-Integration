@@ -402,6 +402,17 @@ def test_cli_with_installed_skill_and_fake_executable(tmp_path, installed_skill)
     ]
 
 
+def test_installed_skill_asks_for_missing_ratio_height(tmp_path, installed_skill):
+    _, ask = installed_skill
+    fixture = Path(__file__).resolve().parents[1] / "fixtures/andrea_media/incomplete-ratio.json"
+    result = ask(**json.loads(fixture.read_text()))
+    assert set(result) == {"error"}
+    assert "clarify" in result["error"].lower()
+    assert "16:" in result["error"] and "height" in result["error"].lower()
+    assert not (tmp_path / "calls").exists()
+    assert not (tmp_path / "work/setup/jarvis/media").exists()
+
+
 def test_escaped_quotes_survive_caption_parsing(tmp_path, installed_skill):
     _, ask = installed_skill
     fixture = json.loads(
@@ -716,3 +727,65 @@ def test_fractional_duration_never_rounds_to_a_paid_request(media, tool, duratio
     result = media.preview({"kind": "video", "text": "A canoe at dawn", "duration": duration})
     assert tool.calls == []
     assert set(result) == {"error"}
+
+
+@pytest.mark.parametrize("kind", ["image", "video"])
+@pytest.mark.parametrize("text", ["A wide poster, 16:9 and 4:3", "A poster in 16:9 or 4:3."])
+def test_conflicting_aspect_ratios_prompt_for_clarification(media, tool, kind, text):
+    result = media.preview({"kind": kind, "text": text})
+    assert set(result) == {"error"}
+    assert "clarify" in result["error"].lower()
+    assert "16:9" in result["error"] and "4:3" in result["error"]
+    assert tool.calls == []
+    assert not media.media_directory().exists()
+
+
+@pytest.mark.parametrize("text", [
+    "Create a 16:9 poster for the 10:30 AM show",
+    "Create a 9:16 poster for the 7:15 p.m. show",
+])
+def test_clock_time_does_not_conflict_with_aspect_ratio(media, tool, text):
+    path = media.prepare_directory() / "poster.png"
+    path.write_bytes(b"fixture")
+    tool.reply = {"status": "ok", "model": "MiniMax-H3-Image", "file": str(path)}
+
+    result = media.preview({"kind": "image", "text": text})
+
+    assert set(result) == {"path", "description"}
+    assert result["path"] == str(path)
+    assert tool.calls == [["image", "--project=general", "--model=MiniMax-H3-Image", "--", text]]
+
+
+def test_clock_time_is_excluded_from_real_ratio_conflict(media):
+    text = "A 16:9 or 9:16 poster for the 10:30 AM show"
+    assert media.conflicting_aspect_ratios(text) == ["16:9", "9:16"]
+
+
+def test_single_or_equivalent_aspect_ratios_are_not_conflicts(media):
+    assert media.conflicting_aspect_ratios("A 16:9 frame, 16:9 again") == []
+    assert media.conflicting_aspect_ratios("A 16:9 frame, also 32:18") == []
+    assert media.conflicting_aspect_ratios("A 16:9 and 4:3 frame") == ["16:9", "4:3"]
+    assert media.conflicting_aspect_ratios("A 16:9 or 4:3.5 frame") == []
+
+
+@pytest.mark.parametrize("kind,text", [
+    ("image", "A poster in 16:"),
+    ("video", "A clip in 16:"),
+    ("image", "A poster in 16 :"),
+    ("image", "A poster in 16:."),
+])
+def test_incomplete_aspect_ratio_prompts_for_clarification(media, tool, tmp_path, kind, text):
+    result = media.preview({"kind": kind, "text": text})
+    assert set(result) == {"error"}
+    assert "clarify" in result["error"].lower()
+    assert "16:" in result["error"]
+    assert tool.calls == []
+    assert not (tmp_path / "work/setup/jarvis/media").exists()
+
+
+@pytest.mark.parametrize("ratio", ["16:9", "16: 9", "16 : 9"])
+def test_complete_aspect_ratio_is_not_asked_about(media, tool, ratio):
+    text = f"A poster in {ratio}"
+    media.preview({"kind": "image", "text": text})
+    assert len(tool.calls) == 1
+    assert tool.calls[0][-1] == text

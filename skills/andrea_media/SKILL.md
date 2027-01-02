@@ -41,6 +41,8 @@ No file was created. Stop here.
 - For spoken words use `{"kind":"speech","text":"The first snow is here."}`.
   Speech defaults to HD. Add `"quality":"turbo"` only if requested.
 - Include `"project"` when Jeff named a project. Keep his project and topic intact.
+- If Jeff names an aspect ratio, keep it whole. A half-written ratio such as
+  `16:` is a question to answer, not a preview to make.
 - To review a caption locally without generating or spending quota, send
   `{"kind":"video","caption":"1080x1920 challenge"}` with Jeff's exact caption.
   The caption is returned verbatim and pixel dimensions or other words in it

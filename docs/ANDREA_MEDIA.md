@@ -79,6 +79,12 @@ reference cannot trigger generation. The adapter removes the receipt on
 a verified save or a confirmed job failure. Resumed previews use a generic
 video description so the receipt never needs to store the prompt.
 
+An image or video request that names an aspect ratio is checked before
+the tool runs. Two different ratios (`16:9` and `4:3`) ask which one Jeff
+wants, and an unfinished ratio (`16:`, a width with no height) asks for the
+missing height. Either question is answered with a plain clarification and
+no preview file; the generation tool is never called.
+
 ## Unapplied wiring
 
 1. Stage [SKILL.md](../skills/andrea_media/SKILL.md),

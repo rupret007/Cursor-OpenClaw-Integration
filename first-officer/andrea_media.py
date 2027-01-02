@@ -5,6 +5,7 @@ from decimal import Decimal, InvalidOperation
 from http.client import HTTPException
 from ipaddress import ip_address
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -35,6 +36,41 @@ NO_READER = "Video previews are unavailable until setup connects the result read
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
 DURATION_UNITS = {"": 1, "s": 1, "sec": 1, "secs": 1, "second": 1, "seconds": 1,
                   "m": 60, "min": 60, "mins": 60, "minute": 60, "minutes": 60}
+# Allow a sentence-ending period, but never match the integer prefix of a decimal.
+ASPECT_RATIO = re.compile(r"(?<![\w.])(\d{1,5})\s*:\s*(\d{1,5})(?!\.?\w)")
+# Require a meridiem marker so portrait ratios such as 9:16 remain valid.
+CLOCK_TIME = re.compile(r"(?:0?[1-9]|1[0-2]):[0-5]\d\s*[ap]\.?m\b", re.I)
+# A width and a colon with no height is an unfinished ratio, not a clock time.
+INCOMPLETE_RATIO = re.compile(r"(?<![\w.])(\d{1,5})\s*:(?!\s*\d)(?!\.?\w)")
+
+
+def explicit_aspect_ratios(text):
+    ratios = []
+    for match in ASPECT_RATIO.finditer(text):
+        if CLOCK_TIME.match(text, match.start()):
+            continue
+        width, height = map(int, match.groups())
+        if not width or not height:
+            continue
+        divisor = math.gcd(width, height)
+        reduced = (width // divisor, height // divisor)
+        if reduced not in [entry[0] for entry in ratios]:
+            ratios.append((reduced, f"{width}:{height}"))
+    return ratios
+
+
+def conflicting_aspect_ratios(text):
+    ratios = explicit_aspect_ratios(text)
+    return [label for _reduced, label in ratios] if len(ratios) > 1 else []
+
+
+def incomplete_aspect_ratios(text):
+    labels = []
+    for width in INCOMPLETE_RATIO.findall(text):
+        label = f"{width}:"
+        if label not in labels:
+            labels.append(label)
+    return labels
 
 
 def protected(value):
@@ -304,6 +340,13 @@ def preview(request, *, video_get=None, video_submits_only=False):
     if "orientation" in request:
         return {"error": "Only a video caption can name portrait, landscape or square orientation."}
     text = request["text"]
+    ratios = conflicting_aspect_ratios(text) if kind in ("image", "video") else []
+    if ratios:
+        return {"error": "Please clarify which aspect ratio you want: " + " or ".join(ratios) + "."}
+    unfinished = incomplete_aspect_ratios(text) if kind in ("image", "video") else []
+    if unfinished:
+        return {"error": "Please clarify which aspect ratio you want; " + " and ".join(unfinished)
+                + " is missing its height. Use two positive numbers like 16:9."}
     if kind == "video" and video_submits_only and not callable(video_get):
         return {"error": NO_READER}
     model = "speech-2.8-turbo" if quality == "turbo" else MODELS[kind]

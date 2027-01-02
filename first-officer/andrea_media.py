@@ -4,6 +4,7 @@
 from http.client import HTTPException
 from ipaddress import ip_address
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -32,9 +33,26 @@ PROTECTED = "I can't use MiniMax for ConsoleIQ, Cisco, AdoptIQ or TACTrack work.
 UNAVAILABLE = "I couldn't verify a saved preview. Please have setup check before resubmitting."
 NO_READER = "Video previews are unavailable until setup connects the result reader."
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
-
-
 DIMENSION = re.compile(r"(?<![\w])(\d{2,5})\s*[x\u00d7]\s*(\d{2,5})(?:px)?(?![\w])", re.I)
+ASPECT_RATIO = re.compile(r"(?<![\w.])(\d{1,5})\s*:\s*(\d{1,5})(?!\w|\.\w)")
+
+
+def explicit_aspect_ratios(text):
+    ratios = []
+    for width, height in ASPECT_RATIO.findall(text):
+        width, height = int(width), int(height)
+        if not width or not height:
+            continue
+        divisor = math.gcd(width, height)
+        reduced = (width // divisor, height // divisor)
+        if reduced not in [entry[0] for entry in ratios]:
+            ratios.append((reduced, f"{width}:{height}"))
+    return ratios
+
+
+def conflicting_aspect_ratios(text):
+    ratios = explicit_aspect_ratios(text)
+    return [label for _reduced, label in ratios] if len(ratios) > 1 else []
 
 
 def conflicting_dimensions(text):
@@ -280,6 +298,9 @@ def preview(request, *, video_get=None, video_submits_only=False):
     sizes = conflicting_dimensions(text)
     if sizes:
         return {"error": "Please clarify which pixel size you want: " + " or ".join(sizes) + "."}
+    ratios = conflicting_aspect_ratios(text) if kind in ("image", "video") else []
+    if ratios:
+        return {"error": "Please clarify which aspect ratio you want: " + " or ".join(ratios) + "."}
     if kind == "video" and video_submits_only and not callable(video_get):
         return {"error": NO_READER}
     model = "speech-2.8-turbo" if quality == "turbo" else MODELS[kind]

@@ -38,7 +38,8 @@ No file was created. Stop here.
   landscape, and equivalent ratios such as `32:18` reduce to the same format). A decimal
   ratio keeps its exact proportions, so `1.5:1` is the same format as `3:2`. Ratio or
   orientation words in the description are labeled the same way.
-  Add `"duration":8` for an eight-second request. The preview shows the requested duration.
+  Add `"duration":8` or `"duration":"008 seconds"` for an eight-second request.
+  The preview shows the requested duration. Leading zeros keep their decimal value.
 - To review a caption offline without generating anything, use
   `{"kind":"video","caption":"Wait 30 seconds"}`. The caption is returned verbatim;
   numbers inside it never set a video duration. Only an explicit `"duration"` does.

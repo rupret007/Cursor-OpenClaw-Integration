@@ -530,3 +530,30 @@ def test_consoleiq_completions_are_counts_only(digest):
         "- 6:15 PM CT · #40 · Public task\n"
         "Completed · ConsoleIQ · 2\n"
     )
+
+
+@pytest.mark.parametrize("include_undated", [False, True])
+def test_empty_projects_keep_dated_completions(digest, tmp_path, capsys, include_undated):
+    status = sample("evening")
+    status.update(projects=[], recommended=None, completions=[
+        {"repository": "example/widgets", "summary": "Dated task",
+         "completed": status["observed"] - 900},
+    ])
+    if include_undated:
+        status["completions"].append({"repository": "example/widgets", "summary": "Undated task"})
+    source = tmp_path / "empty.json"
+    source.write_text(json.dumps(status))
+    directory = tmp_path / "digests"
+    expected = (
+        "Evening proof · Dec 26, 2026 · 6:30 PM CT\n"
+        "No Integration work recorded for this day.\n"
+        "1 completion on 2026-12-26\n"
+        "Completed · example/widgets\n"
+        "- 6:15 PM CT · Dated task\n"
+    )
+
+    assert invoke(digest, directory, "evening", dry=True, source=source) == 0
+    assert capsys.readouterr().out == expected + "Would push only with Jeff’s approval. Preview only.\n"
+    assert not directory.exists()
+    assert invoke(digest, directory, "evening", source=source) == 0
+    assert (directory / "evening-empty-2026-12-26.txt").read_text() == expected

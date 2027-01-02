@@ -33,7 +33,7 @@ def mentions_consoleiq(text):
     return "consoleiq" in re.sub(r"[\W_]+", "", words)
 
 
-def completed_sections(records, day):
+def completed_sections(records, day, *, show_total=False):
     """Group this Central day's completions by repository, ordered by time.
 
     Completions without a timestamp have no date to count them under, so they
@@ -85,11 +85,10 @@ def completed_sections(records, day):
     if not total:
         return []
 
-    # Keep the original project layout for a complete day's list. When
-    # filtering records, show the dated subtotal and a compact protected count.
-    filtered = total < len(records)
+    # A filtered list needs an explicit subtotal even alongside a project snapshot.
+    show_total = show_total or total < len(records)
     sections = []
-    if filtered:
+    if show_total:
         noun = "completion" if total == 1 else "completions"
         sections.append(f"{total} {noun} on {day}\n")
     elif consoleiq_count:
@@ -99,7 +98,7 @@ def completed_sections(records, day):
         f"Completed · {repository}\n"
         + "".join(f"- {line}\n" for _, line in sorted(items, key=lambda item: item[0]))
         for repository, items in groups.items() if items)
-    if filtered and consoleiq_count:
+    if show_total and consoleiq_count:
         sections.append(f"Completed · ConsoleIQ · {consoleiq_count}\n")
     return sections
 
@@ -140,13 +139,18 @@ def render(kind, receipt):
     if kind == "evening" and observed.hour < 18:
         raise ObservationTimeError("Evening proof needs a reading from 6 PM CT or later.")
     stamp = observed.strftime("%b %-d, %Y · %-I:%M %p CT")
-    sections = completed_sections(receipt.get("completions"), receipt["date"]) if kind == "evening" else []
     raw_projects = receipt.get("projects")
-    if raw_projects == [] and receipt.get("recommended") is None:
-        # An empty day is valid evidence: report the gap without inventing work.
+    empty_snapshot = raw_projects == [] and receipt.get("recommended") is None
+    completions = ""
+    if kind == "evening":
+        completions = "".join(completed_sections(
+            receipt.get("completions"), receipt["date"], show_total=empty_snapshot))
+    if empty_snapshot:
+        # Other repositories can have completions even without Integration work.
         return f"empty-{receipt['date']}", (
             f"{TITLES[kind]} · {stamp}\n"
-            "No Integration work recorded for this day.\n")
+            "No Integration work recorded for this day.\n"
+            f"{completions}")
     projects, _ = validate_snapshot({
         "projects": raw_projects, "recommended": receipt.get("recommended"),
     })
@@ -175,7 +179,7 @@ def render(kind, receipt):
         completed = completed_task_titles(receipt.get("tasks"))
         if completed:
             text += "Completed:\n" + "".join(f"- {title}\n" for title in completed)
-        text += "".join(sections)
+        text += completions
     return head, text
 
 

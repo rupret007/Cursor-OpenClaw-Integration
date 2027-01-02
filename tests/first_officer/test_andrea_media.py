@@ -59,6 +59,36 @@ def test_saved_preview_is_text_only(media, tool, tmp_path, kind, quality, model,
     assert tool.calls == [[kind, "--project=personal", "--model=" + model, "--", prompt]]
 
 
+def test_spaces_around_dimension_separator_preserve_the_size(media, tool, tmp_path):
+    path = tmp_path / "work/setup/jarvis/media/poster.png"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"fixture")
+    tool.reply = {"status": "ok", "model": "MiniMax-H3-Image", "file": str(path)}
+    tight = media.preview({"kind": "image", "text": "A lighthouse poster 1920x1080"})
+    assert "1920x1080" in tight["description"]
+    for spaced in ("A lighthouse poster 1920 x 1080", "A lighthouse poster 1920  X  1080",
+                   "A lighthouse poster 1920 × 1080"):
+        assert media.preview({"kind": "image", "text": spaced}) == tight
+    # The tool still receives Jeff's own words; only the preview description is canonical.
+    assert [call[-1] for call in tool.calls] == [
+        "A lighthouse poster 1920x1080", "A lighthouse poster 1920 x 1080",
+        "A lighthouse poster 1920  X  1080", "A lighthouse poster 1920 × 1080"]
+
+
+def test_shortened_summary_never_shows_half_a_size(media, tool, tmp_path):
+    path = tmp_path / "work/setup/jarvis/media/poster.png"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"fixture")
+    tool.reply = {"status": "ok", "model": "MiniMax-H3-Image", "file": str(path)}
+    # The size starts at index 108, so a cut at 109 would leave only "1…".
+    words = "A " + "lighthouse " * 9 + "poster 1920 x 1080 in the fog"
+    assert words.index("1920") == 108
+    description = media.preview({"kind": "image", "text": words})["description"]
+    assert len(description) <= 140
+    assert description.endswith("lighthouse poster…”")
+    assert "1920" not in description
+
+
 @pytest.mark.parametrize("kind,text", [
     ("image", "The Golden Gate Bridge in San Francisco at sunset"),
     ("image", "A banner for SanFranciscoBay"),

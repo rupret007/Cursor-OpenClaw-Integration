@@ -449,6 +449,30 @@ def test_unrelated_update_cannot_hide_a_reopened_project(sample, reopened_in_sna
         assert "Bands running · 7 waiting, 2 in progress, 0 released, 2 done, 0 blocked" in rows
 
 
+def test_mixed_age_project_counts_keep_their_own_timestamps(sample, tmp_path):
+    sample.now = datetime.fromisoformat("2026-12-31T00:09:00-06:00")
+    sample.data["units"] = ""
+    (tmp_path / ".openclaw/workspace/MEMORY.md").write_text(
+        "## Live Jarvis Project Snapshot (test)\n"
+        "Jarvis status (2026-12-31 00:03 CT):\n"
+        "- bands: running | todo=7 doing=2 released=0 done=2 blocked=0"
+    )
+    sample.status = (
+        "Jarvis status (2026-12-30 23:56 CT):\n"
+        "- bands: stopped | todo=0 doing=0 released=0 done=2 blocked=0\n"
+        "Jarvis status (2026-12-31 00:04 CT):\n"
+        "- bandduder: stopped | todo=0 doing=0 released=0 done=3 blocked=0"
+    )
+    bands = "Bands running · 7 waiting, 2 in progress, 0 released, 2 done, 0 blocked"
+    bandduder = "BandDuder completed · 0 waiting, 0 in progress, 0 released, 3 done, 0 blocked"
+    assert sample.ask("lanes:bands").splitlines() == ["Lanes · 12:03 AM CT, stale", bands]
+    assert sample.ask("lanes:bandduder").splitlines() == ["Lanes · 12:04 AM CT", bandduder]
+    for topic in ("lanes", "status"):
+        rows = sample.ask(topic).splitlines()
+        assert rows[0] == "Lanes · BandDuder 12:04 AM CT · Bands 12:03 AM CT, stale"
+        assert bands in rows and bandduder in rows
+
+
 def test_malformed_reopening_cannot_make_an_old_idle_reading_current(sample):
     sample.now = datetime.fromisoformat("2026-12-31T00:08:00-06:00")
     sample.data["units"] = ""

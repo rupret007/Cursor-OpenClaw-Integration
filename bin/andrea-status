@@ -105,9 +105,11 @@ def project_status(records, project):
         if row and (newest is None or key >= newest[0]):
             newest = (key, row[1])
     if newest is None:
-        return None
-    return re.fullmatch(r" (running|stopped) \| todo=(\d+) doing=(\d+) "
-                        r"released=(\d+) done=(\d+) blocked=(\d+)", newest[1])
+        return None, None
+    (at, _), row = newest
+    counts = re.fullmatch(r" (running|stopped) \| todo=(\d+) doing=(\d+) "
+                          r"released=(\d+) done=(\d+) blocked=(\d+)", row)
+    return at, counts
 
 
 def safe_id(item):
@@ -174,8 +176,8 @@ def lanes(status, snap, now, units, leases, report, project_filter=None):
     snap_key, snap_body = max(snapshots, key=lambda record: record[0], default=(None, ""))
     # On an exact time and revision tie, prefer the command over the snapshot.
     records = snapshots + status_records(status)
-    at = max((key[0] for key, _ in records), default=now)
-    rows = ["Lanes · " + reading(at, now, 5)]
+    readings = {}
+    rows = []
     observed = False
     running = {line.split()[0] for line in (units or "").splitlines() if line.strip()}
     busy = set()
@@ -196,7 +198,9 @@ def lanes(status, snap, now, units, leases, report, project_filter=None):
                 rows.append("Andrea running · " + ", ".join(work) if work else "Andrea idle")
             continue
 
-        counts = project_status(records, project)
+        at, counts = project_status(records, project)
+        if at:
+            readings[name] = reading(at, now, 5)
         if not counts:
             rows.append(name + " unavailable")
             # A verified live assignment is still a reading even when the
@@ -226,7 +230,11 @@ def lanes(status, snap, now, units, leases, report, project_filter=None):
             rows.append(", ".join(work[:6]))
     if project_filter is None and None not in leases.values():
         rows.extend(worker_rows(report, running, busy, now))
-    return "\n".join(rows), observed
+    if len(set(readings.values())) > 1:
+        times = " · ".join(f"{name} {value}" for name, value in readings.items())
+    else:
+        times = next(iter(readings.values()), clock(now, now))
+    return "\n".join(["Lanes · " + times, *rows]), observed
 
 
 def prs(now):

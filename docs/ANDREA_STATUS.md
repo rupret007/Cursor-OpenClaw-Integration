@@ -38,7 +38,9 @@ to stdout. It has no send path or mutation commands.
 - The five project counts come from `jarvis-ctl status`. The generated
   Jarvis snapshot in `~/.openclaw/workspace/MEMORY.md` supplies in-progress
   IDs and a fallback if that command fails. The reader never runs the snapshot
-  writer. It marks project evidence over five minutes old stale.
+  writer. It marks each project's counts stale after five minutes. When the
+  selected projects have different reading times, the Lanes heading lists
+  each project's time and marks stale readings individually.
 - Either source can contain multiple status blocks. For each project, the
   reader uses the newest record naming it across both sources, in either
   order. At equal times, the higher optional revision in

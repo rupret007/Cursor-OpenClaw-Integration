@@ -43,6 +43,10 @@ to stdout. It has no send path or mutation commands.
   order. A newer timestamp wins even when its completion count is lower, so a
   reopened task's recalculated count supersedes an older higher count. It marks
   project evidence over five minutes old stale.
+- A record stamped after the current time cannot describe the project yet, so
+  it never replaces the current project state. The reader ignores such a
+  record and keeps the state an earlier valid record already shows. One minute
+  of clock skew between the writer and the reader is tolerated.
 - An active Codex or MiniMax assignment can precede a change to the project
   counts. The reader checks unexpired building or repair assignments against
   running services. Completed work awaiting review is excluded. Andrea has
@@ -56,6 +60,10 @@ to stdout. It has no send path or mutation commands.
   verify the assignments. A worker can start between reports. If its service
   is running but neither an assignment nor an idle reading is confirmed,
   “Running, item unknown” shows the time of the live service check.
+- A project with blocked items and a recorded note gets one short blocker
+  sentence from its own board; ConsoleIQ boards are never read. A blocked item
+  whose reason is blank still leaves the project named and blocked, and the
+  reason reads “no reason recorded” rather than an empty label.
 - Each GitHub lookup uses a fixed repository and a GET search count.
   An incomplete search is unavailable. The release comes from the live
   service, never from GitHub's most recent merge.
@@ -99,6 +107,8 @@ superseded the 5% pacing sample from 4:49 PM CT.
 The [Dec 28 replay](../tests/first_officer/fixtures/andrea_status/dec28-starts.json)
 checks the 2:34 AM CT starts after the 2:33 AM CT report. Jeff 1 has a
 confirmed item. Jeff 2 and Jeff 3 are running with no confirmed item.
+The [blank blocker replay](../tests/first_officer/fixtures/andrea_status/blank-blocker.json)
+checks a blocked project whose recorded reason is whitespace only.
 The [three-project replay](../tests/first_officer/fixtures/andrea_status/three-projects.json)
 checks each named-project lookup returns only the requested project.
 

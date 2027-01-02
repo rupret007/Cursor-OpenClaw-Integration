@@ -45,20 +45,53 @@ def completion_epoch(value):
         return None
 
 
-def completed_sections(records, day):
-    """Group this Central day's completions by repository, ordered by time.
+def completion_text(record, field, limit):
+    value = record.get(field)
+    if not isinstance(value, str):
+        raise ValueError("Invalid completion record")
+    text = " ".join(value.split())
+    if not text or len(text) > limit:
+        raise ValueError("Invalid completion record")
+    return text
 
-    Equivalent UTC and offset timestamps resolve to the same Central day.
+
+def is_consoleiq(repository):
+    return isinstance(repository, str) and "consoleiq" in re.sub(r"[-_.]", "", repository)
+
+
+def completed_groups(records, day):
+    """Group this Central day's timed completions and keep the latest title per task ID.
+
+    Only Integration title revisions keep their details. ConsoleIQ stays a count.
     """
     if records is None:
-        return []
+        return {}, 0
     if not isinstance(records, list) or len(records) > 100:
         raise ValueError("Invalid completion records")
     groups = {}
+    revisions = {}
     consoleiq_count = 0
+    consoleiq_ids = set()
     for record in records:
-        if (not isinstance(record, dict)
-                or not {"repository", "summary", "completed"} <= record.keys()
+        if not isinstance(record, dict):
+            raise ValueError("Invalid completion record")
+        if "id" in record or "title" in record:
+            if (not {"id", "title"} <= record.keys() <= {"repository", "id", "title"}
+                    or ("repository" in record and not isinstance(record["repository"], str))):
+                raise ValueError("Invalid completion record")
+            task_id = completion_text(record, "id", 64)
+            title = completion_text(record, "title", 200)
+            repository = record.get("repository")
+            if repository == INTEGRATION:
+                # Reserve the first-seen position; the entry is added after the loop.
+                groups.setdefault(INTEGRATION, [])
+                revisions[task_id] = title
+            elif is_consoleiq(repository):
+                # Reserve the first-seen position without storing any task details.
+                groups.setdefault("ConsoleIQ", [])
+                consoleiq_ids.add(task_id)
+            continue
+        if (not {"repository", "summary", "completed"} <= record.keys()
                 or not record.keys() <= {"repository", "issue", "summary", "completed"}
                 or not isinstance(record["repository"], str)
                 or not COMPLETION_REPOSITORY.fullmatch(record["repository"])
@@ -78,7 +111,7 @@ def completed_sections(records, day):
         if finished.date().isoformat() != day:
             continue
         repository = record["repository"]
-        if "consoleiq" in re.sub(r"[-_.]", "", repository):
+        if is_consoleiq(repository):
             # Reserve the first-seen position without storing any task details.
             groups.setdefault("ConsoleIQ", [])
             consoleiq_count += 1
@@ -86,21 +119,33 @@ def completed_sections(records, day):
         issue = f"#{record['issue']} · " if "issue" in record else ""
         groups.setdefault(repository, []).append(
             (finished_epoch, f"{finished.strftime('%-I:%M %p CT')} · {issue}{summary}"))
+    if revisions:
+        # Untimed title revisions follow the timestamped work in their project.
+        groups[INTEGRATION].extend(
+            (float("inf"), f"{task_id} · {title}") for task_id, title in revisions.items())
+    return groups, consoleiq_count + len(consoleiq_ids)
+
+
+def completed_sections(groups, consoleiq_count):
+    """Render one section per project; ConsoleIQ shows only its task count."""
     if consoleiq_count:
         unit = "task" if consoleiq_count == 1 else "tasks"
-        groups["ConsoleIQ"].append((0, f"{consoleiq_count} {unit}"))
+        groups.setdefault("ConsoleIQ", []).append((0, f"{consoleiq_count} {unit}"))
     return [f"Completed · {repository}\n"
             + "".join(f"- {item}\n" for _, item in sorted(items, key=lambda item: item[0]))
             for repository, items in groups.items()]
 
 
-def completed_task_titles(records):
-    """Return only finished task titles; open and cancelled work stays out."""
+def finished_tasks(receipt):
+    """Return finished Integration task titles and the ConsoleIQ count; open and cancelled work stays out."""
+    records = receipt.get("tasks")
     if records is None:
-        return []
+        return [], 0
     if not isinstance(records, list) or len(records) > 100:
         raise ValueError("Invalid task list")
-    completed = []
+    projects = receipt.get("projects")
+    titles = []
+    consoleiq_count = 0
     for record in records:
         if not isinstance(record, dict):
             raise ValueError("Invalid task record")
@@ -112,9 +157,17 @@ def completed_task_titles(records):
             raise ValueError("Invalid task title")
         if status not in ("active", "finished", "completed", "cancelled"):
             raise ValueError("Invalid task status")
-        if status in ("finished", "completed"):
-            completed.append(title)
-    return completed
+        if status not in ("finished", "completed"):
+            continue
+        repository = record.get("repository")
+        # Legacy title/status pairs inherit the sole recorded project, never a mixed snapshot.
+        if record.keys() == {"title", "status"} and isinstance(projects, list) and len(projects) == 1:
+            repository = projects[0]["repository"]
+        if repository == INTEGRATION:
+            titles.append(title)
+        elif is_consoleiq(repository):
+            consoleiq_count += 1
+    return titles, consoleiq_count
 
 
 def render(kind, receipt):
@@ -130,8 +183,9 @@ def render(kind, receipt):
     if kind == "evening" and observed.hour < 18:
         raise ObservationTimeError("Evening proof needs a reading from 6 PM CT or later.")
     stamp = observed.strftime("%b %-d, %Y · %-I:%M %p CT")
-    sections = (completed_sections(receipt.get("completions"), observed.date().isoformat())
-                if kind == "evening" else [])
+    # Invalid completions must fail even on an empty day, so check them before anything else.
+    groups, consoleiq_count = (completed_groups(receipt.get("completions"), receipt["date"])
+                              if kind == "evening" else ({}, 0))
     raw_projects = receipt.get("projects")
     if raw_projects == [] and receipt.get("recommended") is None:
         # An empty day is valid evidence: report the gap without inventing work.
@@ -163,10 +217,10 @@ def render(kind, receipt):
             f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
             f"{detail}\n")
     if kind == "evening":
-        completed = completed_task_titles(receipt.get("tasks"))
+        completed, consoleiq_tasks = finished_tasks(receipt)
         if completed:
             text += "Completed:\n" + "".join(f"- {title}\n" for title in completed)
-        text += "".join(sections)
+        text += "".join(completed_sections(groups, consoleiq_count + consoleiq_tasks))
     return head, text
 
 

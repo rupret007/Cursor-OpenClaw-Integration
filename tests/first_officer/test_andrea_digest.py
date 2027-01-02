@@ -362,6 +362,51 @@ def test_directory_collision_is_not_a_saved_digest(digest, tmp_path, capsys):
     assert target.is_dir() and not capsys.readouterr().out
 
 
+def test_renamed_completed_task_appears_once_under_latest_title(digest):
+    status = json.loads((SAMPLES / "evening-renamed-task.json").read_text(encoding="utf-8"))
+    _, text = digest.render("evening", status)
+    assert text == (
+        TEXT["evening"]
+        + "Completed · rupret007/cursor-openclaw-integration\n"
+        "- task-7 · Publish the launch note\n"
+    )
+    assert "Draft the launch note" not in text
+    assert text.count("Publish the launch note") == 1
+
+
+def test_evening_completion_details_are_integration_only(digest, tmp_path, capsys):
+    status = sample("evening-renamed-task")
+    private = "example/consoleiq"
+    status["projects"].append({"repository": private, "issue": 913, "action": "verify"})
+    status["completions"].extend([
+        {"repository": private, "id": "task-7", "title": "Private ID collision"},
+        {"repository": private, "id": "hidden-id", "title": "Private original"},
+        {"repository": private, "id": "hidden-id", "title": "Private revision"},
+        {"repository": "example/other", "id": "other-id", "title": "Unrelated work"},
+        {"id": "unknown-id", "title": "Unscoped work"},
+    ])
+    status["tasks"] = [
+        {"repository": private, "status": "completed", "title": "Private task"},
+        {"repository": private, "status": "cancelled", "title": "Cancelled task"},
+        {"status": "completed", "title": "Ambiguous task"},
+    ]
+    source = tmp_path / "mixed.json"
+    source.write_text(json.dumps(status))
+    directory = tmp_path / "digests"
+    expected = (
+        TEXT["evening"]
+        + "Completed · rupret007/cursor-openclaw-integration\n"
+        "- task-7 · Publish the launch note\n"
+        "Completed · ConsoleIQ\n- 3 tasks\n"
+    )
+    assert invoke(digest, directory, "evening", source=source, dry=True) == 0
+    assert capsys.readouterr().out == expected + "Would push only with Jeff’s approval. Preview only.\n"
+    assert invoke(digest, directory, "evening", source=source) == 0
+    assert (directory / f"evening-{HEAD}.txt").read_text() == expected
+    for leaked in ("Private", "Unrelated work", "Unscoped work", "Ambiguous task", "Cancelled task",
+                   "hidden-id", "other-id", "unknown-id"):
+        assert leaked not in expected
+
 def test_open_work_stays_out_of_completed_section(digest, tmp_path, capsys):
     status = json.loads((SAMPLES / "evening-tasks-open-work.json").read_text(encoding="utf-8"))
     source = tmp_path / "tasks.json"

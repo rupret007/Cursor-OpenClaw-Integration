@@ -167,6 +167,24 @@ test('status questions keep the private, standalone, opt-in boundary', async () 
   assert.deepEqual(calls, []);
 });
 
+test('project status questions match mixed-case project names identically', async () => {
+  const variants = [
+    "What's the status of BandDuder?",
+    "What's the status of bandduder?",
+    "What's the status of BANDDUDER?",
+  ];
+  const answers = [];
+  for (const question of variants) {
+    const { ask, calls } = fixture();
+    answers.push(await ask(question));
+    assert.deepEqual(calls, ['lanes:bandduder'], question);
+  }
+  assert.deepEqual(answers, Array(3).fill({ handled: true, text: 'Read lanes:bandduder' }));
+  for (const question of ['BandDuder status?', 'BANDDUDER status?', "ConsoleIQ's status?", 'CONSOLEIQ status?']) {
+    assert.equal(andreaStatusTopic(question), question.toLowerCase().startsWith('console') ? 'lanes:consoleiq' : 'lanes:bandduder', question);
+  }
+});
+
 for (const question of ['Andrea status?', 'Andrea status today?', 'Andrea status right now?',
   'Andrea Nano status?', 'Andrea Nano’s status?']) {
   test(`“${question}” reads only the Andrea project`, async () => {

@@ -417,6 +417,8 @@ def test_video_duration_is_visible_without_generation(tmp_path, installed_skill,
     {"kind": "other"}, {"caption": None}, {"caption": ["Hello"]},
     {"caption": "ConsoleIQ"}, {"project": "Cisco"}, {"text": "TACTrack"},
     {"upload": True}, {"kind": "video", "resume": "abcdefghijkl"},
+    {"orientation": "portrait"}, {"kind": "video", "orientation": "diagonal"},
+    {"kind": "video", "orientation": ["portrait"]},
 ])
 def test_invalid_caption_review_stays_local(media, tool, fields):
     request = {"kind": "image", "text": "A bluejay", "caption": "Snow", **fields}
@@ -749,6 +751,19 @@ def test_caption_numbers_do_not_set_duration_through_installed_skill(tmp_path, i
     assert "duration" not in result
     assert not (tmp_path / "calls").exists()
     assert not (tmp_path / "work/setup/jarvis/media").exists()
+
+
+def test_caption_orientation_words_do_not_change_video_format(media, tool):
+    result = media.preview({"kind": "video", "orientation": "portrait",
+                            "caption": "Landscape views"})
+    assert result == {"kind": "video", "caption": "Landscape views", "orientation": "portrait"}
+    assert tool.calls == []
+
+
+def test_caption_without_orientation_does_not_infer_video_format(media, tool):
+    result = media.preview({"kind": "video", "caption": "Landscape views"})
+    assert result == {"kind": "video", "caption": "Landscape views"}
+    assert tool.calls == []
 
 
 @pytest.mark.parametrize("caption", [

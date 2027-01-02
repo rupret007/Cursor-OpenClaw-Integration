@@ -526,6 +526,30 @@ def test_blank_blocker_uses_first_nonblank_reason(sample, blocked_reason, expect
     assert f"BandDuder blocked · {expected}" in lanes.splitlines()
 
 
+@pytest.mark.parametrize("utc, record, expected_time, done", [
+    # 3:00 CDT is only one minute ahead of 1:59 CST.
+    ("2026-03-08T07:59:00Z", "03:00", "3:00 AM CT", 2),
+    # 2:00 CST is 61 minutes ahead of 1:59 CDT. Keep the snapshot.
+    ("2026-11-01T06:59:00Z", "02:00", "1:58 AM CT", 1),
+    # The last reading before the clock rolled back is one minute old.
+    ("2026-11-01T07:00:00Z", "01:59", "1:59 AM CT", 2),
+])
+def test_lane_record_skew_across_central_clock_changes(sample, utc, record, expected_time, done):
+    sample.now = datetime.fromisoformat(utc).astimezone(ZoneInfo("America/Chicago"))
+
+    def status(time, count):
+        return (f"Jarvis status ({sample.now.date()} {time} CT):\n"
+                f"- bands: running | todo=0 doing=0 released=0 done={count} blocked=0")
+
+    sample.status = status(record, 2)
+    snapshot = sample.state.parents[1] / ".openclaw/workspace/MEMORY.md"
+    snapshot.write_text("## Live Jarvis Project Snapshot (test)\n" + status("01:58", 1))
+    assert sample.ask("lanes:bands").splitlines() == [
+        f"Lanes · {expected_time}",
+        f"Bands running · 0 waiting, 0 in progress, 0 released, {done} done, 0 blocked",
+    ]
+
+
 def test_a_future_record_cannot_replace_the_current_project_state(sample):
     morning = (
         "Jarvis status (2026-12-26 11:00 CT):\n"

@@ -105,7 +105,7 @@ def current_record(text, now):
     A missing record is not a current one.
     """
     at, revision = status_record(text)
-    if at is None or at > now + FUTURE_SKEW:
+    if at is None or at.timestamp() - now.timestamp() > FUTURE_SKEW.total_seconds():
         return None, 0
     return at, revision
 

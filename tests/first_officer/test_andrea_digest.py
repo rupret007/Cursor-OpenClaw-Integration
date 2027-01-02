@@ -492,3 +492,68 @@ def test_empty_day_evening_summary_claims_no_accomplishments(digest, tmp_path, c
     assert saved.stat().st_mode & 0o777 == 0o600
     assert invoke(digest, directory, "evening", source=source) == 0
     assert "Already saved" in capsys.readouterr().out
+
+
+def test_undated_completions_are_excluded_from_dated_completion_totals(digest):
+    receipt = sample("evening")
+    receipt["completions"] = [
+        {"repository": "rupret007/cursor-openclaw-integration", "issue": 40,
+         "summary": "Dated task", "completed": receipt["observed"] - 900},
+        {"repository": "rupret007/cursor-openclaw-integration",
+         "summary": "Undated task"},
+    ]
+    text = digest.render("evening", receipt)[1]
+    assert "1 completion on 2026-12-26" in text
+    assert "2 completions" not in text
+    assert "- 6:15 PM CT · #40 · Dated task" in text
+    assert "Undated task" not in text
+
+
+def test_consoleiq_completions_are_counts_only(digest):
+    receipt = sample("evening")
+    observed = receipt["observed"]
+    integration = receipt["projects"][0]["repository"]
+    receipt["completions"] = [
+        {"repository": "example/consoleiq", "issue": 913,
+         "summary": "Private task", "completed": observed - 600},
+        {"repository": integration, "issue": 40,
+         "summary": "Public task", "completed": observed - 900},
+        {"repository": integration, "issue": 914,
+         "summary": "Console IQ private follow-up", "completed": observed - 300},
+        {"repository": "example/consoleiq", "summary": "Undated task"},
+        {"repository": "example/consoleiq", "summary": "Yesterday", "completed": observed - 86400},
+    ]
+    assert digest.render("evening", receipt)[1] == (
+        TEXT["evening"]
+        + "3 completions on 2026-12-26\n"
+        "Completed · rupret007/cursor-openclaw-integration\n"
+        "- 6:15 PM CT · #40 · Public task\n"
+        "Completed · ConsoleIQ · 2\n"
+    )
+
+
+@pytest.mark.parametrize("include_undated", [False, True])
+def test_empty_projects_keep_dated_completions(digest, tmp_path, capsys, include_undated):
+    status = sample("evening")
+    status.update(projects=[], recommended=None, completions=[
+        {"repository": "example/widgets", "summary": "Dated task",
+         "completed": status["observed"] - 900},
+    ])
+    if include_undated:
+        status["completions"].append({"repository": "example/widgets", "summary": "Undated task"})
+    source = tmp_path / "empty.json"
+    source.write_text(json.dumps(status))
+    directory = tmp_path / "digests"
+    expected = (
+        "Evening proof · Dec 26, 2026 · 6:30 PM CT\n"
+        "No Integration work recorded for this day.\n"
+        "1 completion on 2026-12-26\n"
+        "Completed · example/widgets\n"
+        "- 6:15 PM CT · Dated task\n"
+    )
+
+    assert invoke(digest, directory, "evening", dry=True, source=source) == 0
+    assert capsys.readouterr().out == expected + "Would push only with Jeff’s approval. Preview only.\n"
+    assert not directory.exists()
+    assert invoke(digest, directory, "evening", source=source) == 0
+    assert (directory / "evening-empty-2026-12-26.txt").read_text() == expected

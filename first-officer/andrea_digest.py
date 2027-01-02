@@ -10,6 +10,7 @@ import runpy
 import stat
 import sys
 import tempfile
+import unicodedata
 from zoneinfo import ZoneInfo
 
 
@@ -27,47 +28,79 @@ class ObservationTimeError(ValueError):
     """A fixed, user-facing explanation for a mismatched observation."""
 
 
-def completed_sections(records):
-    """Group completion records by repository and sort each project by completion time."""
+def mentions_consoleiq(text):
+    words = unicodedata.normalize("NFKC", text).casefold()
+    return "consoleiq" in re.sub(r"[\W_]+", "", words)
+
+
+def completed_sections(records, day, *, show_total=False):
+    """Group this Central day's completions by repository, ordered by time.
+
+    Completions without a timestamp have no date to count them under, so they
+    are left out of the day's total and listing. ConsoleIQ contributes counts only.
+    """
     if records is None:
         return []
     if not isinstance(records, list) or len(records) > 100:
         raise ValueError("Invalid completion records")
     groups = {}
+    total = 0
+    undated = 0
     consoleiq_count = 0
     for record in records:
         if (not isinstance(record, dict)
-                or not {"repository", "summary", "completed"} <= record.keys()
+                or not {"repository", "summary"} <= record.keys()
                 or not record.keys() <= {"repository", "issue", "summary", "completed"}
                 or not isinstance(record["repository"], str)
                 or not COMPLETION_REPOSITORY.fullmatch(record["repository"])
                 or not isinstance(record["summary"], str)
-                or type(record["completed"]) is not int
                 or ("issue" in record and (type(record["issue"]) is not int
                                            or not 1 <= record["issue"] <= 99_999_999))):
             raise ValueError("Invalid completion record")
         summary = " ".join(record["summary"].split())
         if not 1 <= len(summary) <= 200:
             raise ValueError("Invalid completion summary")
+        completed = record.get("completed")
+        if completed is None:
+            undated += 1
+            continue
+        if type(completed) is not int:
+            raise ValueError("Invalid completion time")
         try:
-            finished = datetime.fromtimestamp(record["completed"], CENTRAL)
+            finished = datetime.fromtimestamp(completed, CENTRAL)
         except (OSError, OverflowError, ValueError):
             raise ValueError("Invalid completion time") from None
-        repository = record["repository"]
-        if "consoleiq" in re.sub(r"[-_.]", "", repository):
-            # Reserve the first-seen position without storing any task details.
+        if finished.date().isoformat() != day:
+            continue
+        total += 1
+        if mentions_consoleiq(record["repository"]) or mentions_consoleiq(summary):
             groups.setdefault("ConsoleIQ", [])
             consoleiq_count += 1
             continue
         issue = f"#{record['issue']} · " if "issue" in record else ""
-        groups.setdefault(repository, []).append(
-            (record["completed"], f"{finished.strftime('%-I:%M %p CT')} · {issue}{summary}"))
-    if consoleiq_count:
+        groups.setdefault(record["repository"], []).append(
+            (completed, f"{finished.strftime('%-I:%M %p CT')} · {issue}{summary}"))
+    if records and undated == len(records):
+        raise ValueError("Missing completion time")
+    if not total:
+        return []
+
+    # A filtered list needs an explicit subtotal even alongside a project snapshot.
+    show_total = show_total or total < len(records)
+    sections = []
+    if show_total:
+        noun = "completion" if total == 1 else "completions"
+        sections.append(f"{total} {noun} on {day}\n")
+    elif consoleiq_count:
         unit = "task" if consoleiq_count == 1 else "tasks"
         groups["ConsoleIQ"].append((0, f"{consoleiq_count} {unit}"))
-    return [f"Completed · {repository}\n"
-            + "".join(f"- {item}\n" for _, item in sorted(items, key=lambda item: item[0]))
-            for repository, items in groups.items()]
+    sections.extend(
+        f"Completed · {repository}\n"
+        + "".join(f"- {line}\n" for _, line in sorted(items, key=lambda item: item[0]))
+        for repository, items in groups.items() if items)
+    if show_total and consoleiq_count:
+        sections.append(f"Completed · ConsoleIQ · {consoleiq_count}\n")
+    return sections
 
 
 def completed_task_titles(records):
@@ -106,13 +139,18 @@ def render(kind, receipt):
     if kind == "evening" and observed.hour < 18:
         raise ObservationTimeError("Evening proof needs a reading from 6 PM CT or later.")
     stamp = observed.strftime("%b %-d, %Y · %-I:%M %p CT")
-    sections = completed_sections(receipt.get("completions")) if kind == "evening" else []
     raw_projects = receipt.get("projects")
-    if raw_projects == [] and receipt.get("recommended") is None:
-        # An empty day is valid evidence: report the gap without inventing work.
+    empty_snapshot = raw_projects == [] and receipt.get("recommended") is None
+    completions = ""
+    if kind == "evening":
+        completions = "".join(completed_sections(
+            receipt.get("completions"), receipt["date"], show_total=empty_snapshot))
+    if empty_snapshot:
+        # Other repositories can have completions even without Integration work.
         return f"empty-{receipt['date']}", (
             f"{TITLES[kind]} · {stamp}\n"
-            "No Integration work recorded for this day.\n")
+            "No Integration work recorded for this day.\n"
+            f"{completions}")
     projects, _ = validate_snapshot({
         "projects": raw_projects, "recommended": receipt.get("recommended"),
     })
@@ -141,7 +179,7 @@ def render(kind, receipt):
         completed = completed_task_titles(receipt.get("tasks"))
         if completed:
             text += "Completed:\n" + "".join(f"- {title}\n" for title in completed)
-        text += "".join(sections)
+        text += completions
     return head, text
 
 

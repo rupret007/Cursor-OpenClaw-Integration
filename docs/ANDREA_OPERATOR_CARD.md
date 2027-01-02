@@ -202,14 +202,18 @@ the Integration line. An evening receipt may also carry a top-level
 `completed` (Unix seconds) records. Evening proof groups them under a
 `Completed · <repository>` heading for each project, even when the records are
 interleaved, and lists each project's work from earliest to latest completion
-time in Central time. A record without a valid `completed` time fails. The
-`Completed · ConsoleIQ` section shows only the task count. It omits repository
+time in Central time. Only completions on the receipt’s Central date count.
+If the list mixes dated and undated records, the digest shows the dated total
+and omits records with a missing or null `completed` time. A nonempty list
+with no timestamps still fails, as does a malformed timestamp.
+The `Completed · ConsoleIQ` section shows only the task count. It omits repository
 paths, issue numbers and summaries. Invalid records fail before preview or
 save, and morning plans omit completions.
 
 A receipt with no projects and no recommendation renders a brief empty-day
 summary (`<kind>-empty-<date>.txt`) that reports no recorded Integration work
-and makes no completion, CI or deployment claim.
+and makes no CI or deployment claim. Evening proof still includes dated
+completions from other repositories for that day.
 
 Use a reading from before noon CT for a morning plan. Evening proof requires
 a reading from 6 PM CT or later, when the overnight progress window begins.

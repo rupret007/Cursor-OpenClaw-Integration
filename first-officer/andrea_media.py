@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Review a caption locally or make one approved MiniMax preview."""
 
+from bisect import bisect_right
 from decimal import Decimal, InvalidOperation
 from http.client import HTTPException
 from ipaddress import ip_address
@@ -35,6 +36,65 @@ NO_READER = "Video previews are unavailable until setup connects the result read
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
 DURATION_UNITS = {"": 1, "s": 1, "sec": 1, "secs": 1, "second": 1, "seconds": 1,
                   "m": 60, "min": 60, "mins": 60, "minute": 60, "minutes": 60}
+PIXEL_SIZE = re.compile(
+    r"(?<![\w.])(\d{2,5})(?:\s*px)?\s*[x×]\s*(\d{2,5})(?:px)?(?!\w|\.\w)", re.I
+)
+ORIENTATION_WORDS = {
+    "portrait": "portrait", "vertical": "portrait", "upright": "portrait",
+    "landscape": "landscape", "horizontal": "landscape", "widescreen": "landscape",
+    "square": "square",
+}
+ORIENTATION = re.compile(r"\b(?:" + "|".join(ORIENTATION_WORDS) + r")\b", re.I)
+SIZE_SEPARATOR = re.compile(r"\s*(?:,|/|(?:,\s*)?(?:and|or))\s*", re.I)
+SIZE_TRANSITION = re.compile(r"\b(?:into|to|from|as)\b|->|→", re.I)
+CONVERSION_TARGET = re.compile(r"\b(?:into|to)\b|\boutput\s*:", re.I)
+
+
+def size_orientation_conflict(text):
+    """Compare each pixel size with the orientation words describing it."""
+    # A conversion may specify pixels for only one side. Split explicit
+    # source/output clauses before matching words to sizes within each one.
+    boundary = re.search(r"->|→", text)
+    if not boundary:
+        source = re.search(r"\b(?:convert|turn|transform|reformat)\b|\bsource\s*:", text, re.I)
+        if source:
+            boundary = CONVERSION_TARGET.search(text, source.end())
+    if boundary:
+        return _format_conflict(text[:boundary.start()]) or _format_conflict(text[boundary.end():])
+    return _format_conflict(text)
+
+
+def _format_conflict(text):
+    sizes = list(PIXEL_SIZE.finditer(text))
+    words = list(ORIENTATION.finditer(text))
+    if not sizes or not words:
+        return None
+
+    # A conversion separates source and output, even if the output description
+    # is long. Otherwise associate words with the nearest size.
+    boundaries = []
+    for left, right in zip(sizes, sizes[1:]):
+        # A single label applies to a whole list such as "portrait 720x1280 and 1280x720".
+        if len(words) == 1 and SIZE_SEPARATOR.fullmatch(text, left.end(), right.start()):
+            continue
+        change = SIZE_TRANSITION.search(text, left.end(), right.start())
+        boundaries.append(change.start() if change else (left.end() + right.start()) // 2)
+
+    orientations = [set() for _ in range(len(boundaries) + 1)]
+    for word in words:
+        index = bisect_right(boundaries, (word.start() + word.end()) // 2)
+        orientations[index].add(ORIENTATION_WORDS[word[0].casefold()])
+
+    for size in sizes:
+        requested = orientations[bisect_right(boundaries, size.start())]
+        if not requested:
+            continue
+        width, height = map(int, size.groups())
+        shape = "landscape" if width > height else "portrait" if width < height else "square"
+        if requested != {shape}:
+            wanted = ", ".join(sorted(requested))
+            return f"the {wanted} request conflicts with the {shape} pixel size {width}x{height}"
+    return None
 
 
 def protected(value):
@@ -304,6 +364,9 @@ def preview(request, *, video_get=None, video_submits_only=False):
     if "orientation" in request:
         return {"error": "Only a video caption can name portrait, landscape or square orientation."}
     text = request["text"]
+    conflict = size_orientation_conflict(text) if kind in ("image", "video") else None
+    if conflict:
+        return {"error": f"Please clarify the {kind} format: {conflict}. Which should I use?"}
     if kind == "video" and video_submits_only and not callable(video_get):
         return {"error": NO_READER}
     model = "speech-2.8-turbo" if quality == "turbo" else MODELS[kind]

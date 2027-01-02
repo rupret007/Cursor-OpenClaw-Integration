@@ -106,6 +106,51 @@ def test_no_delivery_or_model_options(media, tool):
     assert tool.calls == []
 
 
+@pytest.mark.parametrize("kind", ["image", "video"])
+@pytest.mark.parametrize("prompt", [
+    "portrait 1280x720",
+    "A portrait lighthouse at 1280x720",
+    "Make a portrait image to fit 1280x720",
+    "Convert my landscape photo into a portrait image at 1280x720",
+    "Make a portrait {kind} at 1280x720.",
+    "Paper boat in portrait orientation, 1280x720px",
+    "Paper boat in portrait orientation, 1280px × 720px",
+    "Make portrait images in sizes 720x1280 and 1280x720",
+    "Convert my 1920x1080 landscape photo into a 1280x720 portrait image",
+    "Use my 720x1280 sketch to make a portrait poster of a boat. Output size 1280x720.",
+])
+def test_portrait_request_with_landscape_dimensions_asks_for_clarification(media, tool, kind, prompt):
+    result = media.preview({"kind": kind, "text": prompt.format(kind=kind)})
+    assert set(result) == {"error"}
+    assert "clarify" in result["error"]
+    assert "portrait" in result["error"] and "landscape" in result["error"]
+    assert "1280x720" in result["error"]
+    assert "Which should I use" in result["error"]
+    assert tool.calls == []
+
+
+@pytest.mark.parametrize("text", [
+    "Convert my 1280x720 landscape photo into a 720x1280 portrait image",
+    "Convert my landscape 1280x720 photo to a portrait 720x1280 image",
+    "Convert my 1280x720 photo into a 720x1280 portrait image",
+    "Convert my 1280x720 landscape photo into a portrait image",
+    "Convert my landscape photo to a 720x1280 portrait image",
+    "Convert my 1280x720 photo into a portrait image",
+    "Source: 1280x720 landscape. Output: 720x1280 portrait.",
+    "Source: 1280x720 landscape. Output: portrait.",
+    "1280x720 landscape → portrait",
+])
+def test_conversion_keeps_source_and_output_orientations_separate(media, tool, text):
+    media.preview({"kind": "image", "text": text})
+    assert tool.calls == [["image", "--project=general", "--model=" + media.MODELS["image"], "--", text]]
+
+
+def test_consistent_orientation_and_dimensions_reach_the_tool(media, tool):
+    text = "A portrait lighthouse at 720x1280"
+    media.preview({"kind": "video", "text": text})
+    assert tool.calls == [["video", "--project=general", "--model=" + media.MODELS["video"], "--", text]]
+
+
 def test_no_unverified_path_or_diagnostics(media, tool, tmp_path):
     outside = tmp_path / "elsewhere.mp3"
     outside.write_bytes(b"fixture")

@@ -41,6 +41,9 @@ No file was created. Stop here.
 - For spoken words use `{"kind":"speech","text":"The first snow is here."}`.
   Speech defaults to HD. Add `"quality":"turbo"` only if requested.
 - Include `"project"` when Jeff named a project. Keep his project and topic intact.
+- If the request pairs pixel dimensions with an orientation word that disagrees
+  (for example "portrait 1280x720"), stop and ask Jeff which one he wants.
+  Never choose one silently.
 - To review a caption locally without generating or spending quota, send
   `{"kind":"video","caption":"1080x1920 challenge"}` with Jeff's exact caption.
   The caption is returned verbatim and pixel dimensions or other words in it

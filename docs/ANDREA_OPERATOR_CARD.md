@@ -196,7 +196,28 @@ done
 Use a separate private output directory for real receipts. Supply a fresh
 observation for each run. The command reads the receipt's Central `date`,
 Unix `observed` time in seconds, `projects` and `recommended`. It needs the
-Integration row's full `head` SHA and `ci`. Other projects are omitted.
+Integration row's full `head` SHA and `ci`. Other projects are omitted from
+the Integration line. An evening receipt may also carry a top-level
+`completions` list of `repository`, optional `issue`, single-line `summary` and
+`completed` (Unix seconds) records. Evening proof groups them under a
+`Completed · <repository>` heading for each project, even when the records are
+interleaved, and lists each project's work from earliest to latest completion
+time in Central time. A record without a valid `completed` time fails. The
+`Completed · ConsoleIQ` section shows only the task count. It omits repository
+paths, issue numbers and summaries. Invalid records fail before preview or
+save, and morning plans omit completions.
+
+For an explicit move, set `repository` to the destination and `moved_from`
+to the source. The task appears once at its destination, replacing any
+matching copy there. Later copies from the source stay out. Other projects
+keep their own work even when they share the same issue number. A digest
+with moves ends with the number of listed completions.
+
+Move receipts may also use plain project names such as `Alpha` and `Beta`.
+For these names, `completed` is optional and the one-line summary is limited
+to 120 characters. Repository paths still require a completion time.
+A task can include an `id` as well as an `issue`.
+
 A receipt with no projects and no recommendation renders a brief empty-day
 summary (`<kind>-empty-<date>.txt`) that reports no recorded Integration work
 and makes no completion, CI or deployment claim.
@@ -264,19 +285,3 @@ The task needs an identified principal and valid saved time zone. For a weekday 
 The calendar adapter filters tagged rows by principal. The local macOS adapter and untagged data, including empty lists, require a matching deployment binding in `ANDREA_CALENDAR_OWNER_PRINCIPAL_ID`. An unbound source stays unavailable. Check the binding and feed validity if only reminders appear. Missing coverage leaves availability unknown. Never use a shared default identity to suppress that warning.
 
 This change does not provision calendars or activate a gateway. Rehearse on Linux with synthetic fixtures using `python -m pytest tests/test_calendar_unavailable.py tests/test_schedule_and_control_routing.py tests/test_principal_clock.py`. To roll back the source, revert the calendar squash through CI as a unit including its server fence. Preserve deployment configuration and reminder data.
-
-## Digest completions and moved tasks
-
-An evening digest may carry a `completions` list on the recorded receipt.
-Each record names the project (`repository`), a one-line `summary`, and can
-name the task (`id`, `issue`). A record with `moved_from` states that the
-task left that project. The moved task is listed once, under its
-destination project, and never under the project it left. Work that did
-not move stays in its own project. The digest ends with the number of
-listed completions.
-
-A move replaces any matching entry at the destination and removes only
-the matching source entry. Other projects keep their own entries even
-when they share the same issue number. Morning plans ignore completions.
-A receipt with an invalid completion record is refused before anything
-is written.

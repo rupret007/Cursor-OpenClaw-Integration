@@ -5,6 +5,7 @@ from datetime import datetime
 import json
 import os
 from pathlib import Path
+import re
 import runpy
 import stat
 import sys
@@ -15,6 +16,7 @@ from zoneinfo import ZoneInfo
 CENTRAL = ZoneInfo("America/Chicago")
 INTEGRATION = "rupret007/cursor-openclaw-integration"
 TITLES = {"morning": "Morning plan", "evening": "Evening proof"}
+COMPLETION_REPOSITORY = re.compile(r"[a-z0-9][a-z0-9_.-]{0,99}/[a-z0-9_-][a-z0-9_.-]{0,99}")
 # Use the same snapshot validator as the broker, without opening Captain state.
 validate_snapshot = runpy.run_path(
     str(Path(__file__).resolve().parent / "segment1/captain-state.py")
@@ -25,37 +27,47 @@ class ObservationTimeError(ValueError):
     """A fixed, user-facing explanation for a mismatched observation."""
 
 
-MAX_SUMMARY = 120
+def _single_line(value):
+    return isinstance(value, str) and value.strip() and value.splitlines() == [value]
 
 
-def _single_line(value, limit=None):
-    """Accept only bounded, single-line text."""
-    return (isinstance(value, str) and value.strip() and "\n" not in value
-            and "\r" not in value and (limit is None or len(value) <= limit))
+def _project(value, has_moves):
+    if isinstance(value, str) and COMPLETION_REPOSITORY.fullmatch(value):
+        return value
+    # Move receipts also use plain project names such as Alpha and Beta.
+    if has_moves and _single_line(value) and "/" not in value:
+        return value.strip()
+    raise ValueError("Invalid completion project")
 
 
-def _completion(record):
-    """Validate one completion record and return its plain fields."""
-    if not isinstance(record, dict):
-        raise ValueError("Completion must be an object")
-    repository = record.get("repository")
-    if not _single_line(repository):
-        raise ValueError("Completion project must be a single line")
-    summary = record.get("summary")
-    if not _single_line(summary, MAX_SUMMARY):
-        raise ValueError("Completion summary must be a single bounded line")
-    task_id = record.get("id")
-    if task_id is not None and not _single_line(task_id):
-        raise ValueError("Completion task id must be a single line")
-    issue = record.get("issue")
-    if issue is not None and (isinstance(issue, bool) or not isinstance(issue, int) or issue <= 0):
-        raise ValueError("Completion issue must be a positive number")
-    moved_from = record.get("moved_from")
-    if moved_from is not None and not _single_line(moved_from):
-        raise ValueError("Completion move source must be a single line")
-    return {"repository": repository.strip(), "summary": summary.strip(),
-            "id": task_id.strip() if task_id else None, "issue": issue,
-            "moved_from": moved_from.strip() if moved_from else None}
+def _completion(record, has_moves):
+    """Validate every record, including copies that a later move may supersede."""
+    if (not isinstance(record, dict)
+            or not {"repository", "summary"} <= record.keys()
+            or not record.keys() <= {"repository", "issue", "summary", "completed", "id", "moved_from"}
+            or not isinstance(record["summary"], str)
+            or ("id" in record and not _single_line(record["id"]))
+            or ("issue" in record and (type(record["issue"]) is not int
+                                       or not 1 <= record["issue"] <= 99_999_999))):
+        raise ValueError("Invalid completion record")
+    repository = _project(record["repository"], has_moves)
+    summary = " ".join(record["summary"].split())
+    if "/" in repository:
+        if not 1 <= len(summary) <= 200:
+            raise ValueError("Invalid completion summary")
+    elif not _single_line(record["summary"]) or len(record["summary"]) > 120:
+        raise ValueError("Invalid completion summary")
+    finished = None
+    if "/" in repository or "completed" in record:
+        if type(record.get("completed")) is not int:
+            raise ValueError("Invalid completion time")
+        try:
+            finished = datetime.fromtimestamp(record["completed"], CENTRAL)
+        except (OSError, OverflowError, ValueError):
+            raise ValueError("Invalid completion time") from None
+    return {"repository": repository, "summary": summary, "finished": finished,
+            "id": record["id"].strip() if "id" in record else None, "issue": record.get("issue"),
+            "moved_from": _project(record["moved_from"], has_moves) if "moved_from" in record else None}
 
 
 def _track_key(item):
@@ -67,14 +79,10 @@ def _track_key(item):
     return ("summary", item["summary"])
 
 
-def completed_sections(records):
-    """Return completion entries, honouring tasks explicitly moved between projects."""
-    if not isinstance(records, list):
-        raise ValueError("Completions must be a list")
+def _apply_moves(records):
     entries = {}
     moved_away = set()
-    for record in records:
-        item = _completion(record)
+    for item in records:
         key = _track_key(item)
         destination = (item["repository"], key)
         if item["moved_from"] is not None:
@@ -84,34 +92,51 @@ def completed_sections(records):
             moved_away.discard(destination)  # An explicit move can bring a task back.
         elif destination in moved_away:
             continue  # Ignore stale copies only in projects this task left.
-
-        entries[destination] = {"repository": item["repository"], "summary": item["summary"],
-                                "id": item["id"], "issue": item["issue"], "key": key}
+        entries[destination] = item
     return list(entries.values())
 
 
-def completion_lines(entries):
-    """Render completion entries grouped by their current project."""
-    groups = []
-    for entry in entries:
-        group = next((g for g in groups if g["repository"] == entry["repository"]), None)
-        if group is None:
-            group = {"repository": entry["repository"], "items": []}
-            groups.append(group)
-        group["items"].append(entry)
-    lines = []
-    for group in groups:
-        lines.append(f"Completed · {group['repository']}")
-        for item in group["items"]:
-            issue = f" (#{item['issue']})" if item["issue"] else ""
-            lines.append(f"- {item['summary']}{issue}")
-    total = len(entries)
-    lines.append(f"Total · {total} completion" + ("" if total == 1 else "s"))
-    return lines
+def completed_sections(records):
+    """Group completion records by their final repository, then by completion time."""
+    if records is None:
+        return []
+    if not isinstance(records, list) or len(records) > 100:
+        raise ValueError("Invalid completion records")
+    has_moves = any(isinstance(r, dict) and "moved_from" in r for r in records)
+    entries = [_completion(record, has_moves) for record in records]
+    if has_moves:
+        entries = _apply_moves(entries)
+    groups = {}
+    consoleiq_count = 0
+    for item in entries:
+        repository = item["repository"]
+        if "consoleiq" in re.sub(r"[-_. ]", "", repository.lower()):
+            groups.setdefault("ConsoleIQ", [])
+            consoleiq_count += 1
+            continue
+        finished, issue, summary = item["finished"], item["issue"], item["summary"]
+        if finished is None:
+            line = f"{summary} (#{issue})" if issue else summary
+        else:
+            prefix = f"#{issue} · " if issue else ""
+            line = f"{finished.strftime('%-I:%M %p CT')} · {prefix}{summary}"
+        groups.setdefault(repository, []).append((finished.timestamp() if finished else 0, line))
+    if consoleiq_count:
+        unit = "task" if consoleiq_count == 1 else "tasks"
+        groups["ConsoleIQ"].append((0, f"{consoleiq_count} {unit}"))
+    sections = [f"Completed · {repository}\n"
+                + "".join(f"- {item}\n" for _, item in sorted(items, key=lambda item: item[0]))
+                for repository, items in groups.items()]
+    if has_moves:
+        total = len(entries)
+        sections.append(f"Total · {total} completion" + ("" if total == 1 else "s") + "\n")
+    return sections
 
 
 def completed_task_titles(records):
-    """Return only completed task titles; cancelled tasks stay out of completed work."""
+    """Return only finished task titles; open and cancelled work stays out."""
+    if records is None:
+        return []
     if not isinstance(records, list) or len(records) > 100:
         raise ValueError("Invalid task list")
     completed = []
@@ -122,11 +147,11 @@ def completed_task_titles(records):
         if type(title) is not str or type(status) is not str:
             raise ValueError("Invalid task record")
         title = " ".join(title.split())
-        if not title or len(title) > 200:
+        if not title or len(title) > 120:
             raise ValueError("Invalid task title")
-        if status not in ("completed", "cancelled"):
+        if status not in ("active", "finished", "completed", "cancelled"):
             raise ValueError("Invalid task status")
-        if status == "completed":
+        if status in ("finished", "completed"):
             completed.append(title)
     return completed
 
@@ -144,6 +169,7 @@ def render(kind, receipt):
     if kind == "evening" and observed.hour < 18:
         raise ObservationTimeError("Evening proof needs a reading from 6 PM CT or later.")
     stamp = observed.strftime("%b %-d, %Y · %-I:%M %p CT")
+    sections = completed_sections(receipt.get("completions")) if kind == "evening" else []
     raw_projects = receipt.get("projects")
     if raw_projects == [] and receipt.get("recommended") is None:
         # An empty day is valid evidence: report the gap without inventing work.
@@ -171,19 +197,15 @@ def render(kind, receipt):
         result, plan = "CI passed", "Check the patch against the issue’s acceptance criteria."
 
     detail = plan if kind == "morning" else "Merge and deployment are unverified."
-    lines = [f"{TITLES[kind]} · {stamp}",
-             f"Integration #{project['issue']} · {head[:8]} · {result}.",
-             detail]
+    text = (f"{TITLES[kind]} · {stamp}\n"
+            f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
+            f"{detail}\n")
     if kind == "evening":
-        if "tasks" in receipt:
-            completed = completed_task_titles(receipt["tasks"])
-            if completed:
-                lines.append("Completed:")
-                lines.extend(f"- {title}" for title in completed)
-        entries = completed_sections(receipt.get("completions") or [])
-        if entries:
-            lines.extend(completion_lines(entries))
-    return head, "\n".join(lines) + "\n"
+        completed = completed_task_titles(receipt.get("tasks"))
+        if completed:
+            text += "Completed:\n" + "".join(f"- {title}\n" for title in completed)
+        text += "".join(sections)
+    return head, text
 
 
 def save_once(target, text):

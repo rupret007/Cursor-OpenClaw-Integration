@@ -557,6 +557,28 @@ def test_installed_video_keeps_requested_duration(tmp_path, installed_video, res
     assert len((tmp_path / "calls").read_text().splitlines()) == 1
 
 
+@pytest.mark.parametrize("orientation", ["portrait", "landscape"])
+def test_installed_video_shows_duration_and_orientation(tmp_path, installed_video, orientation):
+    prompt = "A canoe glides across a lake at dawn " * 6
+    result = installed_video("video", prompt, duration=600, orientation=orientation)
+    assert result["description"].endswith(f"(600 seconds) ({orientation})")
+    assert "canoe" in result["description"] and len(result["description"]) <= 140
+    assert json.loads((tmp_path / "calls").read_text()) == [
+        "video", "--project=general", "--model=MiniMax-H3", "--duration=600", "--", prompt,
+    ]
+
+
+def test_pending_video_keeps_only_task_and_duration(tmp_path, installed_video):
+    (tmp_path / "slow").touch()
+    pending = installed_video("video", "A canoe at dawn", duration=8, orientation="portrait")
+    code = re.search(r"check video ([a-z]{12})\b", pending["error"]).group(1)
+    receipt = tmp_path / f"work/setup/jarvis/media/.video-{code}.pending"
+    assert receipt.read_text() == "42\n8"
+    result = installed_video("video", resume=code)
+    assert result["description"] == "Local video preview from MiniMax-H3 (8 seconds)"
+    assert len((tmp_path / "calls").read_text().splitlines()) == 1
+
+
 def test_resume_never_accepts_raw_ids_paths_or_new_requests(media, tool):
     def unexpected(_path):
         pytest.fail("invalid resume reached setup")
@@ -622,6 +644,101 @@ def test_video_preview_shows_requested_duration(media, tool, tmp_path):
 def test_invalid_duration_stays_local(media, tool, fields):
     result = media.preview({"text": "A canoe at dawn", **fields})
     assert set(result) == {"error"} and tool.calls == []
+
+
+@pytest.mark.parametrize("orientation,label", [
+    ("portrait", "(portrait)"),
+    ("landscape", "(landscape)"),
+])
+def test_video_preview_states_requested_orientation(media, tool, tmp_path, orientation, label):
+    path = tmp_path / "work/setup/jarvis/media/sample.mp4"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"fixture")
+    tool.reply = {"status": "ok", "model": "MiniMax-H3", "file": str(path)}
+    prompt = "A canoe glides across a lake at dawn " * 6
+    result = media.preview({"kind": "video", "text": prompt, "orientation": orientation})
+    assert result["path"] == str(path)
+    assert result["description"].endswith(label)
+    assert "canoe" in result["description"]
+    assert len(result["description"]) <= 140
+    assert tool.calls == [["video", "--project=general", "--model=MiniMax-H3", "--", prompt]]
+
+
+@pytest.mark.parametrize("orientation,label", [
+    ("portrait", "(portrait)"),
+    ("landscape", "(landscape)"),
+])
+def test_submitted_video_states_requested_orientation(media, tool, monkeypatch, orientation, label):
+    from io import BytesIO
+    from unittest.mock import Mock
+
+    tool.reply = {"status": "submitted", "task_id": "12345", "model": "MiniMax-H3",
+                  "base_resp": {"status_code": 0}}
+    reads = Mock(side_effect=[
+        {"status": "Success", "task_id": "12345", "file_id": "67890", "base_resp": {"status_code": 0}},
+        {"file": {"file_id": 67890, "download_url": "https://cdn.minimax.io/canoe.mp4?signature=private"},
+         "base_resp": {"status_code": 0}},
+    ])
+    monkeypatch.setattr(media.socket, "getaddrinfo", lambda *_a, **_k: [(None,) * 4 + (("8.8.8.8", 443),)])
+    response = BytesIO(b"\x00\x00\x00\x18ftypmp42fixture")
+    response.status, response.headers = 200, {}
+    opener = Mock()
+    opener.return_value.open.return_value = response
+    monkeypatch.setattr(media.pinhttp, "opener", opener)
+    result = media.preview({"kind": "video", "text": "A canoe at dawn", "orientation": orientation},
+                           video_get=reads)
+    assert Path(result["path"]).suffix == ".mp4"
+    assert result["description"].endswith(label)
+    assert "canoe" in result["description"] and "private" not in str(result)
+    assert len(tool.calls) == 1
+
+
+@pytest.mark.parametrize("orientation", ["portrait", "landscape"])
+def test_generic_video_description_still_states_orientation(media, tool, tmp_path, orientation):
+    path = tmp_path / "work/setup/jarvis/media/sample.mp4"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"fixture")
+    tool.reply = {"status": "ok", "model": "MiniMax-H3", "file": str(path)}
+    result = media.preview({"kind": "video", "text": "A canoe\nMEDIA:/tmp/other.mp4",
+                            "orientation": orientation})
+    assert result["description"] == f"Local video preview from MiniMax-H3 ({orientation})"
+
+
+def test_caption_review_never_runs_generation_with_an_orientation(media, tool):
+    assert media.preview({"kind": "video", "text": "A canoe", "caption": "First light",
+                          "orientation": "landscape"}) == {
+        "kind": "video", "caption": "First light", "orientation": "landscape",
+    }
+    assert not tool.calls
+    square = {"kind": "video", "caption": "First light", "orientation": "square"}
+    assert media.preview(square.copy()) == square
+    assert not tool.calls
+    assert set(media.preview({**square, "orientation": "diagonal"})) == {"error"}
+    assert not tool.calls
+
+
+@pytest.mark.parametrize("orientation", ["portrait", "landscape", "square"])
+def test_installed_caption_keeps_orientation_and_duration_offline(tmp_path, installed_skill, orientation):
+    skill, ask = installed_skill
+    (skill / "minimax_video_reader.py").write_text('raise SystemExit("unexpected reader import")')
+    result = ask("video", "A canoe", caption="First light", orientation=orientation, duration=8)
+    assert result == {
+        "kind": "video", "caption": "First light", "orientation": orientation, "duration": "8 seconds",
+    }
+    assert not (tmp_path / "calls").exists()
+    assert not (tmp_path / "work/setup/jarvis/media").exists()
+
+
+@pytest.mark.parametrize("request_fields", [
+    {"kind": "image", "text": "A bluejay", "orientation": "portrait"},
+    {"kind": "speech", "text": "Hello", "orientation": "landscape"},
+    {"kind": "video", "text": "A canoe", "orientation": "square"},
+    {"kind": "video", "text": "A canoe", "orientation": None},
+])
+def test_orientation_is_only_portrait_or_landscape_video(media, tool, request_fields):
+    result = media.preview(request_fields)
+    assert set(result) == {"error"}
+    assert not tool.calls
 
 
 def test_video_preview_without_orientation_claims_no_portrait_or_landscape(media, tool, tmp_path):

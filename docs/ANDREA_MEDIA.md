@@ -19,9 +19,12 @@ Use `image`, `speech` or `video` for `kind`. A supplied `caption` selects review
 The preview preserves the full caption, including whitespace and line breaks.
 A separate prompt or script in `text` is optional. The usual project and topic
 checks apply. Review runs without MiniMax, a video reader or a saved file.
-Without an explicit `duration`, the result is just `{"kind": kind, "caption": caption}`:
-the adapter returns the caption verbatim, runs no generation tool, and numbers
-inside the caption never set a video duration.
+A video caption may include an explicit `orientation` of `portrait`, `landscape`
+or `square`. The review returns that value unchanged alongside the caption.
+Numbers and pixel dimensions in the caption never set duration or orientation.
+Without either field, the result is just `{"kind": kind, "caption": caption}`.
+Invalid kinds, protected names, non-string captions or orientation on other
+kinds are refused locally.
 
 ## Host contract for generation
 
@@ -40,14 +43,6 @@ Exit 3 means media is on hold for the chat reserve. Do not retry or fall back.
 | Short video | `MiniMax-H3` | A submitted task needs the setup reader below before it can yield an MP4. |
 | Spoken clip | `speech-2.8-hd` by default, `speech-2.8-turbo` on request | Verify the MP3 under the tool's media directory. |
 
-A request with `caption` is a local review only: it returns
-`{"kind": kind, "caption": caption}` verbatim without calling the generation
-tool or creating a file. Pixel dimensions or other words inside the caption
-never change the requested video format. A video caption may carry an explicit
-`"orientation"` of `portrait`, `landscape` or `square`; that value is returned
-unchanged alongside the caption. Invalid kinds, protected names, non-string
-captions or orientation on other kinds are refused locally.
-
 An `ok` receipt with a matching model and a nonempty regular `file` under
 `~/work/setup/jarvis/media` can be used directly. Downloaded results use
 one public HTTPS GET to the result URL with pinned addresses, no redirect,
@@ -65,6 +60,10 @@ For `"008 seconds"` it passes
 `--duration=8` before `--` and shows `(8 seconds)` in the preview description.
 This is the requested length. The adapter does not measure the saved MP4.
 Without a duration, the adapter omits the option and makes no length claim.
+
+For `"orientation":"portrait"` or `"orientation":"landscape"`, the description
+also states the requested orientation, for example `(8 seconds) (portrait)`.
+The label does not change generation settings or verify the file's dimensions.
 Other kinds and invalid values are refused before the tool runs.
 
 For a submitted video the adapter saves the decimal task ID in an owner-only
@@ -77,7 +76,7 @@ passes only `{"kind":"video","resume":"<reference>"}`. This checks the
 existing job without running the generation tool. A missing or invalid
 reference cannot trigger generation. The adapter removes the receipt on
 a verified save or a confirmed job failure. Resumed previews use a generic
-video description so the receipt never needs to store the prompt.
+video description so the receipt never needs to store the prompt or orientation.
 
 ## Unapplied wiring
 

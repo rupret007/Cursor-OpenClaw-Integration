@@ -183,8 +183,10 @@ def duration_label(seconds):
     return "1 second" if seconds == 1 else f"{seconds} seconds"
 
 
-def preview_result(kind, model, text, path, duration=None):
+def preview_result(kind, model, text, path, duration=None, *, orientation=None):
     suffix = f" ({duration_label(duration)})" if duration is not None else ""
+    if orientation:
+        suffix += f" ({orientation})"
     summary = " ".join(text.split())
     # OpenClaw can treat text as an attachment directive, even inside a quote.
     if not summary or re.search(r"media\s*:|\[\[|://", summary, re.I):
@@ -216,7 +218,7 @@ def read_pending_task(receipt):
         return match[1].decode("ascii"), duration
 
 
-def finish_video(get, *, task_id=None, text="", duration=None, code=None):
+def finish_video(get, *, task_id=None, text="", duration=None, orientation=None, code=None):
     """Only a local receipt can authorize a later status check."""
     if task_id is not None:
         if not re.fullmatch(r"[0-9]{1,40}", str(task_id)):
@@ -246,7 +248,7 @@ def finish_video(get, *, task_id=None, text="", duration=None, code=None):
         if not url:
             return {"error": f"MiniMax accepted the video, but there's no saved preview yet. {followup}"}
         path = saved_path("video", save_download("video", url))
-        result = preview_result("video", MODELS["video"], text, path, duration)
+        result = preview_result("video", MODELS["video"], text, path, duration, orientation=orientation)
     except VideoFailed:
         result = {"error": f"MiniMax couldn't finish the video. {QUOTA_WARNING}"}
     except Exception:
@@ -301,8 +303,10 @@ def preview(request, *, video_get=None, video_submits_only=False):
         if duration is not None:
             review["duration"] = duration_label(duration)
         return review
-    if "orientation" in request:
-        return {"error": "Only a video caption can name portrait, landscape or square orientation."}
+
+    orientation = request.get("orientation")
+    if "orientation" in request and (kind != "video" or orientation not in ("portrait", "landscape")):
+        return {"error": "Only video takes portrait or landscape orientation."}
     text = request["text"]
     if kind == "video" and video_submits_only and not callable(video_get):
         return {"error": NO_READER}
@@ -327,7 +331,8 @@ def preview(request, *, video_get=None, video_submits_only=False):
                 or reply.get("base_resp", {}).get("status_code", 0) != 0):
             return {"error": UNAVAILABLE}
         if kind == "video" and reply.get("status") == "submitted" and reply.get("task_id"):
-            return finish_video(video_get, task_id=reply["task_id"], text=text, duration=duration)
+            return finish_video(video_get, task_id=reply["task_id"], text=text,
+                                duration=duration, orientation=orientation)
         elif reply.get("status") != "ok":
             return {"error": UNAVAILABLE}
     except subprocess.TimeoutExpired:
@@ -344,4 +349,4 @@ def preview(request, *, video_get=None, video_submits_only=False):
         path = saved_path(kind, reply["file"])
     except (OSError, ValueError, TypeError, KeyError, AttributeError, HTTPException):
         return {"error": f"MiniMax reported success, but I couldn't save or verify the {kind} locally. {QUOTA_WARNING}"}
-    return preview_result(kind, model, text, path, duration)
+    return preview_result(kind, model, text, path, duration, orientation=orientation)

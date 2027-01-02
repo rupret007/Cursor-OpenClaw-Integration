@@ -205,6 +205,7 @@ Evening proof also counts and lists finished tasks from the optional
 `rupret007/cursor-openclaw-integration` and a `status` of `finished` or
 `completed` for its `title` to appear and count. Active, pending and cancelled
 tasks are omitted, and so is any task that does not name Integration itself.
+A qualifying task with a blank or missing title appears as `Untitled task`.
 
 An evening receipt may also carry a top-level
 `completions` list of `repository`, optional `issue`, single-line `summary` and
@@ -217,10 +218,9 @@ paths, issue numbers and summaries. Invalid records fail before preview or
 save, and morning plans omit completions.
 
 A receipt with no projects and no recommendation renders a brief empty-day
-summary (`<kind>-empty-<date>.txt`). It reports no recorded Integration work
-and makes no CI or deployment claim, unless qualifying finished tasks exist,
-in which case it lists and counts only those tasks and drops the no-work
-statement.
+summary (`<kind>-empty-<date>.txt`). Evening proof retains qualifying finished
+tasks and dated completion sections. Without either, the summary reports no
+recorded Integration work. It makes no CI or deployment claim.
 
 Use a reading from before noon CT for a morning plan. Evening proof requires
 a reading from 6 PM CT or later, when the overnight progress window begins.

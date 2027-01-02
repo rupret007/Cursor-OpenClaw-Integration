@@ -143,6 +143,26 @@ def test_missing_or_malformed_sources_never_mean_zero_or_healthy(sample):
     assert "never-show" not in output
 
 
+def test_absent_progress_count_stays_distinct_from_an_explicit_zero(sample):
+    absent = "\n".join(json.loads((DATA / "missing-progress.json").read_text())["status"])
+    explicit = "\n".join(json.loads((DATA / "explicit-zero-progress.json").read_text())["status"])
+    sample.status = absent
+    without_count = sample.ask("lanes")
+    sample.status = explicit
+    with_zero = sample.ask("lanes")
+    # An absent count is missing evidence, never a recorded zero.
+    assert "BandDuder unavailable" in without_count
+    assert "0 done" not in without_count
+    # Other projects stay readable while that one count is missing.
+    assert "Bands running · 4 waiting, 0 in progress, 1 released, 5 done, 2 blocked" in without_count
+    # A recorded zero stays visible as a zero.
+    assert "BandDuder running · 27 waiting, 0 in progress, 10 released, 0 done, 4 blocked" in with_zero
+    assert without_count != with_zero
+    # An empty count value is missing evidence too, not a zero.
+    sample.status = absent.replace("released=10 ", "released=10 done= ")
+    assert "BandDuder unavailable" in sample.ask("lanes")
+
+
 def test_snapshot_item_ids_cannot_be_invented_by_a_note_or_mixed_project_row(sample):
     sample.status = None
     sample.data["units"] = ""
@@ -426,6 +446,88 @@ def test_workers_started_after_the_idle_report_stay_visible_without_guessing_ite
     assert "Jeff 4" not in lanes and "Travis" not in lanes
     assert "codex-unknown" not in lanes and "m4-consoleiq" not in lanes
     assert sample.ask("status").split("\n\n")[0] == lanes
+
+
+def blocked_lanes(sample, **reason_fields):
+    data = json.loads((DATA / "blank-blocker.json").read_text())
+    data["board"]["items"][-1].update(reason_fields)
+    sample.now = datetime.fromisoformat(data["at"])
+    sample.status = "\n".join(data["status"])
+    board = sample.state.parents[1] / "work/bandduder-1224"
+    board.mkdir(parents=True)
+    (board / "items.json").write_text(json.dumps(data["board"]))
+    sample.data["leases"]["bandduder-1224"] = ""
+    return sample.ask("lanes")
+
+
+def test_blocked_project_with_a_blank_reason_stays_named_without_an_empty_reason_label(sample):
+    lanes = blocked_lanes(sample)
+    lines = lanes.splitlines()
+    # The project is still identified and still reads as blocked.
+    assert "BandDuder idle · 2 waiting, 0 in progress, 1 released, 2 done, 1 blocked" in lines
+    assert "BandDuder blocked · no reason recorded." in lines
+    # The reason label is never empty and the blank reason never leaks.
+    assert not any(line.endswith("blocked ·") or line.endswith("blocked · ") for line in lines)
+    assert "· ." not in lanes and "·  " not in lanes
+    assert "blank-blocker" not in lanes and "previous work" not in lanes
+
+
+@pytest.mark.parametrize("reason", ["x" * 130 + "!", "x" * 120], ids=["punctuated", "needs-period"])
+def test_blocker_summary_fits_120_characters_including_punctuation(sample, reason):
+    lanes = blocked_lanes(sample, blocker=reason)
+    assert "BandDuder blocked · " + "x" * 117 + "..." in lanes.splitlines()
+
+
+@pytest.mark.parametrize(("blocked_reason", "expected"), [
+    ("  Waiting\n for approval. More details.", "Waiting for approval."),
+    (" \t ", "Missing artwork."),
+])
+def test_blank_blocker_uses_first_nonblank_reason(sample, blocked_reason, expected):
+    lanes = blocked_lanes(sample, blocker=" \n ", blocked_reason=blocked_reason, note=" Missing  artwork ")
+    assert f"BandDuder blocked · {expected}" in lanes.splitlines()
+
+
+def test_a_future_record_cannot_replace_the_current_project_state(sample):
+    morning = (
+        "Jarvis status (2026-12-26 11:00 CT):\n"
+        "- bandduder: running | todo=1 doing=0 released=0 done=2 blocked=0\n"
+        "- bands: running | todo=1 doing=0 released=0 done=3 blocked=0\n"
+        "- consoleiq: running | todo=1 doing=0 released=0 done=4 blocked=0"
+    )
+    afternoon = (
+        "Jarvis status (2026-12-26 13:00 CT):\n"
+        "- bandduder: stopped | todo=0 doing=0 released=0 done=9 blocked=0\n"
+        "- bands: stopped | todo=0 doing=0 released=0 done=9 blocked=0\n"
+        "- consoleiq: stopped | todo=0 doing=0 released=0 done=9 blocked=0"
+    )
+    snapshot = sample.state.parents[1] / ".openclaw/workspace/MEMORY.md"
+    sample.now = datetime.fromisoformat("2026-12-26T12:00:00-06:00")
+    sample.data["units"] = ""
+    sample.data["leases"] = {"bandduder-1224": "", "bands": "", "andrea-nano": ""}
+
+    # The future record arrives from the live status.
+    sample.status = afternoon
+    snapshot.write_text("## Live Jarvis Project Snapshot (test)\n\n" + morning + "\n")
+    first = sample.ask("lanes")
+
+    # The future record arrives from the snapshot.
+    sample.status = morning
+    snapshot.write_text("## Live Jarvis Project Snapshot (test)\n\n" + afternoon + "\n")
+    second = sample.ask("lanes")
+
+    assert first == second
+    assert first.splitlines()[0].startswith("Lanes · 11:00 AM CT")
+    for project, done in (("BandDuder", 2), ("Bands", 3), ("ConsoleIQ", 4)):
+        # ConsoleIQ shows counts only, without a running or idle word.
+        heading = project if project == "ConsoleIQ" else f"{project} running"
+        assert (f"{heading} · 1 waiting, 0 in progress, 0 released, "
+                f"{done} done, 0 blocked") in first.splitlines()
+    assert "9 done" not in first and "1:00 PM CT" not in first
+
+    # With no valid record at all there is no state to show.
+    sample.status = afternoon
+    snapshot.write_text("## Live Jarvis Project Snapshot (test)\n\n" + afternoon + "\n")
+    assert "9 done" not in sample.ask("lanes")
 
 
 def test_newest_project_record_wins_regardless_of_input_order(sample):

@@ -169,12 +169,14 @@ def parse_duration(value):
     if scale is None:
         raise ValueError("Invalid duration")
     try:
-        seconds = Decimal(amount) * scale
+        numerator, denominator = Decimal(amount).as_integer_ratio()
     except InvalidOperation:
         raise ValueError("Invalid duration") from None
-    if seconds != seconds.to_integral_value() or not 1 <= seconds <= 600:
+    # Scale integers so decimal context rounding cannot hide a fractional second.
+    seconds, remainder = divmod(numerator * scale, denominator)
+    if remainder or not valid_duration(seconds):
         raise ValueError("Invalid duration")
-    return int(seconds)
+    return seconds
 
 
 def duration_label(seconds):

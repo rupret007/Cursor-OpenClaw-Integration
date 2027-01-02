@@ -4,10 +4,18 @@
 `status` or ask “What’s the status?” in a new message. The dispatcher uses
 the same fixed reader for both, even when chat is paused. It skips the model
 and its quota check. Each of the four blocks can also be requested separately.
-Letter case doesn't matter. A question naming one project, such as “What’s the
-status of BandDuder?”, returns only that project's lane and current work.
+Letter case and extra spaces around project names do not affect the reply.
+A question naming one project, such as “What’s the status of BandDuder?”,
+returns only that project's lane and current work.
 Only the fixed project names BandDuder, Bands, Andrea and ConsoleIQ are
-accepted; other names and extra instructions stay on their existing routes.
+accepted. Other names and extra instructions stay on their existing routes.
+A unique project shorthand, such as “bandd”, selects that project. A shorthand
+that matches more than one project, such as “band”, prompts a clarification
+without calling the reader or selecting a project. An exact project name always
+wins over longer project names sharing its prefix, so “Atlas” selects only
+Atlas even when Atlas Blue also exists. A status or lanes filter with no
+project after it, such as “lanes:   ” or “What’s the status of   ?”, prompts
+for a project name without calling the reader.
 
 If a full status check has no readings or the reader fails, the entire reply
 is “Status checks are paused right now.” Partial results keep their Central
@@ -15,8 +23,8 @@ times and mark missing readings as unavailable.
 
 | Command | What Jeff sees |
 | --- | --- |
-| `lanes` | Project counts, current items by worker and a timestamped list of idle workers when available. ConsoleIQ shows only counts and running or stopped. |
-| `lanes:<project>` | One named project only: its counts and current work, with no idle-worker lines. Canonical project keys are `bandduder`, `bands`, `andrea-nano` and `consoleiq`. |
+| `lanes` | Project counts, current items by worker and a timestamped list of idle workers when available. ConsoleIQ shows counts only. |
+| `lanes:<project>` | Counts and current work for one named project, with no idle-worker lines. ConsoleIQ shows counts only. Canonical project keys are `bandduder`, `bands`, `andrea-nano` and `consoleiq`. |
 | `PRs` | Open PR counts including drafts for StoryBoard, RadDadSite, StalemateSite, Cursor-OpenClaw-Integration and ConsoleIQ. |
 | `health` | BandDuder's live health and release SHA from its [health endpoint](https://bandduder.com/api/health). |
 | `usage` | Grok/Cursor weekly percentage used, MiniMax weekly percentage left and the latest active Claude cooldown. |
@@ -30,11 +38,21 @@ to stdout. It has no send path or mutation commands.
 - The five project counts come from `jarvis-ctl status`. The generated
   Jarvis snapshot in `~/.openclaw/workspace/MEMORY.md` supplies in-progress
   IDs and a fallback if that command fails. The reader never runs the snapshot
-  writer. It marks project evidence over five minutes old stale.
+  writer. When both records carry the same time, an optional revision in the
+  `Jarvis status (…, revision N):` header selects the latest revision in either
+  order. A newer timestamp wins even when its completion count is lower, so a
+  reopened task's recalculated count supersedes an older higher count. It marks
+  project evidence over five minutes old stale.
+- A record stamped after the current time cannot describe the project yet, so
+  it never replaces the current project state. The reader ignores such a
+  record and keeps the state an earlier valid record already shows. One minute
+  of clock skew between the writer and the reader is tolerated.
 - An active Codex or MiniMax assignment can precede a change to the project
   counts. The reader checks unexpired building or repair assignments against
   running services. Completed work awaiting review is excluded. Andrea has
-  assignments only. No ConsoleIQ assignments are requested.
+  assignments only. No ConsoleIQ assignments are requested. If a project's
+  counts or snapshot are missing, it is labeled unavailable and any verified
+  live assignment stays visible alongside the other status blocks.
 - A project can be running while some of its workers are idle. The idle line
   names workers the last watchdog report found without a build assignment.
   The reader excludes stopped workers and anyone with a live assignment.
@@ -42,6 +60,10 @@ to stdout. It has no send path or mutation commands.
   verify the assignments. A worker can start between reports. If its service
   is running but neither an assignment nor an idle reading is confirmed,
   “Running, item unknown” shows the time of the live service check.
+- A project with blocked items and a recorded note gets one short blocker
+  sentence from its own board; ConsoleIQ boards are never read. A blocked item
+  whose reason is blank still leaves the project named and blocked, and the
+  reason reads “no reason recorded” rather than an empty label.
 - Each GitHub lookup uses a fixed repository and a GET search count.
   An incomplete search is unavailable. The release comes from the live
   service, never from GitHub's most recent merge.
@@ -85,6 +107,8 @@ superseded the 5% pacing sample from 4:49 PM CT.
 The [Dec 28 replay](../tests/first_officer/fixtures/andrea_status/dec28-starts.json)
 checks the 2:34 AM CT starts after the 2:33 AM CT report. Jeff 1 has a
 confirmed item. Jeff 2 and Jeff 3 are running with no confirmed item.
+The [blank blocker replay](../tests/first_officer/fixtures/andrea_status/blank-blocker.json)
+checks a blocked project whose recorded reason is whitespace only.
 The [three-project replay](../tests/first_officer/fixtures/andrea_status/three-projects.json)
 checks each named-project lookup returns only the requested project.
 
@@ -92,3 +116,10 @@ checks each named-project lookup returns only the requested project.
 python3 -B -m pytest -q -p no:cacheprovider tests/first_officer/test_andrea_status.py
 node --test tests/first_officer/andrea-status.test.mjs
 ```
+
+Compare the two BandDuder readings in the offline `lanes` replay.
+With a [missing completion count](../tests/first_officer/fixtures/andrea_status/missing-progress.json),
+the reader shows `BandDuder unavailable` and keeps the other projects visible.
+An unreadable count has the same effect. With an
+[explicit zero](../tests/first_officer/fixtures/andrea_status/explicit-zero-progress.json),
+the BandDuder row shows `0 done`.

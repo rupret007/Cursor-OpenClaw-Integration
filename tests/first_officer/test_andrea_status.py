@@ -59,6 +59,7 @@ def sample(tmp_path, monkeypatch):
 
     monkeypatch.setattr(subprocess, "run", offline)
     reply = runpy.run_path(str(TOOL))["reply"]
+    s.reply = reply
     s.ask = lambda topic: reply(topic, s.now)
     return s
 
@@ -70,7 +71,7 @@ def test_status_is_four_short_individually_addressable_blocks(sample):
         "Jeff 4 · progress-events\n"
         "Bands running · 4 waiting, 0 in progress, 1 released, 5 done, 2 blocked\n"
         "Andrea running · Jeff 1 · an-status-bridge\n"
-        "ConsoleIQ running · 32 waiting, 1 in progress, 0 released, 8 done, 1 blocked",
+        "ConsoleIQ · 32 waiting, 1 in progress, 0 released, 8 done, 1 blocked",
         "Open PRs · 11:42 PM CT\nStoryBoard 22 · RadDadSite 5 · StalemateSite 281\n"
         "Cursor-OpenClaw-Integration 7 · ConsoleIQ 18",
         "Health · 11:42 PM CT\nBandDuder healthy · release 7c554c1a",
@@ -87,11 +88,33 @@ def test_fresh_snapshot_does_not_refresh_old_reading(sample):
     assert "48.5% used (7:33 AM CT, stale)" in sample.ask("usage")
     assert not any(Path(c[0]).name in ("gh", "curl", "lease") for c in sample.calls)
     lanes = sample.ask("lanes")
-    assert "Bands idle" in lanes and "ConsoleIQ stopped" in lanes
+    assert "Bands idle" in lanes
+    assert "ConsoleIQ · 32 waiting, 1 in progress, 0 released, 8 done, 1 blocked" in lanes.splitlines()
     assert "progress-events" in lanes and "stale" not in lanes
     assert "never-show" not in lanes and "note" not in lanes
     sample.now = datetime.fromisoformat("2026-12-26T13:20:00-06:00")
     assert "12:50 PM CT, stale" in sample.ask("lanes")
+
+
+def test_completed_project_is_distinct_from_idle_without_active_work(sample, tmp_path):
+    sample.status = None
+    sample.data["units"] = ""
+    sample.data["leases"] = dict.fromkeys(sample.data["leases"], "")
+    snapshot = tmp_path / ".openclaw/workspace/MEMORY.md"
+
+    def bands(todo=0, released=0, done=5, blocked=0):
+        snapshot.write_text(
+            "## Live Jarvis Project Snapshot (offline)\n"
+            "Jarvis status (2026-12-26 23:42 CT):\n"
+            f"- bands: stopped | todo={todo} doing=0 released={released} done={done} blocked={blocked}\n"
+        )
+        return next(row for row in sample.ask("status").splitlines() if row.startswith("Bands "))
+
+    assert bands() == "Bands completed · 0 waiting, 0 in progress, 0 released, 5 done, 0 blocked"
+    assert bands(todo=1) == "Bands idle · 1 waiting, 0 in progress, 0 released, 5 done, 0 blocked"
+    assert bands(done=0).startswith("Bands idle ·")
+    assert bands(released=1).startswith("Bands idle ·")
+    assert bands(blocked=1).startswith("Bands idle ·")
 
 
 def test_a_live_assignment_takes_precedence_over_the_project_worker_flag(sample):
@@ -118,6 +141,26 @@ def test_missing_or_malformed_sources_never_mean_zero_or_healthy(sample):
     assert "Andrea unavailable" in output and "Claude unavailable" in output
     assert "BandDuder needs attention · release unavailable" in output
     assert "never-show" not in output
+
+
+def test_absent_progress_count_stays_distinct_from_an_explicit_zero(sample):
+    absent = "\n".join(json.loads((DATA / "missing-progress.json").read_text())["status"])
+    explicit = "\n".join(json.loads((DATA / "explicit-zero-progress.json").read_text())["status"])
+    sample.status = absent
+    without_count = sample.ask("lanes")
+    sample.status = explicit
+    with_zero = sample.ask("lanes")
+    # An absent count is missing evidence, never a recorded zero.
+    assert "BandDuder unavailable" in without_count
+    assert "0 done" not in without_count
+    # Other projects stay readable while that one count is missing.
+    assert "Bands running · 4 waiting, 0 in progress, 1 released, 5 done, 2 blocked" in without_count
+    # A recorded zero stays visible as a zero.
+    assert "BandDuder running · 27 waiting, 0 in progress, 10 released, 0 done, 4 blocked" in with_zero
+    assert without_count != with_zero
+    # An empty count value is missing evidence too, not a zero.
+    sample.status = absent.replace("released=10 ", "released=10 done= ")
+    assert "BandDuder unavailable" in sample.ask("lanes")
 
 
 def test_snapshot_item_ids_cannot_be_invented_by_a_note_or_mixed_project_row(sample):
@@ -248,28 +291,138 @@ def test_blank_successful_commands_are_not_an_idle_reading(tmp_path, monkeypatch
     assert reply("status", datetime.fromisoformat(turn["at"])) == "Status checks are paused right now."
 
 
-def test_named_project_status_returns_only_that_project(sample):
+def test_missing_snapshot_labels_project_unavailable_and_keeps_other_results(sample):
+    snapshot = sample.state.parents[1] / ".openclaw/workspace/MEMORY.md"
+
+    present = json.loads((DATA / "projects-with-snapshot.json").read_text())
+    sample.now = datetime.fromisoformat(present["at"])
+    sample.status = "\n".join(present["status"])
+    snapshot.write_text("\n".join(present["snapshot"]))
+    sample.data["units"] = present["units"]
+    sample.data["leases"] = present["leases"]
+    text = sample.ask("status")
+    assert "BandDuder running · 27 waiting, 1 in progress, 11 released, 14 done, 4 blocked" in text
+    assert "Bands running · 4 waiting, 1 in progress, 1 released, 5 done, 2 blocked" in text
+    assert "current-bandduder-task (2:10 PM CT)" in text
+    assert "MiniMax · current-bands-task" in text
+    counts = "ConsoleIQ · 32 waiting, 0 in progress, 0 released, 8 done, 1 blocked"
+    assert [line for line in text.splitlines() if line.startswith("ConsoleIQ")] == [counts]
+
+    missing = json.loads((DATA / "projects-missing-snapshot.json").read_text())
+    sample.now = datetime.fromisoformat(missing["at"])
+    sample.status = None
+    snapshot.unlink()
+    sample.data["units"] = missing["units"]
+    sample.data["leases"] = missing["leases"]
+    text = sample.ask("status")
+    lanes = text.split("\n\n")[0].splitlines()
+    for row in ("BandDuder unavailable", "Bands unavailable", "ConsoleIQ unavailable"):
+        assert row in lanes
+    assert "Jeff 4 · live-bandduder-task" in lanes
+    assert "waiting-bands-task" not in text and "never-show" not in text
+    for block in ("Open PRs · ", "Health · ", "Usage · "):
+        assert block in text
+
+
+@pytest.fixture
+def three_projects(sample):
     data = json.loads((DATA / "three-projects.json").read_text())
     sample.now = datetime.fromisoformat(data["at"])
     sample.status = "\n".join(data["status"])
     sample.data["units"] = "\n".join(data["units"])
     sample.data["leases"] = data["leases"]
+    return sample
+
+
+def test_named_project_status_matches_mixed_case_project_names(three_projects):
+    sample = three_projects
+    outputs = [sample.ask(topic) for topic in ("lanes:BandDuder", "lanes:bandduder", "lanes:BANDDUDER")]
+    assert len(set(outputs)) == 1
+    text = outputs[0]
+    assert text.startswith("Lanes · ")
+    assert "BandDuder running · " in text and "progress-events" in text
+    for absent in ("Bands", "ConsoleIQ", "Andrea", "fan-and-booker", "Idle"):
+        assert absent not in text
+
+
+@pytest.mark.parametrize("state", ["running", "stopped"])
+@pytest.mark.parametrize("topic", ["lanes:consoleiq", "lanes:ConsoleIQ", "lanes:CONSOLEIQ"])
+def test_named_consoleiq_status_is_counts_only(three_projects, state, topic):
+    three_projects.status = three_projects.status.replace("consoleiq: running", f"consoleiq: {state}")
+    assert three_projects.ask(topic) == (
+        "Lanes · 11:42 PM CT\n"
+        "ConsoleIQ · 32 waiting, 1 in progress, 0 released, 8 done, 1 blocked"
+    )
+
+
+def test_named_project_status_returns_only_that_project(three_projects):
+    sample = three_projects
     expected = {
-        "lanes:bandduder": ("BandDuder", "progress-events", "fan-and-booker"),
-        "lanes:bands": ("Bands", "fan-and-booker", "progress-events"),
-        "lanes:consoleiq": ("ConsoleIQ", None, None),
+        "lanes:bandduder": [
+            "BandDuder running · 27 waiting, 0 in progress, 10 released, 14 done, 4 blocked",
+            "Jeff 4 · progress-events",
+        ],
+        "lanes:bands": [
+            "Bands running · 4 waiting, 0 in progress, 1 released, 5 done, 2 blocked",
+            "MiniMax · fan-and-booker",
+        ],
+        "lanes:consoleiq": [
+            "ConsoleIQ · 32 waiting, 1 in progress, 0 released, 8 done, 1 blocked",
+        ],
     }
     labels = ("BandDuder", "Bands", "ConsoleIQ", "Andrea")
-    for topic, (label, item, absent) in expected.items():
+    for topic, rows in expected.items():
         text = sample.ask(topic)
-        assert text.startswith("Lanes · ")
-        assert f"{label} running · " in text
-        assert [name for name in labels if name in text] == [label]
-        if item:
-            assert item in text and absent not in text
+        assert text.splitlines() == ["Lanes · 11:42 PM CT", *rows]
+        assert [name for name in labels if name in text] == [rows[0].split(" ")[0]]
         assert "Idle" not in text and "never-show" not in text
     calls = len(sample.calls)
     for bad in ("lanes:nope", "lanes:andrea", "lanes:bandduder;stop"):
+        with pytest.raises(ValueError):
+            sample.ask(bad)
+    assert len(sample.calls) == calls
+
+
+def test_exact_project_name_returns_only_its_own_fixture(sample):
+    data = json.loads((DATA / "atlas-projects.json").read_text())
+    sample.now = datetime.fromisoformat(data["at"])
+    sample.status = "\n".join(data["status"])
+    sample.reply.__globals__["PROJECTS"] = data["projects"]
+    sample.reply.__globals__["JOBS"] = {}
+    labels = ("Atlas", "Atlas Blue")
+
+    atlas = sample.ask("lanes:atlas")
+    assert atlas.startswith("Lanes · ")
+    assert "Atlas running · 3 waiting, 0 in progress, 0 released, 1 done, 0 blocked" in atlas
+    assert [name for name in labels if name in atlas] == ["Atlas"]
+    assert "7 waiting" not in atlas
+
+    blue = sample.ask("lanes:atlas-blue")
+    assert blue.startswith("Lanes · ")
+    assert "Atlas Blue running · 7 waiting, 0 in progress, 0 released, 2 done, 0 blocked" in blue
+    assert "3 waiting" not in blue
+
+
+@pytest.mark.parametrize("state", ["running", "stopped"])
+def test_consoleiq_shows_only_counts(sample, state):
+    sample.status = sample.status.replace("consoleiq: running", f"consoleiq: {state}")
+    counts = "ConsoleIQ · 32 waiting, 1 in progress, 0 released, 8 done, 1 blocked"
+    for topic in ("lanes:consoleiq", "  lanes:  consoleiq  "):
+        assert sample.ask(topic) == f"Lanes · 11:42 PM CT\n{counts}"
+    for topic in ("lanes", "status"):
+        assert [line for line in sample.ask(topic).splitlines() if line.startswith("ConsoleIQ")] == [counts]
+
+
+def test_named_project_lanes_ignores_extra_spaces_around_project(sample):
+    outputs = [sample.ask(topic) for topic in ("lanes:bandduder", "  lanes: bandduder  ")]
+    assert len(set(outputs)) == 1
+    text = outputs[0]
+    assert text.startswith("Lanes · ")
+    assert "BandDuder running · " in text and "Jeff 4 · progress-events" in text
+    for absent in ("Bands", "ConsoleIQ", "Andrea", "Idle"):
+        assert absent not in text
+    calls = len(sample.calls)
+    for bad in ("lanes:nope", "lanes:andrea"):
         with pytest.raises(ValueError):
             sample.ask(bad)
     assert len(sample.calls) == calls
@@ -293,3 +446,187 @@ def test_workers_started_after_the_idle_report_stay_visible_without_guessing_ite
     assert "Jeff 4" not in lanes and "Travis" not in lanes
     assert "codex-unknown" not in lanes and "m4-consoleiq" not in lanes
     assert sample.ask("status").split("\n\n")[0] == lanes
+
+
+def blocked_lanes(sample, **reason_fields):
+    data = json.loads((DATA / "blank-blocker.json").read_text())
+    data["board"]["items"][-1].update(reason_fields)
+    sample.now = datetime.fromisoformat(data["at"])
+    sample.status = "\n".join(data["status"])
+    board = sample.state.parents[1] / "work/bandduder-1224"
+    board.mkdir(parents=True)
+    (board / "items.json").write_text(json.dumps(data["board"]))
+    sample.data["leases"]["bandduder-1224"] = ""
+    return sample.ask("lanes")
+
+
+def test_blocked_project_with_a_blank_reason_stays_named_without_an_empty_reason_label(sample):
+    lanes = blocked_lanes(sample)
+    lines = lanes.splitlines()
+    # The project is still identified and still reads as blocked.
+    assert "BandDuder idle · 2 waiting, 0 in progress, 1 released, 2 done, 1 blocked" in lines
+    assert "BandDuder blocked · no reason recorded." in lines
+    # The reason label is never empty and the blank reason never leaks.
+    assert not any(line.endswith("blocked ·") or line.endswith("blocked · ") for line in lines)
+    assert "· ." not in lanes and "·  " not in lanes
+    assert "blank-blocker" not in lanes and "previous work" not in lanes
+
+
+@pytest.mark.parametrize("reason", ["x" * 130 + "!", "x" * 120], ids=["punctuated", "needs-period"])
+def test_blocker_summary_fits_120_characters_including_punctuation(sample, reason):
+    lanes = blocked_lanes(sample, blocker=reason)
+    assert "BandDuder blocked · " + "x" * 117 + "..." in lanes.splitlines()
+
+
+@pytest.mark.parametrize(("blocked_reason", "expected"), [
+    ("  Waiting\n for approval. More details.", "Waiting for approval."),
+    (" \t ", "Missing artwork."),
+])
+def test_blank_blocker_uses_first_nonblank_reason(sample, blocked_reason, expected):
+    lanes = blocked_lanes(sample, blocker=" \n ", blocked_reason=blocked_reason, note=" Missing  artwork ")
+    assert f"BandDuder blocked · {expected}" in lanes.splitlines()
+
+
+def test_a_future_record_cannot_replace_the_current_project_state(sample):
+    morning = (
+        "Jarvis status (2026-12-26 11:00 CT):\n"
+        "- bandduder: running | todo=1 doing=0 released=0 done=2 blocked=0\n"
+        "- bands: running | todo=1 doing=0 released=0 done=3 blocked=0\n"
+        "- consoleiq: running | todo=1 doing=0 released=0 done=4 blocked=0"
+    )
+    afternoon = (
+        "Jarvis status (2026-12-26 13:00 CT):\n"
+        "- bandduder: stopped | todo=0 doing=0 released=0 done=9 blocked=0\n"
+        "- bands: stopped | todo=0 doing=0 released=0 done=9 blocked=0\n"
+        "- consoleiq: stopped | todo=0 doing=0 released=0 done=9 blocked=0"
+    )
+    snapshot = sample.state.parents[1] / ".openclaw/workspace/MEMORY.md"
+    sample.now = datetime.fromisoformat("2026-12-26T12:00:00-06:00")
+    sample.data["units"] = ""
+    sample.data["leases"] = {"bandduder-1224": "", "bands": "", "andrea-nano": ""}
+
+    # The future record arrives from the live status.
+    sample.status = afternoon
+    snapshot.write_text("## Live Jarvis Project Snapshot (test)\n\n" + morning + "\n")
+    first = sample.ask("lanes")
+
+    # The future record arrives from the snapshot.
+    sample.status = morning
+    snapshot.write_text("## Live Jarvis Project Snapshot (test)\n\n" + afternoon + "\n")
+    second = sample.ask("lanes")
+
+    assert first == second
+    assert first.splitlines()[0].startswith("Lanes · 11:00 AM CT")
+    for project, done in (("BandDuder", 2), ("Bands", 3), ("ConsoleIQ", 4)):
+        # ConsoleIQ shows counts only, without a running or idle word.
+        heading = project if project == "ConsoleIQ" else f"{project} running"
+        assert (f"{heading} · 1 waiting, 0 in progress, 0 released, "
+                f"{done} done, 0 blocked") in first.splitlines()
+    assert "9 done" not in first and "1:00 PM CT" not in first
+
+    # With no valid record at all there is no state to show.
+    sample.status = afternoon
+    snapshot.write_text("## Live Jarvis Project Snapshot (test)\n\n" + afternoon + "\n")
+    assert "9 done" not in sample.ask("lanes")
+
+
+def test_newest_project_record_wins_regardless_of_input_order(sample):
+    older_active = (
+        "Jarvis status (2026-12-26 22:00 CT):\n"
+        "- bandduder: running | todo=1 doing=1 released=0 done=0 blocked=0\n"
+        "- bands: running | todo=1 doing=1 released=0 done=0 blocked=0\n"
+        "- consoleiq: running | todo=1 doing=1 released=0 done=0 blocked=0"
+    )
+    newer_completed = (
+        "Jarvis status (2026-12-26 23:00 CT):\n"
+        "- bandduder: stopped | todo=0 doing=0 released=0 done=1 blocked=0\n"
+        "- bands: stopped | todo=0 doing=0 released=0 done=1 blocked=0\n"
+        "- consoleiq: stopped | todo=0 doing=0 released=0 done=1 blocked=0"
+    )
+    snapshot = sample.state.parents[1] / ".openclaw/workspace/MEMORY.md"
+    sample.now = datetime.fromisoformat("2026-12-26T23:02:30-06:00")
+    sample.data["units"] = ""
+    sample.data["leases"] = {"bandduder-1224": "", "bands": "", "andrea-nano": ""}
+
+    # Older active status, newer completed snapshot.
+    sample.status = older_active
+    snapshot.write_text("## Live Jarvis Project Snapshot (test)\n\n" + newer_completed + "\n")
+    first = sample.ask("lanes")
+
+    # Older active snapshot, newer completed status.
+    sample.status = newer_completed
+    snapshot.write_text("## Live Jarvis Project Snapshot (test)\n\n" + older_active + "\n")
+    second = sample.ask("lanes")
+
+    assert first == second
+    for heading in ("BandDuder completed", "Bands completed", "ConsoleIQ"):
+        assert f"{heading} · 0 waiting, 0 in progress, 0 released, 1 done, 0 blocked" in first.splitlines()
+    assert "1 in progress" not in first
+
+
+def test_equal_time_status_records_prefer_latest_revision_in_either_order(sample):
+    older_revision = (
+        "Jarvis status (2026-12-26 23:00 CT, revision 2):\n"
+        "- bandduder: running | todo=2 doing=2 released=0 done=0 blocked=0\n"
+        "- bands: running | todo=2 doing=2 released=0 done=0 blocked=0\n"
+        "- consoleiq: running | todo=2 doing=2 released=0 done=0 blocked=0"
+    )
+    latest_revision = (
+        "Jarvis status (2026-12-26 23:00 CT, revision 10):\n"
+        "- bandduder: stopped | todo=0 doing=0 released=0 done=2 blocked=0\n"
+        "- bands: stopped | todo=0 doing=0 released=0 done=2 blocked=0\n"
+        "- consoleiq: stopped | todo=0 doing=0 released=0 done=2 blocked=0"
+    )
+    snapshot = sample.state.parents[1] / ".openclaw/workspace/MEMORY.md"
+    sample.now = datetime.fromisoformat("2026-12-26T23:02:30-06:00")
+    sample.data["units"] = ""
+    sample.data["leases"] = {"bandduder-1224": "", "bands": "", "andrea-nano": ""}
+
+    # Latest revision in the status record, older revision in the snapshot.
+    sample.status = latest_revision
+    snapshot.write_text("## Live Jarvis Project Snapshot (test)\n\n" + older_revision + "\n")
+    first = sample.ask("lanes")
+
+    # Latest revision in the snapshot, older revision in the status record.
+    sample.status = older_revision
+    snapshot.write_text("## Live Jarvis Project Snapshot (test)\n\n" + latest_revision + "\n")
+    second = sample.ask("lanes")
+
+    assert first == second
+    for heading in ("BandDuder completed", "Bands completed", "ConsoleIQ"):
+        assert f"{heading} · 0 waiting, 0 in progress, 0 released, 2 done, 0 blocked" in first.splitlines()
+    assert "2 in progress" not in first
+
+
+def test_newer_lower_completion_count_supersedes_older_higher_count(sample):
+    older_eight = (
+        "Jarvis status (2026-12-26 22:00 CT):\n"
+        "- bandduder: stopped | todo=0 doing=0 released=0 done=8 blocked=0\n"
+        "- bands: stopped | todo=0 doing=0 released=0 done=8 blocked=0\n"
+        "- consoleiq: stopped | todo=0 doing=0 released=0 done=8 blocked=0"
+    )
+    newer_six = (
+        "Jarvis status (2026-12-26 23:00 CT):\n"
+        "- bandduder: stopped | todo=0 doing=0 released=0 done=6 blocked=0\n"
+        "- bands: stopped | todo=0 doing=0 released=0 done=6 blocked=0\n"
+        "- consoleiq: stopped | todo=0 doing=0 released=0 done=6 blocked=0"
+    )
+    snapshot = sample.state.parents[1] / ".openclaw/workspace/MEMORY.md"
+    sample.now = datetime.fromisoformat("2026-12-26T23:02:30-06:00")
+    sample.data["units"] = ""
+    sample.data["leases"] = {"bandduder-1224": "", "bands": "", "andrea-nano": ""}
+
+    # Older eight-completion record first, then the newer six-completion record.
+    sample.status = older_eight
+    snapshot.write_text("## Live Jarvis Project Snapshot (test)\n\n" + newer_six + "\n")
+    first = sample.ask("lanes")
+
+    # Newer six-completion status record, older eight-completion snapshot.
+    sample.status = newer_six
+    snapshot.write_text("## Live Jarvis Project Snapshot (test)\n\n" + older_eight + "\n")
+    second = sample.ask("lanes")
+
+    assert first == second
+    for heading in ("BandDuder completed", "Bands completed", "ConsoleIQ"):
+        assert f"{heading} · 0 waiting, 0 in progress, 0 released, 6 done, 0 blocked" in first.splitlines()
+    assert "8 done" not in first

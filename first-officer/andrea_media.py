@@ -36,8 +36,10 @@ QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
 DURATION_NUMBER = r"(?:\d+(?:\.\d+)?|\.\d+)"
 DURATION_SEPARATOR = re.compile(r",\s*(?:and|or)?|and|or|to|[-–]", re.I)
 DURATION_MENTION = re.compile(
-    r"(?<![\w.])(?P<negative>[-−])?(?:"
-    rf"(?P<minutes>{DURATION_NUMBER})\s*(?:minutes?|mins?|m)(?:\s*(?P<comma>,)\s*|\s+)(?:and\s+)?"
+    # Capture unsupported forms so a valid-looking suffix cannot authorize generation.
+    r"(?<![\w.])(?P<invalid_prefix>[-−]|(?:\d+,)+)?(?:"
+    rf"(?P<hours>{DURATION_NUMBER})[\s-]*(?:hours?|hrs?|h)\b"
+    rf"|(?P<minutes>{DURATION_NUMBER})\s*(?:minutes?|mins?|m)(?:\s*(?P<comma>,)\s*|\s+)(?:and\s+)?"
     rf"(?P<seconds>{DURATION_NUMBER})\s*(?:seconds?|secs?|s)\b"
     rf"|(?:(?P<first>{DURATION_NUMBER})\s*(?:[-–]|\band\b|\bor\b|\bto\b)\s*)?"
     rf"(?P<amount>{DURATION_NUMBER})[\s-]*(?P<unit>seconds?|secs?|s|minutes?|mins?)\b)",
@@ -76,7 +78,7 @@ def duration_mentions(value, *, field=False):
 
     found = []
     for match in matches:
-        if match["negative"]:
+        if match["invalid_prefix"] or match["hours"]:
             raise ValueError("Invalid duration")
         if match["minutes"] is not None:
             minutes = Decimal(match["minutes"]) * 60

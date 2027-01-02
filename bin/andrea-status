@@ -82,11 +82,34 @@ def snapshot():
     return ""
 
 
-def status_record(text):
-    match = re.search(r"^Jarvis status \(([0-9-]+ [0-9:]+) CT(?:, revision ([0-9]{1,6}))?\):$", text, re.M)
-    if not match:
-        return None, 0
-    return timestamp(match[1]), int(match[2]) if match[2] is not None else 0
+def status_records(text):
+    """Pair each block with its (timestamp, revision) ordering key."""
+    records = []
+    headers = list(re.finditer(
+        r"^Jarvis status \(([0-9-]+ [0-9:]+) CT(?:, revision ([0-9]{1,6}))?\):$", text, re.M))
+    for index, header in enumerate(headers):
+        at = timestamp(header[1])
+        if not at:
+            continue
+        revision = int(header[2] or 0)
+        end = headers[index + 1].start() if index + 1 < len(headers) else len(text)
+        records.append(((at, revision), text[header.end():end]))
+    return records
+
+
+def project_status(records, project):
+    """Select the newest row before validating counts so bad data cannot revive old work."""
+    newest = None
+    for key, body in records:
+        row = re.search(rf"^- {re.escape(project)}:(.*)$", body, re.M)
+        if row and (newest is None or key >= newest[0]):
+            newest = (key, row[1], body)
+    if newest is None:
+        return None, None, ""
+    key, row, body = newest
+    counts = re.fullmatch(r" (running|stopped) \| todo=(\d+) doing=(\d+) "
+                          r"released=(\d+) done=(\d+) blocked=(\d+)", row)
+    return key, counts, body
 
 
 def safe_id(item):
@@ -149,15 +172,10 @@ def snapshot_items(snap, project, doing):
 
 
 def lanes(status, snap, now, units, leases, report, project_filter=None):
-    status_at, status_rev = status_record(status)
-    snap_at, snap_rev = status_record(snap)
-    # Use the newest record, breaking equal times by the latest revision.
-    if status_at and snap_at:
-        source = status if (status_at, status_rev) >= (snap_at, snap_rev) else snap
-    else:
-        source = status if status_at else snap
-    at, _ = status_record(source)
-    rows = ["Lanes · " + reading(at or now, now, 5)]
+    snapshots = status_records(snap)
+    command_records = status_records(status)
+    readings = {}
+    rows = []
     observed = False
     running = {line.split()[0] for line in (units or "").splitlines() if line.strip()}
     busy = set()
@@ -178,9 +196,15 @@ def lanes(status, snap, now, units, leases, report, project_filter=None):
                 rows.append("Andrea running · " + ", ".join(work) if work else "Andrea idle")
             continue
 
-        counts = re.search(rf"^- {project}: (running|stopped) \| todo=(\d+) doing=(\d+) "
-                           r"released=(\d+) done=(\d+) blocked=(\d+)$", source, re.M)
-        if not at or not counts:
+        # Keep item IDs with this project's snapshot, even if another project updated later.
+        snap_key, snap_counts, snap_body = project_status(snapshots, project)
+        key, counts, _ = project_status(command_records, project)
+        # On an exact time and revision tie, prefer the command over the snapshot.
+        if snap_key and (not key or snap_key > key):
+            key, counts = snap_key, snap_counts
+        if key:
+            readings[name] = reading(key[0], now, 5)
+        if not counts:
             rows.append(name + " unavailable")
             # A verified live assignment is still a reading even when the
             # project's counts or snapshot are missing.
@@ -200,10 +224,10 @@ def lanes(status, snap, now, units, leases, report, project_filter=None):
                 state = "completed"
             else:
                 state = "idle"
-            if doing != "0" and snap_at:
-                for item in snapshot_items(snap, project, doing):
+            if doing != "0" and snap_key:
+                for item in snapshot_items(snap_body, project, doing):
                     if not any(w.endswith(" · " + item) for w in work):
-                        work.append(f"{item} ({reading(snap_at, now, 5)})")
+                        work.append(f"{item} ({reading(snap_key[0], now, 5)})")
         heading = f"{name} {state}" if state else name
         rows.append(f"{heading} · {todo} waiting, {doing} in progress, "
                     f"{released} released, {done} done, {blocked} blocked")
@@ -211,7 +235,11 @@ def lanes(status, snap, now, units, leases, report, project_filter=None):
             rows.append(", ".join(work[:6]))
     if project_filter is None and None not in leases.values():
         rows.extend(worker_rows(report, running, busy, now))
-    return "\n".join(rows), observed
+    if len(set(readings.values())) > 1:
+        times = " · ".join(f"{name} {value}" for name, value in readings.items())
+    else:
+        times = next(iter(readings.values()), clock(now, now))
+    return "\n".join(["Lanes · " + times, *rows]), observed
 
 
 def prs(now):

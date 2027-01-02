@@ -428,6 +428,111 @@ def test_workers_started_after_the_idle_report_stay_visible_without_guessing_ite
     assert sample.ask("status").split("\n\n")[0] == lanes
 
 
+@pytest.mark.parametrize("newest_first", [False, True], ids=["oldest-first", "newest-first"])
+def test_reopened_project_reads_active_again_after_the_completed_record(sample, newest_first):
+    data = json.loads((DATA / "reopened-project.json").read_text())
+    sample.now = datetime.fromisoformat(data["at"])
+    blocks = "\n".join(data["status"]).split("\n\n")
+    if newest_first:
+        blocks.reverse()
+    sample.status = "\n\n".join(blocks)
+    sample.data["units"] = ""
+    sample.data["leases"] = {key: "" for key in sample.data["leases"]}
+    (sample.state.parents[1] / ".openclaw/workspace/MEMORY.md").write_text("")
+
+    lanes = sample.ask("lanes")
+    rows = lanes.splitlines()
+    assert rows[0] == "Lanes · 10:30 AM CT"
+    assert "BandDuder running · 1 waiting, 1 in progress, 0 released, 3 done, 0 blocked" in rows
+    assert "Bands running · 1 waiting, 0 in progress, 0 released, 2 done, 0 blocked" in rows
+    assert [row for row in rows if row.startswith("ConsoleIQ")] == [
+        "ConsoleIQ · 0 waiting, 0 in progress, 0 released, 4 done, 0 blocked"
+    ]
+    # The earlier completed record never answers for the reopened project.
+    assert "BandDuder idle" not in lanes and "0 waiting, 0 in progress, 0 released, 3 done" not in lanes
+
+
+@pytest.mark.parametrize("reopened_in_snapshot", [True, False])
+def test_unrelated_update_cannot_hide_a_reopened_project(sample, reopened_in_snapshot):
+    completed = (
+        "Jarvis status (2026-12-30 23:56 CT):\n"
+        "- bands: stopped | todo=0 doing=0 released=0 done=2 blocked=0"
+    )
+    reopened = (
+        "Jarvis status (2026-12-31 00:03 CT):\n"
+        "- bands: running | todo=7 doing=2 released=0 done=2 blocked=0"
+    )
+    unrelated = (
+        "Jarvis status (2026-12-31 00:04 CT):\n"
+        "- bandduder: stopped | todo=0 doing=0 released=0 done=3 blocked=0"
+    )
+    sample.now = datetime.fromisoformat("2026-12-31T00:08:00-06:00")
+    sample.data["units"] = ""
+    snapshot = sample.state.parents[1] / ".openclaw/workspace/MEMORY.md"
+    for other in (completed, completed + "\n\n" + unrelated):
+        sample.status, snap = (other, reopened) if reopened_in_snapshot else (reopened, other)
+        snapshot.write_text("## Live Jarvis Project Snapshot (test)\n" + snap)
+        rows = sample.ask("lanes").splitlines()
+        assert "Bands running · 7 waiting, 2 in progress, 0 released, 2 done, 0 blocked" in rows
+
+
+def test_unrelated_snapshot_update_keeps_reopened_work_and_its_reading_time(sample, tmp_path):
+    data = json.loads((DATA / "reopened-project.json").read_text())
+    sample.now = datetime.fromisoformat("2026-12-30T10:36:00-06:00")
+    sample.status = None
+    sample.data["units"] = ""
+    snapshot = tmp_path / ".openclaw/workspace/MEMORY.md"
+    snapshot.write_text("\n".join([
+        "## Live Jarvis Project Snapshot (test)",
+        *data["status"],
+        "- bandduder in progress: reopened-task (private note)",
+        "Jarvis status (2026-12-30 10:35 CT):",
+        "- bands: running | todo=2 doing=0 released=0 done=2 blocked=0",
+    ]))
+
+    assert sample.ask("lanes:BandDuder").splitlines() == [
+        "Lanes · 10:30 AM CT, stale",
+        "BandDuder running · 1 waiting, 1 in progress, 0 released, 3 done, 0 blocked",
+        "reopened-task (10:30 AM CT, stale)",
+    ]
+
+
+def test_mixed_age_project_counts_keep_their_own_timestamps(sample, tmp_path):
+    sample.now = datetime.fromisoformat("2026-12-31T00:09:00-06:00")
+    sample.data["units"] = ""
+    (tmp_path / ".openclaw/workspace/MEMORY.md").write_text(
+        "## Live Jarvis Project Snapshot (test)\n"
+        "Jarvis status (2026-12-31 00:03 CT):\n"
+        "- bands: running | todo=7 doing=2 released=0 done=2 blocked=0"
+    )
+    sample.status = (
+        "Jarvis status (2026-12-30 23:56 CT):\n"
+        "- bands: stopped | todo=0 doing=0 released=0 done=2 blocked=0\n"
+        "Jarvis status (2026-12-31 00:04 CT):\n"
+        "- bandduder: stopped | todo=0 doing=0 released=0 done=3 blocked=0"
+    )
+    bands = "Bands running · 7 waiting, 2 in progress, 0 released, 2 done, 0 blocked"
+    bandduder = "BandDuder completed · 0 waiting, 0 in progress, 0 released, 3 done, 0 blocked"
+    assert sample.ask("lanes:bands").splitlines() == ["Lanes · 12:03 AM CT, stale", bands]
+    assert sample.ask("lanes:bandduder").splitlines() == ["Lanes · 12:04 AM CT", bandduder]
+    for topic in ("lanes", "status"):
+        rows = sample.ask(topic).splitlines()
+        assert rows[0] == "Lanes · BandDuder 12:04 AM CT · Bands 12:03 AM CT, stale"
+        assert bands in rows and bandduder in rows
+
+
+def test_malformed_reopening_cannot_make_an_old_idle_reading_current(sample):
+    sample.now = datetime.fromisoformat("2026-12-31T00:08:00-06:00")
+    sample.data["units"] = ""
+    sample.status = (
+        "Jarvis status (2026-12-30 23:56 CT):\n"
+        "- bands: stopped | todo=0 doing=0 released=0 done=2 blocked=0\n"
+        "Jarvis status (2026-12-31 00:03 CT):\n"
+        "- bands: running | todo=7 doing=? released=0 done=2 blocked=0"
+    )
+    assert sample.ask("lanes:bands").splitlines() == ["Lanes · 12:03 AM CT", "Bands unavailable"]
+
+
 def test_newest_project_record_wins_regardless_of_input_order(sample):
     older_active = (
         "Jarvis status (2026-12-26 22:00 CT):\n"

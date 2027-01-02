@@ -38,11 +38,15 @@ to stdout. It has no send path or mutation commands.
 - The five project counts come from `jarvis-ctl status`. The generated
   Jarvis snapshot in `~/.openclaw/workspace/MEMORY.md` supplies in-progress
   IDs and a fallback if that command fails. The reader never runs the snapshot
-  writer. When both records carry the same time, an optional revision in the
-  `Jarvis status (…, revision N):` header selects the latest revision in either
-  order. A newer timestamp wins even when its completion count is lower, so a
-  reopened task's recalculated count supersedes an older higher count. It marks
-  project evidence over five minutes old stale.
+  writer. It marks each project's counts stale after five minutes. When the
+  selected projects have different reading times, the Lanes heading lists
+  each project's time and marks stale readings individually.
+- Either source can contain multiple status blocks. For each project, the
+  reader uses the newest record naming it across both sources, in either
+  order. At equal times, the higher optional revision in
+  `Jarvis status (…, revision N):` wins. A reopened project shows as running
+  even if its new completion count is lower. If its newest counts are
+  malformed, the reader shows the project as unavailable.
 - An active Codex or MiniMax assignment can precede a change to the project
   counts. The reader checks unexpired building or repair assignments against
   running services. Completed work awaiting review is excluded. Andrea has

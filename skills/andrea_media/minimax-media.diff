@@ -4,11 +4,13 @@
      pv = sub.add_parser("video"); pv.add_argument("prompt"); pv.add_argument("--project", default="general"); pv.add_argument("--model", default="MiniMax-H3"); pv.add_argument("--dry-run", action="store_true")
 +    pv.add_argument("--duration", type=int, metavar="SECONDS")
      pi = sub.add_parser("image"); pi.add_argument("prompt"); pi.add_argument("--project", default="general"); pi.add_argument("--model", default="MiniMax-H3-Image"); pi.add_argument("--dry-run", action="store_true")
-@@ -83,8 +84,14 @@
+@@ -83,8 +84,16 @@
      if args.cmd == "video":
          guard_prompt(args.prompt, args.project)
 +        payload = {"model": args.model, "prompt": args.prompt}
 +        if args.duration is not None:
++            if not 1 <= args.duration <= 600:
++                pv.error("Video duration must be between 1 and 600 seconds")
 +            if not args.dry_run and args.model == "MiniMax-H3" and not 4 <= args.duration <= 15:
 +                pv.error("MiniMax-H3 requires a duration of 4 to 15 seconds")
 +            payload["duration"] = args.duration

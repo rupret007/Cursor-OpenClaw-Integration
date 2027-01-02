@@ -364,7 +364,7 @@ def test_caption_review_is_local(tmp_path, installed_skill, kind, fields, captio
     assert not (tmp_path / "work/setup/jarvis/media").exists()
 
 
-@pytest.mark.parametrize("duration,label", [(8, "8 seconds"), (1, "1 second")])
+@pytest.mark.parametrize("duration,label", [(8, "8 seconds"), (1, "1 second"), ("008 seconds", "8 seconds")])
 def test_video_duration_is_visible_without_generation(tmp_path, installed_skill, duration, label):
     skill, ask = installed_skill
     (skill / "minimax_video_reader.py").write_text('raise SystemExit("unexpected reader import")')
@@ -402,6 +402,17 @@ def test_cli_with_installed_skill_and_fake_executable(tmp_path, installed_skill)
     ]
 
 
+def test_escaped_quotes_survive_caption_parsing(tmp_path, installed_skill):
+    _, ask = installed_skill
+    fixture = json.loads(
+        (Path(__file__).resolve().parents[1] / "fixtures/andrea_media/caption-escaped-quotes.json").read_text()
+    )
+    assert '"' in fixture["expected"]["caption"]
+    result = ask(**fixture["request"])
+    assert result == fixture["expected"]
+    assert result["caption"] == 'She said "Hold still" and then "Wait 30 seconds!"'
+    assert not (tmp_path / "calls").exists()
+    assert not (tmp_path / "work/setup/jarvis/media").exists()
 @pytest.mark.parametrize("caption", [
     "30 seconds!",
     'He said "wait 30 seconds!"',
@@ -666,6 +677,47 @@ def test_installed_skill_keeps_landscape_caption_with_dimensions_offline(tmp_pat
     assert not (tmp_path / "work/setup/jarvis/media").exists()
 
 
+@pytest.mark.parametrize("requested,seconds", [
+    ("008 seconds", 8),
+    ("010 seconds", 10),
+    ("008", 8),
+])
+def test_leading_zero_duration_keeps_its_decimal_value(media, tool, tmp_path, requested, seconds):
+    path = tmp_path / "work/setup/jarvis/media/clip.mp4"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"fixture")
+    tool.reply = {"status": "ok", "model": "MiniMax-H3", "file": str(path)}
+    text = "A canoe glides across a lake at dawn"
+    result = media.preview({"kind": "video", "text": text, "duration": requested})
+    assert set(result) == {"path", "description"}
+    assert result["path"] == str(path)
+    assert result["description"].endswith(f"({seconds} seconds)")
+    assert requested not in result["description"]
+    assert len(result["description"]) <= 140
+    assert tool.calls == [[
+        "video", "--project=general", "--model=MiniMax-H3", f"--duration={seconds}", "--", text,
+    ]]
+
+
+def test_installed_video_forwards_eight_seconds(tmp_path, installed_video):
+    result = installed_video("video", "A canoe at dawn", duration="008 seconds")
+    assert result["description"].endswith("(8 seconds)")
+    assert [json.loads(line) for line in (tmp_path / "calls").read_text().splitlines()] == [
+        ["video", "--project=general", "--model=MiniMax-H3", "--duration=8", "--", "A canoe at dawn"],
+    ]
+
+
+@pytest.mark.parametrize("duration", [
+    "600.0000000000000000000000000001 seconds",
+    "1.5000000000000000000000000001 minutes",
+    "1.50000000000000000000000000001 minutes",
+])
+def test_fractional_duration_never_rounds_to_a_paid_request(media, tool, duration):
+    result = media.preview({"kind": "video", "text": "A canoe at dawn", "duration": duration})
+    assert tool.calls == []
+    assert set(result) == {"error"}
+
+
 @pytest.mark.parametrize("fields", [
     {"kind": "video", "text": "A canoe at dawn, 15 seconds or 30 seconds"},
     {"kind": "video", "text": "A canoe at dawn, 15-30 seconds"},
@@ -675,6 +727,7 @@ def test_installed_skill_keeps_landscape_caption_with_dimensions_offline(tmp_pat
     {"kind": "video", "text": "A canoe at dawn", "duration": [15, 30]},
     {"kind": "video", "text": "A canoe at dawn", "duration": ["15 seconds", "0.5 minutes"]},
     {"kind": "video", "text": "A canoe at dawn, 15 seconds", "duration": 30},
+    {"kind": "video", "text": "A canoe at dawn, 15 seconds", "duration": "030"},
 ])
 def test_conflicting_video_durations_ask_without_selecting(media, tool, fields):
     result = media.preview(fields)

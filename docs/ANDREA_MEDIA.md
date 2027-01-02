@@ -59,10 +59,14 @@ have been used. Never return or retain an image download URL for a retry.
 
 For video generation, the adapter checks lengths in both `text` and the optional
 `duration` field. The field accepts whole seconds (1 to 600), a string with
-seconds or minutes, or a list of those values. Each value must convert exactly
-to whole seconds. Signed values, malformed fields and out-of-range lengths
-stop before generation. If different lengths remain, Jeff gets a question
-before any reader is required or generation is attempted. Try it offline.
+seconds or minutes, or a list of those values. For unitless seconds use a JSON
+integer or a zero-padded string such as `"008"`. Both `"008"` and `"008 seconds"`
+pass `--duration=8` and show `(8 seconds)` in the preview description.
+
+Each value must convert exactly to whole seconds. Signed values, malformed
+fields and out-of-range lengths stop before generation. If different lengths
+remain, Jeff gets a question before any reader is required or generation is
+attempted. Try it offline.
 
 ```sh
 printf '%s\n' '{"kind":"video","text":"A canoe at dawn, both 15 and 30 seconds"}' |
@@ -99,7 +103,8 @@ video description so the receipt never needs to store the prompt.
    directory outside model-writable storage. The host must verify the
    owner and require the existing execution approval for the specific request.
 2. Video lengths require the [unapplied setup patch](../skills/andrea_media/minimax-media.diff)
-   or equivalent support in `minimax-media`. It forwards integer seconds in
+   or equivalent support in `minimax-media`. The existing tool rejects the
+   option. Never retry without it. The patch forwards integer seconds in
    the [generation payload](https://platform.minimax.io/docs/api-reference/video-generation-t2v).
    The parser can compare lengths outside the [H3 range of 4 to 15 seconds](https://platform.minimax.io/docs/api-reference/video-generation-v2-create).
    For example, `"1.5 minutes"` becomes `--duration=90`, which the patched

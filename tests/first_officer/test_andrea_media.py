@@ -667,15 +667,20 @@ def test_installed_skill_keeps_landscape_caption_with_dimensions_offline(tmp_pat
 
 
 @pytest.mark.parametrize("kind", ["image", "video"])
-@pytest.mark.parametrize("text", ["A city skyline 1920x1080x720", "A skyline 1920x1080x720."])
-def test_three_axis_pixel_size_asks_which_size(media, tool, kind, text):
+@pytest.mark.parametrize("text,size", [
+    ("A city skyline 1920x1080x720", "1920x1080x720"),
+    ("A skyline 1920x1080x720.", "1920x1080x720"),
+    ("An icon 64x64x32 pixels", "64x64x32"),
+    ("An icon 8x64x32 pixels", "8x64x32"),
+])
+def test_three_axis_pixel_size_asks_which_size(media, tool, kind, text, size):
     result = media.preview({"kind": kind, "text": text})
     assert tool.calls == []
     assert set(result) == {"error"}
-    assert "1920x1080x720" in result["error"] and "clarify" in result["error"]
+    assert size in result["error"] and "clarify" in result["error"]
     assert not media.media_directory().exists() or not list(media.media_directory().iterdir())
     assert media.pixel_sizes(text) == []
-    assert media.extra_axis_size(text) == ("1920x1080x720", 3)
+    assert media.extra_axis_size(text) == (size, 3)
 
 
 def test_pixel_size_distinguishes_sentence_period_from_decimal(media):

@@ -24,7 +24,7 @@ import pinhttp
 MODELS = {"image": "MiniMax-H3-Image", "video": "MiniMax-H3", "speech": "speech-2.8-hd"}
 # A sentence period can end a size. Never stop before a decimal or another axis.
 PIXEL_SIZE = re.compile(
-    r"(?<![\d.])(\d{2,5}(?:\s*[x×]\s*\d{1,5})+)(?!\d|\.\d|\s*[x×]\s*\d)", re.I
+    r"(?<![\d.])(\d{1,5}(?:\s*[x×]\s*\d{1,5})+)(?!\d|\.\d|\s*[x×]\s*\d)", re.I
 )
 SIZE_SEPARATOR = re.compile(r"\s*[x×]\s*", re.I)
 SUFFIXES = {"image": {".jpg", ".jpeg", ".png", ".webp"}, "video": {".mp4"}, "speech": {".mp3"}}
@@ -74,8 +74,7 @@ def extra_axis_size(text):
     """Return the first pixel size that names more than two axes, or None."""
     for match in PIXEL_SIZE.finditer(text):
         parts = size_parts(match.group(1))
-        # A pixel size has at least one three-digit number. "12x12x12" is a box.
-        if len(parts) > 2 and any(len(part) >= 3 for part in parts):
+        if len(parts) > 2:
             return match.group(1), len(parts)
     return None
 

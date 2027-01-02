@@ -10,6 +10,7 @@ import runpy
 import stat
 import sys
 import tempfile
+import unicodedata
 from zoneinfo import ZoneInfo
 
 
@@ -168,6 +169,126 @@ def render(kind, receipt):
             text += "Completed:\n" + "".join(f"- {title}\n" for title in completed)
         text += "".join(sections)
     return head, text
+
+
+def _central_reading(kind, record):
+    """Return the Central observation time of a record taken in its own window."""
+    if not isinstance(record, dict) or type(record.get("observed")) is not int:
+        raise ValueError("Missing observation time")
+    observed = datetime.fromtimestamp(record["observed"], CENTRAL)
+    if record.get("date") != observed.date().isoformat():
+        raise ObservationTimeError("Observation date does not match Central time.")
+    if kind == "morning" and observed.hour >= 12:
+        raise ObservationTimeError("Morning plans need a reading from before noon CT.")
+    # Match the start of the overnight window in segment1/project-brief.mjs.
+    if kind == "evening" and observed.hour < 18:
+        raise ObservationTimeError("Evening proof needs a reading from 6 PM CT or later.")
+    return observed
+
+
+def _has_visible_text(value):
+    return isinstance(value, str) and any(c.isprintable() and not c.isspace() for c in value)
+
+
+def _one_line(value, what):
+    """Return a single bounded line, so no task can forge a digest section."""
+    if not _has_visible_text(value):
+        raise ValueError(f"Missing {what}")
+    text = " ".join(value.split())
+    return text if len(text) <= 200 else text[:199] + "…"
+
+
+def _mentions_consoleiq(value, *, skip_field=None):
+    """Check JSON metadata before shortening any text for display."""
+    if isinstance(value, str):
+        words = unicodedata.normalize("NFKC", value).casefold()
+        return "consoleiq" in re.sub(r"[\W_]+", "", words)
+    if isinstance(value, dict):
+        return any(_mentions_consoleiq(key) or _mentions_consoleiq(item)
+                   for key, item in value.items() if key != skip_field)
+    if isinstance(value, list):
+        return any(_mentions_consoleiq(item) for item in value)
+    return False
+
+
+def _progress_section(heading, entries):
+    if not entries:
+        return [f"{heading}: none."]
+    lines = [f"{heading} ({len(entries)}):"]
+    lines.extend(f"- {entry}" for entry in entries if entry != "ConsoleIQ")
+    count = entries.count("ConsoleIQ")
+    if count:
+        unit = "task" if count == 1 else "tasks"
+        lines.append(f"- ConsoleIQ: {count} {unit}")
+    return lines
+
+
+def planned_versus_done(plan, evening):
+    """Split one morning's plan into work still open and work finished that evening.
+
+    A completion counts only when it names a task from that morning's plan and
+    carries its own evidence. The plan's wording is never replaced by the
+    evening record, and each planned task appears in exactly one section.
+    """
+    planned_at = _central_reading("morning", plan)
+    finished_at = _central_reading("evening", evening)
+    if planned_at.date() != finished_at.date():
+        raise ObservationTimeError("Morning plan and evening record are for different days.")
+
+    tasks = plan.get("tasks")
+    if not isinstance(tasks, list):
+        raise ValueError("Missing planned tasks")
+    ordered = {}
+    protected = set()
+    # Check individual records below so one private task doesn't hide its siblings.
+    counts_only = (_mentions_consoleiq(plan, skip_field="tasks")
+                   or _mentions_consoleiq(evening, skip_field="completed"))
+    for task in tasks:
+        if not isinstance(task, dict) or not _has_visible_text(task.get("id")):
+            raise ValueError("Every planned task needs an id")
+        if task["id"] in ordered:
+            raise ValueError("Duplicate planned task id")
+        ordered[task["id"]] = _one_line(task.get("text"), "planned task text")
+        if counts_only or _mentions_consoleiq(task):
+            protected.add(task["id"])
+
+    records = evening.get("completed")
+    if not isinstance(records, list):
+        raise ValueError("Missing completion records")
+    evidence = {}
+    for record in records:
+        if not isinstance(record, dict):
+            raise ValueError("Every completion record must be an object")
+        ident = record.get("id")
+        if not isinstance(ident, str) or ident not in ordered:
+            continue
+        if _mentions_consoleiq(record):
+            protected.add(ident)
+        proof = record.get("evidence")
+        if (ident not in evidence
+                and record.get("status", "completed") in ("finished", "completed")
+                and record.get("date", evening["date"]) == evening["date"]
+                and _has_visible_text(proof)):
+            evidence[ident] = _one_line(proof, "completion evidence")
+    not_counted = len(records) - len(evidence)
+
+    # Keep one entry per task without returning protected titles or proof.
+    done, still_open = [], []
+    for ident, text in ordered.items():
+        if ident in evidence:
+            done.append(("ConsoleIQ", "") if ident in protected else (text, evidence[ident]))
+        else:
+            still_open.append("ConsoleIQ" if ident in protected else text)
+    lines = [f"Planned vs done · {planned_at.strftime('%b %-d, %Y')}",
+             f"Planned this morning: {len(ordered)}",
+             f"Done this evening: {len(done)}"]
+    lines.extend(_progress_section("Still open from this morning", still_open))
+    lines.extend(_progress_section("Done this evening", [
+        f"{text} · {proof}" if proof else text for text, proof in done]))
+    if not_counted:
+        lines.append(f"Evening records not counted: {not_counted}.")
+    return {"planned": len(ordered), "done": done, "open": still_open,
+            "not_counted": not_counted, "text": "\n".join(lines) + "\n"}
 
 
 def save_once(target, text):

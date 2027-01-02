@@ -667,6 +667,8 @@ def test_installed_skill_keeps_landscape_caption_with_dimensions_offline(tmp_pat
 
 
 @pytest.mark.parametrize("text", [
+    "1920x1080 with 9:16",
+    "1920x1080 at 9:16",
     "A 1920x1080 clip framed for 9:16",
     "A 1920x1080 clip framed for 9:16.",
     "A 9:16 clip at 1920x1080.",
@@ -695,3 +697,16 @@ def test_video_timestamp_does_not_override_matching_ratio(media, tool, timestamp
     }
     media.preview({"kind": "video", "text": text})
     assert len(tool.calls) == 1
+
+
+@pytest.mark.parametrize("timestamp", ["1:23", "01:23", "9:16", "00:01:23"])
+def test_video_timestamp_without_ratio_keeps_pixel_size(media, tool, timestamp):
+    text = f"At {timestamp} show a brass bell. Output 1920x1080."
+    path = media.prepare_directory() / "bell.mp4"
+    path.write_bytes(b"fixture")
+    tool.reply = {"status": "ok", "model": "MiniMax-H3", "file": str(path)}
+
+    result = media.preview({"kind": "video", "text": text})
+    assert media.media_format(text) == {"size": "1920x1080", "orientation": "landscape"}
+    assert result["path"] == str(path)
+    assert tool.calls == [["video", "--project=general", "--model=MiniMax-H3", "--", text]]

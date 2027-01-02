@@ -53,6 +53,8 @@ def object_from(source):
 
 
 def timestamp(value):
+    # Compare these readings by timestamp(). With the same ZoneInfo, datetime
+    # comparisons ignore which occurrence of the fall-back hour a reading is in.
     try:
         at = datetime.fromisoformat(value)
         return at.astimezone(CT) if at.tzinfo else at.replace(tzinfo=CT)
@@ -102,7 +104,7 @@ def assignments(job, leases, units, now):
             continue
         unit, label = LANES[match[3]]
         until = timestamp(match[4])
-        if until and until > now and unit + ".service" in units:
+        if until and until.timestamp() > now.timestamp() and unit + ".service" in units:
             yield unit, label, match[2]
 
 
@@ -259,7 +261,7 @@ def shared(status, snap, now):
         meter = object_from(STATE / "shared-week.json") or {}
         value, at = percent(meter.get("percent")), timestamp(meter.get("read_at"))
         reset = timestamp(meter.get("resets_at"))
-        if not reset or reset <= now:
+        if not reset or reset.timestamp() <= now.timestamp():
             return "unavailable"
     if value and at:
         return f"{value} used ({reading(at, now, 60)})"
@@ -295,7 +297,7 @@ def minimax(now, report):
         pass
     if not samples:
         return "unavailable"
-    at, value = max(samples)
+    at, value = max(samples, key=lambda row: (row[0].timestamp(), row[1]))
     return f"{value} left ({reading(at, now, 10)})"
 
 
@@ -311,8 +313,8 @@ def claude(now):
             until = timestamp(entry.get("until")) if isinstance(entry, dict) else None
             if not until:
                 return "unavailable"
-            end = max(end, until)
-    return "cooling down until " + clock(end, now) if end > now else "no cooldown"
+            end = max(end, until, key=datetime.timestamp)
+    return "cooling down until " + clock(end, now) if end.timestamp() > now.timestamp() else "no cooldown"
 
 
 def reply(topic, now):

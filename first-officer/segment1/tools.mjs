@@ -143,7 +143,7 @@ export function andreaStatusTopic(text, projects = statusProjects) {
   // One or two distinct explicitly named projects only. A repeated name is
   // read once. Anything else leaves the request off the project route.
   const projectTopic = (value) => {
-    const parts = value.split(/\s*,\s*|\s+and\s+/).filter(Boolean);
+    const parts = value.split(/\s*,\s*(?:and\s+)?|\s+and\s+/).filter(Boolean);
     if (!parts.length) return;
     const keys = [];
     let unknown = false;

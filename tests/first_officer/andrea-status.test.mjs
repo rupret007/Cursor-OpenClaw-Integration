@@ -448,6 +448,18 @@ test('extra instructions stay off the project status route', async () => {
   assert.deepEqual(calls, []);
 });
 
+test('a serial comma keeps both requested statuses and the unknown-project clarification', async () => {
+  for (const [question, topic] of [
+    ['Status of Bands, BandDuder, and Zephyr?', 'lanes:bands,bandduder'],
+    ['Status of Zephyr, BandDuder, and Andrea?', 'lanes:bandduder,andrea-nano'],
+  ]) {
+    const { ask, calls } = fixture();
+    assert.deepEqual(await ask(question), { handled: true,
+      text: 'Read ' + topic + '\n\nI don’t recognize that project. Which project do you mean?' }, question);
+    assert.deepEqual(calls, [topic], question);
+  }
+});
+
 test('a status question naming a known and an unknown project keeps both outcomes', async () => {
   for (const [question, topic] of [
     ["What's the status of BandDuder and Zephyr?", 'lanes:bandduder+unknown'],

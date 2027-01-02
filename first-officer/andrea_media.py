@@ -28,8 +28,11 @@ BLOCKED = ("consoleiq", "adoptiq", "tactrack", "cisco")
 BLOCKED_NAME = re.compile(r"\b(?:" + "|".join(" ?".join(name) for name in BLOCKED) + r")(?=\b|\d)")
 # Project slugs and domains can lose both spaces and capitalization.
 BLOCKED_IDENTIFIER = re.compile("|".join(BLOCKED), re.I)
+# Orientation checks include decimal ratios such as 1.85:1.
 RATIO_SIDE = r"((?:0|[1-9][0-9]{0,3})(?:\.[0-9]{1,4})?)"
 ASPECT_RATIO = re.compile(rf"\b{RATIO_SIDE}\s*:\s*{RATIO_SIDE}\b")
+# Preview descriptions normalize spacing only for standalone integer ratios.
+RATIO = re.compile(r"(?<![\w.])(\d{1,5})[ \t]*:[ \t]*(\d{1,5})(?!\w|\.\d)")
 PROTECTED = "I can't use MiniMax for ConsoleIQ, Cisco, AdoptIQ or TACTrack work."
 UNAVAILABLE = "I couldn't verify a saved preview. Please have setup check before resubmitting."
 NO_READER = "Video previews are unavailable until setup connects the result reader."
@@ -151,9 +154,14 @@ def duration_label(seconds):
     return "1 second" if seconds == 1 else f"{seconds} seconds"
 
 
+def canonical_ratio(match):
+    """One spelling for a requested ratio, so spaces around the colon don't change it."""
+    return f"{match[1]}:{match[2]}"
+
+
 def preview_result(kind, model, text, path, duration=None):
     suffix = f" ({duration_label(duration)})" if duration is not None else ""
-    summary = " ".join(text.split())
+    summary = RATIO.sub(canonical_ratio, " ".join(text.split()))
     # OpenClaw can treat text as an attachment directive, even inside a quote.
     if not summary or re.search(r"media\s*:|\[\[|://", summary, re.I):
         return {"path": str(path), "description": f"Local {kind} preview from {model}{suffix}"}

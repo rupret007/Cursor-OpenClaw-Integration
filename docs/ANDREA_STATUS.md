@@ -4,7 +4,18 @@
 `status` or ask “What’s the status?” in a new message. The dispatcher uses
 the same fixed reader for both, even when chat is paused. It skips the model
 and its quota check. Each of the four blocks can also be requested separately.
-Letter case doesn't matter.
+Letter case and extra spaces around project names do not affect the reply.
+A question naming one project, such as “What’s the status of BandDuder?”,
+returns only that project's lane and current work.
+Only the fixed project names BandDuder, Bands, Andrea and ConsoleIQ are
+accepted. Other names and extra instructions stay on their existing routes.
+A unique project shorthand, such as “bandd”, selects that project. A shorthand
+that matches more than one project, such as “band”, prompts a clarification
+without calling the reader or selecting a project. An exact project name always
+wins over longer project names sharing its prefix, so “Atlas” selects only
+Atlas even when Atlas Blue also exists. A status or lanes filter with no
+project after it, such as “lanes:   ” or “What’s the status of   ?”, prompts
+for a project name without calling the reader.
 
 If a full status check has no readings or the reader fails, the entire reply
 is “Status checks are paused right now.” Partial results keep their Central
@@ -12,7 +23,8 @@ times and mark missing readings as unavailable.
 
 | Command | What Jeff sees |
 | --- | --- |
-| `lanes` | Project counts, current items by worker and a timestamped list of idle workers when available. ConsoleIQ shows only counts and running or stopped. |
+| `lanes` | Project counts, current items by worker and a timestamped list of idle workers when available. ConsoleIQ shows counts only. |
+| `lanes:<project>` | Counts and current work for one named project, with no idle-worker lines. ConsoleIQ shows counts only. Canonical project keys are `bandduder`, `bands`, `andrea-nano` and `consoleiq`. |
 | `PRs` | Open PR counts including drafts for StoryBoard, RadDadSite, StalemateSite, Cursor-OpenClaw-Integration and ConsoleIQ. |
 | `health` | BandDuder's live health and release SHA from its [health endpoint](https://bandduder.com/api/health). |
 | `usage` | Grok/Cursor weekly percentage used, MiniMax weekly percentage left and the latest active Claude cooldown. |
@@ -26,11 +38,17 @@ to stdout. It has no send path or mutation commands.
 - The five project counts come from `jarvis-ctl status`. The generated
   Jarvis snapshot in `~/.openclaw/workspace/MEMORY.md` supplies in-progress
   IDs and a fallback if that command fails. The reader never runs the snapshot
-  writer. It marks project evidence over five minutes old stale.
+  writer. When both records carry the same time, an optional revision in the
+  `Jarvis status (…, revision N):` header selects the latest revision in either
+  order. A newer timestamp wins even when its completion count is lower, so a
+  reopened task's recalculated count supersedes an older higher count. It marks
+  project evidence over five minutes old stale.
 - An active Codex or MiniMax assignment can precede a change to the project
   counts. The reader checks unexpired building or repair assignments against
   running services. Completed work awaiting review is excluded. Andrea has
-  assignments only. No ConsoleIQ assignments are requested.
+  assignments only. No ConsoleIQ assignments are requested. If a project's
+  counts or snapshot are missing, it is labeled unavailable and any verified
+  live assignment stays visible alongside the other status blocks.
 - A project can be running while some of its workers are idle. The idle line
   names workers the last watchdog report found without a build assignment.
   The reader excludes stopped workers and anyone with a live assignment.
@@ -58,7 +76,7 @@ to stdout. It has no send path or mutation commands.
    `/usr/local/libexec/andrea-status` as a root-owned file in a root-controlled
    directory, readable by the existing service account. The adapter uses
    `/usr/bin/python3 -I -B` with that fixed file and one of the five command
-   names. The service account needs its existing status sources, user service
+   names or a canonical `lanes:<project>` token. The service account needs its existing status sources, user service
    manager, curl and read access through its local GitHub CLI.
 2. Place the [exact skill](../skills/andrea_status/SKILL.md) in the trusted
    private owner's `andrea_status/` skill directory. Merge only the
@@ -81,6 +99,8 @@ superseded the 5% pacing sample from 4:49 PM CT.
 The [Dec 28 replay](../tests/first_officer/fixtures/andrea_status/dec28-starts.json)
 checks the 2:34 AM CT starts after the 2:33 AM CT report. Jeff 1 has a
 confirmed item. Jeff 2 and Jeff 3 are running with no confirmed item.
+The [three-project replay](../tests/first_officer/fixtures/andrea_status/three-projects.json)
+checks each named-project lookup returns only the requested project.
 
 ```sh
 python3 -B -m pytest -q -p no:cacheprovider tests/first_officer/test_andrea_status.py

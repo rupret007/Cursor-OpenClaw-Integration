@@ -10,13 +10,16 @@ import runpy
 import stat
 import sys
 import tempfile
+import unicodedata
 from zoneinfo import ZoneInfo
 
 
 CENTRAL = ZoneInfo("America/Chicago")
 INTEGRATION = "rupret007/cursor-openclaw-integration"
 TITLES = {"morning": "Morning plan", "evening": "Evening proof"}
-COMPLETION_REPOSITORY = re.compile(r"[a-z0-9][a-z0-9_.-]{0,99}/[a-z0-9_-][a-z0-9_.-]{0,99}")
+COMPLETION_REPOSITORY = re.compile(
+    r"[a-z0-9][a-z0-9_.-]{0,99}/[a-z0-9_-][a-z0-9_.-]{0,99}", re.ASCII | re.IGNORECASE)
+COMPLETION_KEYS = {"repository", "issue", "summary", "started", "completed"}
 # Use the same snapshot validator as the broker, without opening Captain state.
 validate_snapshot = runpy.run_path(
     str(Path(__file__).resolve().parent / "segment1/captain-state.py")
@@ -45,11 +48,34 @@ def completion_epoch(value):
         return None
 
 
-def completed_sections(records, day):
-    """Group this Central day's completions by repository, ordered by time.
+def central_moment(value):
+    """Return the Central wall-clock time for a recorded instant."""
+    epoch = completion_epoch(value)
+    if epoch is None:
+        raise ValueError("Invalid completion time")
+    try:
+        return datetime.fromtimestamp(epoch, CENTRAL)
+    except (OSError, OverflowError, ValueError):
+        raise ValueError("Invalid completion time") from None
 
-    Equivalent UTC and offset timestamps resolve to the same Central day.
+
+def completion_day(record):
+    """Return the Central calendar day a finished task belongs to.
+
+    A task counts on the day it finished. A task started at 11 PM and
+    finished at 1 AM the next day belongs to the later day, not to the day
+    it was started.
     """
+    return central_moment(record["completed"]).date().isoformat()
+
+
+def mentions_consoleiq(text):
+    normalized = unicodedata.normalize("NFKC", text).casefold()
+    return "consoleiq" in re.sub("[^a-z]", "", normalized)
+
+
+def completed_sections(records, day):
+    """Group this Central day's finished tasks by repository, in time order."""
     if records is None:
         return []
     if not isinstance(records, list) or len(records) > 100:
@@ -59,33 +85,31 @@ def completed_sections(records, day):
     for record in records:
         if (not isinstance(record, dict)
                 or not {"repository", "summary", "completed"} <= record.keys()
-                or not record.keys() <= {"repository", "issue", "summary", "completed"}
+                or not record.keys() <= COMPLETION_KEYS
                 or not isinstance(record["repository"], str)
                 or not COMPLETION_REPOSITORY.fullmatch(record["repository"])
                 or not isinstance(record["summary"], str)
-                or completion_epoch(record["completed"]) is None
+                or ("started" in record and type(record["started"]) is not int)
                 or ("issue" in record and (type(record["issue"]) is not int
                                            or not 1 <= record["issue"] <= 99_999_999))):
             raise ValueError("Invalid completion record")
         summary = " ".join(record["summary"].split())
         if not 1 <= len(summary) <= 200:
             raise ValueError("Invalid completion summary")
-        finished_epoch = completion_epoch(record["completed"])
-        try:
-            finished = datetime.fromtimestamp(finished_epoch, CENTRAL)
-        except (OSError, OverflowError, ValueError):
-            raise ValueError("Invalid completion time") from None
+        finished = central_moment(record["completed"])
+        if "started" in record:
+            central_moment(record["started"])  # A bad start time is refused.
         if finished.date().isoformat() != day:
             continue
         repository = record["repository"]
-        if "consoleiq" in re.sub(r"[-_.]", "", repository):
+        if mentions_consoleiq(repository) or mentions_consoleiq(summary):
             # Reserve the first-seen position without storing any task details.
             groups.setdefault("ConsoleIQ", [])
             consoleiq_count += 1
             continue
         issue = f"#{record['issue']} · " if "issue" in record else ""
         groups.setdefault(repository, []).append(
-            (finished_epoch, f"{finished.strftime('%-I:%M %p CT')} · {issue}{summary}"))
+            (finished.timestamp(), f"{finished.strftime('%-I:%M %p CT')} · {issue}{summary}"))
     if consoleiq_count:
         unit = "task" if consoleiq_count == 1 else "tasks"
         groups["ConsoleIQ"].append((0, f"{consoleiq_count} {unit}"))
@@ -118,7 +142,7 @@ def completed_task_titles(records):
 
 
 def render(kind, receipt):
-    """Return the full deduplication SHA and a short, evidence-only text."""
+    """Return the deduplication key and a short, evidence-only text."""
     if not isinstance(receipt, dict) or type(receipt.get("observed")) is not int:
         raise ValueError("Missing observation time")
     observed = datetime.fromtimestamp(receipt["observed"], CENTRAL)
@@ -130,14 +154,14 @@ def render(kind, receipt):
     if kind == "evening" and observed.hour < 18:
         raise ObservationTimeError("Evening proof needs a reading from 6 PM CT or later.")
     stamp = observed.strftime("%b %-d, %Y · %-I:%M %p CT")
+    heading = f"{TITLES[kind]} · {stamp}\n"
     sections = (completed_sections(receipt.get("completions"), observed.date().isoformat())
                 if kind == "evening" else [])
     raw_projects = receipt.get("projects")
     if raw_projects == [] and receipt.get("recommended") is None:
-        # An empty day is valid evidence: report the gap without inventing work.
-        return f"empty-{receipt['date']}", (
-            f"{TITLES[kind]} · {stamp}\n"
-            "No Integration work recorded for this day.\n")
+        if sections:
+            return f"completed-{receipt['date']}", heading + "".join(sections)
+        return f"empty-{receipt['date']}", heading + "No Integration work recorded for this day.\n"
     projects, _ = validate_snapshot({
         "projects": raw_projects, "recommended": receipt.get("recommended"),
     })
@@ -159,8 +183,7 @@ def render(kind, receipt):
         result, plan = "CI passed", "Check the patch against the issue’s acceptance criteria."
 
     detail = plan if kind == "morning" else "Merge and deployment are unverified."
-    text = (f"{TITLES[kind]} · {stamp}\n"
-            f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
+    text = (f"{heading}Integration #{project['issue']} · {head[:8]} · {result}.\n"
             f"{detail}\n")
     if kind == "evening":
         completed = completed_task_titles(receipt.get("tasks"))

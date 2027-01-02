@@ -362,6 +362,69 @@ def test_directory_collision_is_not_a_saved_digest(digest, tmp_path, capsys):
     assert target.is_dir() and not capsys.readouterr().out
 
 
+def test_task_started_yesterday_and_finished_today_counts_today(digest):
+    status = json.loads((SAMPLES / "evening-overnight.json").read_text(encoding="utf-8"))
+    record = status["completions"][0]
+    started = datetime.fromtimestamp(record["started"], digest.CENTRAL)
+    finished = datetime.fromtimestamp(record["completed"], digest.CENTRAL)
+    assert (started.date().isoformat(), started.hour) == ("2026-12-26", 23)
+    assert (finished.date().isoformat(), finished.hour) == ("2026-12-27", 1)
+    assert digest.completion_day(record) == "2026-12-27"
+
+    _, text = digest.render("evening", status)
+    assert "Completed · rupret007/cursor-openclaw-integration" in text
+    assert "Shipped the overnight fix" in text
+    assert "1:00 AM CT" in text
+
+    # The same work is not counted on the day it was started.
+    _, text = digest.render("evening", dict(status, date="2026-12-26", observed=1798331400))
+    assert "Shipped the overnight fix" not in text
+    assert "Completed ·" not in text
+
+
+def test_evening_without_projects_keeps_overnight_completion(digest, tmp_path, capsys):
+    status = sample("evening-overnight")
+    status.update(projects=[], recommended=None)
+    previous = sample("evening")
+    _, earlier = digest.render("evening", dict(status, date=previous["date"], observed=previous["observed"]))
+    assert "No Integration work recorded for this day." in earlier
+    assert "Completed ·" not in earlier
+
+    source = tmp_path / "status.json"
+    directory = tmp_path / "digests"
+    # An earlier empty digest for the same date must not hide the completion.
+    source.write_text(json.dumps(dict(status, completions=[])))
+    assert invoke(digest, directory, "evening", source=source) == 0
+    capsys.readouterr()
+
+    source.write_text(json.dumps(status))
+    expected = (
+        "Evening proof · Dec 27, 2026 · 6:30 PM CT\n"
+        "Completed · rupret007/cursor-openclaw-integration\n"
+        "- 1:00 AM CT · #40 · Shipped the overnight fix\n"
+    )
+    assert invoke(digest, directory, "evening", source=source, dry=True) == 0
+    assert capsys.readouterr().out.startswith(expected)
+    assert invoke(digest, directory, "evening", source=source) == 0
+    assert (directory / "evening-completed-2026-12-27.txt").read_text() == expected
+
+
+def test_overnight_utc_finish_without_projects_uses_central_day(digest):
+    status = sample("evening-overnight")
+    status.update(projects=[], recommended=None)
+    record = status["completions"][0]
+    # Both instants fall on Dec 27 in UTC, but the start was 11 PM on Dec 26 CT.
+    record["completed"] = "2026-12-27T07:00Z"
+    key, text = digest.render("evening", status)
+    assert key == "completed-2026-12-27"
+    assert digest.completion_day(record) == "2026-12-27"
+    assert text == (
+        "Evening proof · Dec 27, 2026 · 6:30 PM CT\n"
+        "Completed · rupret007/cursor-openclaw-integration\n"
+        "- 1:00 AM CT · #40 · Shipped the overnight fix\n"
+    )
+
+
 def test_open_work_stays_out_of_completed_section(digest, tmp_path, capsys):
     status = json.loads((SAMPLES / "evening-tasks-open-work.json").read_text(encoding="utf-8"))
     source = tmp_path / "tasks.json"
@@ -492,6 +555,30 @@ def test_empty_day_evening_summary_claims_no_accomplishments(digest, tmp_path, c
     assert saved.stat().st_mode & 0o777 == 0o600
     assert invoke(digest, directory, "evening", source=source) == 0
     assert "Already saved" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("repository", ["example/consoleiq", "rupret007/consoleIQ", "example/console-iq"])
+def test_overnight_consoleiq_completions_are_counts_only_in_preview_and_file(
+        digest, tmp_path, capsys, repository):
+    status = sample("evening-overnight")
+    _, ordinary = digest.render("evening", status)
+    overnight = status["completions"][0]
+    protected = dict(overnight, repository=repository, issue=913, summary="Private task")
+    status["completions"].extend([
+        protected,
+        dict(overnight, issue=914, summary="Console IQ details", completed=overnight["completed"] + 3600),
+        dict(protected, completed=overnight["started"]),
+    ])
+    source = tmp_path / "receipt.json"
+    source.write_text(json.dumps(status))
+    directory = tmp_path / "digests"
+    expected = ordinary + "Completed · ConsoleIQ\n- 2 tasks\n"
+
+    assert invoke(digest, directory, "evening", source=source, dry=True,
+                  at="2026-12-28T04:00+00:00") == 0
+    assert capsys.readouterr() == (expected, "")
+    assert invoke(digest, directory, "evening", source=source) == 0
+    assert (directory / f"evening-{HEAD}.txt").read_text(encoding="utf-8") == expected
 
 
 @pytest.mark.parametrize("fixture", ["offset-utc", "offset-central"])

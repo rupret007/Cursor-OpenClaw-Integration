@@ -63,6 +63,7 @@ def test_saved_preview_is_text_only(media, tool, tmp_path, kind, quality, model,
     ("image", "The Golden Gate Bridge in San Francisco at sunset"),
     ("image", "A banner for SanFranciscoBay"),
     ("speech", "The music is cool"),
+    ("speech", "Rotate the screen from 1920x1080 to 1080x1920."),
     ("video", "An intact rack of plates"),
 ])
 def test_ordinary_words_reach_the_tool_unchanged(media, tool, kind, text):
@@ -575,6 +576,45 @@ def test_resume_ignores_linked_or_shared_receipts(media, tool, tmp_path):
     receipt.chmod(0o666)
     assert set(media.preview(request, video_get=unexpected)) == {"error"}
     assert not tool.calls
+
+
+@pytest.mark.parametrize("kind", ["image", "video"])
+@pytest.mark.parametrize("text", [
+    "A poster at 1920x1080, also 1080x1920",
+    "1920x1080px or 1080x1920px",
+    "A poster at 1920px x 1080px or 1080px x 1920px",
+    "1920x1080 or 1080x1920px",
+    "1920X1080PX and 1080x1920px",
+])
+def test_conflicting_pixel_dimensions_prompt_for_clarification(media, tool, kind, text):
+    result = media.preview({"kind": kind, "text": text})
+    assert set(result) == {"error"}
+    assert "clarify" in result["error"].lower()
+    assert "1920x1080" in result["error"] and "1080x1920" in result["error"]
+    assert tool.calls == []
+
+
+def test_repeated_same_pixel_dimensions_reach_the_tool(media, tool):
+    media.preview({"kind": "image", "text": "A 1920 x 1080 banner, 16:9, 1920X1080"})
+    assert tool.calls == [["image", "--project=general", "--model=MiniMax-H3-Image", "--",
+                           "A 1920 x 1080 banner, 16:9, 1920X1080"]]
+
+
+@pytest.mark.parametrize("kind", ["image", "video"])
+@pytest.mark.parametrize("ending", ["", ".", "!", "?", '."'], ids=["bare", "period", "bang", "question", "quoted"])
+def test_conflicting_aspect_ratios_prompt_for_clarification(media, tool, kind, ending):
+    result = media.preview({"kind": kind, "text": "A wide poster, 16:9 and 4:3" + ending})
+    assert set(result) == {"error"}
+    assert "clarify" in result["error"].lower()
+    assert "16:9" in result["error"] and "4:3" in result["error"]
+    assert tool.calls == []
+
+
+def test_single_or_equivalent_aspect_ratios_are_not_conflicts(media):
+    assert media.conflicting_aspect_ratios("A 16:9 frame, 16:9 again") == []
+    assert media.conflicting_aspect_ratios("A 16:9 frame, also 32:18") == []
+    assert media.conflicting_aspect_ratios("A 16:9 frame, also 4:3.5") == []
+    assert media.conflicting_aspect_ratios("A 16:9 and 4:3 frame") == ["16:9", "4:3"]
 
 
 @pytest.mark.parametrize("contents", ["42\n0", "42\n601", "42\n8\n9", "9" * 40 + "\n6000"])

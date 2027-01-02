@@ -414,6 +414,18 @@ test('an extra instruction after a project stays off the status route', async ()
   }
 });
 
+test('communication instructions in a project list stay on their existing route', async () => {
+  const { ask, calls } = fixture();
+  for (const question of ['status of Bands and email Jeff', 'status of Bands, text Jeff',
+    'status of Bands and message Jeff', 'status of Bands, call Jeff',
+    'status of Andrea and Bands and e-mail Jeff']) {
+    assert.equal(andreaStatusTopic(question), undefined, question);
+    assert.equal(await ask(question), undefined, question);
+  }
+  assert.deepEqual(calls, []);
+  assert.equal(andreaStatusTopic('status of Bands and Project Email'), 'lanes:bands+unknown');
+});
+
 test('a status question naming a known and an unknown project keeps both outcomes', async () => {
   for (const [question, topic] of [
     ["What's the status of BandDuder and Zephyr?", 'lanes:bandduder+unknown'],

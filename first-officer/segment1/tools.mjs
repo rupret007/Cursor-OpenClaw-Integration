@@ -75,9 +75,9 @@ function unknownProjectName(value) {
     .replace(/ (?:right now|today|for me|please|pls)$/, '')
     .replace(/^(?:the|our|your|my) /, '');
   if (!name || name.length > 60) return false;
-  // An imperative like “restart gateway” is an instruction, even in a
-  // project list. An explicit name like “Project Restart” still qualifies.
-  if (/^(?:deploy|reboot|restart|start|stop)(?: |$)/.test(name)) return false;
+  // Keep commands like “email Jeff” and “restart gateway” out of project
+  // lists. Explicit names like “Project Email” still qualify.
+  if (/^(?:call|deploy|e-?mail|message|reboot|restart|start|stop|text)(?: |$)/.test(name)) return false;
   const words = name.split(' ');
   if (words.length > 3 || !words.every((word) => /^[a-z0-9][a-z0-9._-]{0,23}$/.test(word))) return false;
   if (knownStatusProjects.has(name)) return false;

@@ -224,8 +224,14 @@ def render(kind, receipt):
             f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
             f"{detail}\n")
     if "events" in receipt:
-        # Unscoped events are ambiguous in a multi-project receipt.
-        default_repository = INTEGRATION if len(projects) == 1 else None
+        # A completion can be the only evidence of a second project.
+        # Unscoped events in a mixed receipt contribute only to the count.
+        completions = receipt.get("completions") or []
+        integration_only = len(projects) == 1 and isinstance(completions, list) and all(
+            isinstance(record, dict) and record.get("repository") == INTEGRATION
+            for record in completions
+        )
+        default_repository = INTEGRATION if integration_only else None
         total, states = task_states(receipt["events"], default_repository=default_repository)
         text += f"Tasks: {total} tracked\n"
         for task, (state, summary) in states.items():

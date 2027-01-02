@@ -219,6 +219,15 @@ The daily pilot saves only one observation per day, so it cannot supply both.
 The summary heading shows the Central calendar year, including on
 December 31 and January 1.
 
+Evening proof includes only records whose `completed` time falls on the
+receipt's Central date. The same rule applies to the ConsoleIQ count.
+For example, work finished at 11:59:59 PM on April 30 appears only on
+April 30. Work finished one second later appears only on May 1.
+The offline replay in `tests/first_officer/test_andrea_digest.py` supplies
+both days with the same `month-boundary-completions.json` records.
+A receipt whose `date` disagrees with its Central observation date is
+rejected before anything is written.
+
 Each mode-0600 file is named `morning-<full SHA>.txt` or `evening-<full SHA>.txt`.
 Keep the files in place to suppress repeats across restarts and dates.
 After a save, `--dry-run` still shows the supplied reading, even if CI has

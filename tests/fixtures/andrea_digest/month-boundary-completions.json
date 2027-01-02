@@ -1,0 +1,19 @@
+[
+  {
+    "repository": "example/docs",
+    "issue": 81,
+    "summary": "Archive April notes",
+    "completed": 1777611599
+  },
+  {
+    "repository": "example/docs",
+    "issue": 82,
+    "summary": "Start May notes",
+    "completed": 1777611600
+  },
+  {
+    "repository": "example/consoleiq",
+    "summary": "Synthetic protected task",
+    "completed": 1777611600
+  }
+]

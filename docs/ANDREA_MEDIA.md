@@ -9,15 +9,19 @@ or callback URL and never attaches, uploads, sends or automatically retries medi
 From the repository root, pass one JSON request on standard input.
 
 ```sh
-printf '%s\n' '{"kind":"video","text":"A canoe at dawn","caption":"First light  🛶"}' |
+printf '%s\n' '{"kind":"video","text":"A canoe at dawn","caption":"First light  🛶","duration":8}' |
   PYTHONPATH=first-officer python3 -s -B skills/andrea_media/preview.py
 ```
 
-The result is `{"kind":"video","caption":"First light  🛶"}`. Use `image`,
-`speech` or `video` for `kind`. A supplied `caption` selects review only.
+The result is `{"kind":"video","caption":"First light  🛶","duration":"8 seconds"}`.
+Only video requests with a duration include that field in the result.
+Use `image`, `speech` or `video` for `kind`. A supplied `caption` selects review only.
 The preview preserves the full caption, including whitespace and line breaks.
 A separate prompt or script in `text` is optional. The usual project and topic
 checks apply. Review runs without MiniMax, a video reader or a saved file.
+Without an explicit `duration`, the result is just `{"kind": kind, "caption": caption}`:
+the adapter returns the caption verbatim, runs no generation tool, and numbers
+inside the caption never set a video duration.
 
 ## Host contract for generation
 
@@ -36,6 +40,14 @@ Exit 3 means media is on hold for the chat reserve. Do not retry or fall back.
 | Short video | `MiniMax-H3` | A submitted task needs the setup reader below before it can yield an MP4. |
 | Spoken clip | `speech-2.8-hd` by default, `speech-2.8-turbo` on request | Verify the MP3 under the tool's media directory. |
 
+A request with `caption` is a local review only: it returns
+`{"kind": kind, "caption": caption}` verbatim without calling the generation
+tool or creating a file. Pixel dimensions or other words inside the caption
+never change the requested video format. A video caption may carry an explicit
+`"orientation"` of `portrait`, `landscape` or `square`; that value is returned
+unchanged alongside the caption. Invalid kinds, protected names, non-string
+captions or orientation on other kinds are refused locally.
+
 An `ok` receipt with a matching model and a nonempty regular `file` under
 `~/work/setup/jarvis/media` can be used directly. Downloaded results use
 one public HTTPS GET to the result URL with pinned addresses, no redirect,
@@ -47,15 +59,19 @@ have been used. Never return or retain an image download URL for a retry.
 
 A video request may include `"duration"` as whole seconds from 1 to 600, or as a
 value with `seconds` or `minutes` units, such as `"8 seconds"` or `"1.5 minutes"`.
-The adapter reads the digits as decimal. For `"008 seconds"` it passes
+For unitless seconds use a JSON integer, or a string such as `"008"` when
+the digits are zero-padded. The adapter reads them as decimal.
+For `"008 seconds"` it passes
 `--duration=8` before `--` and shows `(8 seconds)` in the preview description.
 This is the requested length. The adapter does not measure the saved MP4.
 Without a duration, the adapter omits the option and makes no length claim.
 Other kinds and invalid values are refused before the tool runs.
 
-For a submitted video the adapter saves just the decimal task ID in an
-owner-only `.video-<reference>.pending` file in the media directory. If the
-bounded checks run out or retrieval fails, the reply gives Jeff a random
+For a submitted video the adapter saves the decimal task ID in an owner-only
+`.video-<reference>.pending` file in the media directory. If requested, the
+duration in seconds goes on a second line so a later check can show it.
+Receipts with only a task ID still work. If the bounded checks run out or
+retrieval fails, the reply gives Jeff a random
 12-letter local reference. On his explicit follow-up, the [skill](../skills/andrea_media/SKILL.md)
 passes only `{"kind":"video","resume":"<reference>"}`. This checks the
 existing job without running the generation tool. A missing or invalid

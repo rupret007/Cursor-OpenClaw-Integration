@@ -245,6 +245,64 @@ def test_evening_evidence_uses_recorded_central_date_and_hour(digest, date, cuto
         digest.render("evening", status)
 
 
+def test_exact_midnight_completion_belongs_only_to_the_new_day(digest):
+    status = json.loads((SAMPLES / "evening-midnight-exact.json").read_text(encoding="utf-8"))
+    new_day = digest.render("evening", status)[1]
+    status.update(date="2026-12-26", observed=1798331400)
+    old_day = digest.render("evening", status)[1]
+    line = "- 12:00 AM CT · #41 · Ship midnight rollover check\n"
+    assert new_day.count(line) == 1
+    assert "Completed · rupret007/cursor-openclaw-integration\n" in new_day
+    assert line not in old_day and "Completed ·" not in old_day
+
+
+def test_midnight_completions_without_projects_are_saved_only_on_the_new_day(digest, tmp_path):
+    new_day = sample("evening-midnight-exact")
+    completions = new_day["completions"]
+    midnight = completions[0]["completed"]
+    assert datetime.fromtimestamp(midnight, digest.CENTRAL).isoformat() == "2026-12-27T00:00:00-06:00"
+    completions.append({"repository": "example/consoleiq", "summary": "Private rollover",
+                        "completed": midnight})
+
+    source = tmp_path / "status.json"
+    for status in (sample("evening"), new_day):
+        status.update(projects=[], recommended=None, completions=completions)
+        source.write_text(json.dumps(status))
+        assert invoke(digest, tmp_path, "evening", source=source) == 0
+
+    assert (tmp_path / "evening-empty-2026-12-26.txt").read_text() == (
+        "Evening proof · Dec 26, 2026 · 6:30 PM CT\n"
+        "No Integration work recorded for this day.\n"
+    )
+    assert (tmp_path / "evening-empty-2026-12-27.txt").read_text() == (
+        "Evening proof · Dec 27, 2026 · 6:30 PM CT\n"
+        "Completed · rupret007/cursor-openclaw-integration\n"
+        "- 12:00 AM CT · #41 · Ship midnight rollover check\n"
+        "Completed · ConsoleIQ\n- 1 task\n"
+    )
+
+
+def test_consoleiq_completions_show_only_the_central_day_count(digest):
+    status = sample("evening-midnight-exact")
+    public = digest.render("evening", status)[1]
+    midnight = status["completions"][0]["completed"]
+    status["completions"].extend([
+        {"repository": "example/consoleiq", "issue": 913, "summary": "Private rollover",
+         "completed": midnight},
+        {"repository": "other/console-iq", "issue": 914, "summary": "Private follow-up",
+         "completed": midnight + 3600},
+        {"repository": digest.INTEGRATION, "summary": "Console IQ private update",
+         "completed": midnight + 7200},
+        {"repository": "example/consoleiq", "summary": "Private previous day",
+         "completed": midnight - 1},
+    ])
+    assert digest.render("evening", status)[1] == public + "Completed · ConsoleIQ\n- 3 tasks\n"
+
+    previous = sample("evening")
+    previous["completions"] = status["completions"]
+    assert digest.render("evening", previous)[1] == TEXT["evening"] + "Completed · ConsoleIQ\n- 1 task\n"
+
+
 def test_preview_then_write_each_kind_once_per_full_sha(digest, tmp_path, capsys):
     directory = tmp_path / "digests"
     for kind in TEXT:
@@ -360,6 +418,55 @@ def test_directory_collision_is_not_a_saved_digest(digest, tmp_path, capsys):
     target.mkdir()
     assert invoke(digest, tmp_path) == 1
     assert target.is_dir() and not capsys.readouterr().out
+
+
+def test_completed_task_with_blank_title_gets_readable_fallback(digest):
+    status = sample("evening-untitled")
+    _, text = digest.render("evening", status)
+    lines = text.splitlines()
+    assert "Completed:" in lines
+    start = lines.index("Completed:") + 1
+    entries = [line for line in lines[start:] if line.startswith("- ")]
+    assert entries == ["- Untitled task"]
+    assert text == TEXT["evening"] + "Completed:\n- Untitled task\n"
+
+
+@pytest.mark.parametrize("title", ["", "   ", "\n\t", None])
+def test_whitespace_or_missing_title_also_gets_fallback(digest, title):
+    status = sample("evening-untitled")
+    status["tasks"][0]["title"] = title
+    assert digest.render("evening", status)[1] == TEXT["evening"] + "Completed:\n- Untitled task\n"
+    morning = sample("morning")
+    morning["tasks"] = status["tasks"]
+    assert digest.render("morning", morning)[1] == TEXT["morning"]
+
+
+def test_blank_title_among_named_tasks_gets_one_labeled_entry(digest):
+    status = sample("evening")
+    status["tasks"] = [
+        {"repository": status["projects"][0]["repository"], "title": "", "status": "completed"},
+        {"title": "Replay digest", "status": "finished"},
+        {"title": "Add cancelled-task filter", "status": "cancelled"},
+    ]
+    assert digest.render("evening", status)[1] == (
+        TEXT["evening"] + "Completed:\n- Untitled task\n- Replay digest\n")
+
+
+def test_tasks_from_other_repositories_stay_out_of_completed_work(digest, tmp_path, capsys):
+    status = sample("evening-untitled")
+    status["tasks"][:0] = [
+        {"repository": "example/consoleiq", "title": "Private dashboard fix", "status": "completed"},
+        {"repository": "example/console-iq", "title": "Private note", "status": "finished"},
+        {"repository": "example/widgets", "title": "Other project", "status": "completed"},
+        {"repository": None, "title": "Unknown repository", "status": "completed"},
+    ]
+    source = tmp_path / "mixed.json"
+    source.write_text(json.dumps(status))
+    assert invoke(digest, tmp_path / "digests", "evening", dry=True, source=source) == 0
+    out, err = capsys.readouterr()
+    assert not err
+    assert out == (TEXT["evening"] + "Completed:\n- Untitled task\n"
+                   "Would push only with Jeff’s approval. Preview only.\n")
 
 
 def test_open_work_stays_out_of_completed_section(digest, tmp_path, capsys):

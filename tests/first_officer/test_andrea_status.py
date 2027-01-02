@@ -448,6 +448,45 @@ def test_workers_started_after_the_idle_report_stay_visible_without_guessing_ite
     assert sample.ask("status").split("\n\n")[0] == lanes
 
 
+def blocked_lanes(sample, **reason_fields):
+    data = json.loads((DATA / "blank-blocker.json").read_text())
+    data["board"]["items"][-1].update(reason_fields)
+    sample.now = datetime.fromisoformat(data["at"])
+    sample.status = "\n".join(data["status"])
+    board = sample.state.parents[1] / "work/bandduder-1224"
+    board.mkdir(parents=True)
+    (board / "items.json").write_text(json.dumps(data["board"]))
+    sample.data["leases"]["bandduder-1224"] = ""
+    return sample.ask("lanes")
+
+
+def test_blocked_project_with_a_blank_reason_stays_named_without_an_empty_reason_label(sample):
+    lanes = blocked_lanes(sample)
+    lines = lanes.splitlines()
+    # The project is still identified and still reads as blocked.
+    assert "BandDuder idle · 2 waiting, 0 in progress, 1 released, 2 done, 1 blocked" in lines
+    assert "BandDuder blocked · no reason recorded." in lines
+    # The reason label is never empty and the blank reason never leaks.
+    assert not any(line.endswith("blocked ·") or line.endswith("blocked · ") for line in lines)
+    assert "· ." not in lanes and "·  " not in lanes
+    assert "blank-blocker" not in lanes and "previous work" not in lanes
+
+
+@pytest.mark.parametrize("reason", ["x" * 130 + "!", "x" * 120], ids=["punctuated", "needs-period"])
+def test_blocker_summary_fits_120_characters_including_punctuation(sample, reason):
+    lanes = blocked_lanes(sample, blocker=reason)
+    assert "BandDuder blocked · " + "x" * 117 + "..." in lanes.splitlines()
+
+
+@pytest.mark.parametrize(("blocked_reason", "expected"), [
+    ("  Waiting\n for approval. More details.", "Waiting for approval."),
+    (" \t ", "Missing artwork."),
+])
+def test_blank_blocker_uses_first_nonblank_reason(sample, blocked_reason, expected):
+    lanes = blocked_lanes(sample, blocker=" \n ", blocked_reason=blocked_reason, note=" Missing  artwork ")
+    assert f"BandDuder blocked · {expected}" in lanes.splitlines()
+
+
 def test_a_future_record_cannot_replace_the_current_project_state(sample):
     morning = (
         "Jarvis status (2026-12-26 11:00 CT):\n"

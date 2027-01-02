@@ -550,3 +550,52 @@ def test_empty_day_evening_summary_claims_no_accomplishments(digest, tmp_path, c
     assert saved.stat().st_mode & 0o777 == 0o600
     assert invoke(digest, directory, "evening", source=source) == 0
     assert "Already saved" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("fixture", ["offset-utc", "offset-central"])
+def test_equivalent_utc_and_central_offsets_share_dec_29(digest, fixture):
+    status = json.loads((SAMPLES / f"{fixture}.json").read_text(encoding="utf-8"))
+    text = digest.render("evening", status)[1]
+    assert text == (
+        "Evening proof · Dec 29, 2026 · 6:30 PM CT\n"
+        "Integration #40 · abcd1234 · CI passed.\n"
+        "Merge and deployment are unverified.\n"
+        "Completed · rupret007/cursor-openclaw-integration\n"
+        "- 11:30 PM CT · #41 · Equivalent offset completion\n"
+    )
+    assert "2026-12-30" not in text
+    # The same instant as an epoch keeps the same Central day and the same line.
+    epoch = int(datetime.fromisoformat(status["completions"][0]["completed"]).timestamp())
+    status["completions"][0]["completed"] = epoch
+    assert digest.render("evening", status)[1] == text
+    # Read a day later, the completion is not claimed for December 30 either.
+    status.update(date="2026-12-30", observed=1798677000)
+    assert digest.render("evening", status)[1] == (
+        "Evening proof · Dec 30, 2026 · 6:30 PM CT\n"
+        "Integration #40 · abcd1234 · CI passed.\n"
+        "Merge and deployment are unverified.\n"
+    )
+
+
+def test_consoleiq_completions_are_counts_only(digest):
+    status = sample("evening")
+    status["completions"] = [
+        {"repository": "example/consoleiq", "issue": 913, "summary": "Private work",
+         "completed": "2026-12-27T00:15Z"},
+        {"repository": "example/public", "issue": 41, "summary": "Visible work",
+         "completed": "2026-12-26T18:20-06:00"},
+        {"repository": "other/console-iq", "issue": 914, "summary": "Another private task",
+         "completed": "2026-12-26T18:25-06:00"},
+        {"repository": "example/consoleiq", "issue": 916, "summary": "Next day",
+         "completed": "2026-12-27T06:00Z"},
+    ]
+    text = digest.render("evening", status)[1]
+    assert text == TEXT["evening"] + (
+        "Completed · ConsoleIQ\n"
+        "- 2 tasks\n"
+        "Completed · example/public\n"
+        "- 6:20 PM CT · #41 · Visible work\n"
+    )
+    for detail in ("913", "914", "916", "Private work", "Another private task", "Next day",
+                   "example/consoleiq", "other/console-iq"):
+        assert detail not in text

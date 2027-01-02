@@ -304,12 +304,39 @@ def test_missing_snapshot_labels_project_unavailable_and_keeps_other_results(sam
         assert block in text
 
 
-def test_named_project_status_returns_only_that_project(sample):
+@pytest.fixture
+def three_projects(sample):
     data = json.loads((DATA / "three-projects.json").read_text())
     sample.now = datetime.fromisoformat(data["at"])
     sample.status = "\n".join(data["status"])
     sample.data["units"] = "\n".join(data["units"])
     sample.data["leases"] = data["leases"]
+    return sample
+
+
+def test_named_project_status_matches_mixed_case_project_names(three_projects):
+    sample = three_projects
+    outputs = [sample.ask(topic) for topic in ("lanes:BandDuder", "lanes:bandduder", "lanes:BANDDUDER")]
+    assert len(set(outputs)) == 1
+    text = outputs[0]
+    assert text.startswith("Lanes · ")
+    assert "BandDuder running · " in text and "progress-events" in text
+    for absent in ("Bands", "ConsoleIQ", "Andrea", "fan-and-booker", "Idle"):
+        assert absent not in text
+
+
+@pytest.mark.parametrize("state", ["running", "stopped"])
+@pytest.mark.parametrize("topic", ["lanes:consoleiq", "lanes:ConsoleIQ", "lanes:CONSOLEIQ"])
+def test_named_consoleiq_status_is_counts_only(three_projects, state, topic):
+    three_projects.status = three_projects.status.replace("consoleiq: running", f"consoleiq: {state}")
+    assert three_projects.ask(topic) == (
+        "Lanes · 11:42 PM CT\n"
+        "ConsoleIQ · 32 waiting, 1 in progress, 0 released, 8 done, 1 blocked"
+    )
+
+
+def test_named_project_status_returns_only_that_project(three_projects):
+    sample = three_projects
     expected = {
         "lanes:bandduder": [
             "BandDuder running · 27 waiting, 0 in progress, 10 released, 14 done, 4 blocked",

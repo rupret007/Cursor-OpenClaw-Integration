@@ -63,6 +63,7 @@ def test_saved_preview_is_text_only(media, tool, tmp_path, kind, quality, model,
     ("image", "The Golden Gate Bridge in San Francisco at sunset"),
     ("image", "A banner for SanFranciscoBay"),
     ("speech", "The music is cool"),
+    ("speech", "Rotate the screen from 1920x1080 to 1080x1920."),
     ("video", "An intact rack of plates"),
 ])
 def test_ordinary_words_reach_the_tool_unchanged(media, tool, kind, text):

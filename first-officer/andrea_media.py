@@ -295,12 +295,13 @@ def preview(request, *, video_get=None, video_submits_only=False):
     if "orientation" in request:
         return {"error": "Only a video caption can name portrait, landscape or square orientation."}
     text = request["text"]
-    sizes = conflicting_dimensions(text)
-    if sizes:
-        return {"error": "Please clarify which pixel size you want: " + " or ".join(sizes) + "."}
-    ratios = conflicting_aspect_ratios(text) if kind in ("image", "video") else []
-    if ratios:
-        return {"error": "Please clarify which aspect ratio you want: " + " or ".join(ratios) + "."}
+    if kind in ("image", "video"):
+        sizes = conflicting_dimensions(text)
+        if sizes:
+            return {"error": "Please clarify which pixel size you want: " + " or ".join(sizes) + "."}
+        ratios = conflicting_aspect_ratios(text)
+        if ratios:
+            return {"error": "Please clarify which aspect ratio you want: " + " or ".join(ratios) + "."}
     if kind == "video" and video_submits_only and not callable(video_get):
         return {"error": NO_READER}
     model = "speech-2.8-turbo" if quality == "turbo" else MODELS[kind]

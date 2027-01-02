@@ -27,6 +27,56 @@ class ObservationTimeError(ValueError):
     """A fixed, user-facing explanation for a mismatched observation."""
 
 
+def _task_id(value):
+    if type(value) not in (str, int) or isinstance(value, bool):
+        raise ValueError("Invalid task id")
+    text = str(value).strip()
+    if not text or len(text) > 100 or not text.isprintable():
+        raise ValueError("Invalid task id")
+    return text
+
+
+def _summary(value):
+    if not isinstance(value, str):
+        raise ValueError("Invalid task summary")
+    text = " ".join(value.split())
+    if not text or len(text) > 200:
+        raise ValueError("Invalid task summary")
+    return text
+
+
+def completed_tasks(events, observed):
+    """Return unique completions for the Central day as of the receipt time."""
+    if not isinstance(events, list):
+        raise ValueError("Invalid task events")
+    cutoff = observed.timestamp()
+    latest = {}
+    for index, event in enumerate(events):
+        if not isinstance(event, dict):
+            raise ValueError("Invalid task event")
+        task = _task_id(event.get("task"))
+        state = event.get("state")
+        at = event.get("at")
+        if state not in ("completed", "reopened") or type(at) is not int:
+            raise ValueError("Invalid task event")
+        summary = _summary(event.get("summary")) if state == "completed" else None
+        if at > cutoff:
+            continue
+        previous = latest.get(task)
+        if previous and previous[0] > at:
+            continue
+        latest[task] = (at, index, task, state, summary)
+    done = []
+    for at, index, task, state, summary in latest.values():
+        if state != "completed":
+            continue
+        when = datetime.fromtimestamp(at, CENTRAL)
+        if when.date() != observed.date():
+            continue
+        done.append((at, index, task, when, summary))
+    return sorted(done)
+
+
 def completion_epoch(value):
     """Return seconds since the epoch for an int or offset-qualified ISO time."""
     if type(value) is int:
@@ -163,9 +213,15 @@ def render(kind, receipt):
             f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
             f"{detail}\n")
     if kind == "evening":
-        completed = completed_task_titles(receipt.get("tasks"))
-        if completed:
-            text += "Completed:\n" + "".join(f"- {title}\n" for title in completed)
+        if "events" in receipt:
+            done = completed_tasks(receipt["events"], observed)
+            text += f"Completed: {len(done)}\n"
+            for _, _, task, when, summary in done:
+                text += f"- {when.strftime('%-I:%M %p CT')} · {task} · {summary}\n"
+        else:
+            completed = completed_task_titles(receipt.get("tasks"))
+            if completed:
+                text += "Completed:\n" + "".join(f"- {title}\n" for title in completed)
         text += "".join(sections)
     return head, text
 

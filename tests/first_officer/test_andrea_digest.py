@@ -362,6 +362,63 @@ def test_directory_collision_is_not_a_saved_digest(digest, tmp_path, capsys):
     assert target.is_dir() and not capsys.readouterr().out
 
 
+def test_recompleted_task_after_reopen_counts_once_for_the_day(digest):
+    status = sample("evening")
+    at = status["observed"]
+    status["events"] = [
+        {"task": "task-7", "state": "completed", "at": at - 7200,
+         "summary": "First finish of the digest"},
+        {"task": "task-7", "state": "reopened", "at": at - 3600},
+        {"task": "task-7", "state": "completed", "at": at - 900,
+         "summary": "Second finish of the digest"},
+    ]
+    _, text = digest.render("evening", status)
+    entries = [line for line in text.splitlines() if line.startswith("- ")]
+    assert entries == ["- 6:15 PM CT · task-7 · Second finish of the digest"]
+    assert "Completed: 1" in text
+    assert text.count("task-7") == 1
+    assert "First finish" not in text
+
+
+@pytest.mark.parametrize("reopen_delay, expected", [
+    (0, "Completed: 0\n"),
+    (1, "Completed: 1\n- 6:15 PM CT · task-7 · Write digest test\n"),
+    (86400, "Completed: 1\n- 6:15 PM CT · task-7 · Write digest test\n"),
+], ids=["at-observation", "one-second-later", "next-day"])
+def test_evening_replays_reopenings_only_through_observation(digest, reopen_delay, expected):
+    status = sample("evening")
+    observed = status["observed"]
+    status["events"] = [
+        {"task": "task-7", "state": "completed", "at": observed - 900,
+         "summary": "Write digest test"},
+        {"task": "task-7", "state": "reopened", "at": observed + reopen_delay},
+    ]
+    _, text = digest.render("evening", status)
+    assert text == TEXT["evening"] + expected
+
+
+def test_saved_evening_keeps_recompleted_task_after_midnight_reopen(digest, tmp_path):
+    status = sample("evening")
+    observed = status["observed"]
+    midnight = "2026-12-27T00:00:00-06:00"
+    status["events"] = [
+        {"task": "task-7", "state": "completed", "at": observed - 3600,
+         "summary": "First finish"},
+        {"task": "task-7", "state": "reopened", "at": observed - 1800},
+        {"task": "task-7", "state": "completed", "at": observed,
+         "summary": "Final finish"},
+        {"task": "task-7", "state": "reopened",
+         "at": int(datetime.fromisoformat(midnight).timestamp())},
+    ]
+    source = tmp_path / "events.json"
+    source.write_text(json.dumps(status))
+    directory = tmp_path / "digests"
+    assert invoke(digest, directory, "evening", source=source, at=midnight) == 0
+    assert (directory / f"evening-{HEAD}.txt").read_text() == (
+        TEXT["evening"] + "Completed: 1\n- 6:30 PM CT · task-7 · Final finish\n"
+    )
+
+
 def test_open_work_stays_out_of_completed_section(digest, tmp_path, capsys):
     status = json.loads((SAMPLES / "evening-tasks-open-work.json").read_text(encoding="utf-8"))
     source = tmp_path / "tasks.json"

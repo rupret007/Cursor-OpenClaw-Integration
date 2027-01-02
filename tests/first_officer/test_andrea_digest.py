@@ -174,6 +174,70 @@ def test_refresh_cannot_claim_success(digest, ci):
     assert "Refresh the commit" in digest.render("morning", status)[1]
 
 
+def open_entries(text):
+    """Return the open work lines of a digest, or an empty list when absent."""
+    if "Open work:\n" not in text:
+        return []
+    return [line for line in text.split("Open work:\n", 1)[1].splitlines()
+            if line.startswith("- ")]
+
+
+@pytest.mark.parametrize("kind", ["morning", "evening"])
+def test_restored_cancelled_task_returns_to_open_work(digest, kind):
+    events = json.loads((SAMPLES / "work-events-restored.json").read_text(encoding="utf-8"))
+    status = sample(kind)
+    status.update(events)
+    _, text = digest.render(kind, status)
+    assert open_entries(text) == ["- task-7 · Restore the cancelled migration"]
+
+    # Without the restore event the same task stays out of open work.
+    status["events"] = [event for event in events["events"]
+                        if not (event["task"] == "task-7" and event["state"] == "restored")]
+    _, text = digest.render(kind, status)
+    assert open_entries(text) == []
+
+    # The latest event wins on its recorded time, not on its position.
+    status["events"] = list(reversed(events["events"]))
+    _, text = digest.render(kind, status)
+    assert open_entries(text) == ["- task-7 · Restore the cancelled migration"]
+
+    # An unusable event is ignored instead of changing the open entries.
+    status["events"] = events["events"] + [
+        {"repository": digest.INTEGRATION, "task": "task-7", "state": "paused", "at": 1798297200}
+    ]
+    _, text = digest.render(kind, status)
+    assert open_entries(text) == ["- task-7 · Restore the cancelled migration"]
+
+
+@pytest.mark.parametrize("kind", ["morning", "evening"])
+def test_only_integration_events_affect_open_work(digest, kind):
+    status = sample(kind)
+    status.update(sample("work-events-restored"))
+    status["events"].extend([
+        {"repository": "example/consoleiq", "task": "private-id", "state": "open",
+         "at": 1798294000, "title": "Private work"},
+        # Matching IDs must neither replace the restored title nor reopen a cancelled task.
+        {"repository": "example/consoleiq", "task": "task-7", "state": "restored",
+         "at": 1798294100, "title": "Private title"},
+        {"repository": "other/cursor-openclaw-integration", "task": "task-9",
+         "state": "restored", "at": 1798294200},
+        {"task": "unscoped", "state": "open", "at": 1798294300},
+    ])
+    assert digest.render(kind, status) == (
+        HEAD, TEXT[kind] + "Open work:\n- task-7 · Restore the cancelled migration\n"
+    )
+
+
+@pytest.mark.parametrize("state", ["completed", "finished"])
+def test_evening_omits_other_repositories_completed_tasks(digest, state):
+    status = sample("evening-tasks-mixed")
+    status["tasks"].append({"repository": "example/consoleiq", "status": state,
+                            "title": "Private completion"})
+    assert digest.render("evening", status) == (
+        HEAD, TEXT["evening"] + "Completed:\n- Write digest replay test\n"
+    )
+
+
 def invoke(digest, directory, kind="morning", *, dry=False, at="2026-12-26T14:00+00:00", source=None):
     args = [kind, str(source or SAMPLES / f"{kind}.json"), "--out-dir", str(directory)]
     if dry:

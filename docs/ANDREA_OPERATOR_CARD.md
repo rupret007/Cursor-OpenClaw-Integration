@@ -219,6 +219,18 @@ The daily pilot saves only one observation per day, so it cannot supply both.
 The summary heading shows the Central calendar year, including on
 December 31 and January 1.
 
+A receipt may also carry an optional `events` list that records work state.
+Only events with `"repository": "rupret007/cursor-openclaw-integration"`
+are replayed. Events with a missing or different repository cannot change
+a task's state or title. Each event also names a `task`, a `state`
+(`open`, `cancelled`, `restored` or `completed`) and an `at` Unix time in
+seconds, and may carry a one-line `title`. The latest event determines
+the task's state. A cancelled task returns to open work when restored.
+Open tasks are listed under an `Open work:` heading, one line each.
+Without `events`, the digest omits the open work section. Evening proof
+lists `finished` and `completed` titles from `tasks` only when the repository
+is Integration or the record omits `repository`.
+
 Each mode-0600 file is named `morning-<full SHA>.txt` or `evening-<full SHA>.txt`.
 Keep the files in place to suppress repeats across restarts and dates.
 After a save, `--dry-run` still shows the supplied reading, even if CI has

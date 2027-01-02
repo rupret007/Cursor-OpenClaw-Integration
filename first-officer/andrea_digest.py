@@ -16,6 +16,10 @@ from zoneinfo import ZoneInfo
 CENTRAL = ZoneInfo("America/Chicago")
 INTEGRATION = "rupret007/cursor-openclaw-integration"
 TITLES = {"morning": "Morning plan", "evening": "Evening proof"}
+# A task is open while its latest event opens or restores it, and closed once
+# the latest event cancels or completes it.
+WORK_STATES = ("open", "cancelled", "restored", "completed")
+OPEN_STATES = ("open", "restored")
 COMPLETION_REPOSITORY = re.compile(r"[a-z0-9][a-z0-9_.-]{0,99}/[a-z0-9_-][a-z0-9_.-]{0,99}")
 # Use the same snapshot validator as the broker, without opening Captain state.
 validate_snapshot = runpy.run_path(
@@ -25,6 +29,46 @@ validate_snapshot = runpy.run_path(
 
 class ObservationTimeError(ValueError):
     """A fixed, user-facing explanation for a mismatched observation."""
+
+
+def one_line(value, limit):
+    """Return a bounded single line of text, or None when it is unusable."""
+    if not isinstance(value, str):
+        return None
+    text = " ".join(value.split())
+    if not text or len(text) > limit:
+        return None
+    return text
+
+
+def open_work_entries(events):
+    """Return the tasks still open after replaying Integration events.
+
+    Each event names a task, a state and an epoch time. The latest event for a
+    task wins, so a cancelled task that is later restored returns to open work.
+    """
+    if not isinstance(events, list):
+        return []
+    latest = {}
+    titles = {}
+    for position, event in enumerate(events):
+        if not isinstance(event, dict) or event.get("repository") != INTEGRATION:
+            continue
+        task = one_line(event.get("task"), 80)
+        state = event.get("state")
+        at = event.get("at")
+        if not task or state not in WORK_STATES or type(at) is not int:
+            continue
+        key = (at, position)
+        title = one_line(event.get("title"), 120)
+        if title is not None and (task not in titles or key > titles[task][0]):
+            titles[task] = (key, title)
+        if task not in latest or key > latest[task][0]:
+            latest[task] = (key, state)
+    entries = [(task, titles[task][1] if task in titles else task)
+               for task, (key, state) in latest.items() if state in OPEN_STATES]
+    entries.sort(key=lambda entry: (latest[entry[0]][0][0], entry[0]))
+    return entries
 
 
 def completed_sections(records):
@@ -88,7 +132,9 @@ def completed_task_titles(records):
             raise ValueError("Invalid task title")
         if status not in ("active", "finished", "completed", "cancelled"):
             raise ValueError("Invalid task status")
-        if status in ("finished", "completed"):
+        # Legacy task records without a repository belong to Integration.
+        if (status in ("finished", "completed")
+                and record.get("repository", INTEGRATION) == INTEGRATION):
             completed.append(title)
     return completed
 
@@ -137,6 +183,9 @@ def render(kind, receipt):
     text = (f"{TITLES[kind]} · {stamp}\n"
             f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
             f"{detail}\n")
+    open_work = open_work_entries(receipt.get("events"))
+    if open_work:
+        text += "Open work:\n" + "".join(f"- {task} · {title}\n" for task, title in open_work)
     if kind == "evening":
         completed = completed_task_titles(receipt.get("tasks"))
         if completed:

@@ -66,6 +66,8 @@ def completed_groups(records):
             title = completion_text(record, "title", 200)
             repository = record.get("repository")
             if repository == INTEGRATION:
+                # Reserve the first-seen position; the entry is added after the loop.
+                groups.setdefault(INTEGRATION, [])
                 revisions[task_id] = title
             elif is_consoleiq(repository):
                 # Reserve the first-seen position without storing any task details.
@@ -99,7 +101,7 @@ def completed_groups(records):
             (record["completed"], f"{finished.strftime('%-I:%M %p CT')} · {issue}{summary}"))
     if revisions:
         # Untimed title revisions follow the timestamped work in their project.
-        groups.setdefault(INTEGRATION, []).extend(
+        groups[INTEGRATION].extend(
             (float("inf"), f"{task_id} · {title}") for task_id, title in revisions.items())
     return groups, consoleiq_count + len(consoleiq_ids)
 

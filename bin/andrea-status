@@ -182,11 +182,21 @@ def lanes(status, snap, now, units, leases, report, project_filter=None):
                            r"released=(\d+) done=(\d+) blocked=(\d+)$", source, re.M)
         if not at or not counts:
             rows.append(name + " unavailable")
+            # A verified live assignment is still a reading even when the
+            # project's counts or snapshot are missing.
+            if work:
+                observed = True
+                rows.append(", ".join(work[:6]))
             continue
         observed = True
         state, todo, doing, released, done, blocked = counts.groups()
         if project in JOBS:
-            state = "running" if work or state == "running" else "idle"
+            if work or state == "running":
+                state = "running"
+            elif done != "0" and todo == doing == released == blocked == "0":
+                state = "completed"
+            else:
+                state = "idle"
             if doing != "0" and snap_at:
                 for item in snapshot_items(snap, project, doing):
                     if not any(w.endswith(" · " + item) for w in work):

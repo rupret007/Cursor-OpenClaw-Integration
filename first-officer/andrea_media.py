@@ -253,12 +253,14 @@ def preview(request, *, video_get=None, video_submits_only=False):
         if not callable(video_get):
             return {"error": NO_READER}
         return finish_video(video_get, code=request["resume"])
-    if not isinstance(request, dict) or request.keys() - {"kind", "text", "caption", "project", "quality", "duration"}:
+    if not isinstance(request, dict) or request.keys() - {
+            "kind", "text", "caption", "orientation", "project", "quality", "duration"}:
         return {"error": "I can only make a local preview. I can't send or upload it."}
     kind = request.get("kind")
     project = request.get("project", "general")
     content = [request[key] for key in ("text", "caption") if key in request]
-    if not content or not all(isinstance(s, str) and s.strip() and "\0" not in s for s in (kind, project, *content)):
+    if not content or not all(isinstance(s, str) and s.strip() and "\0" not in s
+                              for s in (kind, project, *content)):
         return {"error": "Please give me a media type and a caption, description or words to speak."}
     if protected(project) or any(protected(value) for value in content):
         return {"error": PROTECTED}
@@ -273,11 +275,19 @@ def preview(request, *, video_get=None, video_submits_only=False):
     if "caption" in request:
         if unclosed_quote(request["caption"]):
             return {"error": "Your caption starts with a quote that isn't closed. Please clarify the full caption."}
+        # Caption review is local and verbatim. Pixel dimensions or orientation
+        # words inside the caption never change the requested video format.
         review = {"kind": kind, "caption": request["caption"]}
+        if "orientation" in request:
+            orientation = request["orientation"]
+            if kind != "video" or orientation not in ("portrait", "landscape", "square"):
+                return {"error": "Only a video caption can name portrait, landscape or square orientation."}
+            review["orientation"] = orientation
         if duration is not None:
             review["duration"] = duration_label(duration)
         return review
-
+    if "orientation" in request:
+        return {"error": "Only a video caption can name portrait, landscape or square orientation."}
     text = request["text"]
     if kind == "video" and video_submits_only and not callable(video_get):
         return {"error": NO_READER}

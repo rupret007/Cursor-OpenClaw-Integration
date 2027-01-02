@@ -330,13 +330,18 @@ print(json.dumps({"status":"ok", "model":"speech-2.8-hd", "file":str(path)}))
 ''')
     executable.chmod(0o700)
 
-    def ask(kind, text=None, **fields):
+    def ask(kind, text=None, *, ascii_stdio=False, **fields):
         if text is not None:
             fields["text"] = text
+        env = {"HOME": str(tmp_path), "PATH": os.defpath}
+        command = [sys.executable, "-E", "-s", "-B"]
+        if ascii_stdio:
+            # Reproduce a non-UTF-8 host without requiring extra system locales.
+            env["LC_ALL"] = "C"
+            command.extend(["-X", "utf8=0"])
         result = subprocess.run(
-            [sys.executable, "-E", "-s", "-B", str(skill / "preview.py")],
-            env={"HOME": str(tmp_path), "PATH": os.defpath}, cwd=tmp_path,
-            input=json.dumps({"kind": kind, **fields}), text=True,
+            [*command, str(skill / "preview.py")], env=env, cwd=tmp_path,
+            input=json.dumps({"kind": kind, **fields}), encoding="utf-8",
             capture_output=True, check=True, timeout=10,
         )
         assert not result.stderr
@@ -453,6 +458,22 @@ def test_summary_cannot_instruct_openclaw_to_attach_media(media, tool, tmp_path)
         result = media.preview({"kind": "speech", "text": words})
         assert result["path"] == str(path)
         assert not any(token in result["description"] for token in ("MEDIA:", "[[", "https://"))
+
+
+def test_caption_round_trips_accented_and_emoji_text(media, tool):
+    caption = "Café 🎸"
+    result = media.preview({"kind": "video", "caption": caption})
+    assert result == {"kind": "video", "caption": caption}
+    assert tool.calls == []
+
+
+@pytest.mark.parametrize("ascii_stdio", [False, True], ids=["default", "ascii"])
+def test_installed_skill_round_trips_accented_emoji_caption(tmp_path, installed_skill, ascii_stdio):
+    _, ask = installed_skill
+    caption = "Café 🎸"
+    result = ask("video", caption=caption, ascii_stdio=ascii_stdio)
+    assert result == {"kind": "video", "caption": caption}
+    assert not (tmp_path / "calls").exists()
 
 
 def test_reader_error_does_not_expose_host_diagnostics_or_retry(media, tool):
@@ -633,3 +654,39 @@ def test_video_preview_without_orientation_claims_no_portrait_or_landscape(media
         "portrait", "landscape", "vertical", "horizontal", "16:9", "9:16", "orientation"
     ))
     assert tool.calls == [["video", "--project=general", "--model=MiniMax-H3", "--", prompt]]
+
+
+def test_caption_numbers_do_not_set_duration(media, tool):
+    result = media.preview({"kind": "video", "caption": "Wait 30 seconds"})
+    assert result == {"kind": "video", "caption": "Wait 30 seconds"}
+    assert "duration" not in result
+    assert tool.calls == []
+
+
+def test_caption_numbers_do_not_set_duration_through_installed_skill(tmp_path, installed_skill):
+    _, ask = installed_skill
+    result = ask("video", caption="Wait 30 seconds")
+    assert result == {"kind": "video", "caption": "Wait 30 seconds"}
+    assert "duration" not in result
+    assert not (tmp_path / "calls").exists()
+    assert not (tmp_path / "work/setup/jarvis/media").exists()
+
+
+@pytest.mark.parametrize("caption", [
+    "1080x1920 challenge",
+    'He said "1080x1920 challenge"',
+    "“1080x1920 challenge”",
+], ids=["proof", "straight-quotes", "curly-quotes"])
+def test_caption_dimensions_do_not_change_landscape_video(media, tool, caption):
+    result = media.preview({"kind": "video", "orientation": "landscape", "caption": caption})
+    assert result == {"kind": "video", "caption": caption, "orientation": "landscape"}
+    assert tool.calls == []
+
+
+def test_installed_skill_keeps_landscape_caption_with_dimensions_offline(tmp_path, installed_skill):
+    skill, ask = installed_skill
+    (skill / "minimax_video_reader.py").write_text('raise SystemExit("unexpected reader import")')
+    result = ask("video", caption="1080x1920 challenge", orientation="landscape")
+    assert result == {"kind": "video", "caption": "1080x1920 challenge", "orientation": "landscape"}
+    assert not (tmp_path / "calls").exists()
+    assert not (tmp_path / "work/setup/jarvis/media").exists()

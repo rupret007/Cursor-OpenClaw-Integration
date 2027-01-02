@@ -19,6 +19,9 @@ Use `image`, `speech` or `video` for `kind`. A supplied `caption` selects review
 The preview preserves the full caption, including whitespace and line breaks.
 A separate prompt or script in `text` is optional. The usual project and topic
 checks apply. Review runs without MiniMax, a video reader or a saved file.
+Without an explicit `duration`, the result is just `{"kind": kind, "caption": caption}`:
+the adapter returns the caption verbatim, runs no generation tool, and numbers
+inside the caption never set a video duration.
 
 ## Host contract for generation
 
@@ -36,6 +39,14 @@ Exit 3 means media is on hold for the chat reserve. Do not retry or fall back.
 | Image | `MiniMax-H3-Image` | Save the single [image result](https://platform.minimax.io/docs/api-reference/image-generation-t2i) from `data.image_urls` locally. |
 | Short video | `MiniMax-H3` | A submitted task needs the setup reader below before it can yield an MP4. |
 | Spoken clip | `speech-2.8-hd` by default, `speech-2.8-turbo` on request | Verify the MP3 under the tool's media directory. |
+
+A request with `caption` is a local review only: it returns
+`{"kind": kind, "caption": caption}` verbatim without calling the generation
+tool or creating a file. Pixel dimensions or other words inside the caption
+never change the requested video format. A video caption may carry an explicit
+`"orientation"` of `portrait`, `landscape` or `square`; that value is returned
+unchanged alongside the caption. Invalid kinds, protected names, non-string
+captions or orientation on other kinds are refused locally.
 
 An `ok` receipt with a matching model and a nonempty regular `file` under
 `~/work/setup/jarvis/media` can be used directly. Downloaded results use

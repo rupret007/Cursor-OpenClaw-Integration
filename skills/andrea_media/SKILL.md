@@ -35,9 +35,18 @@ No file was created. Stop here.
 - For an image use `{"kind":"image","text":"A watercolor of a bluejay in snow"}`.
 - For a short video use `{"kind":"video","text":"A canoe glides across a lake at dawn"}`.
   Add `"duration":8` for an eight-second request. The preview shows the requested duration.
+- To review a caption offline without generating anything, use
+  `{"kind":"video","caption":"Wait 30 seconds"}`. The caption is returned verbatim;
+  numbers inside it never set a video duration. Only an explicit `"duration"` does.
 - For spoken words use `{"kind":"speech","text":"The first snow is here."}`.
   Speech defaults to HD. Add `"quality":"turbo"` only if requested.
 - Include `"project"` when Jeff named a project. Keep his project and topic intact.
+- To review a caption locally without generating or spending quota, send
+  `{"kind":"video","caption":"1080x1920 challenge"}` with Jeff's exact caption.
+  The caption is returned verbatim and pixel dimensions or other words in it
+  never choose the video format. If Jeff states the video orientation, add
+  `"orientation"` (`portrait`, `landscape` or `square`), allowed only with a
+  video caption.
 
 If a video is pending, give Jeff the plain explanation including its local reference.
 Only when Jeff explicitly asks to check that video, use the same approved command

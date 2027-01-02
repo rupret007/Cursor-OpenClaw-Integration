@@ -1,0 +1,15 @@
+{
+  "at": "2026-12-29T10:15:00-06:00",
+  "status": [
+    "Jarvis status (2026-12-29 10:15 CT):",
+    "- bandduder: stopped | todo=2 doing=0 released=1 done=2 blocked=1",
+    "- bands: running | todo=1 doing=0 released=0 done=0 blocked=0",
+    "- consoleiq: stopped | todo=0 doing=0 released=0 done=0 blocked=0"
+  ],
+  "board": {
+    "items": [
+      {"id": "done-task", "status": "done", "note": "previous work"},
+      {"id": "blank-blocker", "status": "blocked", "note": "   \n  "}
+    ]
+  }
+}

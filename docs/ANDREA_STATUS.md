@@ -9,6 +9,13 @@ A question naming one project, such as “What’s the status of BandDuder?”,
 returns only that project's lane and current work.
 Only the fixed project names BandDuder, Bands, Andrea and ConsoleIQ are
 accepted. Other names and extra instructions stay on their existing routes.
+A unique project shorthand, such as “bandd”, selects that project. A shorthand
+that matches more than one project, such as “band”, prompts a clarification
+without calling the reader or selecting a project. An exact project name always
+wins over longer project names sharing its prefix, so “Atlas” selects only
+Atlas even when Atlas Blue also exists. A status or lanes filter with no
+project after it, such as “lanes:   ” or “What’s the status of   ?”, prompts
+for a project name without calling the reader.
 
 If a full status check has no readings or the reader fails, the entire reply
 is “Status checks are paused right now.” Partial results keep their Central
@@ -39,7 +46,9 @@ to stdout. It has no send path or mutation commands.
 - An active Codex or MiniMax assignment can precede a change to the project
   counts. The reader checks unexpired building or repair assignments against
   running services. Completed work awaiting review is excluded. Andrea has
-  assignments only. No ConsoleIQ assignments are requested.
+  assignments only. No ConsoleIQ assignments are requested. If a project's
+  counts or snapshot are missing, it is labeled unavailable and any verified
+  live assignment stays visible alongside the other status blocks.
 - A project can be running while some of its workers are idle. The idle line
   names workers the last watchdog report found without a build assignment.
   The reader excludes stopped workers and anyone with a live assignment.

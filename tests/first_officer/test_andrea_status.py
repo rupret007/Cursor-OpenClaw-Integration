@@ -1,5 +1,6 @@
 """Offline recordings. No real subprocess, home directory, network or Telegram."""
 import json
+import re
 import runpy
 import subprocess
 from datetime import datetime
@@ -363,6 +364,37 @@ def test_named_project_status_returns_only_that_project(three_projects):
     assert len(sample.calls) == calls
 
 
+def test_two_named_projects_status_returns_only_those_projects(sample):
+    data = json.loads((DATA / "three-projects.json").read_text())
+    sample.now = datetime.fromisoformat(data["at"])
+    sample.status = "\n".join(data["status"])
+    sample.data["units"] = "\n".join(data["units"])
+    sample.data["leases"] = data["leases"]
+    labels = ("BandDuder", "Bands", "ConsoleIQ", "Andrea")
+    expected = {
+        "lanes:bandduder,bands": (("BandDuder", "Bands"), "ConsoleIQ",
+                                  ("progress-events", "fan-and-booker")),
+        "lanes:consoleiq,bandduder": (("ConsoleIQ", "BandDuder"), "Bands",
+                                      ("progress-events",)),
+    }
+    for topic, (present, absent, items) in expected.items():
+        text = sample.ask(topic)
+        assert text.startswith("Lanes · ")
+        assert sorted((name for name in labels if name in text), key=text.index) == list(present)
+        assert absent not in text
+        for item in items:
+            assert item in text
+        if topic == "lanes:consoleiq,bandduder":
+            assert "fan-and-booker" not in text
+        assert "Idle" not in text
+    calls = len(sample.calls)
+    for bad in ("lanes:bandduder,bands,consoleiq",
+                "lanes:bandduder,nope", "lanes:bandduder,"):
+        with pytest.raises(ValueError):
+            sample.ask(bad)
+    assert len(sample.calls) == calls
+
+
 def test_exact_project_name_returns_only_its_own_fixture(sample):
     data = json.loads((DATA / "atlas-projects.json").read_text())
     sample.now = datetime.fromisoformat(data["at"])
@@ -408,6 +440,97 @@ def test_named_project_lanes_ignores_extra_spaces_around_project(sample):
     assert len(sample.calls) == calls
 
 
+def test_two_named_projects_follow_request_order(sample):
+    data = json.loads((DATA / "three-projects.json").read_text())
+    sample.now = datetime.fromisoformat(data["at"])
+    sample.status = "\n".join(data["status"])
+    sample.data["units"] = "\n".join(data["units"])
+    sample.data["leases"] = data["leases"]
+    labels = ("BandDuder", "Bands", "ConsoleIQ", "Andrea")
+    orders = {
+        "lanes:bandduder,consoleiq": ["BandDuder", "ConsoleIQ"],
+        "lanes:consoleiq,bandduder": ["ConsoleIQ", "BandDuder"],
+        "lanes:bands,bandduder": ["Bands", "BandDuder"],
+        "lanes:bandduder,bands": ["BandDuder", "Bands"],
+    }
+    for topic, expected in orders.items():
+        text = sample.ask(topic)
+        assert sorted((name for name in labels if name in text), key=text.index) == expected, topic
+    forward = sample.ask("lanes:bandduder,consoleiq")
+    reverse = sample.ask("lanes:consoleiq,bandduder")
+    assert (sorted((name for name in labels if name in reverse), key=reverse.index)
+            == list(reversed(sorted((name for name in labels if name in forward), key=forward.index))))
+
+
+def test_repeated_project_name_returns_its_status_once(sample):
+    data = json.loads((DATA / "three-projects.json").read_text())
+    sample.now = datetime.fromisoformat(data["at"])
+    sample.status = "\n".join(data["status"])
+    sample.data["units"] = "\n".join(data["units"])
+    sample.data["leases"] = data["leases"]
+    labels = ("BandDuder", "Bands", "ConsoleIQ", "Andrea")
+    repeats = {
+        "lanes:bandduder,bandduder": ("BandDuder", None),
+        "lanes:bandduder,bands,bandduder": ("BandDuder", "Bands"),
+        "lanes:consoleiq,consoleiq": ("ConsoleIQ", None),
+    }
+    for topic, present in repeats.items():
+        text = sample.ask(topic)
+        assert text.startswith("Lanes · ")
+        expected = [name for name in present if name]
+        assert [name for name in labels if name in text] == expected
+        for name in expected:
+            assert text.count(name) == 1
+    calls = len(sample.calls)
+    for bad in ("lanes:bandduder,bandduder,bands,bands,consoleiq",
+                "lanes:bandduder,bandduder,nope", "lanes:bandduder,"):
+        with pytest.raises(ValueError):
+            sample.ask(bad)
+    assert len(sample.calls) == calls
+
+
+def test_hyphenated_project_name_resolves_one_project_without_splitting_it(sample):
+    data = json.loads((DATA / "three-projects.json").read_text())
+    sample.now = datetime.fromisoformat(data["at"])
+    sample.status = "\n".join(data["status"])
+    sample.data["units"] = "\n".join([*data["units"], "codex-jeff-nuc.service"])
+    sample.data["leases"] = {**data["leases"], "andrea-nano": (
+        "andrea-nano an-status-bridge codex-jeff held until 2026-12-27T01:32:15 | working on it"
+    )}
+    labels = ("BandDuder", "Bands", "ConsoleIQ", "Andrea")
+    text = sample.ask("lanes:andrea-nano")
+    assert text == "Lanes · 11:42 PM CT\nAndrea running · Jeff 1 · an-status-bridge"
+    assert [name for name in labels if name in text] == ["Andrea"]
+    assert "Idle" not in text
+    two = sample.ask("lanes:andrea-nano,bands")
+    assert sorted((name for name in labels if name in two), key=two.index) == ["Andrea", "Bands"]
+
+
+def test_partial_snapshot_leaves_the_available_project_status_readable(sample):
+    data = json.loads((DATA / "partial-snapshot.json").read_text())
+    sample.now = datetime.fromisoformat(data["at"])
+    sample.status = None
+    snapshot = sample.state.parents[1] / ".openclaw/workspace/MEMORY.md"
+    snapshot.write_text("\n".join(data["snapshot"]) + "\n")
+    sample.data["units"] = "\n".join(data["units"])
+    sample.data["leases"] = data["leases"]
+    labels = ("BandDuder", "Bands", "ConsoleIQ", "Andrea")
+    expected = [
+        "Lanes · 11:42 PM CT",
+        "BandDuder running · 27 waiting, 0 in progress, 10 released, 14 done, 4 blocked",
+        "Jeff 4 · progress-events",
+        "Bands unavailable",
+    ]
+    assert sample.ask("lanes:bandduder,bands").splitlines() == expected
+    reverse = sample.ask("lanes:bands,bandduder").splitlines()
+    assert reverse[1] == "Bands unavailable"
+    assert reverse[2:] == expected[1:-1]
+    for text in ("\n".join(expected), "\n".join(reverse)):
+        assert text.count("unavailable") == 1
+        assert sorted((name for name in labels if name in text), key=text.index) in (
+            ["BandDuder", "Bands"], ["Bands", "BandDuder"])
+
+
 def test_workers_started_after_the_idle_report_stay_visible_without_guessing_items(sample):
     data = json.loads((DATA / "dec28-starts.json").read_text())
     sample.now = datetime.fromisoformat(data["at"])
@@ -425,6 +548,95 @@ def test_workers_started_after_the_idle_report_stay_visible_without_guessing_ite
     assert "Running, item unknown (2:34 AM CT) · Jeff 2, Jeff 3" in lanes.splitlines()
     assert "Jeff 4" not in lanes and "Travis" not in lanes
     assert "codex-unknown" not in lanes and "m4-consoleiq" not in lanes
+    assert sample.ask("status").split("\n\n")[0] == lanes
+
+
+def test_project_name_inside_another_word_does_not_match_a_known_project(sample):
+    data = json.loads((DATA / "bands-only.json").read_text())
+    sample.now = datetime.fromisoformat(data["at"])
+    sample.status = "\n".join(data["status"])
+    sample.data["units"] = "\n".join(data["units"])
+    sample.data["leases"] = data["leases"]
+    text = sample.ask("lanes:bands")
+    assert text == (
+        "Lanes · 11:42 PM CT\n"
+        "Bands running · 4 waiting, 0 in progress, 1 released, 5 done, 2 blocked\n"
+        "MiniMax · fan-and-booker"
+    )
+    calls = len(sample.calls)
+    for bad in ("lanes:headbands", "lanes:headbands,bands", "lanes:bands,headbands"):
+        with pytest.raises(ValueError):
+            sample.ask(bad)
+    assert len(sample.calls) == calls
+
+
+def test_numeric_project_names_return_only_the_requested_project(sample):
+    data = json.loads((DATA / "numeric-projects.json").read_text())
+    sample.now = datetime.fromisoformat(data["at"])
+    sample.status = "\n".join(data["status"])
+    sample.reply.__globals__["PROJECTS"] = data["projects"]
+    sample.reply.__globals__["JOBS"] = {}
+    expected = {
+        "lanes:studio2": ("Studio2 running · 3 waiting, 0 in progress, 0 released, 1 done, 0 blocked",
+                          "Studio20", "7 waiting"),
+        "lanes:studio20": ("Studio20 running · 7 waiting, 0 in progress, 0 released, 2 done, 0 blocked",
+                           "Studio2", "3 waiting"),
+    }
+    for topic, (row, other, other_counts) in expected.items():
+        text = sample.ask(topic)
+        assert text == "Lanes · 11:42 PM CT\n" + row
+        assert re.search(rf"\b{other}\b", text) is None
+        assert other_counts not in text
+    both = sample.ask("lanes:studio2,studio20").splitlines()
+    assert both == ["Lanes · 11:42 PM CT", expected["lanes:studio2"][0], expected["lanes:studio20"][0]]
+    calls = len(sample.calls)
+    for bad in ("lanes:studio200", "lanes:studio", "lanes:studio2x"):
+        with pytest.raises(ValueError):
+            sample.ask(bad)
+    assert len(sample.calls) == calls
+
+
+def test_multiword_project_name_returns_only_that_project(sample):
+    data = json.loads((DATA / "multiword-projects.json").read_text())
+    sample.now = datetime.fromisoformat(data["at"])
+    sample.status = "\n".join(data["status"])
+    sample.reply.__globals__["PROJECTS"] = data["projects"]
+    sample.reply.__globals__["JOBS"] = {}
+    expected = {
+        "lanes:game-night": ("Game Night running · 2 waiting, 0 in progress, 0 released, 1 done, 0 blocked",
+                             "Game running", "5 waiting"),
+        "lanes:game": ("Game running · 5 waiting, 0 in progress, 0 released, 3 done, 0 blocked",
+                       "Game Night", "2 waiting"),
+    }
+    for topic, (row, other, other_counts) in expected.items():
+        text = sample.ask(topic)
+        assert text == "Lanes · 11:42 PM CT\n" + row
+        assert other not in text
+        assert other_counts not in text
+    both = sample.ask("lanes:game-night,game").splitlines()
+    assert both == ["Lanes · 11:42 PM CT", expected["lanes:game-night"][0], expected["lanes:game"][0]]
+    calls = len(sample.calls)
+    for bad in ("lanes:game-nightly", "lanes:game night", "lanes:night"):
+        with pytest.raises(ValueError):
+            sample.ask(bad)
+    assert len(sample.calls) == calls
+
+
+def test_recorded_zero_completion_count_remains_visible_in_status(sample):
+    data = json.loads((DATA / "zero-progress.json").read_text())
+    sample.now = datetime.fromisoformat(data["at"])
+    # Use the offline snapshot as the only status record.
+    sample.status = ""
+    snapshot = sample.state.parents[1] / ".openclaw/workspace/MEMORY.md"
+    snapshot.write_text("\n".join(data["snapshot"]) + "\n")
+
+    lanes = sample.ask("lanes")
+    row = "BandDuder idle · 5 waiting, 0 in progress, 0 released, 0 done, 0 blocked"
+    assert lanes.splitlines()[1] == row
+    assert "Lanes · 10:13 AM CT" in lanes.splitlines()[0]
+    # Five recorded tasks, zero complete: the zero stays visible, never unavailable.
+    assert "5 waiting" in lanes and "0 done" in lanes
+    assert "unavailable" not in lanes.splitlines()[1] and "never-show" not in lanes
     assert sample.ask("status").split("\n\n")[0] == lanes
 
 

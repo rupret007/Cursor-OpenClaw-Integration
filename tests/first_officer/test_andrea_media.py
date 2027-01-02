@@ -739,3 +739,15 @@ def test_tool_without_duration_support_never_retries_at_default_length(media, to
     assert tool.calls == [
         ["video", "--project=general", "--model=MiniMax-H3", "--duration=10", "--", "A sprint"],
     ]
+
+
+@pytest.mark.parametrize("fields", [
+    {"duration": "-10 seconds"},
+    {"duration": "−1 minute 30 seconds"},
+    {"text": "A -10-second sprint"},
+    {"text": "A sprint, duration: -10 seconds", "duration": 10},
+])
+def test_negative_duration_never_reaches_generation(media, tool, fields):
+    result = media.preview({"kind": "video", "text": "A sprint", **fields})
+    assert tool.calls == []
+    assert "1 to 600 seconds" in result["error"]

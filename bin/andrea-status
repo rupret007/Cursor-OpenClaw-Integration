@@ -5,7 +5,7 @@ import re
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -29,6 +29,8 @@ LANES = {
     **{unit: (unit, "MiniMax 2" if unit == "m4-bandduder-2" else "MiniMax") for unit in MINIMAX_WORKERS},
 }
 TOPICS = ("lanes", "prs", "health", "usage")
+# A record stamped later than the current time is not a reading of the present.
+FUTURE_SKEW = timedelta(seconds=60)
 
 
 def run(*args):
@@ -87,6 +89,20 @@ def status_record(text):
     if not match:
         return None, 0
     return timestamp(match[1]), int(match[2]) if match[2] is not None else 0
+
+
+def current_record(text, now):
+    """Return the (time, revision) of a record that can describe the present state.
+
+    A record stamped after the current time cannot describe the project yet,
+    so it never replaces the state an earlier valid record already shows.
+    One minute of clock skew between the writer and this reader is tolerated.
+    A missing record is not a current one.
+    """
+    at, revision = status_record(text)
+    if at is None or at > now + FUTURE_SKEW:
+        return None, 0
+    return at, revision
 
 
 def safe_id(item):
@@ -149,14 +165,18 @@ def snapshot_items(snap, project, doing):
 
 
 def lanes(status, snap, now, units, leases, report, project_filter=None):
-    status_at, status_rev = status_record(status)
-    snap_at, snap_rev = status_record(snap)
-    # Use the newest record, breaking equal times by the latest revision.
+    # A record dated in the future cannot replace the current project state.
+    status_at, status_rev = current_record(status, now)
+    snap_at, snap_rev = current_record(snap, now)
+    # Among the records that can describe the present, use the newest,
+    # breaking equal times by the latest revision.
     if status_at and snap_at:
         source = status if (status_at, status_rev) >= (snap_at, snap_rev) else snap
+    elif snap_at:
+        source = snap
     else:
-        source = status if status_at else snap
-    at, _ = status_record(source)
+        source = status
+    at = status_at if source is status else snap_at
     rows = ["Lanes · " + reading(at or now, now, 5)]
     observed = False
     running = {line.split()[0] for line in (units or "").splitlines() if line.strip()}
@@ -190,7 +210,10 @@ def lanes(status, snap, now, units, leases, report, project_filter=None):
                 rows.append(", ".join(work[:6]))
             continue
         observed = True
-        state, todo, doing, released, done, blocked = counts.groups()
+        _, todo, doing, released, done, blocked = counts.groups()
+        # ConsoleIQ is counts only, even when requested by itself: its state is
+        # never read, so no row of a named lookup can show running or stopped.
+        state = None if project == "consoleiq" else counts[1]
         if project in JOBS:
             if work or state == "running":
                 state = "running"
@@ -202,8 +225,7 @@ def lanes(status, snap, now, units, leases, report, project_filter=None):
                 for item in snapshot_items(snap, project, doing):
                     if not any(w.endswith(" · " + item) for w in work):
                         work.append(f"{item} ({reading(snap_at, now, 5)})")
-        # ConsoleIQ is counts only, even when requested by itself.
-        heading = name if project == "consoleiq" else f"{name} {state}"
+        heading = f"{name} {state}" if state else name
         rows.append(f"{heading} · {todo} waiting, {doing} in progress, "
                     f"{released} released, {done} done, {blocked} blocked")
         if work:

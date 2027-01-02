@@ -53,6 +53,10 @@ to stdout. It has no send path or mutation commands.
   order. A newer timestamp wins even when its completion count is lower, so a
   reopened task's recalculated count supersedes an older higher count. It marks
   project evidence over five minutes old stale.
+- A record stamped after the current time cannot describe the project yet, so
+  it never replaces the current project state. The reader ignores such a
+  record and keeps the state an earlier valid record already shows. One minute
+  of clock skew between the writer and the reader is tolerated.
 - An active Codex or MiniMax assignment can precede a change to the project
   counts. The reader checks unexpired building or repair assignments against
   running services. Completed work awaiting review is excluded. Andrea has

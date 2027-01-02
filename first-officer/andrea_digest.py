@@ -10,6 +10,7 @@ import runpy
 import stat
 import sys
 import tempfile
+import unicodedata
 from zoneinfo import ZoneInfo
 
 
@@ -25,6 +26,11 @@ validate_snapshot = runpy.run_path(
 
 class ObservationTimeError(ValueError):
     """A fixed, user-facing explanation for a mismatched observation."""
+
+
+def mentions_consoleiq(text):
+    normalized = unicodedata.normalize("NFKC", text).casefold()
+    return "consoleiq" in re.sub(r"[^a-z]", "", normalized)
 
 
 def completion_epoch(value):
@@ -75,10 +81,11 @@ def completed_sections(records, day):
             finished = datetime.fromtimestamp(finished_epoch, CENTRAL)
         except (OSError, OverflowError, ValueError):
             raise ValueError("Invalid completion time") from None
+        # Midnight opens the new Central day, so adjacent days never share it.
         if finished.date().isoformat() != day:
             continue
         repository = record["repository"]
-        if "consoleiq" in re.sub(r"[-_.]", "", repository):
+        if mentions_consoleiq(repository) or mentions_consoleiq(summary):
             # Reserve the first-seen position without storing any task details.
             groups.setdefault("ConsoleIQ", [])
             consoleiq_count += 1
@@ -135,10 +142,8 @@ def render(kind, receipt):
                 if kind == "evening" else [])
     raw_projects = receipt.get("projects")
     if raw_projects == [] and receipt.get("recommended") is None:
-        # An empty day is valid evidence: report the gap without inventing work.
-        return f"empty-{receipt['date']}", (
-            f"{TITLES[kind]} · {stamp}\n"
-            "No Integration work recorded for this day.\n")
+        body = "".join(sections) or "No Integration work recorded for this day.\n"
+        return f"empty-{receipt['date']}", f"{TITLES[kind]} · {stamp}\n{body}"
     projects, _ = validate_snapshot({
         "projects": raw_projects, "recommended": receipt.get("recommended"),
     })

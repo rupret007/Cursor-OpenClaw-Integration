@@ -102,12 +102,12 @@ def completed_sections(records, day):
 
 
 def completed_task_titles(records):
-    """Return only finished task titles; open and cancelled work stays out."""
+    """Return finished or completed titles explicitly attributed to Integration."""
     if records is None:
         return []
     if not isinstance(records, list) or len(records) > 100:
         raise ValueError("Invalid task list")
-    completed = []
+    finished = []
     for record in records:
         if not isinstance(record, dict):
             raise ValueError("Invalid task record")
@@ -117,12 +117,23 @@ def completed_task_titles(records):
         title = " ".join((title or "").split())
         if len(title) > 120:
             raise ValueError("Invalid task title")
-        if status not in ("active", "finished", "completed", "cancelled"):
+        if status not in ("active", "finished", "pending", "completed", "cancelled"):
             raise ValueError("Invalid task status")
-        if status in ("finished", "completed") and record.get("repository", INTEGRATION) == INTEGRATION:
-            # A verified project in the snapshot does not establish ownership of every task.
-            completed.append(title or "Untitled task")
-    return completed
+        # A task counts only when its own record names Integration; the source is
+        # never inferred from the projects list.
+        if status in ("finished", "completed") and record.get("repository") == INTEGRATION:
+            finished.append(title or "Untitled task")
+    return finished
+
+
+def finished_task_section(records):
+    """Return a counted list of qualifying task titles, or nothing when none qualify."""
+    finished = completed_task_titles(records)
+    if not finished:
+        return ""
+    noun = "completion" if len(finished) == 1 else "completions"
+    return (f"{len(finished)} {noun}:\n"
+            + "".join(f"- {title}\n" for title in finished))
 
 
 def render(kind, receipt):
@@ -141,8 +152,9 @@ def render(kind, receipt):
     sections = (completed_sections(receipt.get("completions"), observed.date().isoformat())
                 if kind == "evening" else [])
     raw_projects = receipt.get("projects")
+    completed = finished_task_section(receipt.get("tasks", [])) if kind == "evening" else ""
     if raw_projects == [] and receipt.get("recommended") is None:
-        body = "".join(sections) or "No Integration work recorded for this day.\n"
+        body = completed + "".join(sections) or "No Integration work recorded for this day.\n"
         return f"empty-{receipt['date']}", f"{TITLES[kind]} · {stamp}\n{body}"
     projects, _ = validate_snapshot({
         "projects": raw_projects, "recommended": receipt.get("recommended"),
@@ -165,15 +177,10 @@ def render(kind, receipt):
         result, plan = "CI passed", "Check the patch against the issue’s acceptance criteria."
 
     detail = plan if kind == "morning" else "Merge and deployment are unverified."
-    text = (f"{TITLES[kind]} · {stamp}\n"
-            f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
-            f"{detail}\n")
-    if kind == "evening":
-        completed = completed_task_titles(receipt.get("tasks"))
-        if completed:
-            text += "Completed:\n" + "".join(f"- {title}\n" for title in completed)
-        text += "".join(sections)
-    return head, text
+    return head, (f"{TITLES[kind]} · {stamp}\n"
+                  f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
+                  f"{detail}\n"
+                  f"{completed}{''.join(sections)}")
 
 
 def save_once(target, text):

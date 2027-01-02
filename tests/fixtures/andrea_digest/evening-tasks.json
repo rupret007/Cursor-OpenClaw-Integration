@@ -1,0 +1,28 @@
+{
+  "date": "2026-12-26",
+  "epoch": 2,
+  "observed": 1798331400,
+  "projects": [
+    {
+      "repository": "rupret007/cursor-openclaw-integration",
+      "issue": 40,
+      "head": "abcd1234567890abcdef1234567890abcdef1234",
+      "ci": "passing",
+      "action": "verify"
+    }
+  ],
+  "recommended": {
+    "repository": "rupret007/cursor-openclaw-integration",
+    "issue": 40,
+    "head": "abcd1234567890abcdef1234567890abcdef1234",
+    "ci": "passing",
+    "action": "verify"
+  },
+  "tasks": [
+    {"repository": "rupret007/cursor-openclaw-integration", "title": "Fix the failing Integration check", "status": "finished"},
+    {"repository": "rupret007/cursor-openclaw-integration", "title": "Review the evening digest wording", "status": "pending"},
+    {"repository": "rupret007/cursor-openclaw-integration", "title": "Update the operator card", "status": "finished"},
+    {"repository": "rupret007/cursor-openclaw-integration", "title": "Add the completion count test", "status": "finished"},
+    {"repository": "rupret007/cursor-openclaw-integration", "title": "Ask Jeff about the rollout", "status": "pending"}
+  ]
+}

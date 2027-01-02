@@ -345,10 +345,14 @@ def test_cancelled_tasks_stay_out_of_completed_work(digest, tmp_path, capsys, ki
     assert invoke(digest, directory, kind, dry=True, source=source) == 0
     output = capsys.readouterr().out
     if kind == "evening":
-        assert "Completed:\n- Write digest replay test\n" in output
+        assert output == (
+            TEXT["evening"] + "1 completion:\n- Write digest replay test\n"
+            "Would push only with Jeff’s approval. Preview only.\n"
+        )
         assert "Add cancelled-task filter" not in output
     else:
         assert "Completed:" not in output
+        assert "completion" not in output
         assert "Write digest replay test" not in output
         assert "Add cancelled-task filter" not in output
 
@@ -424,18 +428,18 @@ def test_completed_task_with_blank_title_gets_readable_fallback(digest):
     status = sample("evening-untitled")
     _, text = digest.render("evening", status)
     lines = text.splitlines()
-    assert "Completed:" in lines
-    start = lines.index("Completed:") + 1
+    assert "1 completion:" in lines
+    start = lines.index("1 completion:") + 1
     entries = [line for line in lines[start:] if line.startswith("- ")]
     assert entries == ["- Untitled task"]
-    assert text == TEXT["evening"] + "Completed:\n- Untitled task\n"
+    assert text == TEXT["evening"] + "1 completion:\n- Untitled task\n"
 
 
 @pytest.mark.parametrize("title", ["", "   ", "\n\t", None])
 def test_whitespace_or_missing_title_also_gets_fallback(digest, title):
     status = sample("evening-untitled")
     status["tasks"][0]["title"] = title
-    assert digest.render("evening", status)[1] == TEXT["evening"] + "Completed:\n- Untitled task\n"
+    assert digest.render("evening", status)[1] == TEXT["evening"] + "1 completion:\n- Untitled task\n"
     morning = sample("morning")
     morning["tasks"] = status["tasks"]
     assert digest.render("morning", morning)[1] == TEXT["morning"]
@@ -445,11 +449,11 @@ def test_blank_title_among_named_tasks_gets_one_labeled_entry(digest):
     status = sample("evening")
     status["tasks"] = [
         {"repository": status["projects"][0]["repository"], "title": "", "status": "completed"},
-        {"title": "Replay digest", "status": "finished"},
+        {"repository": status["projects"][0]["repository"], "title": "Replay digest", "status": "finished"},
         {"title": "Add cancelled-task filter", "status": "cancelled"},
     ]
     assert digest.render("evening", status)[1] == (
-        TEXT["evening"] + "Completed:\n- Untitled task\n- Replay digest\n")
+        TEXT["evening"] + "2 completions:\n- Untitled task\n- Replay digest\n")
 
 
 def test_tasks_from_other_repositories_stay_out_of_completed_work(digest, tmp_path, capsys):
@@ -465,7 +469,7 @@ def test_tasks_from_other_repositories_stay_out_of_completed_work(digest, tmp_pa
     assert invoke(digest, tmp_path / "digests", "evening", dry=True, source=source) == 0
     out, err = capsys.readouterr()
     assert not err
-    assert out == (TEXT["evening"] + "Completed:\n- Untitled task\n"
+    assert out == (TEXT["evening"] + "1 completion:\n- Untitled task\n"
                    "Would push only with Jeff’s approval. Preview only.\n")
 
 
@@ -477,7 +481,7 @@ def test_open_work_stays_out_of_completed_section(digest, tmp_path, capsys):
     assert invoke(digest, directory, "evening", source=source) == 0
     saved = (directory / f"evening-{HEAD}.txt").read_text(encoding="utf-8")
     # Exactly one task is counted, the finished one; the active one is not listed.
-    assert saved == TEXT["evening"] + "Completed:\n- Finish the digest section\n"
+    assert saved == TEXT["evening"] + "1 completion:\n- Finish the digest section\n"
     assert "Write release notes" not in saved
     morning_status = dict(status, observed=sample("morning")["observed"])
     _, plain = digest.render("morning", {k: v for k, v in morning_status.items() if k != "tasks"})
@@ -601,6 +605,81 @@ def test_empty_day_evening_summary_claims_no_accomplishments(digest, tmp_path, c
     assert "Already saved" in capsys.readouterr().out
 
 
+def test_evening_completion_count_matches_finished_tasks(digest):
+    status = json.loads((SAMPLES / "evening-tasks.json").read_text(encoding="utf-8"))
+    _, text = digest.render("evening", status)
+    listed = [line[2:] for line in text.splitlines() if line.startswith("- ")]
+    assert listed == [
+        "Fix the failing Integration check",
+        "Update the operator card",
+        "Add the completion count test",
+    ]
+    assert "3 completions:" in text
+    assert len(listed) == 3
+    assert "Review the evening digest wording" not in text
+    assert "Ask Jeff about the rollout" not in text
+
+
+def test_empty_day_still_counts_finished_tasks(digest):
+    status = json.loads((SAMPLES / "evening-tasks.json").read_text(encoding="utf-8"))
+    status.update(projects=[], recommended=None)
+    key, text = digest.render("evening", status)
+    assert key == "empty-2026-12-26"
+    assert "No Integration work recorded" not in text
+    assert text.splitlines()[:2] == [
+        "Evening proof · Dec 26, 2026 · 6:30 PM CT",
+        "3 completions:",
+    ]
+    listed = [line[2:] for line in text.splitlines() if line.startswith("- ")]
+    assert listed == [
+        "Fix the failing Integration check",
+        "Update the operator card",
+        "Add the completion count test",
+    ]
+    assert "3 completions:" in text
+    assert "Review the evening digest wording" not in text
+    assert "Ask Jeff about the rollout" not in text
+
+
+@pytest.mark.parametrize("task", [
+    {"repository": "rupret007/cursor-openclaw-integration", "title": "Pending", "status": "pending"},
+    {"repository": "rupret007/cursor-openclaw-integration", "title": "Cancelled", "status": "cancelled"},
+    {"repository": "rupret007/cursor-openclaw-integration", "title": "Open", "status": "active"},
+    {"repository": "example/consoleiq", "title": "Private work", "status": "finished"},
+    {"title": "Unknown source", "status": "finished"},
+])
+def test_empty_day_without_qualifying_tasks_still_reports_no_work(digest, task):
+    status = sample("evening")
+    status.update(projects=[], recommended=None, tasks=[task])
+    assert digest.render("evening", status) == (
+        "empty-2026-12-26",
+        "Evening proof · Dec 26, 2026 · 6:30 PM CT\n"
+        "No Integration work recorded for this day.\n",
+    )
+
+
+@pytest.mark.parametrize("empty_day", [False, True])
+@pytest.mark.parametrize("task_status", ["finished", "completed"])
+def test_evening_never_infers_task_source_from_project_status(digest, empty_day, task_status):
+    status = sample("evening")
+    if empty_day:
+        status.update(projects=[], recommended=None)
+    baseline = digest.render("evening", status)
+    status["tasks"] = [{"title": "ConsoleIQ private work", "status": task_status}]
+    assert digest.render("evening", status) == baseline
+
+
+def test_evening_lists_and_counts_only_integration_tasks(digest):
+    status = sample("evening")
+    status["tasks"] = [
+        {"repository": "example/consoleiq", "title": "Private work", "status": "finished"},
+        {"repository": "other/cursor-openclaw-integration", "title": "Fork", "status": "finished"},
+        {"repository": status["projects"][0]["repository"], "title": "Fix CI", "status": "finished"},
+        {"title": "Unknown source", "status": "finished"},
+    ]
+    assert digest.render("evening", status) == (HEAD, TEXT["evening"] + "1 completion:\n- Fix CI\n")
+
+
 @pytest.mark.parametrize("fixture", ["offset-utc", "offset-central"])
 def test_equivalent_utc_and_central_offsets_share_dec_29(digest, fixture):
     status = json.loads((SAMPLES / f"{fixture}.json").read_text(encoding="utf-8"))
@@ -648,3 +727,15 @@ def test_consoleiq_completions_are_counts_only(digest):
     for detail in ("913", "914", "916", "Private work", "Another private task", "Next day",
                    "example/consoleiq", "other/console-iq"):
         assert detail not in text
+
+
+def test_empty_snapshot_keeps_count_and_dated_sections_together(digest):
+    status = sample("evening-tasks")
+    status.update(projects=[], recommended=None)
+    status["completions"] = [{"repository": "example/widgets", "summary": "Update docs",
+                              "completed": status["observed"]}]
+    _, text = digest.render("evening", status)
+    assert "3 completions:" in text
+    assert "Completed · example/widgets" in text
+    assert text.count("Update docs") == 1
+    assert "No Integration work" not in text

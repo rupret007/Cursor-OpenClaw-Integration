@@ -14,10 +14,12 @@
   "recommended": null,
   "tasks": [
     {
+      "repository": "rupret007/cursor-openclaw-integration",
       "title": "Finish the digest section",
       "status": "finished"
     },
     {
+      "repository": "rupret007/cursor-openclaw-integration",
       "title": "Write release notes",
       "status": "active"
     }

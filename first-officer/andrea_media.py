@@ -38,7 +38,8 @@ QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
 DURATION_UNITS = {"s": 1, "sec": 1, "secs": 1, "second": 1, "seconds": 1,
                   "m": 60, "min": 60, "mins": 60, "minute": 60, "minutes": 60}
 DURATION_MENTION = re.compile(
-    r"(?<![\w.:])(?:"
+    # Match the sign too, so a search cannot restart at the positive digits.
+    r"(?:(?P<negative>[-−]\s*)|(?<![\w.:]))(?:"
     r"(?:(?P<minutes>\d+(?:\.\d+)?)\s*(?:minutes?|mins?|m)(?:\s*,\s*|\s+)(?:and\s+)?"
     r"(?P<seconds>\d+(?:\.\d+)?)\s*(?:seconds?|secs?|s)\b)"
     r"|(?:(?P<first>\d+(?:\.\d+)?)\s*(?:[-–]|\band\b|\bor\b|\bto\b)\s*)?"
@@ -54,6 +55,8 @@ QUOTED_TEXT = re.compile(
 def duration_mentions(value):
     found = []
     for match in DURATION_MENTION.finditer(value):
+        if match.group("negative"):
+            raise ValueError("Invalid duration")
         if match.group("minutes") is not None:
             found.append(Decimal(match.group("minutes")) * 60 + Decimal(match.group("seconds")))
             continue

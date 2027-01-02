@@ -661,8 +661,20 @@ def test_video_preview_without_orientation_claims_no_portrait_or_landscape(media
     assert tool.calls == [["video", "--project=general", "--model=MiniMax-H3", "--", prompt]]
 
 
+@pytest.mark.parametrize("prompt,fields,expected", [
+    ("A canoe", {"orientation": "21:9"}, "landscape"),
+    ("A canoe in 9:21", {}, "portrait"),
+    ("A canoe in 1.0000000000000001:1", {}, "landscape"),
+])
+def test_unlisted_video_ratios_use_exact_proportions(installed_video, prompt, fields, expected):
+    result = installed_video("video", prompt, **fields)
+    assert result["description"].endswith(f"({expected})")
+
+
 @pytest.mark.parametrize("orientation,text", [
     ("portrait", "A canoe in 16:9"),
+    ("portrait", "A canoe in 21:9"),
+    ("9:21", "A canoe in landscape"),
     ("1.5:1", "A vertical canoe shot"),
     ("landscape", "A square canoe shot in 1.5:1"),
 ])

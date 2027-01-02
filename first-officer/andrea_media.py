@@ -39,12 +39,6 @@ FORMAT_WORDS = {
     "landscape": "landscape", "horizontal": "landscape", "widescreen": "landscape",
     "square": "square",
 }
-RATIO_FORMAT = {
-    (1, 1): "square",
-    (9, 16): "portrait", (4, 5): "portrait", (2, 3): "portrait",
-    (3, 4): "portrait", (3, 5): "portrait",
-    (16, 9): "landscape", (4, 3): "landscape", (3, 2): "landscape", (5, 3): "landscape",
-}
 RATIO_TOKEN = re.compile(
     r"(?<![\d:])(?<![\d]\.)(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)(?![\d:])")
 FORMAT_WORDS_RE = re.compile(
@@ -82,9 +76,14 @@ def reduced_ratio(width, height):
 
 
 def ratio_format(width, height):
-    """Frame shape for an exact ratio; None when the shape is unknown."""
+    """Classify any positive aspect ratio using its exact proportions."""
     reduced = reduced_ratio(width, height)
-    return RATIO_FORMAT.get(reduced) if reduced else None
+    if reduced is None:
+        return None
+    width, height = reduced
+    if width == height:
+        return "square"
+    return "landscape" if width > height else "portrait"
 
 
 def normalize_ratio(value):

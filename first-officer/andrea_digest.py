@@ -5,6 +5,7 @@ from datetime import datetime
 import json
 import os
 from pathlib import Path
+import re
 import runpy
 import stat
 import sys
@@ -15,6 +16,7 @@ from zoneinfo import ZoneInfo
 CENTRAL = ZoneInfo("America/Chicago")
 INTEGRATION = "rupret007/cursor-openclaw-integration"
 TITLES = {"morning": "Morning plan", "evening": "Evening proof"}
+COMPLETION_REPOSITORY = re.compile(r"[a-z0-9][a-z0-9_.-]{0,99}/[a-z0-9_-][a-z0-9_.-]{0,99}")
 # Use the same snapshot validator as the broker, without opening Captain state.
 validate_snapshot = runpy.run_path(
     str(Path(__file__).resolve().parent / "segment1/captain-state.py")
@@ -25,34 +27,70 @@ class ObservationTimeError(ValueError):
     """A fixed, user-facing explanation for a mismatched observation."""
 
 
-def completed_lines(receipt):
-    """Return one display line per distinct completed task, trimmed to one line."""
-    if "completions" not in receipt:
+def completed_sections(records):
+    """Group completion records by repository and sort each project by completion time."""
+    if records is None:
         return []
-    records = receipt["completions"]
-    if not isinstance(records, list):
-        raise ValueError("Invalid completions")
-    lines, seen = [], set()
+    if not isinstance(records, list) or len(records) > 100:
+        raise ValueError("Invalid completion records")
+    groups = {}
+    consoleiq_count = 0
+    for record in records:
+        if (not isinstance(record, dict)
+                or not {"repository", "summary", "completed"} <= record.keys()
+                or not record.keys() <= {"repository", "issue", "summary", "completed"}
+                or not isinstance(record["repository"], str)
+                or not COMPLETION_REPOSITORY.fullmatch(record["repository"])
+                or not isinstance(record["summary"], str)
+                or type(record["completed"]) is not int
+                or ("issue" in record and (type(record["issue"]) is not int
+                                           or not 1 <= record["issue"] <= 99_999_999))):
+            raise ValueError("Invalid completion record")
+        summary = " ".join(record["summary"].split())
+        if not 1 <= len(summary) <= 200:
+            raise ValueError("Invalid completion summary")
+        try:
+            finished = datetime.fromtimestamp(record["completed"], CENTRAL)
+        except (OSError, OverflowError, ValueError):
+            raise ValueError("Invalid completion time") from None
+        repository = record["repository"]
+        if "consoleiq" in re.sub(r"[-_.]", "", repository):
+            # Reserve the first-seen position without storing any task details.
+            groups.setdefault("ConsoleIQ", [])
+            consoleiq_count += 1
+            continue
+        issue = f"#{record['issue']} · " if "issue" in record else ""
+        groups.setdefault(repository, []).append(
+            (record["completed"], f"{finished.strftime('%-I:%M %p CT')} · {issue}{summary}"))
+    if consoleiq_count:
+        unit = "task" if consoleiq_count == 1 else "tasks"
+        groups["ConsoleIQ"].append((0, f"{consoleiq_count} {unit}"))
+    return [f"Completed · {repository}\n"
+            + "".join(f"- {item}\n" for _, item in sorted(items, key=lambda item: item[0]))
+            for repository, items in groups.items()]
+
+
+def completed_task_titles(records):
+    """Return only finished task titles; open and cancelled work stays out."""
+    if records is None:
+        return []
+    if not isinstance(records, list) or len(records) > 100:
+        raise ValueError("Invalid task list")
+    completed = []
     for record in records:
         if not isinstance(record, dict):
-            raise ValueError("Invalid completion")
-        ident, title = record.get("id"), record.get("title")
-        if (not isinstance(ident, str) or not ident.strip() or len(ident) > 64
-                or "\n" in ident or "\r" in ident):
-            raise ValueError("Invalid completion id")
-        ident = ident.strip()
-        if ident in seen:
-            continue
-        if title is None:
-            label = "Untitled task"
-        elif isinstance(title, str):
-            # Truncation can land on a word gap, so trim again before the line is built.
-            label = " ".join(title.split())[:200].strip() or "Untitled task"
-        else:
-            raise ValueError("Invalid completion title")
-        seen.add(ident)
-        lines.append(f"- {ident} · {label}")
-    return lines
+            raise ValueError("Invalid task record")
+        title, status = record.get("title"), record.get("status")
+        if type(title) is not str or type(status) is not str:
+            raise ValueError("Invalid task record")
+        title = " ".join(title.split())
+        if not title or len(title) > 120:
+            raise ValueError("Invalid task title")
+        if status not in ("active", "finished", "completed", "cancelled"):
+            raise ValueError("Invalid task status")
+        if status in ("finished", "completed"):
+            completed.append(title)
+    return completed
 
 
 def render(kind, receipt):
@@ -68,6 +106,7 @@ def render(kind, receipt):
     if kind == "evening" and observed.hour < 18:
         raise ObservationTimeError("Evening proof needs a reading from 6 PM CT or later.")
     stamp = observed.strftime("%b %-d, %Y · %-I:%M %p CT")
+    sections = completed_sections(receipt.get("completions")) if kind == "evening" else []
     raw_projects = receipt.get("projects")
     if raw_projects == [] and receipt.get("recommended") is None:
         # An empty day is valid evidence: report the gap without inventing work.
@@ -99,9 +138,10 @@ def render(kind, receipt):
             f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
             f"{detail}\n")
     if kind == "evening":
-        completed = completed_lines(receipt)
+        completed = completed_task_titles(receipt.get("tasks"))
         if completed:
-            text += "Completed:\n" + "\n".join(completed) + "\n"
+            text += "Completed:\n" + "".join(f"- {title}\n" for title in completed)
+        text += "".join(sections)
     return head, text
 
 

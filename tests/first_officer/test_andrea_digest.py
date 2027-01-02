@@ -409,6 +409,22 @@ def test_evening_without_projects_keeps_overnight_completion(digest, tmp_path, c
     assert (directory / "evening-completed-2026-12-27.txt").read_text() == expected
 
 
+def test_overnight_utc_finish_without_projects_uses_central_day(digest):
+    status = sample("evening-overnight")
+    status.update(projects=[], recommended=None)
+    record = status["completions"][0]
+    # Both instants fall on Dec 27 in UTC, but the start was 11 PM on Dec 26 CT.
+    record["completed"] = "2026-12-27T07:00Z"
+    key, text = digest.render("evening", status)
+    assert key == "completed-2026-12-27"
+    assert digest.completion_day(record) == "2026-12-27"
+    assert text == (
+        "Evening proof · Dec 27, 2026 · 6:30 PM CT\n"
+        "Completed · rupret007/cursor-openclaw-integration\n"
+        "- 1:00 AM CT · #40 · Shipped the overnight fix\n"
+    )
+
+
 def test_open_work_stays_out_of_completed_section(digest, tmp_path, capsys):
     status = json.loads((SAMPLES / "evening-tasks-open-work.json").read_text(encoding="utf-8"))
     source = tmp_path / "tasks.json"
@@ -563,3 +579,52 @@ def test_overnight_consoleiq_completions_are_counts_only_in_preview_and_file(
     assert capsys.readouterr() == (expected, "")
     assert invoke(digest, directory, "evening", source=source) == 0
     assert (directory / f"evening-{HEAD}.txt").read_text(encoding="utf-8") == expected
+
+
+@pytest.mark.parametrize("fixture", ["offset-utc", "offset-central"])
+def test_equivalent_utc_and_central_offsets_share_dec_29(digest, fixture):
+    status = json.loads((SAMPLES / f"{fixture}.json").read_text(encoding="utf-8"))
+    text = digest.render("evening", status)[1]
+    assert text == (
+        "Evening proof · Dec 29, 2026 · 6:30 PM CT\n"
+        "Integration #40 · abcd1234 · CI passed.\n"
+        "Merge and deployment are unverified.\n"
+        "Completed · rupret007/cursor-openclaw-integration\n"
+        "- 11:30 PM CT · #41 · Equivalent offset completion\n"
+    )
+    assert "2026-12-30" not in text
+    # The same instant as an epoch keeps the same Central day and the same line.
+    epoch = int(datetime.fromisoformat(status["completions"][0]["completed"]).timestamp())
+    status["completions"][0]["completed"] = epoch
+    assert digest.render("evening", status)[1] == text
+    # Read a day later, the completion is not claimed for December 30 either.
+    status.update(date="2026-12-30", observed=1798677000)
+    assert digest.render("evening", status)[1] == (
+        "Evening proof · Dec 30, 2026 · 6:30 PM CT\n"
+        "Integration #40 · abcd1234 · CI passed.\n"
+        "Merge and deployment are unverified.\n"
+    )
+
+
+def test_consoleiq_completions_are_counts_only(digest):
+    status = sample("evening")
+    status["completions"] = [
+        {"repository": "example/consoleiq", "issue": 913, "summary": "Private work",
+         "completed": "2026-12-27T00:15Z"},
+        {"repository": "example/public", "issue": 41, "summary": "Visible work",
+         "completed": "2026-12-26T18:20-06:00"},
+        {"repository": "other/console-iq", "issue": 914, "summary": "Another private task",
+         "completed": "2026-12-26T18:25-06:00"},
+        {"repository": "example/consoleiq", "issue": 916, "summary": "Next day",
+         "completed": "2026-12-27T06:00Z"},
+    ]
+    text = digest.render("evening", status)[1]
+    assert text == TEXT["evening"] + (
+        "Completed · ConsoleIQ\n"
+        "- 2 tasks\n"
+        "Completed · example/public\n"
+        "- 6:20 PM CT · #41 · Visible work\n"
+    )
+    for detail in ("913", "914", "916", "Private work", "Another private task", "Next day",
+                   "example/consoleiq", "other/console-iq"):
+        assert detail not in text

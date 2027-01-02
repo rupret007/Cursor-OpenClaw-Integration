@@ -199,8 +199,9 @@ Unix `observed` time in seconds, `projects` and `recommended`. It needs the
 Integration row's full `head` SHA and `ci`. Other projects are omitted from
 the Integration line. An evening receipt may also carry a top-level
 `completions` list of records with `repository`, single-line `summary` and
-`completed`. The `issue` and `started` fields are optional. Both timestamps
-use Unix seconds. Only work completed on the receipt's Central date appears.
+`completed`. The `issue` and `started` fields are optional. Use Unix seconds
+for `started`. For `completed`, use Unix seconds or an ISO timestamp with
+`Z` or a UTC offset. Only work completed on the receipt's Central date appears.
 A task started at 11 PM CT and finished at 1 AM CT the next day counts on
 the later day. Evening proof groups records under a
 `Completed · <repository>` heading for each project, even when the records are

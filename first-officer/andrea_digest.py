@@ -30,8 +30,29 @@ class ObservationTimeError(ValueError):
     """A fixed, user-facing explanation for a mismatched observation."""
 
 
-def central_moment(epoch):
-    """Return the Central wall-clock time of an epoch-seconds reading."""
+def completion_epoch(value):
+    """Return seconds since the epoch for an int or offset-qualified ISO time."""
+    if type(value) is int:
+        return value
+    if not isinstance(value, str):
+        return None
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return None
+    try:
+        return int(parsed.timestamp())
+    except (OSError, OverflowError, ValueError):
+        return None
+
+
+def central_moment(value):
+    """Return the Central wall-clock time for a recorded instant."""
+    epoch = completion_epoch(value)
+    if epoch is None:
+        raise ValueError("Invalid completion time")
     try:
         return datetime.fromtimestamp(epoch, CENTRAL)
     except (OSError, OverflowError, ValueError):
@@ -68,7 +89,6 @@ def completed_sections(records, day):
                 or not isinstance(record["repository"], str)
                 or not COMPLETION_REPOSITORY.fullmatch(record["repository"])
                 or not isinstance(record["summary"], str)
-                or type(record["completed"]) is not int
                 or ("started" in record and type(record["started"]) is not int)
                 or ("issue" in record and (type(record["issue"]) is not int
                                            or not 1 <= record["issue"] <= 99_999_999))):
@@ -89,7 +109,7 @@ def completed_sections(records, day):
             continue
         issue = f"#{record['issue']} · " if "issue" in record else ""
         groups.setdefault(repository, []).append(
-            (record["completed"], f"{finished.strftime('%-I:%M %p CT')} · {issue}{summary}"))
+            (finished.timestamp(), f"{finished.strftime('%-I:%M %p CT')} · {issue}{summary}"))
     if consoleiq_count:
         unit = "task" if consoleiq_count == 1 else "tasks"
         groups["ConsoleIQ"].append((0, f"{consoleiq_count} {unit}"))
@@ -135,7 +155,8 @@ def render(kind, receipt):
         raise ObservationTimeError("Evening proof needs a reading from 6 PM CT or later.")
     stamp = observed.strftime("%b %-d, %Y · %-I:%M %p CT")
     heading = f"{TITLES[kind]} · {stamp}\n"
-    sections = completed_sections(receipt.get("completions"), receipt["date"]) if kind == "evening" else []
+    sections = (completed_sections(receipt.get("completions"), observed.date().isoformat())
+                if kind == "evening" else [])
     raw_projects = receipt.get("projects")
     if raw_projects == [] and receipt.get("recommended") is None:
         if sections:

@@ -96,6 +96,27 @@ def test_fresh_snapshot_does_not_refresh_old_reading(sample):
     assert "12:50 PM CT, stale" in sample.ask("lanes")
 
 
+def test_completed_project_is_distinct_from_idle_without_active_work(sample, tmp_path):
+    sample.status = None
+    sample.data["units"] = ""
+    sample.data["leases"] = dict.fromkeys(sample.data["leases"], "")
+    snapshot = tmp_path / ".openclaw/workspace/MEMORY.md"
+
+    def bands(todo=0, released=0, done=5, blocked=0):
+        snapshot.write_text(
+            "## Live Jarvis Project Snapshot (offline)\n"
+            "Jarvis status (2026-12-26 23:42 CT):\n"
+            f"- bands: stopped | todo={todo} doing=0 released={released} done={done} blocked={blocked}\n"
+        )
+        return next(row for row in sample.ask("status").splitlines() if row.startswith("Bands "))
+
+    assert bands() == "Bands completed · 0 waiting, 0 in progress, 0 released, 5 done, 0 blocked"
+    assert bands(todo=1) == "Bands idle · 1 waiting, 0 in progress, 0 released, 5 done, 0 blocked"
+    assert bands(done=0).startswith("Bands idle ·")
+    assert bands(released=1).startswith("Bands idle ·")
+    assert bands(blocked=1).startswith("Bands idle ·")
+
+
 def test_a_live_assignment_takes_precedence_over_the_project_worker_flag(sample):
     sample.status = sample.status.replace("bandduder: running", "bandduder: stopped")
     assert "BandDuder running" in sample.ask("lanes")
@@ -283,12 +304,39 @@ def test_missing_snapshot_labels_project_unavailable_and_keeps_other_results(sam
         assert block in text
 
 
-def test_named_project_status_returns_only_that_project(sample):
+@pytest.fixture
+def three_projects(sample):
     data = json.loads((DATA / "three-projects.json").read_text())
     sample.now = datetime.fromisoformat(data["at"])
     sample.status = "\n".join(data["status"])
     sample.data["units"] = "\n".join(data["units"])
     sample.data["leases"] = data["leases"]
+    return sample
+
+
+def test_named_project_status_matches_mixed_case_project_names(three_projects):
+    sample = three_projects
+    outputs = [sample.ask(topic) for topic in ("lanes:BandDuder", "lanes:bandduder", "lanes:BANDDUDER")]
+    assert len(set(outputs)) == 1
+    text = outputs[0]
+    assert text.startswith("Lanes · ")
+    assert "BandDuder running · " in text and "progress-events" in text
+    for absent in ("Bands", "ConsoleIQ", "Andrea", "fan-and-booker", "Idle"):
+        assert absent not in text
+
+
+@pytest.mark.parametrize("state", ["running", "stopped"])
+@pytest.mark.parametrize("topic", ["lanes:consoleiq", "lanes:ConsoleIQ", "lanes:CONSOLEIQ"])
+def test_named_consoleiq_status_is_counts_only(three_projects, state, topic):
+    three_projects.status = three_projects.status.replace("consoleiq: running", f"consoleiq: {state}")
+    assert three_projects.ask(topic) == (
+        "Lanes · 11:42 PM CT\n"
+        "ConsoleIQ · 32 waiting, 1 in progress, 0 released, 8 done, 1 blocked"
+    )
+
+
+def test_named_project_status_returns_only_that_project(three_projects):
+    sample = three_projects
     expected = {
         "lanes:bandduder": [
             "BandDuder running · 27 waiting, 0 in progress, 10 released, 14 done, 4 blocked",
@@ -409,7 +457,7 @@ def test_newest_project_record_wins_regardless_of_input_order(sample):
     second = sample.ask("lanes")
 
     assert first == second
-    for heading in ("BandDuder idle", "Bands idle", "ConsoleIQ"):
+    for heading in ("BandDuder completed", "Bands completed", "ConsoleIQ"):
         assert f"{heading} · 0 waiting, 0 in progress, 0 released, 1 done, 0 blocked" in first.splitlines()
     assert "1 in progress" not in first
 
@@ -443,7 +491,7 @@ def test_equal_time_status_records_prefer_latest_revision_in_either_order(sample
     second = sample.ask("lanes")
 
     assert first == second
-    for heading in ("BandDuder idle", "Bands idle", "ConsoleIQ"):
+    for heading in ("BandDuder completed", "Bands completed", "ConsoleIQ"):
         assert f"{heading} · 0 waiting, 0 in progress, 0 released, 2 done, 0 blocked" in first.splitlines()
     assert "2 in progress" not in first
 
@@ -477,6 +525,6 @@ def test_newer_lower_completion_count_supersedes_older_higher_count(sample):
     second = sample.ask("lanes")
 
     assert first == second
-    for heading in ("BandDuder idle", "Bands idle", "ConsoleIQ"):
+    for heading in ("BandDuder completed", "Bands completed", "ConsoleIQ"):
         assert f"{heading} · 0 waiting, 0 in progress, 0 released, 6 done, 0 blocked" in first.splitlines()
     assert "8 done" not in first

@@ -180,9 +180,16 @@ def run_source(command):
     try:
         with tempfile.TemporaryDirectory(prefix="quota-codex-home-") as sandbox:
             os.chmod(sandbox, 0o700)
+            # The timer uses the configured source. Foreground chat always
+            # supplies --source-cmd and keeps its original response deadline.
+            background = command is None and tool.name == "andrea_quota_probe_openclaw.py"
+            env = probe_environment(Path(sandbox))
+            env.pop("ANDREA_BACKGROUND_QUOTA", None)
+            if background:
+                env["ANDREA_BACKGROUND_QUOTA"] = "1"
             result = subprocess.run(
-                [str(tool)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=30, check=False,
-                env=probe_environment(Path(sandbox)),
+                [str(tool)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                timeout=50 if background else 30, check=False, env=env,
             )
     except QuotaError:
         raise

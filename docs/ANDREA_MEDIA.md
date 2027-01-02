@@ -57,9 +57,16 @@ missing file is never shown as a saved preview. When the tool times out or a
 successful generation cannot be saved, warn Jeff that quota may already
 have been used. Never return or retain an image download URL for a retry.
 
-A video request may include `"duration"` as whole seconds from 1 to 600. The
-saved preview description then states that duration, for example `8 seconds`.
-Other kinds and invalid values are refused before the tool runs.
+A video request may include a numeric duration in seconds or a string with
+a unit, such as `"1500 ms"`, `"90 seconds"` or `"1.5 minutes"`. The adapter
+accepts milliseconds, seconds, minutes and hours. It rejects unitless strings,
+durations outside 1 to 600 seconds and durations for other media locally.
+
+For `"duration":"1500 ms"`, caption review returns `"duration":"1.5 seconds"`.
+For generation, the adapter passes `--duration=1.5` before the prompt separator
+`--` and shows `(1.5 seconds)` in the preview description. An integer such as
+`"duration":8` keeps the existing behavior of showing `8 seconds` without
+adding a tool argument. Omitting the duration leaves the length unspecified.
 
 For a submitted video the adapter saves the decimal task ID in an owner-only
 `.video-<reference>.pending` file in the media directory. If requested, the
@@ -70,8 +77,8 @@ retrieval fails, the reply gives Jeff a random
 passes only `{"kind":"video","resume":"<reference>"}`. This checks the
 existing job without running the generation tool. A missing or invalid
 reference cannot trigger generation. The adapter removes the receipt on
-a verified save or a confirmed job failure. Resumed previews use a generic
-video description so the receipt never needs to store the prompt.
+a verified save or a confirmed job failure. Resumed previews show the requested
+duration when present. The receipt never stores the prompt.
 
 ## Unapplied wiring
 

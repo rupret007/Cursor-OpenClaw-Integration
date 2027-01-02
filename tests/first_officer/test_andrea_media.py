@@ -364,7 +364,7 @@ def test_caption_review_is_local(tmp_path, installed_skill, kind, fields, captio
     assert not (tmp_path / "work/setup/jarvis/media").exists()
 
 
-@pytest.mark.parametrize("duration,label", [(8, "8 seconds"), (1, "1 second")])
+@pytest.mark.parametrize("duration,label", [(8, "8 seconds"), (1, "1 second"), ("1500 ms", "1.5 seconds")])
 def test_video_duration_is_visible_without_generation(tmp_path, installed_skill, duration, label):
     skill, ask = installed_skill
     (skill / "minimax_video_reader.py").write_text('raise SystemExit("unexpected reader import")')
@@ -528,6 +528,22 @@ def test_slow_video_resumes_in_a_later_process_without_generation(tmp_path, inst
     assert len((tmp_path / "calls").read_text().splitlines()) == 1
 
 
+def test_resumed_video_keeps_requested_duration(tmp_path, installed_video):
+    (tmp_path / "slow").touch()
+    pending = installed_video("video", "a bird", duration="1500 ms")
+    match = re.search(r"check video ([a-z]{12})\b", pending["error"])
+    assert match, pending
+    receipt, = (tmp_path / "work/setup/jarvis/media").iterdir()
+    assert "a bird" not in receipt.read_text()
+
+    result = installed_video("video", resume=match.group(1))
+    assert result["description"].endswith("(1.5 seconds)")
+    assert not receipt.exists()
+    assert [json.loads(line) for line in (tmp_path / "calls").read_text().splitlines()] == [
+        ["video", "--project=general", "--model=MiniMax-H3", "--duration=1.5", "--", "a bird"],
+    ]
+
+
 @pytest.mark.parametrize("resume", [False, True], ids=["submitted", "resumed"])
 def test_installed_video_keeps_requested_duration(tmp_path, installed_video, resume):
     if resume:
@@ -586,6 +602,25 @@ def test_invalid_pending_duration_stops_before_lookup(media, tool, contents):
                            video_get=lambda _: pytest.fail("invalid receipt reached setup"))
     assert set(result) == {"error"}
     assert not tool.calls
+
+
+def test_millisecond_duration_converts_to_seconds(media, tool, tmp_path):
+    assert media.parse_duration("1500 ms") == 1.5
+    assert media.parse_duration("1500ms") == 1.5
+    assert media.parse_duration("1500 milliseconds") == 1.5
+    assert media.parse_duration("90 seconds") == 90
+    path = tmp_path / "work/setup/jarvis/media/clip.mp4"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"fixture")
+    tool.reply = {"status": "ok", "model": "MiniMax-H3", "file": str(path)}
+    result = media.preview({"kind": "video", "text": "A canoe glides across a lake at dawn",
+                            "duration": "1500 ms"})
+    assert result["path"] == str(path)
+    assert result["description"].endswith("(1.5 seconds)")
+    assert "(1500 seconds)" not in result["description"]
+    assert len(result["description"]) <= 140
+    assert tool.calls == [["video", "--project=general", "--model=MiniMax-H3", "--duration=1.5",
+                           "--", "A canoe glides across a lake at dawn"]]
 
 
 def test_video_preview_shows_requested_duration(media, tool, tmp_path):

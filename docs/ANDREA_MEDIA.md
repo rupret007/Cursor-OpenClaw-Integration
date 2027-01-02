@@ -59,9 +59,12 @@ have been used. Never return or retain an image download URL for a retry.
 
 A video request may include `"duration"` as whole seconds (1 to 600), a string
 with `seconds` or `minutes` units such as `"90 seconds"` or `"1.5 minutes"`, or
-a list of those values. Equivalent values produce one option before the literal
-prompt, for example `--duration=90 -- "A canoe at dawn"`. The description says
-`(requested 90 seconds)` because the adapter does not measure the file.
+a list of those values. For unitless seconds use a JSON integer, or a string
+such as `"008"` when the digits are zero-padded. The adapter reads them as decimal.
+For `"008 seconds"` it passes `--duration=8` before `--` and shows `(8 seconds)`.
+Equivalent values produce one option before the literal prompt, for example
+`--duration=90 -- "A canoe at dawn"`. For `"1.5 minutes"` the description says
+`(requested 90 seconds)`. The adapter does not measure the saved MP4.
 With no duration, the adapter omits the option and makes no length claim.
 If the request names two or more different durations, in the field or in the
 description, the adapter asks which single duration Jeff meant before running the
@@ -101,7 +104,13 @@ video description so the receipt never needs to store the prompt.
    `andrea_media/` skill directory for the private owner only. Keep the
    directory outside model-writable storage. The host must verify the
    owner and require the existing execution approval for the specific request.
-2. For video, setup must supply a sibling `minimax_video_reader.py` with
+2. For explicit video lengths, the setup tool must accept `--duration` and
+   forward the integer seconds in the video request body. The
+   [setup diff](../skills/andrea_media/minimax-media.diff) is staged only.
+   The existing tool rejects the option before submission. Never retry
+   without the requested duration.
+
+   For video, setup must supply a sibling `minimax_video_reader.py` with
    `get_json(path)` in that directory. It must use setup's authenticated,
    bounded GET client on `https://api.minimax.io`, refuse redirects, and
    return a parsed JSON object. Allow only the two paths below with decimal IDs.

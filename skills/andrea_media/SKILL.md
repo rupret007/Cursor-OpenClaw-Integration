@@ -36,7 +36,9 @@ No file was created. Stop here.
 
 - For an image use `{"kind":"image","text":"A watercolor of a bluejay in snow"}`.
 - For a short video use `{"kind":"video","text":"A canoe glides across a lake at dawn"}`.
-  Include the length Jeff requested in `duration`, for example `"duration":"10 seconds"`.
+  Include the length Jeff requested in `duration`. For eight seconds, use
+  `"duration":8` or `"duration":"008 seconds"`. Leading zeros keep their decimal value.
+  The preview shows the requested duration.
   If the tool refuses the length, stop. Never omit it or substitute a default.
 - For spoken words use `{"kind":"speech","text":"The first snow is here."}`.
   Speech defaults to HD. Add `"quality":"turbo"` only if requested.

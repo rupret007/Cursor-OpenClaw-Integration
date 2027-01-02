@@ -34,7 +34,7 @@ UNAVAILABLE = "I couldn't verify a saved preview. Please have setup check before
 NO_READER = "Video previews are unavailable until setup connects the result reader."
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
 DURATION_UNITS = {"s": 1, "sec": 1, "secs": 1, "second": 1, "seconds": 1,
-                  "min": 60, "mins": 60, "minute": 60, "minutes": 60}
+                  "m": 60, "min": 60, "mins": 60, "minute": 60, "minutes": 60}
 DURATION_DECIMAL = r"(?:[-+−]\s*)?(?:\d+(?:\.\d+)?|\.\d+)"
 # Capture unsupported fractions in full so the denominator cannot become a duration.
 DURATION_FRACTION = r"(?:\d+\s*[/⁄∕]\s*\d+|\d*[¼½¾⅐-⅞])(?:\s+(?:of\s+)?a\b|[‐‑])?"
@@ -95,7 +95,14 @@ def parse_duration(value):
         if isinstance(item, int) and not isinstance(item, bool):
             result.append(whole_seconds(item))
         elif isinstance(item, str):
-            result.extend(duration_mentions(item, field=True))
+            # Only the explicit field accepts padded seconds without units
+            # or a bare "m", which could mean metres in the prompt.
+            if re.fullmatch(r"0[0-9]+", item.strip()):
+                result.append(whole_seconds(item.strip()))
+            elif minutes := re.fullmatch(r"([0-9]+(?:\.[0-9]+)?)\s*m", item.strip(), re.I):
+                result.append(whole_seconds(minutes[1], "m"))
+            else:
+                result.extend(duration_mentions(item, field=True))
         else:
             raise ValueError("Invalid duration")
     return result
@@ -231,15 +238,18 @@ def duration_label(seconds):
     return "1 second" if seconds == 1 else f"{seconds} seconds"
 
 
-def preview_result(kind, model, text, path, duration=None):
-    suffix = f" (requested {duration_label(duration)})" if duration is not None else ""
+def preview_result(kind, model, text, path, duration=None, *, from_minutes=False):
+    suffix = f" ({duration_label(duration)})" if duration is not None else ""
+    if from_minutes:
+        suffix = f" (requested {duration_label(duration)})"
     summary = " ".join(text.split())
     # OpenClaw can treat text as an attachment directive, even inside a quote.
     if not summary or re.search(r"media\s*:|\[\[|://", summary, re.I):
         return {"path": str(path), "description": f"Local {kind} preview from {model}{suffix}"}
     if len(summary) > 110 - len(suffix):
         summary = summary[:109 - len(suffix)].rstrip() + "…"
-    return {"path": str(path), "description": f"{kind.capitalize()} requested for “{summary}”{suffix}"}
+    action = "preview" if from_minutes else "requested"
+    return {"path": str(path), "description": f"{kind.capitalize()} {action} for “{summary}”{suffix}"}
 
 
 def valid_duration(value):
@@ -264,7 +274,7 @@ def read_pending_task(receipt):
         return match[1].decode("ascii"), duration
 
 
-def finish_video(get, *, task_id=None, text="", duration=None, code=None):
+def finish_video(get, *, task_id=None, text="", duration=None, code=None, from_minutes=False):
     """Only a local receipt can authorize a later status check."""
     if task_id is not None:
         if not re.fullmatch(r"[0-9]{1,40}", str(task_id)):
@@ -294,7 +304,7 @@ def finish_video(get, *, task_id=None, text="", duration=None, code=None):
         if not url:
             return {"error": f"MiniMax accepted the video, but there's no saved preview yet. {followup}"}
         path = saved_path("video", save_download("video", url))
-        result = preview_result("video", MODELS["video"], text, path, duration)
+        result = preview_result("video", MODELS["video"], text, path, duration, from_minutes=from_minutes)
     except VideoFailed:
         result = {"error": f"MiniMax couldn't finish the video. {QUOTA_WARNING}"}
     except Exception:
@@ -366,6 +376,9 @@ def preview(request, *, video_get=None, video_submits_only=False):
         return {"error": NO_READER}
     model = "speech-2.8-turbo" if quality == "turbo" else MODELS[kind]
     tool = Path.home() / "work/setup/tools/minimax-media"
+    # Label a conversion from minutes as the requested length in seconds.
+    raw_duration = request.get("duration")
+    from_minutes = isinstance(raw_duration, str) and bool(re.search(r"m(?:in(?:ute)?s?)?\s*$", raw_duration, re.I))
     command = [str(tool), kind, "--project=" + project, "--model=" + model]
     if duration is not None:
         command.append(f"--duration={duration}")
@@ -385,7 +398,8 @@ def preview(request, *, video_get=None, video_submits_only=False):
                 or reply.get("base_resp", {}).get("status_code", 0) != 0):
             return {"error": UNAVAILABLE}
         if kind == "video" and reply.get("status") == "submitted" and reply.get("task_id"):
-            return finish_video(video_get, task_id=reply["task_id"], text=text, duration=duration)
+            return finish_video(video_get, task_id=reply["task_id"], text=text, duration=duration,
+                                from_minutes=from_minutes)
         elif reply.get("status") != "ok":
             return {"error": UNAVAILABLE}
     except subprocess.TimeoutExpired:
@@ -402,4 +416,4 @@ def preview(request, *, video_get=None, video_submits_only=False):
         path = saved_path(kind, reply["file"])
     except (OSError, ValueError, TypeError, KeyError, AttributeError, HTTPException):
         return {"error": f"MiniMax reported success, but I couldn't save or verify the {kind} locally. {QUOTA_WARNING}"}
-    return preview_result(kind, model, text, path, duration)
+    return preview_result(kind, model, text, path, duration, from_minutes=from_minutes)

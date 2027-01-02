@@ -122,7 +122,7 @@ def completed_task_titles(records):
 
 
 def render(kind, receipt):
-    """Return the full deduplication SHA and a short, evidence-only text."""
+    """Return the deduplication key and a short, evidence-only text."""
     if not isinstance(receipt, dict) or type(receipt.get("observed")) is not int:
         raise ValueError("Missing observation time")
     observed = datetime.fromtimestamp(receipt["observed"], CENTRAL)
@@ -134,13 +134,13 @@ def render(kind, receipt):
     if kind == "evening" and observed.hour < 18:
         raise ObservationTimeError("Evening proof needs a reading from 6 PM CT or later.")
     stamp = observed.strftime("%b %-d, %Y · %-I:%M %p CT")
+    heading = f"{TITLES[kind]} · {stamp}\n"
     sections = completed_sections(receipt.get("completions"), receipt["date"]) if kind == "evening" else []
     raw_projects = receipt.get("projects")
     if raw_projects == [] and receipt.get("recommended") is None:
-        # An empty day is valid evidence: report the gap without inventing work.
-        return f"empty-{receipt['date']}", (
-            f"{TITLES[kind]} · {stamp}\n"
-            "No Integration work recorded for this day.\n")
+        if sections:
+            return f"completed-{receipt['date']}", heading + "".join(sections)
+        return f"empty-{receipt['date']}", heading + "No Integration work recorded for this day.\n"
     projects, _ = validate_snapshot({
         "projects": raw_projects, "recommended": receipt.get("recommended"),
     })
@@ -162,8 +162,7 @@ def render(kind, receipt):
         result, plan = "CI passed", "Check the patch against the issue’s acceptance criteria."
 
     detail = plan if kind == "morning" else "Merge and deployment are unverified."
-    text = (f"{TITLES[kind]} · {stamp}\n"
-            f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
+    text = (f"{heading}Integration #{project['issue']} · {head[:8]} · {result}.\n"
             f"{detail}\n")
     if kind == "evening":
         completed = completed_task_titles(receipt.get("tasks"))

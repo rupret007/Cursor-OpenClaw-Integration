@@ -210,9 +210,10 @@ repository or summary mentions ConsoleIQ, the `Completed · ConsoleIQ`
 section shows only the daily task count. Invalid records fail before preview or
 save, and morning plans omit completions.
 
-A receipt with no projects and no recommendation renders a brief empty-day
-summary (`<kind>-empty-<date>.txt`) that reports no recorded Integration work
-and makes no completion, CI or deployment claim.
+With no projects and no recommendation, evening proof still lists work
+completed that Central day in `evening-completed-<date>.txt`, without a
+commit or CI claim. If there are no completions to show, the empty-day
+summary (`<kind>-empty-<date>.txt`) reports no recorded Integration work.
 
 Use a reading from before noon CT for a morning plan. Evening proof requires
 a reading from 6 PM CT or later, when the overnight progress window begins.
@@ -222,7 +223,8 @@ The daily pilot saves only one observation per day, so it cannot supply both.
 The summary heading shows the Central calendar year, including on
 December 31 and January 1.
 
-Each mode-0600 file is named `morning-<full SHA>.txt` or `evening-<full SHA>.txt`.
+With a commit, the mode-0600 file is named `morning-<full SHA>.txt` or
+`evening-<full SHA>.txt`.
 Keep the files in place to suppress repeats across restarts and dates.
 After a save, `--dry-run` still shows the supplied reading, even if CI has
 changed for that SHA. It leaves the original file unchanged and omits the

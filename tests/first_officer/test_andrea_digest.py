@@ -382,6 +382,33 @@ def test_task_started_yesterday_and_finished_today_counts_today(digest):
     assert "Completed ·" not in text
 
 
+def test_evening_without_projects_keeps_overnight_completion(digest, tmp_path, capsys):
+    status = sample("evening-overnight")
+    status.update(projects=[], recommended=None)
+    previous = sample("evening")
+    _, earlier = digest.render("evening", dict(status, date=previous["date"], observed=previous["observed"]))
+    assert "No Integration work recorded for this day." in earlier
+    assert "Completed ·" not in earlier
+
+    source = tmp_path / "status.json"
+    directory = tmp_path / "digests"
+    # An earlier empty digest for the same date must not hide the completion.
+    source.write_text(json.dumps(dict(status, completions=[])))
+    assert invoke(digest, directory, "evening", source=source) == 0
+    capsys.readouterr()
+
+    source.write_text(json.dumps(status))
+    expected = (
+        "Evening proof · Dec 27, 2026 · 6:30 PM CT\n"
+        "Completed · rupret007/cursor-openclaw-integration\n"
+        "- 1:00 AM CT · #40 · Shipped the overnight fix\n"
+    )
+    assert invoke(digest, directory, "evening", source=source, dry=True) == 0
+    assert capsys.readouterr().out.startswith(expected)
+    assert invoke(digest, directory, "evening", source=source) == 0
+    assert (directory / "evening-completed-2026-12-27.txt").read_text() == expected
+
+
 def test_open_work_stays_out_of_completed_section(digest, tmp_path, capsys):
     status = json.loads((SAMPLES / "evening-tasks-open-work.json").read_text(encoding="utf-8"))
     source = tmp_path / "tasks.json"

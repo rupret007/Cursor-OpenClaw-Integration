@@ -92,8 +92,6 @@ def parse_duration(value):
     for item in items:
         if isinstance(item, int) and not isinstance(item, bool):
             result.append(whole_seconds(item))
-        elif isinstance(item, str) and re.fullmatch(r"\s*\d+\s*", item):
-            result.append(whole_seconds(Decimal(item.strip())))
         elif isinstance(item, str):
             result.extend(duration_mentions(item, field=True))
         else:
@@ -102,7 +100,7 @@ def parse_duration(value):
 
 
 def duration_conflict(values):
-    labels = [f"{value} seconds" for value in values]
+    labels = [duration_label(value) for value in values]
     if len(labels) == 2:
         listed = f"both {labels[0]} and {labels[1]}"
     else:
@@ -213,17 +211,23 @@ def video_url(task_id, get):
     return None
 
 
+def duration_label(seconds):
+    return "1 second" if seconds == 1 else f"{seconds} seconds"
+
+
 def preview_result(kind, model, text, path, duration=None):
+    suffix = f" ({duration_label(duration)})" if duration is not None else ""
     summary = " ".join(text.split())
-    suffix = f" ({duration} seconds)" if duration else ""
     # OpenClaw can treat text as an attachment directive, even inside a quote.
     if not summary or re.search(r"media\s*:|\[\[|://", summary, re.I):
         return {"path": str(path), "description": f"Local {kind} preview from {model}{suffix}"}
-    opening, closing = f"{kind.capitalize()} requested for “", "”"
-    limit = min(110, 140 - len(opening) - len(closing) - len(suffix))
-    if len(summary) > limit:
-        summary = summary[:limit - 1].rstrip() + "…"
-    return {"path": str(path), "description": f"{opening}{summary}{closing}{suffix}"}
+    if len(summary) > 110 - len(suffix):
+        summary = summary[:109 - len(suffix)].rstrip() + "…"
+    return {"path": str(path), "description": f"{kind.capitalize()} requested for “{summary}”{suffix}"}
+
+
+def valid_duration(value):
+    return type(value) is int and 1 <= value <= 600
 
 
 def read_pending_task(receipt):
@@ -234,16 +238,17 @@ def read_pending_task(receipt):
         info = os.fstat(source.fileno())
         if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
             raise ValueError("Invalid receipt")
-        # Up to 40 ID digits, an optional newline and three duration digits.
-        # Read one extra byte so an oversized receipt cannot pass as a prefix.
-        match = re.fullmatch(r"([0-9]{1,40})(?:\n([1-9][0-9]{0,2}))?", source.read(45).decode("ascii"))
+        # Up to 40 ID digits, an optional newline and 3 duration digits, plus one to detect overflow.
+        match = re.fullmatch(rb"([0-9]{1,40})(?:\n([1-9][0-9]{0,2}))?", source.read(45))
         if not match:
             raise ValueError("Invalid receipt")
-        duration = whole_seconds(int(match[2])) if match[2] else None
-        return match[1], duration
+        duration = int(match[2]) if match[2] else None
+        if duration is not None and not valid_duration(duration):
+            raise ValueError("Invalid duration")
+        return match[1].decode("ascii"), duration
 
 
-def finish_video(get, *, task_id=None, text="", code=None, duration=None):
+def finish_video(get, *, task_id=None, text="", duration=None, code=None):
     """Only a local receipt can authorize a later status check."""
     if task_id is not None:
         if not re.fullmatch(r"[0-9]{1,40}", str(task_id)):
@@ -292,12 +297,14 @@ def preview(request, *, video_get=None, video_submits_only=False):
         if not callable(video_get):
             return {"error": NO_READER}
         return finish_video(video_get, code=request["resume"])
-    if not isinstance(request, dict) or request.keys() - {"kind", "text", "caption", "project", "quality", "duration"}:
+    if not isinstance(request, dict) or request.keys() - {
+            "kind", "text", "caption", "orientation", "project", "quality", "duration"}:
         return {"error": "I can only make a local preview. I can't send or upload it."}
     kind = request.get("kind")
     project = request.get("project", "general")
     content = [request[key] for key in ("text", "caption") if key in request]
-    if not content or not all(isinstance(s, str) and s.strip() and "\0" not in s for s in (kind, project, *content)):
+    if not content or not all(isinstance(s, str) and s.strip() and "\0" not in s
+                              for s in (kind, project, *content)):
         return {"error": "Please give me a media type and a caption, description or words to speak."}
     if protected(project) or any(protected(value) for value in content):
         return {"error": PROTECTED}
@@ -305,18 +312,12 @@ def preview(request, *, video_get=None, video_submits_only=False):
     if (kind not in MODELS or quality not in ("hd", "turbo")
             or ("quality" in request and kind != "speech")):
         return {"error": "Choose image, video or speech. Only speech takes hd or turbo."}
-    # A caption asks for a request review only, even when a prompt is present.
-    if "caption" in request:
-        return {"kind": kind, "caption": request["caption"]}
-
-    text = request["text"]
-    prompt = text
     duration = None
     if "duration" in request and kind != "video":
         return {"error": "Only video takes a duration."}
     if kind == "video":
         try:
-            mentions = duration_mentions(text)
+            mentions = [] if "caption" in request else duration_mentions(request["text"])
             requested = set(mentions)
             if "duration" in request:
                 requested.update(parse_duration(request["duration"]))
@@ -325,9 +326,28 @@ def preview(request, *, video_get=None, video_submits_only=False):
         if len(requested) > 1:
             return {"error": duration_conflict(sorted(requested))}
         if requested:
-            # The setup tool takes one literal prompt after --.
             duration, = requested
-            label = f"{duration} seconds"
+    # A caption asks for a request review only, even when a prompt is present.
+    if "caption" in request:
+        # Caption review is local and verbatim. Pixel dimensions or orientation
+        # words inside the caption never change the requested video format.
+        review = {"kind": kind, "caption": request["caption"]}
+        if "orientation" in request:
+            orientation = request["orientation"]
+            if kind != "video" or orientation not in ("portrait", "landscape", "square"):
+                return {"error": "Only a video caption can name portrait, landscape or square orientation."}
+            review["orientation"] = orientation
+        if duration is not None:
+            review["duration"] = duration_label(duration)
+        return review
+    if "orientation" in request:
+        return {"error": "Only a video caption can name portrait, landscape or square orientation."}
+    text = request["text"]
+    prompt = text
+    if kind == "video":
+        if duration is not None:
+            # The setup tool takes one literal prompt after --.
+            label = duration_label(duration)
             prompt = DURATION_MENTION.sub(label, text) if mentions else f"{text} ({label})"
         if video_submits_only and not callable(video_get):
             return {"error": NO_READER}

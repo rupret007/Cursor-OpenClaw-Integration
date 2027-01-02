@@ -362,6 +362,112 @@ def test_directory_collision_is_not_a_saved_digest(digest, tmp_path, capsys):
     assert target.is_dir() and not capsys.readouterr().out
 
 
+def test_task_state_follows_event_time_for_every_permutation(digest):
+    import itertools
+
+    base = sample("evening")
+    base["recommended"] = None
+    events = [
+        {"task": "task-7", "state": "open", "at": 1798321500},
+        {"task": "task-7", "state": "complete", "at": 1798321800, "summary": "Opened PR"},
+        {"task": "task-7", "state": "reopen", "at": 1798322100},
+        {"task": "task-8", "state": "complete", "at": 1798322400, "summary": "Merged fix"},
+    ]
+    expected = digest.render("evening", {**base, "events": events})
+    assert expected[1].endswith(
+        "Tasks: 2 tracked\n"
+        "- task-7 · reopened\n"
+        "- task-8 · completed · Merged fix\n"
+    )
+    for order in itertools.permutations(events):
+        base["events"] = list(order)
+        assert digest.render("evening", base) == expected
+
+
+@pytest.mark.parametrize("marker", [
+    {"project": "ConsoleIQ"},
+    {"repository": "example/console-iq"},
+    {"countsOnly": True},
+    {"task": "private-ConSoLe_IQ-7"},
+    {"summary": "x" * 201 + " Ｃｏｎｓｏｌｅ IQ"},
+])
+def test_consoleiq_task_only_contributes_to_count_in_every_order(digest, marker):
+    import itertools
+
+    status = sample("evening")
+    opened = {"task": "private-7", "state": "open", "at": 1798321500, **marker}
+    events = [
+        opened,
+        {"task": opened["task"], "state": "reopen", "at": 1798322100, "summary": "private update"},
+        {"task": "task-8", "state": "complete", "at": 1798322400, "summary": "Merged fix"},
+    ]
+    for order in itertools.permutations(events):
+        status["events"] = list(order)
+        assert digest.render("evening", status) == (
+            HEAD, TEXT["evening"] + "Tasks: 2 tracked\n- task-8 · completed · Merged fix\n"
+        )
+
+
+@pytest.mark.parametrize("variant", ["private-7 ", " Private-7", "PRIVATE-7"])
+def test_restricted_task_stays_counts_only_under_id_variants(digest, variant):
+    import itertools
+
+    status = sample("evening")
+    events = [
+        {"task": "private-7", "state": "open", "at": 1798321500, "countsOnly": True},
+        {"task": variant, "state": "reopen", "at": 1798322100, "summary": "private update"},
+        {"task": "task-8", "state": "complete", "at": 1798322400, "summary": "Merged fix"},
+    ]
+    for order in itertools.permutations(events):
+        status["events"] = list(order)
+        # Three ids as written are tracked; only the unrestricted one shows detail.
+        assert digest.render("evening", status) == (
+            HEAD, TEXT["evening"] + "Tasks: 3 tracked\n- task-8 · completed · Merged fix\n"
+        )
+
+
+@pytest.mark.parametrize("kind", ["morning", "evening"])
+def test_consoleiq_completion_keeps_unscoped_events_counts_only(digest, kind):
+    import itertools
+
+    status = sample(kind)
+    # Only Integration appears in projects, but the completion belongs to ConsoleIQ.
+    status["completions"] = [
+        {"repository": "example/console-iq", "issue": 913, "completed": "2026-12-26T07:00-06:00",
+         "summary": "Private dashboard fix"},
+    ]
+    events = [
+        {"task": "#913", "state": "open", "at": 1798289400},
+        {"task": "#913", "state": "complete", "at": 1798290000, "summary": "Private dashboard fix"},
+        {"task": "#913", "state": "reopen", "at": 1798290600, "summary": "Private follow-up"},
+        {"task": "task-8", "state": "open", "at": 1798290600, "repository": digest.INTEGRATION},
+    ]
+    expected = TEXT[kind] + "Tasks: 2 tracked\n- task-8 · open\n"
+    if kind == "evening":
+        expected += "Completed · ConsoleIQ\n- 1 task\n"
+    for order in itertools.permutations(events):
+        status["events"] = list(order)
+        assert digest.render(kind, status) == (HEAD, expected)
+
+
+def test_mixed_receipt_keeps_unscoped_tasks_counts_only(digest, tmp_path, capsys):
+    status = sample("morning")
+    status["projects"].append({"repository": "example/consoleiq", "issue": 913, "action": "verify"})
+    status["events"] = [
+        {"task": "private-7", "state": "complete", "at": 1798290000, "summary": "private update"},
+        {"task": "task-8", "state": "open", "at": 1798290600,
+         "repository": status["projects"][0]["repository"]},
+    ]
+    source = tmp_path / "mixed.json"
+    source.write_text(json.dumps(status))
+    expected = TEXT["morning"] + "Tasks: 2 tracked\n- task-8 · open\n"
+    assert invoke(digest, tmp_path, source=source, dry=True) == 0
+    out, err = capsys.readouterr()
+    assert out == expected + "Would push only with Jeff’s approval. Preview only.\n" and not err
+    assert invoke(digest, tmp_path, source=source) == 0
+    assert (tmp_path / f"morning-{HEAD}.txt").read_text() == expected
+
+
 def test_open_work_stays_out_of_completed_section(digest, tmp_path, capsys):
     status = json.loads((SAMPLES / "evening-tasks-open-work.json").read_text(encoding="utf-8"))
     source = tmp_path / "tasks.json"
@@ -492,6 +598,27 @@ def test_empty_day_evening_summary_claims_no_accomplishments(digest, tmp_path, c
     assert saved.stat().st_mode & 0o777 == 0o600
     assert invoke(digest, directory, "evening", source=source) == 0
     assert "Already saved" in capsys.readouterr().out
+
+
+def test_empty_day_with_events_stays_empty_for_every_permutation(digest):
+    import itertools
+
+    status = sample("evening")
+    status.update(projects=[], recommended=None)
+    expected = digest.render("evening", status)
+    assert expected[1] == (
+        "Evening proof · Dec 26, 2026 · 6:30 PM CT\n"
+        "No Integration work recorded for this day.\n"
+    )
+    events = [
+        {"task": "task-7", "state": "open", "at": 1798321500},
+        {"task": "task-7", "state": "complete", "at": 1798321800, "summary": "Opened PR"},
+        {"task": "task-7", "state": "reopen", "at": 1798322100},
+        {"task": "task-8", "state": "complete", "at": 1798322400, "summary": "Merged fix"},
+    ]
+    for order in itertools.permutations(events):
+        status["events"] = list(order)
+        assert digest.render("evening", status) == expected
 
 
 @pytest.mark.parametrize("fixture", ["offset-utc", "offset-central"])

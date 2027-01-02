@@ -10,6 +10,7 @@ import runpy
 import stat
 import sys
 import tempfile
+import unicodedata
 from zoneinfo import ZoneInfo
 
 
@@ -25,6 +26,66 @@ validate_snapshot = runpy.run_path(
 
 class ObservationTimeError(ValueError):
     """A fixed, user-facing explanation for a mismatched observation."""
+
+
+TASK_STATES = {
+    "open": "open", "complete": "completed", "completed": "completed",
+    "reopen": "reopened", "reopened": "reopened",
+}
+
+
+def counts_only(event, default_repository):
+    # Only known Integration events can supply detail. Unknown metadata may
+    # carry a different project scope, even when the visible text looks safe.
+    if (event.keys() - {"task", "state", "at", "summary", "repository", "countsOnly"}
+            or event.get("repository", default_repository) != INTEGRATION
+            or event.get("countsOnly", False) is not False):
+        return True
+    for value in (event["task"], event.get("summary") or ""):
+        normalized = unicodedata.normalize("NFKC", value).casefold()
+        if "consoleiq" in re.sub("[^a-z]", "", normalized):
+            return True
+    return False
+
+
+def task_key(task):
+    # One task is one task however its id is cased or spaced.
+    return "".join(unicodedata.normalize("NFKC", task).casefold().split())
+
+
+def task_states(events, *, default_repository):
+    """Return the total distinct tasks and only the details safe to display."""
+    if not isinstance(events, list) or len(events) > 1000:
+        raise ValueError("Events must be a bounded list")
+    restricted = set()
+    latest = {}
+    ordered = []
+    for event in events:
+        if not isinstance(event, dict):
+            raise ValueError("Each event must be an object")
+        task, state, at = event.get("task"), event.get("state"), event.get("at")
+        if (not isinstance(task, str) or not task.strip() or len(task) > 80
+                or "\n" in task or "\r" in task):
+            raise ValueError("Each event needs a bounded task id")
+        if state not in TASK_STATES or type(at) is not int:
+            raise ValueError("Each event needs a known state and integer time")
+        summary = event.get("summary")
+        if summary is not None and not isinstance(summary, str):
+            raise ValueError("Event summary must be text")
+        # Check the full history before clipping summaries. A later unmarked
+        # event cannot release a restricted task, regardless of arrival order.
+        if counts_only(event, default_repository):
+            restricted.add(task_key(task))
+        summary = " ".join((summary or "").split())[:200]
+        ordered.append((at, TASK_STATES[state], task, summary))
+    # Event time decides; identical timestamps break ties by content, never list order.
+    for at, state, task, summary in sorted(ordered):
+        latest[task] = (at, state, summary)
+    return len(latest), {
+        task: (state, summary)
+        for task, (_, state, summary) in sorted(latest.items())
+        if task_key(task) not in restricted
+    }
 
 
 def completion_epoch(value):
@@ -162,6 +223,20 @@ def render(kind, receipt):
     text = (f"{TITLES[kind]} · {stamp}\n"
             f"Integration #{project['issue']} · {head[:8]} · {result}.\n"
             f"{detail}\n")
+    if "events" in receipt:
+        # A completion can be the only evidence of a second project.
+        # Unscoped events in a mixed receipt contribute only to the count.
+        completions = receipt.get("completions") or []
+        integration_only = len(projects) == 1 and isinstance(completions, list) and all(
+            isinstance(record, dict) and record.get("repository") == INTEGRATION
+            for record in completions
+        )
+        default_repository = INTEGRATION if integration_only else None
+        total, states = task_states(receipt["events"], default_repository=default_repository)
+        text += f"Tasks: {total} tracked\n"
+        for task, (state, summary) in states.items():
+            line = f"- {task} · {state}"
+            text += f"{line} · {summary}\n" if summary else f"{line}\n"
     if kind == "evening":
         completed = completed_task_titles(receipt.get("tasks"))
         if completed:

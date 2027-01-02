@@ -68,6 +68,7 @@ def test_saved_preview_is_text_only(media, tool, tmp_path, kind, quality, model,
     ("video", "Make a 16:9 video of a sleepy fox. At 0:04 it yawns."),
     ("video", "Make a 16:9 video. At 1:05 the lights fade."),
     ("video", "Make a 16:9 video of a fox yawning at 0:04."),
+    ("video", "Use a 16:9 aspect ratio. At 0:09, fade out."),
 ])
 def test_ordinary_words_reach_the_tool_unchanged(media, tool, kind, text):
     assert not media.protected(text)
@@ -729,6 +730,8 @@ def test_zero_ratio_still_needs_clarification(media, tool, kind, text, ratio):
     ("Make a video with the aspect ratio at 0:09", "0:09"),
     ("Keep the video ratio set at 00:09. At 0:04, fade out.", "00:09"),
     ("Make sure the aspect ratio is set at 0:09.", "0:09"),
+    ("Make a video with the aspect ratio locked at 0:09", "0:09"),
+    ("Keep the aspect ratio fixed at 00:09. At 0:02, pan right.", "00:09"),
 ])
 def test_labeled_zero_ratio_stops_before_video_generation(tmp_path, installed_video, text, ratio):
     result = installed_video("video", text)

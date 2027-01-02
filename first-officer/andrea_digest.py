@@ -27,8 +27,29 @@ class ObservationTimeError(ValueError):
     """A fixed, user-facing explanation for a mismatched observation."""
 
 
-def completed_sections(records):
-    """Group validated completion records by repository, preserving record order."""
+def completion_epoch(value):
+    """Return seconds since the epoch for an int or offset-qualified ISO time."""
+    if type(value) is int:
+        return value
+    if not isinstance(value, str):
+        return None
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return None
+    try:
+        return int(parsed.timestamp())
+    except (OSError, OverflowError, ValueError):
+        return None
+
+
+def completed_sections(records, day):
+    """Group this Central day's completions by repository, ordered by time.
+
+    Equivalent UTC and offset timestamps resolve to the same Central day.
+    """
     if records is None:
         return []
     if not isinstance(records, list) or len(records) > 100:
@@ -37,17 +58,25 @@ def completed_sections(records):
     consoleiq_count = 0
     for record in records:
         if (not isinstance(record, dict)
-                or record.keys() not in ({"repository", "summary"},
-                                         {"repository", "issue", "summary"})
+                or not {"repository", "summary", "completed"} <= record.keys()
+                or not record.keys() <= {"repository", "issue", "summary", "completed"}
                 or not isinstance(record["repository"], str)
                 or not COMPLETION_REPOSITORY.fullmatch(record["repository"])
                 or not isinstance(record["summary"], str)
+                or completion_epoch(record["completed"]) is None
                 or ("issue" in record and (type(record["issue"]) is not int
                                            or not 1 <= record["issue"] <= 99_999_999))):
             raise ValueError("Invalid completion record")
         summary = " ".join(record["summary"].split())
         if not 1 <= len(summary) <= 200:
             raise ValueError("Invalid completion summary")
+        finished_epoch = completion_epoch(record["completed"])
+        try:
+            finished = datetime.fromtimestamp(finished_epoch, CENTRAL)
+        except (OSError, OverflowError, ValueError):
+            raise ValueError("Invalid completion time") from None
+        if finished.date().isoformat() != day:
+            continue
         repository = record["repository"]
         if "consoleiq" in re.sub(r"[-_.]", "", repository):
             # Reserve the first-seen position without storing any task details.
@@ -55,12 +84,13 @@ def completed_sections(records):
             consoleiq_count += 1
             continue
         issue = f"#{record['issue']} · " if "issue" in record else ""
-        groups.setdefault(repository, []).append(issue + summary)
+        groups.setdefault(repository, []).append(
+            (finished_epoch, f"{finished.strftime('%-I:%M %p CT')} · {issue}{summary}"))
     if consoleiq_count:
         unit = "task" if consoleiq_count == 1 else "tasks"
-        groups["ConsoleIQ"].append(f"{consoleiq_count} {unit}")
+        groups["ConsoleIQ"].append((0, f"{consoleiq_count} {unit}"))
     return [f"Completed · {repository}\n"
-            + "".join(f"- {item}\n" for item in items)
+            + "".join(f"- {item}\n" for _, item in sorted(items, key=lambda item: item[0]))
             for repository, items in groups.items()]
 
 
@@ -100,7 +130,8 @@ def render(kind, receipt):
     if kind == "evening" and observed.hour < 18:
         raise ObservationTimeError("Evening proof needs a reading from 6 PM CT or later.")
     stamp = observed.strftime("%b %-d, %Y · %-I:%M %p CT")
-    sections = completed_sections(receipt.get("completions")) if kind == "evening" else []
+    sections = (completed_sections(receipt.get("completions"), observed.date().isoformat())
+                if kind == "evening" else [])
     raw_projects = receipt.get("projects")
     if raw_projects == [] and receipt.get("recommended") is None:
         # An empty day is valid evidence: report the gap without inventing work.

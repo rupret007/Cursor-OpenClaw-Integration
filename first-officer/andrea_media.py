@@ -35,7 +35,10 @@ NO_READER = "Video previews are unavailable until setup connects the result read
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
 DURATION_UNITS = {"s": 1, "sec": 1, "secs": 1, "second": 1, "seconds": 1,
                   "min": 60, "mins": 60, "minute": 60, "minutes": 60}
-DURATION_NUMBER = r"(?:[-+−]\s*)?(?:\d+(?:\.\d+)?|\.\d+)"
+DURATION_DECIMAL = r"(?:[-+−]\s*)?(?:\d+(?:\.\d+)?|\.\d+)"
+# Capture unsupported fractions in full so the denominator cannot become a duration.
+DURATION_FRACTION = r"(?:\d+\s*[/⁄∕]\s*\d+|\d*[¼½¾⅐-⅞])(?:\s+(?:of\s+)?a\b|[‐‑])?"
+DURATION_NUMBER = rf"(?:{DURATION_FRACTION}|{DURATION_DECIMAL})"
 DURATION_UNIT = r"(?:seconds?|secs?|s|minutes?|mins?)\b"
 DURATION_MENTION = re.compile(
     r"(?<![\w.])(?:(?:(?P<prefix>between|from)\s+)?"
@@ -55,6 +58,8 @@ def protected(value):
 
 
 def whole_seconds(amount, unit="s"):
+    if isinstance(amount, str) and not re.fullmatch(DURATION_DECIMAL, amount):
+        raise ValueError("Invalid duration")
     # Convert exactly so a fractional second cannot round to a valid length.
     seconds = Fraction(amount) * DURATION_UNITS[unit.lower()]
     if seconds.denominator != 1 or not 1 <= seconds <= 600:

@@ -705,6 +705,18 @@ def test_invalid_video_duration_stops_before_submission(media, tool, fields):
     assert "1 to 600" in result["error"]
 
 
+@pytest.mark.parametrize("text", [
+    "A 1/4-second clip", "A 1 / 4 second clip", "A 1⁄4-second clip",
+    "A ¼-second clip", "A 1½-second clip", "A 1/4–5 second clip",
+    "A clip lasting 1/4 of a second", "A 1/4‑second clip",
+])
+def test_fractional_video_prompt_stops_before_submission(media, tool, text):
+    result = media.preview({"kind": "video", "text": text})
+    assert tool.calls == []
+    assert set(result) == {"error"}
+    assert "whole seconds" in result["error"]
+
+
 def test_standalone_duration_through_installed_skill(tmp_path, installed_video):
     result = installed_video("video", "A canoe at dawn", duration="0.25 minutes")
     assert [json.loads(line) for line in (tmp_path / "calls").read_text().splitlines()] == [

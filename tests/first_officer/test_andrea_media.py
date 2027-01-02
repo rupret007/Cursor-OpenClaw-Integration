@@ -518,6 +518,7 @@ def test_invalid_video_description_stops_before_generation(tmp_path, installed_v
 @pytest.mark.parametrize("length", [
     "1/2 second", "1,200 seconds", "1 / 2 minute", "1 200 seconds",
     "1.2.3 seconds", "1e3 seconds", "1:30 seconds", "½ second",
+    "1∕2 second", "2⁵ seconds", "1_200 seconds", "1+2 seconds",
 ])
 @pytest.mark.parametrize("source", ["text", "duration"])
 def test_invalid_numeric_expression_never_generates(media, tool, length, source):
@@ -536,6 +537,14 @@ def test_invalid_duration_cannot_hide_behind_valid_length(media, tool, duration)
     result = media.preview({"kind": "video", "text": "A canoe for 5 seconds", "duration": duration})
     assert tool.calls == []
     assert set(result) == {"error"} and "1 to 600" in result["error"]
+
+
+def test_unrelated_numbers_do_not_change_video_length(media, tool):
+    prompt = "A crowd of 1,200 by a 1/2 mile track for 1.5 minutes"
+    media.preview({"kind": "video", "text": prompt})
+    assert tool.calls == [
+        ["video", "--project=general", "--model=MiniMax-H3", "--duration=90", "--", prompt],
+    ]
 
 
 def test_installed_negative_video_asks_without_preview(tmp_path, installed_video):

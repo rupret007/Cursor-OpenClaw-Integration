@@ -49,7 +49,12 @@ WORD_NUMBER = re.compile(
     rf"\b(?:(?:{ONES})[\s-]+hundred(?:[\s-]+(?:and[\s-]+)?{UNDER_HUNDRED})?|{UNDER_HUNDRED})\b",
 )
 NEGATIVE_SIGN = r"(?:(?:minus|negative)[\s-]+|[-−]\s*)"
-DURATION_AMOUNT = rf"{NEGATIVE_SIGN}?(?:\d*\.)?\d+"
+# Capture the whole numeric expression before checking its syntax. Otherwise
+# a search can start after the slash in 1/2 or the comma in 1,200.
+NUMBER_PART = r"\.*\d[\d.]*"
+# Leave decimal points and range dashes to their own rules.
+NUMBER_JOIN = r"(?:\s+|\s*(?:[^\w\s.–-]|_)+\s*|e[+-]?)"
+DURATION_AMOUNT = rf"{NEGATIVE_SIGN}?{NUMBER_PART}(?:{NUMBER_JOIN}{NUMBER_PART})*"
 DURATION_MENTION = re.compile(
     rf"(?<![\w.])(?:(?P<first>{DURATION_AMOUNT})\s*(?:[-–]|\band\b|\bor\b|\bto\b)\s*)?"
     rf"(?P<amount>{DURATION_AMOUNT})[\s-]*(?P<unit>seconds?|secs?|s|minutes?|mins?)\b",
@@ -79,16 +84,31 @@ def number_digits(match):
     return str(value)
 
 
-def duration_mentions(value):
-    """Return unvalidated mentions in seconds, including fractional values."""
+def duration_mentions(value, *, field=False):
+    """Extract exact durations from prose or an entire duration field."""
+    value = WORD_NUMBER.sub(number_digits, value.lower())
+    # Locate all numerals (including ½ and superscripts) without converting
+    # them to valid decimals. Validate the original text at the same offsets.
+    scan = "".join("0" if char.isnumeric() else char for char in value)
     found = []
-    for match in DURATION_MENTION.finditer(WORD_NUMBER.sub(number_digits, value.lower())):
+    end = 0
+    for match in DURATION_MENTION.finditer(scan):
+        if field:
+            gap = value[end:match.start()].strip()
+            if gap and (not found or gap not in ("and", "or", "to", "-", "–", ",")):
+                raise ValueError("Invalid duration")
+            end = match.end()
         scale = 60 if match["unit"].startswith("m") else 1
-        for amount in (match["first"], match["amount"]):
-            if amount is not None:
-                signed = re.sub("^" + NEGATIVE_SIGN, "-", amount)
+        for group in ("first", "amount"):
+            start, stop = match.span(group)
+            if start >= 0:
+                signed = re.sub("^" + NEGATIVE_SIGN, "-", value[start:stop])
+                if not re.fullmatch(r"-?(?:\d*\.)?\d+", signed):
+                    raise ValueError("Invalid duration number")
                 # Scaling must not round a fractional second into a valid length.
                 found.append(Fraction(signed) * scale)
+    if field and value[end:].strip():
+        raise ValueError("Invalid duration")
     return found
 
 
@@ -107,7 +127,7 @@ def video_durations(request):
                 if int(item) <= 0:
                     raise DurationNotPositive
                 raise ValueError("Duration strings require units")
-            elif isinstance(item, str) and (mentions := duration_mentions(item)):
+            elif isinstance(item, str) and (mentions := duration_mentions(item, field=True)):
                 values.extend(mentions)
             else:
                 raise ValueError("Invalid duration")

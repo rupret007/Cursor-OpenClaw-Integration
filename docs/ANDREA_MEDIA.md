@@ -17,6 +17,8 @@ The result is `{"kind":"video","caption":"First light  🛶","duration":"8 secon
 Only video requests with a duration include that field in the result.
 Use `image`, `speech` or `video` for `kind`. A supplied `caption` selects review only.
 The preview preserves the full caption, including whitespace and line breaks.
+For example, `{"kind":"image","caption":"Ready?"}` returns exactly the same JSON object.
+The question mark is part of the caption. Any surrounding quotation marks are preserved too.
 A separate prompt or script in `text` is optional. The usual project and topic
 checks apply. Review runs without MiniMax, a video reader or a saved file.
 Without an explicit `duration`, the result is just `{"kind": kind, "caption": caption}`:

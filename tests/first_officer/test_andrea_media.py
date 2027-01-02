@@ -479,6 +479,25 @@ def test_quoted_caption_preserves_text_without_duration(media, tool, caption):
     assert tool.calls == []
 
 
+@pytest.mark.parametrize("caption", [
+    "Ready?",
+    '"Ready?"',
+    "Ready? Not yet",
+])
+def test_question_mark_in_quoted_caption_stays_literal(media, tool, caption):
+    fixture = json.loads(
+        (Path(__file__).resolve().parents[1] / "fixtures/andrea_media/caption-question-mark.json").read_text()
+    )
+    result = media.preview(fixture["request"])
+    assert result == fixture["expected"]
+    assert result["caption"] == "Ready?"
+    assert result["caption"].count("?") == 1
+    # The same caption reaches the owner exactly as written, marks included.
+    assert media.preview({"kind": "image", "caption": caption}) == {
+        "kind": "image", "caption": caption}
+    assert tool.calls == []
+
+
 def test_caption_review_is_local_through_installed_skill(tmp_path, installed_skill):
     _, ask = installed_skill
     result = ask("video", caption="30 seconds!")

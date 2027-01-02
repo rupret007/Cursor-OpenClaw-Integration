@@ -680,6 +680,7 @@ def test_installed_skill_keeps_landscape_caption_with_dimensions_offline(tmp_pat
 @pytest.mark.parametrize("text", [
     "1920x1080 with 9:16",
     "1920x1080 at 9:16",
+    "Show a brass bell at 9:16 aspect ratio. Output 1920x1080.",
     "A 1920x1080 clip framed for 9:16",
     "A 1920x1080 clip framed for 9:16.",
     "A 9:16 clip at 1920x1080.",
@@ -721,6 +722,17 @@ def test_video_timestamp_without_ratio_keeps_pixel_size(media, tool, timestamp):
     assert media.media_format(text) == {"size": "1920x1080", "orientation": "landscape"}
     assert result["path"] == str(path)
     assert tool.calls == [["video", "--project=general", "--model=MiniMax-H3", "--", text]]
+
+
+@pytest.mark.parametrize("cue", [
+    "1:23 — show a brass bell.",
+    "Show a brass bell from 1:23 to 1:25.",
+])
+def test_timeline_cues_are_not_format_requests(media, tool, cue):
+    text = f"{cue} Output 1920x1080."
+    assert media.media_format(text) == {"size": "1920x1080", "orientation": "landscape"}
+    media.preview({"kind": "video", "text": text})
+    assert len(tool.calls) == 1
 
 
 @pytest.mark.parametrize("requested,seconds", [

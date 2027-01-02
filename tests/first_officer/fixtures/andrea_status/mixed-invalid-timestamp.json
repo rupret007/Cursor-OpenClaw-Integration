@@ -2,9 +2,9 @@
   "at": "2026-12-26T23:02:30-06:00",
   "invalid_record": [
     "Jarvis status (2026-13-45 25:61 CT):",
-    "- bandduder: stopped | todo=0 doing=0 released=0 done=1 blocked=0",
-    "- bands: stopped | todo=0 doing=0 released=0 done=1 blocked=0",
-    "- consoleiq: stopped | todo=0 doing=0 released=0 done=1 blocked=0"
+    "- bandduder: stopped | todo=1 doing=0 released=0 done=1 blocked=0",
+    "- bands: stopped | todo=1 doing=0 released=0 done=1 blocked=0",
+    "- consoleiq: stopped | todo=1 doing=0 released=0 done=1 blocked=0"
   ],
   "unreadable_record": [
     "Jarvis status (never CT):",

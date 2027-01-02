@@ -447,12 +447,17 @@ def test_invalid_timestamp_record_cannot_displace_valid_active_status(sample):
     bands_row = "Bands running · 1 waiting, 1 in progress, 0 released, 0 done, 0 blocked"
     empty = "## Live Jarvis Project Snapshot (test)\n"
 
+    # With a readable timestamp the competing record would report idle.
+    dated_idle = "\n".join([data["active_record"][0], *data["invalid_record"][1:]])
+    assert any(line.startswith("BandDuder idle · ") for line in lanes_for(dated_idle, empty))
+
     # One text holds both records. The malformed one cannot hide the valid one.
     for mixed in (active + "\n" + invalid, invalid + "\n" + active,
                   active + "\n" + unreadable, unreadable + "\n" + active):
         lines = lanes_for(mixed, empty)
         assert active_row in lines
         assert bands_row in lines
+        assert "ConsoleIQ · 1 waiting, 1 in progress, 0 released, 0 done, 0 blocked" in lines
         assert not any("idle" in line for line in lines)
 
     # A malformed snapshot record cannot displace the valid status record.

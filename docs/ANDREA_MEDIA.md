@@ -40,6 +40,14 @@ Exit 3 means media is on hold for the chat reserve. Do not retry or fall back.
 | Short video | `MiniMax-H3` | A submitted task needs the setup reader below before it can yield an MP4. |
 | Spoken clip | `speech-2.8-hd` by default, `speech-2.8-turbo` on request | Verify the MP3 under the tool's media directory. |
 
+A request with `caption` is a local review only: it returns
+`{"kind": kind, "caption": caption}` verbatim without calling the generation
+tool or creating a file. Pixel dimensions or other words inside the caption
+never change the requested video format. A video caption may carry an explicit
+`"orientation"` of `portrait`, `landscape` or `square`; that value is returned
+unchanged alongside the caption. Invalid kinds, protected names, non-string
+captions or orientation on other kinds are refused locally.
+
 An `ok` receipt with a matching model and a nonempty regular `file` under
 `~/work/setup/jarvis/media` can be used directly. Downloaded results use
 one public HTTPS GET to the result URL with pinned addresses, no redirect,

@@ -256,6 +256,32 @@ def test_exact_midnight_completion_belongs_only_to_the_new_day(digest):
     assert line not in old_day and "Completed ·" not in old_day
 
 
+def test_midnight_completions_without_projects_are_saved_only_on_the_new_day(digest, tmp_path):
+    new_day = sample("evening-midnight-exact")
+    completions = new_day["completions"]
+    midnight = completions[0]["completed"]
+    assert datetime.fromtimestamp(midnight, digest.CENTRAL).isoformat() == "2026-12-27T00:00:00-06:00"
+    completions.append({"repository": "example/consoleiq", "summary": "Private rollover",
+                        "completed": midnight})
+
+    source = tmp_path / "status.json"
+    for status in (sample("evening"), new_day):
+        status.update(projects=[], recommended=None, completions=completions)
+        source.write_text(json.dumps(status))
+        assert invoke(digest, tmp_path, "evening", source=source) == 0
+
+    assert (tmp_path / "evening-empty-2026-12-26.txt").read_text() == (
+        "Evening proof · Dec 26, 2026 · 6:30 PM CT\n"
+        "No Integration work recorded for this day.\n"
+    )
+    assert (tmp_path / "evening-empty-2026-12-27.txt").read_text() == (
+        "Evening proof · Dec 27, 2026 · 6:30 PM CT\n"
+        "Completed · rupret007/cursor-openclaw-integration\n"
+        "- 12:00 AM CT · #41 · Ship midnight rollover check\n"
+        "Completed · ConsoleIQ\n- 1 task\n"
+    )
+
+
 def test_consoleiq_completions_show_only_the_central_day_count(digest):
     status = sample("evening-midnight-exact")
     public = digest.render("evening", status)[1]

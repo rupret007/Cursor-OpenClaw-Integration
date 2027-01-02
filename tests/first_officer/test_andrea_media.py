@@ -677,6 +677,76 @@ def test_installed_skill_keeps_landscape_caption_with_dimensions_offline(tmp_pat
     assert not (tmp_path / "work/setup/jarvis/media").exists()
 
 
+@pytest.mark.parametrize("text", [
+    "1920x1080 with 9:16",
+    "1920x1080 at 9:16",
+    "Show a brass bell at 9:16 aspect ratio. Output 1920x1080.",
+    "A 1920x1080 clip framed for 9:16",
+    "A 1920x1080 clip framed for 9:16.",
+    "A 9:16 clip at 1920x1080.",
+    "Film a brass bell at 1920x1080px in 9:16.",
+    "Film a brass bell, size 1920x1080, aspect ratio:9:16.",
+    "At 0:05 show a brass bell. Output 1920x1080 in 9:16.",
+])
+def test_pixel_size_and_aspect_ratio_mismatch_prompts_once(media, tool, text):
+    result = media.preview({"kind": "video", "text": text})
+    assert set(result) == {"error"}
+    assert result["error"].lower().count("clarify") == 1
+    assert "1920x1080" in result["error"] and "9:16" in result["error"]
+    assert media.media_format(text) is None
+    assert tool.calls == []
+
+
+@pytest.mark.parametrize("kind", ["image", "video"])
+def test_installed_format_clarification_names_requested_kind(tmp_path, installed_skill, kind):
+    _, ask = installed_skill
+    result = ask(kind, "1920x1080 with 9:16")
+    assert set(result) == {"error"}
+    assert result["error"].lower().count("clarify") == 1
+    assert kind in result["error"]
+    assert "1920x1080" in result["error"] and "9:16" in result["error"]
+    assert not (tmp_path / "calls").exists()
+    assert not (tmp_path / "work/setup/jarvis/media").exists()
+
+
+def test_media_format_ignores_decimal_suffixes(media):
+    assert media.media_format("A 1920x1080.5 clip framed for 9:16.5.") == {}
+
+
+@pytest.mark.parametrize("timestamp", ["0:05", "1:23", "00:01:23"])
+def test_video_timestamp_does_not_override_matching_ratio(media, tool, timestamp):
+    text = f"At {timestamp} show a brass bell. Output 1920x1080 in 16:9."
+    assert media.media_format(text) == {
+        "size": "1920x1080", "ratio": "16:9", "orientation": "landscape",
+    }
+    media.preview({"kind": "video", "text": text})
+    assert len(tool.calls) == 1
+
+
+@pytest.mark.parametrize("timestamp", ["1:23", "01:23", "9:16", "00:01:23"])
+def test_video_timestamp_without_ratio_keeps_pixel_size(media, tool, timestamp):
+    text = f"At {timestamp} show a brass bell. Output 1920x1080."
+    path = media.prepare_directory() / "bell.mp4"
+    path.write_bytes(b"fixture")
+    tool.reply = {"status": "ok", "model": "MiniMax-H3", "file": str(path)}
+
+    result = media.preview({"kind": "video", "text": text})
+    assert media.media_format(text) == {"size": "1920x1080", "orientation": "landscape"}
+    assert result["path"] == str(path)
+    assert tool.calls == [["video", "--project=general", "--model=MiniMax-H3", "--", text]]
+
+
+@pytest.mark.parametrize("cue", [
+    "1:23 — show a brass bell.",
+    "Show a brass bell from 1:23 to 1:25.",
+])
+def test_timeline_cues_are_not_format_requests(media, tool, cue):
+    text = f"{cue} Output 1920x1080."
+    assert media.media_format(text) == {"size": "1920x1080", "orientation": "landscape"}
+    media.preview({"kind": "video", "text": text})
+    assert len(tool.calls) == 1
+
+
 @pytest.mark.parametrize("requested,seconds", [
     ("008 seconds", 8),
     ("010 seconds", 10),

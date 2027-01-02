@@ -35,6 +35,71 @@ NO_READER = "Video previews are unavailable until setup connects the result read
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
 DURATION_UNITS = {"": 1, "s": 1, "sec": 1, "secs": 1, "second": 1, "seconds": 1,
                   "m": 60, "min": 60, "mins": 60, "minute": 60, "minutes": 60}
+PIXEL_SIZE = re.compile(r"(?<![\w.])(\d{2,5})\s*[x\u00d7]\s*(\d{2,5})(?:px)?(?!\w|\.\d)", re.I)
+TIMELINE_CUE = re.compile(
+    r"(?<![\w.])\d+:[0-5]\d\s*(?:to|[-–—])\s*\d+:[0-5]\d\b"
+    r"|^[ \t]*\d+:[0-5]\d[ \t]*[-–—][ \t]+(?=[^\W\d_])",
+    re.I | re.M,
+)
+# Allow "ratio:9:16" without matching the tail of a three-part timecode.
+ASPECT_RATIO = re.compile(r"(?<![\w.])(?<!\d:)(\d{1,5})\s*:\s*(\d{1,5})(?![\w:]|\.\d)")
+
+
+def _aspect_ratio_match(text, size_match):
+    # Mask whole time ranges and line-leading timeline markers while preserving
+    # the pixel size's position for "1920x1080 at 9:16".
+    text = TIMELINE_CUE.sub(lambda cue: " " * len(cue[0]), text)
+    adjacent_ratio = None
+    for match in ASPECT_RATIO.finditer(text):
+        if not all(map(int, match.groups())):
+            continue
+        if re.match(r"\s+(?:aspect\s+)?ratio\b", text[match.end():], re.I):
+            return match
+        # Treat "at 1:23" as timing unless paired with a size ("1920x1080 at 9:16").
+        if re.fullmatch(r"\d+:[0-5]\d", match[0]) and re.search(r"\bat\s+$", text[:match.start()], re.I):
+            if size_match and text[size_match.end():match.start()].strip().lower() == "at":
+                adjacent_ratio = match
+            continue
+        return match
+    return adjacent_ratio
+
+
+def _reduced_ratio(width, height):
+    from math import gcd
+    if width <= 0 or height <= 0:
+        return None
+    divisor = gcd(width, height)
+    return width // divisor, height // divisor
+
+
+def _resolve_format(text):
+    size_match = PIXEL_SIZE.search(text)
+    ratio_match = _aspect_ratio_match(text, size_match)
+    size = tuple(map(int, size_match.groups())) if size_match else None
+    ratio = tuple(map(int, ratio_match.groups())) if ratio_match else None
+    if size and ratio and _reduced_ratio(*size) != _reduced_ratio(*ratio):
+        return None, f"{size_match[0]} and {ratio_match[0]}"
+    shape = size or ratio
+    reduced = _reduced_ratio(*shape) if shape else None
+    if reduced is None:
+        return {}, None
+    orientation = ("landscape" if reduced[0] > reduced[1]
+                   else "portrait" if reduced[0] < reduced[1] else "square")
+    result = {"orientation": orientation}
+    if size:
+        result["size"] = f"{size[0]}x{size[1]}"
+    if ratio:
+        result["ratio"] = f"{ratio[0]}:{ratio[1]}"
+    return result, None
+
+
+def media_format(text):
+    """Resolve explicit pixel size and aspect ratio; None when they disagree."""
+    return _resolve_format(text)[0]
+
+
+def size_ratio_mismatch(text):
+    return _resolve_format(text)[1]
 
 
 def protected(value):
@@ -304,6 +369,9 @@ def preview(request, *, video_get=None, video_submits_only=False):
     if "orientation" in request:
         return {"error": "Only a video caption can name portrait, landscape or square orientation."}
     text = request["text"]
+    mismatch = size_ratio_mismatch(text) if kind in ("image", "video") else None
+    if mismatch:
+        return {"error": f"Please clarify the {kind} format. The pixel size and aspect ratio conflict ({mismatch})."}
     if kind == "video" and video_submits_only and not callable(video_get):
         return {"error": NO_READER}
     model = "speech-2.8-turbo" if quality == "turbo" else MODELS[kind]

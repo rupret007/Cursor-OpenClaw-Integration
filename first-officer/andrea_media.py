@@ -35,6 +35,17 @@ NO_READER = "Video previews are unavailable until setup connects the result read
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
 DURATION_UNITS = {"": 1, "s": 1, "sec": 1, "secs": 1, "second": 1, "seconds": 1,
                   "m": 60, "min": 60, "mins": 60, "minute": 60, "minutes": 60}
+# Explicit width-by-height dimensions decide the frame shape.
+DIMENSIONS = re.compile(r"(?<![\d.])(\d{2,5})\s*[x×]\s*(\d{2,5})(?!\d|\.\d)", re.I)
+ORIENTATION_WORDS = {
+    "portrait": re.compile(r"\b(?:portrait|vertical|upright)\b", re.I),
+    "landscape": re.compile(r"\b(?:landscape|horizontal|widescreen)\b", re.I),
+    "square": re.compile(r"\b(?:square|1:1)\b", re.I),
+}
+ORIENTATION_CONFLICT = (
+    "Your request asks for more than one orientation. "
+    "Which orientation should I use?"
+)
 
 
 def protected(value):
@@ -43,6 +54,28 @@ def protected(value):
     # Allow SanFranciscoBay without hiding a separate camel-case segment (franCisco).
     identifiers = re.sub("Francisco|francisco|FRANCISCO", " ", words)
     return bool(BLOCKED_IDENTIFIER.search(identifiers) or BLOCKED_NAME.search(words.casefold()))
+
+
+def dimension_orientation(value):
+    """Classify width-by-height pairs; conflicting explicit sizes are ambiguous."""
+    if not isinstance(value, str):
+        return None
+    orientations = set()
+    for width, height in DIMENSIONS.findall(value):
+        width, height = int(width), int(height)
+        if not width or not height:
+            continue
+        orientations.add("portrait" if width < height else "landscape" if width > height else "square")
+    if len(orientations) > 1:
+        return "conflict"
+    return next(iter(orientations), None)
+
+
+def word_orientation(text):
+    found = [name for name, cue in ORIENTATION_WORDS.items() if cue.search(text)]
+    if len(found) > 1:
+        return "conflict"
+    return found[0] if found else None
 
 
 def media_directory():
@@ -183,8 +216,10 @@ def duration_label(seconds):
     return "1 second" if seconds == 1 else f"{seconds} seconds"
 
 
-def preview_result(kind, model, text, path, duration=None):
+def preview_result(kind, model, text, path, duration=None, orientation=None):
     suffix = f" ({duration_label(duration)})" if duration is not None else ""
+    if orientation:
+        suffix += f" ({orientation})"
     summary = " ".join(text.split())
     # OpenClaw can treat text as an attachment directive, even inside a quote.
     if not summary or re.search(r"media\s*:|\[\[|://", summary, re.I):
@@ -216,9 +251,24 @@ def read_pending_task(receipt):
         return match[1].decode("ascii"), duration
 
 
-def finish_video(get, *, task_id=None, text="", duration=None, code=None):
+def read_pending_orientation(path):
+    """A missing or invalid display label must never block an authorized lookup."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as source:
+            info = os.fstat(source.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+                return None
+            label = source.read(1 + max(map(len, ORIENTATION_WORDS))).decode("ascii")
+            return label if label in ORIENTATION_WORDS else None
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def finish_video(get, *, task_id=None, text="", duration=None, orientation=None, code=None):
     """Only a local receipt can authorize a later status check."""
-    if task_id is not None:
+    submitted = task_id is not None
+    if submitted:
         if not re.fullmatch(r"[0-9]{1,40}", str(task_id)):
             return {"error": UNAVAILABLE}
         code = "".join(secrets.choice(string.ascii_lowercase) for _ in range(12))
@@ -240,20 +290,36 @@ def finish_video(get, *, task_id=None, text="", duration=None, code=None):
         except (OSError, ValueError):
             return {"error": "I couldn't find that pending video. Don't resubmit it."}
 
-    followup = f"Ask me to check video {code} later. Don't resubmit it."
+    label_path = receipt.with_suffix(".orientation")
+    if not submitted:
+        orientation = read_pending_orientation(label_path)
+
+    def pending(message):
+        # Save only the resolved label, separately from the authorization receipt.
+        if submitted and orientation:
+            try:
+                fd = os.open(label_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                with os.fdopen(fd, "w", encoding="ascii") as out:
+                    out.write(orientation)
+            except OSError:
+                message += " I couldn't save the orientation."
+        return {"error": f"{message} Ask me to check video {code} later. Don't resubmit it."}
+
     try:
         url = video_url(task_id, get) if get else None
         if not url:
-            return {"error": f"MiniMax accepted the video, but there's no saved preview yet. {followup}"}
+            return pending("MiniMax accepted the video, but there's no saved preview yet.")
         path = saved_path("video", save_download("video", url))
-        result = preview_result("video", MODELS["video"], text, path, duration)
+        result = preview_result("video", MODELS["video"], text, path, duration, orientation)
     except VideoFailed:
         result = {"error": f"MiniMax couldn't finish the video. {QUOTA_WARNING}"}
     except Exception:
         # Setup exceptions can contain private HTTP diagnostics.
-        return {"error": f"I couldn't retrieve the accepted video. {followup}"}
+        return pending("I couldn't retrieve the accepted video.")
     try:
         receipt.unlink(missing_ok=True)
+        if not submitted and orientation:
+            label_path.unlink(missing_ok=True)
     except OSError:
         # A cleanup failure must not hide a saved file or invite another generation.
         pass
@@ -266,7 +332,7 @@ def preview(request, *, video_get=None, video_submits_only=False):
             return {"error": NO_READER}
         return finish_video(video_get, code=request["resume"])
     if not isinstance(request, dict) or request.keys() - {
-            "kind", "text", "caption", "orientation", "project", "quality", "duration"}:
+            "kind", "text", "caption", "orientation", "dimensions", "project", "quality", "duration"}:
         return {"error": "I can only make a local preview. I can't send or upload it."}
     kind = request.get("kind")
     project = request.get("project", "general")
@@ -301,9 +367,33 @@ def preview(request, *, video_get=None, video_submits_only=False):
         if duration is not None:
             review["duration"] = duration_label(duration)
         return review
-    if "orientation" in request:
-        return {"error": "Only a video caption can name portrait, landscape or square orientation."}
     text = request["text"]
+    orientation = None
+    explicit_shapes = set()
+    if "orientation" in request:
+        value = request["orientation"]
+        word = value.strip().casefold() if isinstance(value, str) else None
+        shape = dimension_orientation(value)
+        if kind != "video" or (word not in ORIENTATION_WORDS and not shape):
+            return {"error": "Only video takes portrait, landscape or square orientation."}
+        if shape:
+            explicit_shapes.add(shape)
+        else:
+            orientation = word
+    if "dimensions" in request:
+        shape = dimension_orientation(request["dimensions"])
+        if kind != "video" or not shape:
+            return {"error": "Only video takes explicit width-by-height dimensions."}
+        explicit_shapes.add(shape)
+    if kind == "video":
+        shape = dimension_orientation(text)
+        if shape:
+            explicit_shapes.add(shape)
+        if len(explicit_shapes) > 1:
+            return {"error": ORIENTATION_CONFLICT}
+        orientation = next(iter(explicit_shapes), None) or orientation or word_orientation(text)
+        if orientation == "conflict":
+            return {"error": ORIENTATION_CONFLICT}
     if kind == "video" and video_submits_only and not callable(video_get):
         return {"error": NO_READER}
     model = "speech-2.8-turbo" if quality == "turbo" else MODELS[kind]
@@ -327,7 +417,8 @@ def preview(request, *, video_get=None, video_submits_only=False):
                 or reply.get("base_resp", {}).get("status_code", 0) != 0):
             return {"error": UNAVAILABLE}
         if kind == "video" and reply.get("status") == "submitted" and reply.get("task_id"):
-            return finish_video(video_get, task_id=reply["task_id"], text=text, duration=duration)
+            return finish_video(video_get, task_id=reply["task_id"], text=text,
+                                duration=duration, orientation=orientation)
         elif reply.get("status") != "ok":
             return {"error": UNAVAILABLE}
     except subprocess.TimeoutExpired:
@@ -344,4 +435,4 @@ def preview(request, *, video_get=None, video_submits_only=False):
         path = saved_path(kind, reply["file"])
     except (OSError, ValueError, TypeError, KeyError, AttributeError, HTTPException):
         return {"error": f"MiniMax reported success, but I couldn't save or verify the {kind} locally. {QUOTA_WARNING}"}
-    return preview_result(kind, model, text, path, duration)
+    return preview_result(kind, model, text, path, duration, orientation)

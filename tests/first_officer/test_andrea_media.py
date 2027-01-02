@@ -636,6 +636,7 @@ def test_repeated_same_pixel_dimensions_reach_the_tool(media, tool):
 
 
 @pytest.mark.parametrize("text", [
+    "A lake at 1280x720 and again at 1280x720",
     "A lake at 1280x720 and again at 1280 x 720",
     "A lake at 1280x720px and again at 1280x720PX",
 ])
@@ -650,6 +651,8 @@ def test_repeated_1280x720_parses_to_one_size_without_clarification(media, tool,
     assert set(result) == {"path", "description"}
     assert "clarify" not in result["description"].lower()
     assert tool.calls == [["video", "--project=general", "--model=MiniMax-H3", "--", text]]
+
+
 @pytest.mark.parametrize("contents", ["42\n0", "42\n601", "42\n8\n9", "9" * 40 + "\n6000"])
 def test_invalid_pending_duration_stops_before_lookup(media, tool, contents):
     receipt = media.prepare_directory() / ".video-abcdefghijkl.pending"

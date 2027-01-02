@@ -161,9 +161,13 @@ def _central_reading(kind, record):
     return observed
 
 
+def _has_visible_text(value):
+    return isinstance(value, str) and any(c.isprintable() and not c.isspace() for c in value)
+
+
 def _one_line(value, what):
     """Return a single bounded line, so no task can forge a digest section."""
-    if not isinstance(value, str) or not value.split():
+    if not _has_visible_text(value):
         raise ValueError(f"Missing {what}")
     text = " ".join(value.split())
     return text if len(text) <= 200 else text[:199] + "…"
@@ -210,7 +214,7 @@ def planned_versus_done(plan, evening):
     protected = set()
     counts_only = _mentions_consoleiq(plan) or _mentions_consoleiq(evening)
     for task in tasks:
-        if not isinstance(task, dict) or not isinstance(task.get("id"), str) or not task["id"]:
+        if not isinstance(task, dict) or not _has_visible_text(task.get("id")):
             raise ValueError("Every planned task needs an id")
         if task["id"] in ordered:
             raise ValueError("Duplicate planned task id")
@@ -234,7 +238,7 @@ def planned_versus_done(plan, evening):
         if (ident not in evidence
                 and record.get("status", "completed") in ("finished", "completed")
                 and record.get("date", evening["date"]) == evening["date"]
-                and isinstance(proof, str) and proof.split()):
+                and _has_visible_text(proof)):
             evidence[ident] = _one_line(proof, "completion evidence")
     not_counted = len(records) - len(evidence)
 

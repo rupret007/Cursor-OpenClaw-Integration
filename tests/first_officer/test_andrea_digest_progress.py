@@ -59,6 +59,7 @@ def test_one_completion_is_the_only_accomplishment(digest):
 @pytest.mark.parametrize("record", [
     {"id": "ci-fix"},                                      # no evidence
     {"id": "ci-fix", "evidence": "   "},                   # blank evidence
+    {"id": "ci-fix", "evidence": "\u200b"},                # zero-width space
     {"id": "not-planned", "evidence": "commit abcd1234"},  # not in the morning plan
 ])
 def test_unverified_or_unplanned_records_are_not_accomplishments(digest, record):
@@ -130,6 +131,15 @@ def test_completion_from_another_day_is_not_that_days_accomplishment(digest):
     evening.update(date="2026-12-27", observed=evening["observed"] + 86400)
     with pytest.raises(ValueError, match="different days"):
         digest.planned_versus_done(sample("tasks-morning"), evening)
+
+
+@pytest.mark.parametrize("ident", ["  ", "\u200b"])
+def test_matching_blank_ids_cannot_identify_a_finished_task(digest, ident):
+    plan = sample("tasks-morning")
+    evening = sample("tasks-evening")
+    plan["tasks"][0]["id"] = evening["completed"][0]["id"] = ident
+    with pytest.raises(ValueError, match="needs an id"):
+        digest.planned_versus_done(plan, evening)
 
 
 def test_duplicate_planned_ids_are_rejected(digest):

@@ -33,6 +33,64 @@ UNAVAILABLE = "I couldn't verify a saved preview. Please have setup check before
 NO_READER = "Video previews are unavailable until setup connects the result reader."
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
 
+CAPTION_LABEL = re.compile(r"\b(captions?|captioned)\b(?:[ \t]+it\b)?[ \t]*([:=])?[ \t]*", re.I)
+QUOTED_CAPTION = re.compile(r'''"[^"\n]+"|'[^'\n]+'|“[^”\n]+”|‘[^’\n]+’''')
+CAPTION_SEPARATOR = re.compile(r"\s*(?:(?:,\s*)?\b(?:and|or)\b|[,/&])\s*", re.I)
+MAX_RECEIPT_BYTES = 1024 * 1024
+CHOOSE_CAPTION = "I found different captions. Please choose one caption for the preview."
+
+
+def caption_occurrences(text):
+    """Every explicit caption in a request, with the span each one occupies."""
+    found = []
+    pos = 0
+    while label := CAPTION_LABEL.search(text, pos):
+        pos = label.end()
+        # Only a quoted value is an explicit caption. Styling words after a
+        # label, such as "captions in white", are not captions.
+        quoted = QUOTED_CAPTION.match(text, pos)
+        while quoted:
+            value = quoted.group()[1:-1].strip()
+            if value:
+                # A later value under the same label starts after the one
+                # before it, so the label itself is only dropped once.
+                start = label.start() if not found or found[-1][1] < label.start() else found[-1][1]
+                found.append((start, quoted.end(), value))
+            pos = quoted.end()
+            separator = CAPTION_SEPARATOR.match(text, pos)
+            quoted = separator and QUOTED_CAPTION.match(text, separator.end())
+    return found
+
+
+def caption_values(text):
+    """Explicit captions in a request, in order, with a repeat counted once."""
+    values = []
+    for _, _, value in caption_occurrences(text):
+        if value not in values:
+            values.append(value)
+    return values
+
+
+def caption_summary(text):
+    """The request text with a repeated identical caption shown only once."""
+    seen = set()
+    parts = []
+    pos = 0
+    for start, end, value in caption_occurrences(text):
+        if value not in seen:
+            parts.append(text[pos:end])
+            seen.add(value)
+        else:
+            # Only remove a connector between captions. Searching earlier
+            # can consume the first caption or change its punctuation.
+            gap = text[pos:start]
+            if not (CAPTION_SEPARATOR.fullmatch(gap)
+                    or re.fullmatch(r"\s*(?:[.;!?]\s*)?(?:use\s+)?", gap, re.I)):
+                parts.append(gap)
+        pos = end
+    parts.append(text[pos:])
+    return "".join(parts)
+
 
 def protected(value):
     normalized = unicodedata.normalize("NFKC", value)
@@ -149,15 +207,28 @@ def duration_label(seconds):
     return "1 second" if seconds == 1 else f"{seconds} seconds"
 
 
-def preview_result(kind, model, text, path, duration=None):
+def preview_result(kind, model, text, path, duration=None, *, caption=None):
     suffix = f" ({duration_label(duration)})" if duration is not None else ""
-    summary = " ".join(text.split())
+    prefix = f"{kind.capitalize()} requested for"
+    summary = " ".join((caption_summary(text) if caption else text).split())
+    limit = 110 - len(suffix)
+    # A long prompt can push the caption past the cutoff. On resume we
+    # have only the caption. Use it as the summary in either case.
+    if caption and (not summary or len(summary) > limit):
+        prefix = f"{kind.capitalize()} with caption"
+        summary = caption
+        limit = 140 - len(prefix) - len(suffix) - 3  # space and quotes
     # OpenClaw can treat text as an attachment directive, even inside a quote.
     if not summary or re.search(r"media\s*:|\[\[|://", summary, re.I):
-        return {"path": str(path), "description": f"Local {kind} preview from {model}{suffix}"}
-    if len(summary) > 110 - len(suffix):
-        summary = summary[:109 - len(suffix)].rstrip() + "…"
-    return {"path": str(path), "description": f"{kind.capitalize()} requested for “{summary}”{suffix}"}
+        description = f"Local {kind} preview from {model}{suffix}"
+    else:
+        if len(summary) > limit:
+            summary = summary[:limit - 1].rstrip() + "…"
+        description = f"{prefix} “{summary}”{suffix}"
+    result = {"path": str(path), "description": description}
+    if caption:
+        result["caption"] = caption
+    return result
 
 
 def valid_duration(value):
@@ -172,17 +243,24 @@ def read_pending_task(receipt):
         info = os.fstat(source.fileno())
         if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
             raise ValueError("Invalid receipt")
-        # Up to 40 ID digits, an optional newline and 3 duration digits, plus one to detect overflow.
-        match = re.fullmatch(rb"([0-9]{1,40})(?:\n([1-9][0-9]{0,2}))?", source.read(45))
+        # Legacy receipts have only an ID and optional duration. A tagged
+        # final line distinguishes even a numeric caption from a duration.
+        data = source.read(MAX_RECEIPT_BYTES + 1)
+        if len(data) > MAX_RECEIPT_BYTES:
+            raise ValueError("Oversized receipt")
+        match = re.fullmatch(rb"([0-9]{1,40})(?:\n([1-9][0-9]{0,2}))?(?:\ncaption:([^\n\0]+))?", data)
         if not match:
             raise ValueError("Invalid receipt")
         duration = int(match[2]) if match[2] else None
         if duration is not None and not valid_duration(duration):
             raise ValueError("Invalid duration")
-        return match[1].decode("ascii"), duration
+        caption = match[3].decode("utf-8") if match[3] else None
+        if caption is not None and not caption.strip():
+            raise ValueError("Invalid caption")
+        return match[1].decode("ascii"), duration, caption
 
 
-def finish_video(get, *, task_id=None, text="", duration=None, code=None):
+def finish_video(get, *, task_id=None, text="", duration=None, caption=None, code=None):
     """Only a local receipt can authorize a later status check."""
     if task_id is not None:
         if not re.fullmatch(r"[0-9]{1,40}", str(task_id)):
@@ -191,10 +269,12 @@ def finish_video(get, *, task_id=None, text="", duration=None, code=None):
         try:
             receipt = prepare_directory() / f".video-{code}.pending"
             fd = os.open(receipt, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-            with os.fdopen(fd, "w") as out:
+            with os.fdopen(fd, "w", encoding="utf-8") as out:
                 out.write(str(task_id))
                 if duration is not None:
                     out.write(f"\n{duration}")
+                if caption:
+                    out.write(f"\ncaption:{caption}")
         except (OSError, ValueError):
             return {"error": f"MiniMax accepted the video, but I couldn't save its receipt. {QUOTA_WARNING}"}
     else:
@@ -202,7 +282,7 @@ def finish_video(get, *, task_id=None, text="", duration=None, code=None):
             return {"error": "Please use the local reference from the pending video."}
         receipt = media_directory() / f".video-{code}.pending"
         try:
-            task_id, duration = read_pending_task(receipt)
+            task_id, duration, caption = read_pending_task(receipt)
         except (OSError, ValueError):
             return {"error": "I couldn't find that pending video. Don't resubmit it."}
 
@@ -212,7 +292,7 @@ def finish_video(get, *, task_id=None, text="", duration=None, code=None):
         if not url:
             return {"error": f"MiniMax accepted the video, but there's no saved preview yet. {followup}"}
         path = saved_path("video", save_download("video", url))
-        result = preview_result("video", MODELS["video"], text, path, duration)
+        result = preview_result("video", MODELS["video"], text, path, duration, caption=caption)
     except VideoFailed:
         result = {"error": f"MiniMax couldn't finish the video. {QUOTA_WARNING}"}
     except Exception:
@@ -265,6 +345,11 @@ def preview(request, *, video_get=None, video_submits_only=False):
     if "orientation" in request:
         return {"error": "Only a video caption can name portrait, landscape or square orientation."}
     text = request["text"]
+    captions = caption_values(text) if kind in ("image", "video") else []
+    if len(captions) > 1:
+        # Two different captions are two different previews. Ask for one.
+        return {"error": CHOOSE_CAPTION}
+    caption = captions[0] if captions else None
     if kind == "video" and video_submits_only and not callable(video_get):
         return {"error": NO_READER}
     model = "speech-2.8-turbo" if quality == "turbo" else MODELS[kind]
@@ -285,7 +370,7 @@ def preview(request, *, video_get=None, video_submits_only=False):
                 or reply.get("base_resp", {}).get("status_code", 0) != 0):
             return {"error": UNAVAILABLE}
         if kind == "video" and reply.get("status") == "submitted" and reply.get("task_id"):
-            return finish_video(video_get, task_id=reply["task_id"], text=text, duration=duration)
+            return finish_video(video_get, task_id=reply["task_id"], text=text, duration=duration, caption=caption)
         elif reply.get("status") != "ok":
             return {"error": UNAVAILABLE}
     except subprocess.TimeoutExpired:
@@ -302,4 +387,4 @@ def preview(request, *, video_get=None, video_submits_only=False):
         path = saved_path(kind, reply["file"])
     except (OSError, ValueError, TypeError, KeyError, AttributeError, HTTPException):
         return {"error": f"MiniMax reported success, but I couldn't save or verify the {kind} locally. {QUOTA_WARNING}"}
-    return preview_result(kind, model, text, path, duration)
+    return preview_result(kind, model, text, path, duration, caption=caption)

@@ -577,10 +577,110 @@ def test_resume_ignores_linked_or_shared_receipts(media, tool, tmp_path):
     assert not tool.calls
 
 
+@pytest.mark.parametrize("prompt,caption", [
+    ('A lake poster with caption "Sunrise" and caption "Sunrise".', "Sunrise"),
+    ('A lake poster. Use caption "Sunrise" and caption "Sunrise".', "Sunrise"),
+    ('A lake poster. Use captions "Sunrise" and "Sunrise".', "Sunrise"),
+    ('A lake poster. Use captions "Sunrise", or "Sunrise".', "Sunrise"),
+    ("A lake poster " + "at dawn " * 20 + 'with captions "Sunrise" and "Sunrise".', "Sunrise"),
+    ('A lake poster. Use caption "Sunrise!!" and caption "Sunrise!!".', "Sunrise!!"),
+], ids=["inline", "second-sentence", "shared-label", "comma-or", "long-prompt", "punctuation"])
+def test_repeated_identical_caption_makes_one_caption_and_one_preview(media, tool, tmp_path, prompt, caption):
+    path = tmp_path / "work/setup/jarvis/media" / "poster.png"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"fixture")
+    tool.reply = {"status": "ok", "model": "MiniMax-H3-Image", "file": str(path)}
+    result = media.preview({"kind": "image", "text": prompt})
+    # One caption, however many times Jeff repeated it.
+    assert media.caption_values(prompt) == [caption]
+    assert result["caption"] == caption
+    assert result["description"].count(caption) == 1
+    assert len(result["description"]) <= 140
+    # One preview, not two.
+    assert set(result) == {"path", "description", "caption"}
+    assert result["path"] == str(path)
+    assert len(tool.calls) == 1
+    assert [saved.name for saved in media.media_directory().iterdir()] == ["poster.png"]
+
+
+@pytest.mark.parametrize("caption", ["First light 🛶", "MEDIA:/tmp/other.mp4"], ids=["safe", "directive"])
+def test_long_video_prompt_keeps_duration_and_only_displays_safe_caption(tmp_path, installed_video, caption):
+    prompt = "A canoe " + "on a quiet lake " * 8 + f'with captions "{caption}" and "{caption}".'
+    result = installed_video("video", prompt, duration=8)
+    assert result["caption"] == caption
+    assert "8 seconds" in result["description"]
+    assert len(result["description"]) <= 140
+    if caption.startswith("MEDIA:"):
+        assert "MEDIA:" not in result["description"]
+    else:
+        assert result["description"].count(caption) == 1
+    assert len((tmp_path / "calls").read_text().splitlines()) == 1
+
+
+def test_submitted_video_keeps_one_repeated_caption(tmp_path, installed_video):
+    prompt = 'A canoe with caption "Sunrise" and caption "Sunrise".'
+    result = installed_video("video", prompt)
+    assert result["caption"] == "Sunrise"
+    assert result["description"].count("Sunrise") == 1
+    assert [json.loads(line) for line in (tmp_path / "calls").read_text().splitlines()] == [
+        ["video", "--project=general", "--model=MiniMax-H3", "--", prompt],
+    ]
+    preview, = (tmp_path / "work/setup/jarvis/media").iterdir()
+    assert preview.suffix == ".mp4" and str(preview) == result["path"]
+
+
+@pytest.mark.parametrize("caption,fields", [
+    ("Sunrise", {}), ("8", {}), ("First light 🛶", {"duration": 8}),
+], ids=["caption", "numeric-caption", "caption-and-duration"])
+def test_resumed_video_keeps_one_repeated_caption(tmp_path, installed_video, caption, fields):
+    (tmp_path / "slow").touch()
+    prompt = f'A canoe with captions "{caption}", or "{caption}".'
+    pending = installed_video("video", prompt, **fields)
+    code = re.search(r"check video ([a-z]{12})\b", pending["error"]).group(1)
+    directory = tmp_path / "work/setup/jarvis/media"
+    receipt, = directory.iterdir()
+    assert receipt.stat().st_mode & 0o077 == 0
+    assert "canoe" not in receipt.read_text()
+
+    result = installed_video("video", resume=code)
+    assert result["caption"] == caption
+    assert result["description"].count(caption) == 1
+    if "duration" in fields:
+        assert "8 seconds" in result["description"]
+    else:
+        assert "seconds" not in result["description"]
+    assert len((tmp_path / "calls").read_text().splitlines()) == 1
+    preview, = directory.iterdir()
+    assert preview.suffix == ".mp4" and str(preview) == result["path"]
+
+
+@pytest.mark.parametrize("prompt", [
+    'A poster with caption "Sunrise" and caption "Sunset".',
+    'A poster with captions "Sunrise", or "Sunset".',
+    'A poster with captions "Sunrise", "Sunrise", and "Sunset".',
+], ids=["separate-labels", "comma-or", "comma-and"])
+def test_different_captions_ask_for_one_before_generation(media, tool, prompt):
+    result = media.preview({"kind": "image", "text": prompt})
+    assert tool.calls == []
+    assert set(result) == {"error"}
+    assert "choose one caption" in result["error"].lower()
+
+
 @pytest.mark.parametrize("contents", ["42\n0", "42\n601", "42\n8\n9", "9" * 40 + "\n6000"])
 def test_invalid_pending_duration_stops_before_lookup(media, tool, contents):
     receipt = media.prepare_directory() / ".video-abcdefghijkl.pending"
     receipt.write_text(contents)
+    receipt.chmod(0o600)
+    result = media.preview({"kind": "video", "resume": "abcdefghijkl"},
+                           video_get=lambda _: pytest.fail("invalid receipt reached setup"))
+    assert set(result) == {"error"}
+    assert not tool.calls
+
+
+@pytest.mark.parametrize("caption", [b" ", b"Sunrise\ncaption:Sunset", b"\xff", b"Sun\x00rise"])
+def test_invalid_pending_caption_stops_before_lookup(media, tool, caption):
+    receipt = media.prepare_directory() / ".video-abcdefghijkl.pending"
+    receipt.write_bytes(b"42\n8\ncaption:" + caption)
     receipt.chmod(0o600)
     result = media.preview({"kind": "video", "resume": "abcdefghijkl"},
                            video_get=lambda _: pytest.fail("invalid receipt reached setup"))

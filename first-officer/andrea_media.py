@@ -302,7 +302,7 @@ def preview(request, *, video_get=None, video_submits_only=False):
         try:
             duration = parse_duration(request["duration"])
         except ValueError:
-            return {"error": "Video duration takes 1 to 600 seconds, for example 8 or '008 seconds'."}
+            return {"error": "Video duration takes 1 to 600 seconds, for example 90 seconds or 1.5 minutes."}
     # A caption asks for a request review only, even when a prompt is present.
     if "caption" in request:
         # Caption review is local and verbatim. Pixel dimensions or orientation
@@ -336,6 +336,8 @@ def preview(request, *, video_get=None, video_submits_only=False):
         if result.returncode:
             if protected(result.stderr):
                 return {"error": PROTECTED}
+            if duration is not None and result.returncode == 2:
+                return {"error": "The video tool rejected this request with the specified duration. I didn't retry it."}
             return {"error": UNAVAILABLE}
         reply = json.loads(result.stdout)
         if (not isinstance(reply, dict) or reply.get("model") != model

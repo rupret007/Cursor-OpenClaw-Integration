@@ -19,9 +19,9 @@ Use `image`, `speech` or `video` for `kind`. A supplied `caption` selects review
 The preview preserves the full caption, including whitespace and line breaks.
 A separate prompt or script in `text` is optional. The usual project and topic
 checks apply. Review runs without MiniMax, a video reader or a saved file.
-Without an explicit `duration`, the result is just `{"kind": kind, "caption": caption}`:
-the adapter returns the caption verbatim, runs no generation tool, and numbers
-inside the caption never set a video duration.
+A range in the separate video prompt or duration field prompts for clarification.
+Numbers and ranges inside the caption stay literal. Only an explicit `duration`
+adds a length to the caption review.
 
 ## Host contract for generation
 
@@ -57,15 +57,31 @@ missing file is never shown as a saved preview. When the tool times out or a
 successful generation cannot be saved, warn Jeff that quota may already
 have been used. Never return or retain an image download URL for a retry.
 
-A video request may include `"duration"` as whole seconds from 1 to 600, or as a
-value with `seconds` or `minutes` units, such as `"8 seconds"` or `"1.5 minutes"`.
-For unitless seconds use a JSON integer, or a string such as `"008"` when
-the digits are zero-padded. The adapter reads them as decimal.
-For `"008 seconds"` it passes
-`--duration=8` before `--` and shows `(8 seconds)` in the preview description.
-This is the requested length. The adapter does not measure the saved MP4.
-Without a duration, the adapter omits the option and makes no length claim.
-Other kinds and invalid values are refused before the tool runs.
+A video request may include `"duration"` as whole seconds (1 to 600), a string
+with `seconds` or `minutes` units such as `"90 seconds"` or `"1.5 minutes"`, or
+a list of those values. For unitless seconds use a JSON integer, or a string
+such as `"008"` when the digits are zero-padded. The adapter reads them as decimal.
+For `"008 seconds"` it passes `--duration=8` before `--` and shows `(8 seconds)`.
+Equivalent values produce one option before the literal prompt, for example
+`--duration=90 -- "A canoe at dawn"`. For `"1.5 minutes"` the description says
+`(requested 90 seconds)`. The adapter does not measure the saved MP4.
+With no duration, the adapter omits the option and makes no length claim.
+If the request names two or more different durations, in the field or in the
+description, the adapter asks which single duration Jeff meant before running the
+tool and chooses neither. A duration range such as `10–15 seconds` counts as two
+endpoints and prompts for one definite length rather than picking an endpoint.
+A negative, out-of-range or fractional number of seconds in either the field
+or the description stops generation. Only video takes a duration.
+
+Check a range offline from the repository root, without a video reader.
+
+```sh
+printf '%s\n' '{"kind":"video","text":"A canoe at dawn","duration":"10–15 seconds"}' |
+  PYTHONPATH=first-officer python3 -s -B skills/andrea_media/preview.py
+```
+
+The reply names both endpoints and asks “Which single duration did you mean?”
+No length is selected and no job is submitted.
 
 For a submitted video the adapter saves the decimal task ID in an owner-only
 `.video-<reference>.pending` file in the media directory. If requested, the

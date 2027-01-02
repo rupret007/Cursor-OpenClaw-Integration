@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Review a caption locally or make one approved MiniMax preview."""
 
-from fractions import Fraction
+from decimal import Decimal, InvalidOperation
 from http.client import HTTPException
 from ipaddress import ip_address
 import json
@@ -33,6 +33,8 @@ PROTECTED = "I can't use MiniMax for ConsoleIQ, Cisco, AdoptIQ or TACTrack work.
 UNAVAILABLE = "I couldn't verify a saved preview. Please have setup check before resubmitting."
 NO_READER = "Video previews are unavailable until setup connects the result reader."
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
+DURATION_UNITS = {"": 1, "s": 1, "sec": 1, "secs": 1, "second": 1, "seconds": 1,
+                  "m": 60, "min": 60, "mins": 60, "minute": 60, "minutes": 60}
 
 
 def protected(value):
@@ -147,23 +149,34 @@ def video_url(task_id, get):
 
 
 def parse_duration(value):
-    """Normalize a duration request to whole seconds from 1 to 600."""
-    if isinstance(value, str):
-        match = re.fullmatch(r"\s*(\d+(?:\.\d+)?)\s*([a-z]+)\s*", value, re.I)
-        if not match:
-            raise ValueError("Invalid duration")
-        amount, unit = match.groups()
-        scale = {"s": 1, "sec": 1, "secs": 1, "second": 1, "seconds": 1,
-                 "m": 60, "min": 60, "mins": 60, "minute": 60, "minutes": 60}.get(unit.lower())
-        if scale is None:
-            raise ValueError("Invalid duration")
-        seconds = Fraction(amount) * scale
-        if seconds.denominator != 1:
-            raise ValueError("Invalid duration")
-        value = seconds.numerator
-    if not valid_duration(value):
+    """Normalize a duration request to whole seconds from 1 to 600.
+
+    The digits are read as plain decimal, so leading zeros keep their value:
+    "008 seconds" is eight seconds, never an octal reading or a zero.
+    """
+    if valid_duration(value):
+        return value
+    if not isinstance(value, str):
         raise ValueError("Invalid duration")
-    return value
+    match = re.fullmatch(r"([0-9]+(?:\.[0-9]+)?)\s*([a-z]*)", value.strip(), re.I)
+    if not match:
+        raise ValueError("Invalid duration")
+    amount, unit = match.groups()
+    # Unitless seconds use JSON integers unless padding requires a string.
+    if not unit and not re.fullmatch(r"0[0-9]+", amount):
+        raise ValueError("Invalid duration")
+    scale = DURATION_UNITS.get(unit.lower())
+    if scale is None:
+        raise ValueError("Invalid duration")
+    try:
+        numerator, denominator = Decimal(amount).as_integer_ratio()
+    except InvalidOperation:
+        raise ValueError("Invalid duration") from None
+    # Scale integers so decimal context rounding cannot hide a fractional second.
+    seconds, remainder = divmod(numerator * scale, denominator)
+    if remainder or not valid_duration(seconds):
+        raise ValueError("Invalid duration")
+    return seconds
 
 
 def duration_label(seconds):

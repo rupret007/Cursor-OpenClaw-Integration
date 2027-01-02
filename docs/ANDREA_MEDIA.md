@@ -57,14 +57,15 @@ missing file is never shown as a saved preview. When the tool times out or a
 successful generation cannot be saved, warn Jeff that quota may already
 have been used. Never return or retain an image download URL for a retry.
 
-A video request may include `"duration"` as whole seconds (1 to 600) or as a
-value with `seconds` or `minutes` units, such as `"90 seconds"` or
-`"1.5 minutes"`. Both examples pass `--duration=90` before the literal prompt
-separator `--` and produce the same requested length in an offline preview
-description, `(90 seconds)`. This describes the request. The adapter does
-not measure the file. Other kinds and invalid values are refused before the
-tool runs. Omit the duration to use the model default. A rejected duration
-never triggers a second call without it.
+A video request may include `"duration"` as a whole number of seconds from
+1 to 600. For unitless seconds use a JSON integer or a zero-padded string
+such as `"008"`. Both `"008"` and `"008 seconds"` mean eight seconds.
+With units, `"90 seconds"` and `"1.5 minutes"` both give `"duration":"90 seconds"`
+in a local caption review. For generation, both pass `--duration=90` before
+the literal prompt separator `--`. The preview description shows the requested
+length, not a measurement of the saved MP4. Without a duration, the adapter
+omits the option and makes no length claim. Other kinds and invalid values
+are refused before the tool runs. A rejected duration never triggers a retry.
 
 For a submitted video the adapter saves the decimal task ID in an owner-only
 `.video-<reference>.pending` file in the media directory. Only requests with

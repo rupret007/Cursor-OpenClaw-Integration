@@ -1,0 +1,29 @@
+{
+  "date": "2026-12-29",
+  "epoch": 2,
+  "observed": 1798590600,
+  "projects": [
+    {
+      "repository": "rupret007/cursor-openclaw-integration",
+      "issue": 40,
+      "head": "abcd1234567890abcdef1234567890abcdef1234",
+      "ci": "passing",
+      "action": "verify"
+    }
+  ],
+  "recommended": {
+    "repository": "rupret007/cursor-openclaw-integration",
+    "issue": 40,
+    "head": "abcd1234567890abcdef1234567890abcdef1234",
+    "ci": "passing",
+    "action": "verify"
+  },
+  "completions": [
+    {
+      "repository": "rupret007/cursor-openclaw-integration",
+      "issue": 41,
+      "summary": "Equivalent offset completion",
+      "completed": "2026-12-30T05:30Z"
+    }
+  ]
+}

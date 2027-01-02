@@ -35,7 +35,8 @@ No file was created. Stop here.
 - For a short video use `{"kind":"video","text":"A canoe glides across a lake at dawn"}`.
   Pass Jeff's requested length in `duration`. For example, `"90 seconds"` and
   `"1.5 minutes"` mean the same length. Never drop or shorten a rejected duration.
-  Add `"duration":8` for an eight-second request. The preview shows the requested duration.
+  Add `"duration":8` or `"duration":"008 seconds"` for an eight-second request.
+  The preview shows the requested duration. Leading zeros keep their decimal value.
 - To review a caption offline without generating anything, use
   `{"kind":"video","caption":"Wait 30 seconds"}`. The caption is returned verbatim;
   numbers inside it never set a video duration. Only an explicit `"duration"` does.

@@ -192,17 +192,19 @@ def format_seconds(value):
     return format(Decimal(value).normalize(), "f")
 
 
+def duration_label(seconds):
+    return "1 second" if seconds == 1 else f"{format_seconds(seconds)} seconds"
+
+
 def preview_result(kind, model, text, path, duration=None):
+    suffix = f" ({duration_label(duration)})" if duration is not None else ""
     summary = " ".join(text.split())
-    suffix = f" ({format_seconds(duration)} seconds)" if duration is not None else ""
     # OpenClaw can treat text as an attachment directive, even inside a quote.
     if not summary or re.search(r"media\s*:|\[\[|://", summary, re.I):
         return {"path": str(path), "description": f"Local {kind} preview from {model}{suffix}"}
-    opening, closing = f"{kind.capitalize()} requested for “", "”"
-    limit = min(110, 140 - len(opening) - len(closing) - len(suffix))
-    if len(summary) > limit:
-        summary = summary[:limit - 1].rstrip() + "…"
-    return {"path": str(path), "description": f"{opening}{summary}{closing}{suffix}"}
+    if len(summary) > 110 - len(suffix):
+        summary = summary[:109 - len(suffix)].rstrip() + "…"
+    return {"path": str(path), "description": f"{kind.capitalize()} requested for “{summary}”{suffix}"}
 
 
 def read_pending_task(receipt):
@@ -274,7 +276,8 @@ def preview(request, *, video_get=None, video_submits_only=False):
         if not callable(video_get):
             return {"error": NO_READER}
         return finish_video(video_get, code=request["resume"])
-    if not isinstance(request, dict) or request.keys() - {"kind", "text", "caption", "project", "quality", "duration"}:
+    if not isinstance(request, dict) or request.keys() - {
+            "kind", "text", "caption", "orientation", "project", "quality", "duration"}:
         return {"error": "I can only make a local preview. I can't send or upload it."}
     kind = request.get("kind")
     project = request.get("project", "general")
@@ -287,12 +290,15 @@ def preview(request, *, video_get=None, video_submits_only=False):
     if (kind not in MODELS or quality not in ("hd", "turbo")
             or ("quality" in request and kind != "speech")):
         return {"error": "Choose image, video or speech. Only speech takes hd or turbo."}
+    raw_duration = request.get("duration")
     duration = None
     if "duration" in request:
         if kind != "video":
             return {"error": "Only video takes a duration."}
+        if isinstance(raw_duration, str) and not re.search(r"[a-z]", raw_duration, re.I):
+            return {"error": "Use a number of seconds or include a unit, for example 1500 ms."}
         try:
-            duration = parse_duration(request["duration"])
+            duration = parse_duration(raw_duration)
         except ValueError:
             return {"error": "Video duration takes a number with milliseconds, seconds, "
                              "minutes or hours, for example 1500 ms or 90 seconds."}
@@ -302,15 +308,27 @@ def preview(request, *, video_get=None, video_submits_only=False):
 
     # A caption asks for a request review only, even when a prompt is present.
     if "caption" in request:
-        return {"kind": kind, "caption": request["caption"]}
-
+        # Caption review is local and verbatim. Pixel dimensions or orientation
+        # words inside the caption never change the requested video format.
+        review = {"kind": kind, "caption": request["caption"]}
+        if "orientation" in request:
+            orientation = request["orientation"]
+            if kind != "video" or orientation not in ("portrait", "landscape", "square"):
+                return {"error": "Only a video caption can name portrait, landscape or square orientation."}
+            review["orientation"] = orientation
+        if duration is not None:
+            review["duration"] = duration_label(duration)
+        return review
+    if "orientation" in request:
+        return {"error": "Only a video caption can name portrait, landscape or square orientation."}
     text = request["text"]
     if kind == "video" and video_submits_only and not callable(video_get):
         return {"error": NO_READER}
     model = "speech-2.8-turbo" if quality == "turbo" else MODELS[kind]
     tool = Path.home() / "work/setup/tools/minimax-media"
     command = [str(tool), kind, "--project=" + project, "--model=" + model]
-    if duration is not None:
+    # Integer seconds retain the original preview-only command contract.
+    if duration is not None and not isinstance(raw_duration, int):
         command.append("--duration=" + format_seconds(duration))
     try:
         result = subprocess.run(

@@ -37,17 +37,18 @@ PIXEL_SIZE = re.compile(r"(?<![\w.])(\d{2,5})\s*[x\u00d7]\s*(\d{2,5})(?:px)?(?!\
 ASPECT_RATIO = re.compile(r"(?<![\w.])(?<!\d:)(\d{1,5})\s*:\s*(\d{1,5})(?![\w:]|\.\d)")
 
 
-def _aspect_ratio_match(text):
-    fallback = None
+def _aspect_ratio_match(text, size_match):
+    adjacent_ratio = None
     for match in ASPECT_RATIO.finditer(text):
         if not all(map(int, match.groups())):
             continue
-        # "at 1:23" can be a time cue. Prefer a separate ratio when present.
+        # Treat "at 1:23" as timing unless paired with a size ("1920x1080 at 9:16").
         if re.fullmatch(r"\d+:[0-5]\d", match[0]) and re.search(r"\bat\s+$", text[:match.start()], re.I):
-            fallback = match
+            if size_match and text[size_match.end():match.start()].strip().lower() == "at":
+                adjacent_ratio = match
             continue
         return match
-    return fallback
+    return adjacent_ratio
 
 
 def _reduced_ratio(width, height):
@@ -60,7 +61,7 @@ def _reduced_ratio(width, height):
 
 def _resolve_format(text):
     size_match = PIXEL_SIZE.search(text)
-    ratio_match = _aspect_ratio_match(text)
+    ratio_match = _aspect_ratio_match(text, size_match)
     size = tuple(map(int, size_match.groups())) if size_match else None
     ratio = tuple(map(int, ratio_match.groups())) if ratio_match else None
     if size and ratio and _reduced_ratio(*size) != _reduced_ratio(*ratio):

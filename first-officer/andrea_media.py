@@ -23,6 +23,11 @@ import pinhttp
 
 
 MODELS = {"image": "MiniMax-H3-Image", "video": "MiniMax-H3", "speech": "speech-2.8-hd"}
+# A sentence period can end a size. Never stop before a decimal or another axis.
+PIXEL_SIZE = re.compile(
+    r"(?<![\d.])(\d+(?:\s*[x×]\s*\d+)+)(?!\d|\.\d|\s*[x×]\s*\d)", re.I
+)
+SIZE_SEPARATOR = re.compile(r"\s*[x×]\s*", re.I)
 SUFFIXES = {"image": {".jpg", ".jpeg", ".png", ".webp"}, "video": {".mp4"}, "speech": {".mp3"}}
 BLOCKED = ("consoleiq", "adoptiq", "tactrack", "cisco")
 # Spelled-out names need word boundaries, but can carry a version (Console IQ2).
@@ -30,6 +35,10 @@ BLOCKED_NAME = re.compile(r"\b(?:" + "|".join(" ?".join(name) for name in BLOCKE
 # Project slugs and domains can lose both spaces and capitalization.
 BLOCKED_IDENTIFIER = re.compile("|".join(BLOCKED), re.I)
 PROTECTED = "I can't use MiniMax for ConsoleIQ, Cisco, AdoptIQ or TACTrack work."
+EXTRA_AXIS_SIZE = (
+    "Please clarify which pixel size you want; {size} has {count} numbers. "
+    "Use two numbers like 1920x1080."
+)
 UNAVAILABLE = "I couldn't verify a saved preview. Please have setup check before resubmitting."
 NO_READER = "Video previews are unavailable until setup connects the result reader."
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
@@ -43,6 +52,34 @@ def protected(value):
     # Allow SanFranciscoBay without hiding a separate camel-case segment (franCisco).
     identifiers = re.sub("Francisco|francisco|FRANCISCO", " ", words)
     return bool(BLOCKED_IDENTIFIER.search(identifiers) or BLOCKED_NAME.search(words.casefold()))
+
+
+def size_parts(value):
+    """Split one pixel size into its numbers. Never guesses a missing axis."""
+    return [part for part in SIZE_SEPARATOR.split(value) if part]
+
+
+def pixel_sizes(text):
+    """Return the width-by-height sizes named in the text, normalized as WxH.
+
+    A size with more than two numbers is not a width-by-height size, so it is
+    left out here and asked about instead.
+    """
+    sizes = []
+    for match in PIXEL_SIZE.finditer(text):
+        parts = size_parts(match.group(1))
+        if len(parts) == 2:
+            sizes.append(parts[0] + "x" + parts[1])
+    return sizes
+
+
+def extra_axis_size(text):
+    """Return the first pixel size that names more than two axes, or None."""
+    for match in PIXEL_SIZE.finditer(text):
+        parts = size_parts(match.group(1))
+        if len(parts) > 2:
+            return match.group(1), len(parts)
+    return None
 
 
 def media_directory():
@@ -304,6 +341,11 @@ def preview(request, *, video_get=None, video_submits_only=False):
     if "orientation" in request:
         return {"error": "Only a video caption can name portrait, landscape or square orientation."}
     text = request["text"]
+    if kind != "speech":
+        # A size with a third axis is ambiguous. Ask which size he means.
+        extra = extra_axis_size(text)
+        if extra:
+            return {"error": EXTRA_AXIS_SIZE.format(size=extra[0], count=extra[1])}
     if kind == "video" and video_submits_only and not callable(video_get):
         return {"error": NO_READER}
     model = "speech-2.8-turbo" if quality == "turbo" else MODELS[kind]

@@ -47,6 +47,9 @@ No file was created. Stop here.
   never choose the video format. If Jeff states the video orientation, add
   `"orientation"` (`portrait`, `landscape` or `square`), allowed only with a
   video caption.
+- A pixel size is a width and a height, such as `1920x1080`. If the request names a third
+  number, such as `1920x1080x720`, ask which width and height he wants. Never pick two of
+  the numbers for him.
 
 If a video is pending, give Jeff the plain explanation including its local reference.
 Only when Jeff explicitly asks to check that video, use the same approved command

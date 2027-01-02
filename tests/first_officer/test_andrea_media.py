@@ -716,3 +716,29 @@ def test_fractional_duration_never_rounds_to_a_paid_request(media, tool, duratio
     result = media.preview({"kind": "video", "text": "A canoe at dawn", "duration": duration})
     assert tool.calls == []
     assert set(result) == {"error"}
+
+
+@pytest.mark.parametrize("kind", ["image", "video"])
+@pytest.mark.parametrize("text,size", [
+    ("A city skyline 1920x1080x720", "1920x1080x720"),
+    ("A skyline 1920x1080x720.", "1920x1080x720"),
+    ("A skyline 001920x1080x720 pixels", "001920x1080x720"),
+    ("An icon 64x64x32 pixels", "64x64x32"),
+    ("An icon 8x64x32 pixels", "8x64x32"),
+])
+def test_three_axis_pixel_size_asks_which_size(media, tool, kind, text, size):
+    result = media.preview({"kind": kind, "text": text})
+    assert tool.calls == []
+    assert set(result) == {"error"}
+    assert size in result["error"] and "clarify" in result["error"]
+    assert not media.media_directory().exists() or not list(media.media_directory().iterdir())
+    assert media.pixel_sizes(text) == []
+    assert media.extra_axis_size(text) == (size, 3)
+
+
+def test_pixel_size_distinguishes_sentence_period_from_decimal(media):
+    assert media.pixel_sizes("A poster 1920x1080") == ["1920x1080"]
+    assert media.extra_axis_size("A poster 1920x1080") is None
+    assert media.pixel_sizes("A poster 1920x1080.") == ["1920x1080"]
+    assert media.pixel_sizes("A poster 1920x1080.5") == []
+    assert media.pixel_sizes("A skyline 1920x1080x720.5") == []

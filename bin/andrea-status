@@ -194,7 +194,12 @@ def lanes(status, snap, now, units, leases, report, project_filter=None):
         # never read, so no row of a named lookup can show running or stopped.
         state = None if project == "consoleiq" else counts[1]
         if project in JOBS:
-            state = "running" if work or state == "running" else "idle"
+            if work or state == "running":
+                state = "running"
+            elif done != "0" and todo == doing == released == blocked == "0":
+                state = "completed"
+            else:
+                state = "idle"
             if doing != "0" and snap_at:
                 for item in snapshot_items(snap, project, doing):
                     if not any(w.endswith(" · " + item) for w in work):

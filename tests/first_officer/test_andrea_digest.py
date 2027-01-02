@@ -245,6 +245,64 @@ def test_evening_evidence_uses_recorded_central_date_and_hour(digest, date, cuto
         digest.render("evening", status)
 
 
+def test_exact_midnight_completion_belongs_only_to_the_new_day(digest):
+    status = json.loads((SAMPLES / "evening-midnight-exact.json").read_text(encoding="utf-8"))
+    new_day = digest.render("evening", status)[1]
+    status.update(date="2026-12-26", observed=1798331400)
+    old_day = digest.render("evening", status)[1]
+    line = "- 12:00 AM CT · #41 · Ship midnight rollover check\n"
+    assert new_day.count(line) == 1
+    assert "Completed · rupret007/cursor-openclaw-integration\n" in new_day
+    assert line not in old_day and "Completed ·" not in old_day
+
+
+def test_midnight_completions_without_projects_are_saved_only_on_the_new_day(digest, tmp_path):
+    new_day = sample("evening-midnight-exact")
+    completions = new_day["completions"]
+    midnight = completions[0]["completed"]
+    assert datetime.fromtimestamp(midnight, digest.CENTRAL).isoformat() == "2026-12-27T00:00:00-06:00"
+    completions.append({"repository": "example/consoleiq", "summary": "Private rollover",
+                        "completed": midnight})
+
+    source = tmp_path / "status.json"
+    for status in (sample("evening"), new_day):
+        status.update(projects=[], recommended=None, completions=completions)
+        source.write_text(json.dumps(status))
+        assert invoke(digest, tmp_path, "evening", source=source) == 0
+
+    assert (tmp_path / "evening-empty-2026-12-26.txt").read_text() == (
+        "Evening proof · Dec 26, 2026 · 6:30 PM CT\n"
+        "No Integration work recorded for this day.\n"
+    )
+    assert (tmp_path / "evening-empty-2026-12-27.txt").read_text() == (
+        "Evening proof · Dec 27, 2026 · 6:30 PM CT\n"
+        "Completed · rupret007/cursor-openclaw-integration\n"
+        "- 12:00 AM CT · #41 · Ship midnight rollover check\n"
+        "Completed · ConsoleIQ\n- 1 task\n"
+    )
+
+
+def test_consoleiq_completions_show_only_the_central_day_count(digest):
+    status = sample("evening-midnight-exact")
+    public = digest.render("evening", status)[1]
+    midnight = status["completions"][0]["completed"]
+    status["completions"].extend([
+        {"repository": "example/consoleiq", "issue": 913, "summary": "Private rollover",
+         "completed": midnight},
+        {"repository": "other/console-iq", "issue": 914, "summary": "Private follow-up",
+         "completed": midnight + 3600},
+        {"repository": digest.INTEGRATION, "summary": "Console IQ private update",
+         "completed": midnight + 7200},
+        {"repository": "example/consoleiq", "summary": "Private previous day",
+         "completed": midnight - 1},
+    ])
+    assert digest.render("evening", status)[1] == public + "Completed · ConsoleIQ\n- 3 tasks\n"
+
+    previous = sample("evening")
+    previous["completions"] = status["completions"]
+    assert digest.render("evening", previous)[1] == TEXT["evening"] + "Completed · ConsoleIQ\n- 1 task\n"
+
+
 def test_preview_then_write_each_kind_once_per_full_sha(digest, tmp_path, capsys):
     directory = tmp_path / "digests"
     for kind in TEXT:

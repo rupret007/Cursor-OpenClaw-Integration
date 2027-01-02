@@ -112,6 +112,7 @@ def test_no_delivery_or_model_options(media, tool):
     "Make a portrait {kind} at 1280x720.",
     "Paper boat in portrait orientation, 1280x720px",
     "Paper boat in portrait orientation, 1280px × 720px",
+    "Convert my 1920x1080 landscape photo into a 1280x720 portrait image",
     "Use my 720x1280 sketch to make a portrait poster of a boat. Output size 1280x720.",
 ])
 def test_portrait_request_with_landscape_dimensions_asks_for_clarification(media, tool, kind, prompt):
@@ -122,6 +123,17 @@ def test_portrait_request_with_landscape_dimensions_asks_for_clarification(media
     assert "1280x720" in result["error"]
     assert "Which should I use" in result["error"]
     assert tool.calls == []
+
+
+@pytest.mark.parametrize("text", [
+    "Convert my 1280x720 landscape photo into a 720x1280 portrait image",
+    "Convert my landscape 1280x720 photo to a portrait 720x1280 image",
+    "Convert my 1280x720 photo into a 720x1280 portrait image",
+    "Source: 1280x720 landscape. Output: 720x1280 portrait.",
+])
+def test_conversion_keeps_source_and_output_orientations_separate(media, tool, text):
+    media.preview({"kind": "image", "text": text})
+    assert tool.calls == [["image", "--project=general", "--model=" + media.MODELS["image"], "--", text]]
 
 
 def test_consistent_orientation_and_dimensions_reach_the_tool(media, tool):

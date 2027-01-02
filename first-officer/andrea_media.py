@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Review a caption locally or make one approved MiniMax preview."""
 
+from bisect import bisect_right
 from http.client import HTTPException
 from ipaddress import ip_address
 import json
@@ -40,15 +41,31 @@ ORIENTATION_WORDS = {
     "landscape": "landscape", "horizontal": "landscape", "widescreen": "landscape",
     "square": "square",
 }
+ORIENTATION = re.compile(r"\b(?:" + "|".join(ORIENTATION_WORDS) + r")\b", re.I)
+CONVERSION = re.compile(r"\b(?:into|to|from|as)\b|->|→", re.I)
 
 
 def size_orientation_conflict(text):
-    """Return the pixel size and requested orientations when they disagree."""
-    requested = {ORIENTATION_WORDS[word.casefold()]
-                 for word in re.findall(r"\b(?:" + "|".join(ORIENTATION_WORDS) + r")\b", text, re.I)}
-    if not requested:
+    """Compare each pixel size with the orientation words describing it."""
+    sizes = list(PIXEL_SIZE.finditer(text))
+    if not sizes:
         return None
-    for size in PIXEL_SIZE.finditer(text):
+
+    # A conversion separates source and output, even if the output description
+    # is long. Otherwise associate words with the nearest size.
+    boundaries = []
+    for left, right in zip(sizes, sizes[1:]):
+        change = CONVERSION.search(text, left.end(), right.start())
+        boundaries.append(change.start() if change else (left.end() + right.start()) // 2)
+
+    orientations = [set() for _ in sizes]
+    for word in ORIENTATION.finditer(text):
+        index = bisect_right(boundaries, (word.start() + word.end()) // 2)
+        orientations[index].add(ORIENTATION_WORDS[word[0].casefold()])
+
+    for size, requested in zip(sizes, orientations):
+        if not requested:
+            continue
         width, height = map(int, size.groups())
         shape = "landscape" if width > height else "portrait" if width < height else "square"
         if requested != {shape}:

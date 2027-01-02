@@ -219,13 +219,14 @@ The daily pilot saves only one observation per day, so it cannot supply both.
 The summary heading shows the Central calendar year, including on
 December 31 and January 1.
 
-Each digest belongs to the receipt's Central day, so two completions on either
-side of Central midnight stay on separate days, including at a month end such
-as April 30 and May 1. The offline replay in
-`tests/first_officer/test_andrea_digest.py` uses the
-`month-boundary-april-30.json` and `month-boundary-may-1.json` fixtures for
-that boundary. A receipt whose `date` is the neighbouring day is rejected
-before anything is written.
+Evening proof includes only records whose `completed` time falls on the
+receipt's Central date. The same rule applies to the ConsoleIQ count.
+For example, work finished at 11:59:59 PM on April 30 appears only on
+April 30. Work finished one second later appears only on May 1.
+The offline replay in `tests/first_officer/test_andrea_digest.py` supplies
+both days with the same `month-boundary-completions.json` records.
+A receipt whose `date` disagrees with its Central observation date is
+rejected before anything is written.
 
 Each mode-0600 file is named `morning-<full SHA>.txt` or `evening-<full SHA>.txt`.
 Keep the files in place to suppress repeats across restarts and dates.

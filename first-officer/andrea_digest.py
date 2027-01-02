@@ -27,8 +27,8 @@ class ObservationTimeError(ValueError):
     """A fixed, user-facing explanation for a mismatched observation."""
 
 
-def completed_sections(records):
-    """Group completion records by repository and sort each project by completion time."""
+def completed_sections(records, day):
+    """Group the Central day's completions by repository and sort each by time."""
     if records is None:
         return []
     if not isinstance(records, list) or len(records) > 100:
@@ -53,6 +53,8 @@ def completed_sections(records):
             finished = datetime.fromtimestamp(record["completed"], CENTRAL)
         except (OSError, OverflowError, ValueError):
             raise ValueError("Invalid completion time") from None
+        if finished.date() != day:
+            continue
         repository = record["repository"]
         if "consoleiq" in re.sub(r"[-_.]", "", repository):
             # Reserve the first-seen position without storing any task details.
@@ -106,7 +108,7 @@ def render(kind, receipt):
     if kind == "evening" and observed.hour < 18:
         raise ObservationTimeError("Evening proof needs a reading from 6 PM CT or later.")
     stamp = observed.strftime("%b %-d, %Y · %-I:%M %p CT")
-    sections = completed_sections(receipt.get("completions")) if kind == "evening" else []
+    sections = completed_sections(receipt.get("completions"), observed.date()) if kind == "evening" else []
     raw_projects = receipt.get("projects")
     if raw_projects == [] and receipt.get("recommended") is None:
         # An empty day is valid evidence: report the gap without inventing work.

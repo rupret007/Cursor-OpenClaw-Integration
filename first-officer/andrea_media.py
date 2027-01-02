@@ -35,6 +35,24 @@ NO_READER = "Video previews are unavailable until setup connects the result read
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
 DURATION_UNITS = {"": 1, "s": 1, "sec": 1, "secs": 1, "second": 1, "seconds": 1,
                   "m": 60, "min": 60, "mins": 60, "minute": 60, "minutes": 60}
+FRACTIONAL_DIMENSIONS = "Please give whole-number pixel dimensions, such as 640x480."
+PIXEL_DIMENSION = re.compile(
+    r"(\bpixel\s+(?:resolution|dimensions?)\b(?:\s+of\b|:)?\s*)?"
+    r"(?<![\d.])(\d+(?:\.\d+)?)(?:\s*(px|pixels?))?"
+    r"\s*([x×]|\bby\b)\s*"
+    r"(\d+(?:\.\d+)?)(?!\d|\.\d)(?:\s*(px|pixels?)\b)?",
+    re.IGNORECASE,
+)
+
+
+def fractional_dimensions(text):
+    for label, width, width_unit, separator, height, height_unit in PIXEL_DIMENSION.findall(text):
+        # Without a pixel label or unit, "by" can be speech such as "divide 12.5 by 5".
+        if separator.lower() == "by" and not (label or width_unit or height_unit):
+            continue
+        if any("." in part and part.split(".", 1)[1].rstrip("0") for part in (width, height)):
+            return True
+    return False
 
 
 def protected(value):
@@ -304,6 +322,8 @@ def preview(request, *, video_get=None, video_submits_only=False):
     if "orientation" in request:
         return {"error": "Only a video caption can name portrait, landscape or square orientation."}
     text = request["text"]
+    if fractional_dimensions(text):
+        return {"error": FRACTIONAL_DIMENSIONS}
     if kind == "video" and video_submits_only and not callable(video_get):
         return {"error": NO_READER}
     model = "speech-2.8-turbo" if quality == "turbo" else MODELS[kind]

@@ -63,6 +63,7 @@ def test_saved_preview_is_text_only(media, tool, tmp_path, kind, quality, model,
     ("image", "The Golden Gate Bridge in San Francisco at sunset"),
     ("image", "A banner for SanFranciscoBay"),
     ("speech", "The music is cool"),
+    ("speech", "Divide 12.5 by 5."),
     ("video", "An intact rack of plates"),
 ])
 def test_ordinary_words_reach_the_tool_unchanged(media, tool, kind, text):
@@ -675,6 +676,24 @@ def test_installed_skill_keeps_landscape_caption_with_dimensions_offline(tmp_pat
     assert result == {"kind": "video", "caption": "1080x1920 challenge", "orientation": "landscape"}
     assert not (tmp_path / "calls").exists()
     assert not (tmp_path / "work/setup/jarvis/media").exists()
+
+
+@pytest.mark.parametrize("text", [
+    "A canoe at 640.5x480",
+    "A canoe at 640.5x480.",
+    "A canoe at 640x480.5.",
+    "A canoe at 640.5 by 480 pixels.",
+    "Render at a pixel resolution of 640.5 by 480",
+    "Pixel dimensions: 640 by 480.5.",
+    "A canoe at 640.5px x 480px.",
+])
+def test_fractional_pixel_dimensions_prompt_for_whole_numbers(media, tool, text):
+    result = media.preview({"kind": "video", "text": text})
+    assert tool.calls == []
+    assert result == {"error": media.FRACTIONAL_DIMENSIONS}
+    assert "whole-number" in result["error"]
+    media.preview({"kind": "video", "text": "A canoe at 640x480"})
+    assert tool.calls == [["video", "--project=general", "--model=MiniMax-H3", "--", "A canoe at 640x480"]]
 
 
 @pytest.mark.parametrize("requested,seconds", [

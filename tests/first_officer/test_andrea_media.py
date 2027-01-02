@@ -402,6 +402,17 @@ def test_cli_with_installed_skill_and_fake_executable(tmp_path, installed_skill)
     ]
 
 
+def test_installed_skill_asks_for_missing_ratio_height(tmp_path, installed_skill):
+    _, ask = installed_skill
+    fixture = Path(__file__).resolve().parents[1] / "fixtures/andrea_media/incomplete-ratio.json"
+    result = ask(**json.loads(fixture.read_text()))
+    assert set(result) == {"error"}
+    assert "clarify" in result["error"].lower()
+    assert "16:" in result["error"] and "height" in result["error"].lower()
+    assert not (tmp_path / "calls").exists()
+    assert not (tmp_path / "work/setup/jarvis/media").exists()
+
+
 def test_escaped_quotes_survive_caption_parsing(tmp_path, installed_skill):
     _, ask = installed_skill
     fixture = json.loads(

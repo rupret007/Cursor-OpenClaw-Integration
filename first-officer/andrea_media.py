@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Review a caption locally or make one approved MiniMax preview."""
 
-from decimal import Decimal, InvalidOperation
+from fractions import Fraction
 from http.client import HTTPException
 from ipaddress import ip_address
 import json
@@ -148,11 +148,7 @@ def video_url(task_id, get):
 
 def parse_duration(value):
     """Normalize a duration request to whole seconds from 1 to 600."""
-    if isinstance(value, bool):
-        raise ValueError("Invalid duration")
-    if isinstance(value, int):
-        seconds = Decimal(value)
-    elif isinstance(value, str):
+    if isinstance(value, str):
         match = re.fullmatch(r"\s*(\d+(?:\.\d+)?)\s*([a-z]+)\s*", value, re.I)
         if not match:
             raise ValueError("Invalid duration")
@@ -161,15 +157,13 @@ def parse_duration(value):
                  "m": 60, "min": 60, "mins": 60, "minute": 60, "minutes": 60}.get(unit.lower())
         if scale is None:
             raise ValueError("Invalid duration")
-        try:
-            seconds = Decimal(amount) * scale
-        except InvalidOperation:
-            raise ValueError("Invalid duration") from None
-    else:
+        seconds = Fraction(amount) * scale
+        if seconds.denominator != 1:
+            raise ValueError("Invalid duration")
+        value = seconds.numerator
+    if not valid_duration(value):
         raise ValueError("Invalid duration")
-    if seconds != seconds.to_integral_value() or not 1 <= seconds <= 600:
-        raise ValueError("Invalid duration")
-    return int(seconds)
+    return value
 
 
 def duration_label(seconds):

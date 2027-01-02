@@ -594,6 +594,16 @@ def test_resume_ignores_linked_or_shared_receipts(media, tool, tmp_path):
     assert not tool.calls
 
 
+@pytest.mark.parametrize("duration", [
+    "5.99999999999999999999999999999 seconds",
+    "0.100000000000000000000000000001 minutes",
+])
+def test_fractional_seconds_never_round_into_a_tool_call(media, tool, duration):
+    result = media.preview({"kind": "video", "text": "a bird", "duration": duration})
+    assert tool.calls == []
+    assert "duration" in result["error"]
+
+
 def test_rejected_video_duration_never_falls_back_to_default(media, tool):
     tool.code, tool.error = 2, "unrecognized arguments: --duration=90"
     result = media.preview({"kind": "video", "text": "a bird", "duration": "1.5 minutes"})

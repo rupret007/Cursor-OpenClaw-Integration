@@ -5,7 +5,7 @@ import re
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -29,6 +29,8 @@ LANES = {
     **{unit: (unit, "MiniMax 2" if unit == "m4-bandduder-2" else "MiniMax") for unit in MINIMAX_WORKERS},
 }
 TOPICS = ("lanes", "prs", "health", "usage")
+# A record stamped later than the current time is not a reading of the present.
+FUTURE_SKEW = timedelta(seconds=60)
 
 
 def run(*args):
@@ -82,8 +84,11 @@ def snapshot():
     return ""
 
 
-def status_record(text):
-    """Return the first valid record's timestamp, revision and body."""
+def current_record(text, now):
+    """Return the first valid record's timestamp, revision and body.
+
+    Ignore future readings beyond the one minute allowed for clock skew.
+    """
     at, revision, body = None, 0, []
     for line in (text or "").splitlines():
         # Even an unreadable header ends the preceding record.
@@ -93,8 +98,10 @@ def status_record(text):
                 break
             stamp = re.fullmatch(r"([0-9-]+ [0-9:]+) CT(?:, revision ([0-9]{1,6}))?", header[1].strip())
             if stamp:
-                at = timestamp(stamp[1])
-                revision = int(stamp[2] or 0)
+                candidate = timestamp(stamp[1])
+                if candidate is not None and candidate <= now + FUTURE_SKEW:
+                    at = candidate
+                    revision = int(stamp[2] or 0)
         elif at is not None:
             body.append(line)
     return at, revision, "\n".join(body)
@@ -160,8 +167,8 @@ def snapshot_items(snap, project, doing):
 
 
 def lanes(status, snap, now, units, leases, report, project_filter=None):
-    status_at, status_rev, status_body = status_record(status)
-    snap_at, snap_rev, snap_body = status_record(snap)
+    status_at, status_rev, status_body = current_record(status, now)
+    snap_at, snap_rev, snap_body = current_record(snap, now)
     # Use the newest valid record, breaking equal times by the latest revision.
     if status_at and (not snap_at or (status_at, status_rev) >= (snap_at, snap_rev)):
         at, source = status_at, status_body
@@ -192,17 +199,29 @@ def lanes(status, snap, now, units, leases, report, project_filter=None):
                            r"released=(\d+) done=(\d+) blocked=(\d+)$", source, re.M)
         if not at or not counts:
             rows.append(name + " unavailable")
+            # A verified live assignment is still a reading even when the
+            # project's counts or snapshot are missing.
+            if work:
+                observed = True
+                rows.append(", ".join(work[:6]))
             continue
         observed = True
-        state, todo, doing, released, done, blocked = counts.groups()
+        _, todo, doing, released, done, blocked = counts.groups()
+        # ConsoleIQ is counts only, even when requested by itself: its state is
+        # never read, so no row of a named lookup can show running or stopped.
+        state = None if project == "consoleiq" else counts[1]
         if project in JOBS:
-            state = "running" if work or state == "running" else "idle"
+            if work or state == "running":
+                state = "running"
+            elif done != "0" and todo == doing == released == blocked == "0":
+                state = "completed"
+            else:
+                state = "idle"
             if doing != "0" and snap_at:
                 for item in snapshot_items(snap_body, project, doing):
                     if not any(w.endswith(" · " + item) for w in work):
                         work.append(f"{item} ({reading(snap_at, now, 5)})")
-        # ConsoleIQ is counts only, even when requested by itself.
-        heading = name if project == "consoleiq" else f"{name} {state}"
+        heading = f"{name} {state}" if state else name
         rows.append(f"{heading} · {todo} waiting, {doing} in progress, "
                     f"{released} released, {done} done, {blocked} blocked")
         if work:

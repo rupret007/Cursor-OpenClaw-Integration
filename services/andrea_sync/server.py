@@ -390,10 +390,8 @@ MESSAGING_SKILL_CANDIDATES = (
 )
 
 
-def _format_due_time_local(due_at: float) -> str:
-    tz = dt.datetime.now().astimezone().tzinfo
-    when = dt.datetime.fromtimestamp(float(due_at), tz=tz)
-    now = dt.datetime.now(tz)
+def _format_due_time_local(when: dt.datetime) -> str:
+    now = dt.datetime.now(when.tzinfo)
     if when.date() == now.date():
         return when.strftime("today at %-I:%M %p")
     if when.date() == (now + dt.timedelta(days=1)).date():
@@ -4258,7 +4256,7 @@ class SyncServer:
             return ""
         return note
 
-    def _parse_reminder_request(self, text: str) -> Optional[Dict[str, Any]]:
+    def _parse_reminder_request(self, task_id: str, text: str) -> Optional[Dict[str, Any]]:
         clean = str(text or "").strip()
         match = REMIND_ME_RE.match(clean)
         if not match:
@@ -4266,8 +4264,14 @@ class SyncServer:
         body = str(match.group("body") or "").strip()
         if not body:
             return None
-        now = dt.datetime.now().astimezone()
-        due = now + dt.timedelta(hours=1)
+        # Measure elapsed durations in UTC, but resolve calendar words in the clock's zone.
+        name = self._task_timezone_name(task_id)
+        instant = dt.datetime.now(dt.timezone.utc)
+        try:
+            now = instant.astimezone(ZoneInfo(name) if name else None)
+        except (ZoneInfoNotFoundError, ValueError, OSError):
+            now = instant.astimezone()
+        due = instant + dt.timedelta(hours=1)
         defaulted = True
         lowered = body.lower()
         rel = RELATIVE_REMINDER_RE.search(body)
@@ -4275,11 +4279,11 @@ class SyncServer:
             count = max(1, int(rel.group("count")))
             unit = str(rel.group("unit") or "").lower()
             if unit.startswith("minute"):
-                due = now + dt.timedelta(minutes=count)
+                due = instant + dt.timedelta(minutes=count)
             elif unit.startswith("hour"):
-                due = now + dt.timedelta(hours=count)
+                due = instant + dt.timedelta(hours=count)
             else:
-                due = now + dt.timedelta(days=count)
+                due = instant + dt.timedelta(days=count)
             body = (body[: rel.start()] + body[rel.end() :]).strip(" ,.")
             defaulted = False
         elif "tomorrow morning" in lowered:
@@ -4301,21 +4305,21 @@ class SyncServer:
         elif "later today" in lowered:
             target = now.replace(hour=17, minute=0, second=0, microsecond=0)
             if target <= now:
-                target = now + dt.timedelta(hours=3)
+                target = instant + dt.timedelta(hours=3)
             due = target
             body = re.sub(r"\blater today\b", "", body, flags=re.I).strip(" ,.")
             defaulted = False
         elif "tonight" in lowered:
             target = now.replace(hour=20, minute=0, second=0, microsecond=0)
             if target <= now:
-                target = now + dt.timedelta(hours=2)
+                target = instant + dt.timedelta(hours=2)
             due = target
             body = re.sub(r"\btonight\b", "", body, flags=re.I).strip(" ,.")
             defaulted = False
         elif "today" in lowered:
             target = now.replace(hour=17, minute=0, second=0, microsecond=0)
             if target <= now:
-                target = now + dt.timedelta(hours=2)
+                target = instant + dt.timedelta(hours=2)
             due = target
             body = re.sub(r"\btoday\b", "", body, flags=re.I).strip(" ,.")
             defaulted = False
@@ -4324,7 +4328,7 @@ class SyncServer:
             return None
         return {
             "message": message,
-            "due_at": due.timestamp(),
+            "due": due.astimezone(now.tzinfo),
             "defaulted": defaulted,
         }
 
@@ -4447,8 +4451,8 @@ class SyncServer:
             if OUTBOUND_DRAFT_TODO_CLARIFICATION_RE.search(lowered):
                 draft_message = message_style.outbound_text(str(pending_draft.get("message") or ""), as_me=True)
                 self._clear_pending_outbound_draft(task_id)
-                reminder = self._parse_reminder_request(text) or (
-                    self._parse_reminder_request(draft_message) if draft_message else None
+                reminder = self._parse_reminder_request(task_id, text) or (
+                    self._parse_reminder_request(task_id, draft_message) if draft_message else None
                 )
                 if reminder:
                     result = self.with_lock(
@@ -4460,7 +4464,7 @@ class SyncServer:
                                 "task_id": task_id,
                                 "payload": {
                                     "message": reminder["message"],
-                                    "due_at": reminder["due_at"],
+                                    "due_at": reminder["due"].timestamp(),
                                     "note": "structured assistant reminder (from clarified to-do)",
                                 },
                             },
@@ -4472,7 +4476,7 @@ class SyncServer:
                             skill_key="apple-reminders",
                             actor="server_reminder",
                         )
-                        due_text = _format_due_time_local(float(reminder["due_at"]))
+                        due_text = _format_due_time_local(reminder["due"])
                         if str(result.get("status") or "") == "awaiting_delivery_channel":
                             return (
                                 f"I cancelled the text draft and saved a reminder for {due_text}, but I still need "
@@ -4628,7 +4632,7 @@ class SyncServer:
                     ),
                     "principal_memory_saved",
                 )
-        reminder = self._parse_reminder_request(text)
+        reminder = self._parse_reminder_request(task_id, text)
         if reminder:
             result = self.with_lock(
                 lambda c: handle_command(
@@ -4639,7 +4643,7 @@ class SyncServer:
                         "task_id": task_id,
                         "payload": {
                             "message": reminder["message"],
-                            "due_at": reminder["due_at"],
+                            "due_at": reminder["due"].timestamp(),
                             "note": "structured assistant reminder",
                         },
                     },
@@ -4651,7 +4655,7 @@ class SyncServer:
                     skill_key="apple-reminders",
                     actor="server_reminder",
                 )
-                due_text = _format_due_time_local(float(reminder["due_at"]))
+                due_text = _format_due_time_local(reminder["due"])
                 if str(result.get("status") or "") == "awaiting_delivery_channel":
                     return (
                         f"I saved the reminder for {due_text}, but I still need a deliverable reminder channel for this principal before I can proactively send it.",

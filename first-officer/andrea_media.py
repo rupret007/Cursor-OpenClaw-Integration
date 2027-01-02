@@ -46,11 +46,25 @@ ORIENTATION_WORDS = {
 }
 ORIENTATION = re.compile(r"\b(?:" + "|".join(ORIENTATION_WORDS) + r")\b", re.I)
 SIZE_SEPARATOR = re.compile(r"\s*(?:,|/|(?:,\s*)?(?:and|or))\s*", re.I)
-CONVERSION = re.compile(r"\b(?:into|to|from|as)\b|->|→", re.I)
+SIZE_TRANSITION = re.compile(r"\b(?:into|to|from|as)\b|->|→", re.I)
+CONVERSION_TARGET = re.compile(r"\b(?:into|to)\b|\boutput\s*:", re.I)
 
 
 def size_orientation_conflict(text):
     """Compare each pixel size with the orientation words describing it."""
+    # A conversion may specify pixels for only one side. Split explicit
+    # source/output clauses before matching words to sizes within each one.
+    boundary = re.search(r"->|→", text)
+    if not boundary:
+        source = re.search(r"\b(?:convert|turn|transform|reformat)\b|\bsource\s*:", text, re.I)
+        if source:
+            boundary = CONVERSION_TARGET.search(text, source.end())
+    if boundary:
+        return _format_conflict(text[:boundary.start()]) or _format_conflict(text[boundary.end():])
+    return _format_conflict(text)
+
+
+def _format_conflict(text):
     sizes = list(PIXEL_SIZE.finditer(text))
     words = list(ORIENTATION.finditer(text))
     if not sizes or not words:
@@ -63,7 +77,7 @@ def size_orientation_conflict(text):
         # A single label applies to a whole list such as "portrait 720x1280 and 1280x720".
         if len(words) == 1 and SIZE_SEPARATOR.fullmatch(text, left.end(), right.start()):
             continue
-        change = CONVERSION.search(text, left.end(), right.start())
+        change = SIZE_TRANSITION.search(text, left.end(), right.start())
         boundaries.append(change.start() if change else (left.end() + right.start()) // 2)
 
     orientations = [set() for _ in range(len(boundaries) + 1)]

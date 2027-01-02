@@ -108,7 +108,10 @@ def test_no_delivery_or_model_options(media, tool):
 
 @pytest.mark.parametrize("kind", ["image", "video"])
 @pytest.mark.parametrize("prompt", [
+    "portrait 1280x720",
     "A portrait lighthouse at 1280x720",
+    "Make a portrait image to fit 1280x720",
+    "Convert my landscape photo into a portrait image at 1280x720",
     "Make a portrait {kind} at 1280x720.",
     "Paper boat in portrait orientation, 1280x720px",
     "Paper boat in portrait orientation, 1280px × 720px",
@@ -130,7 +133,12 @@ def test_portrait_request_with_landscape_dimensions_asks_for_clarification(media
     "Convert my 1280x720 landscape photo into a 720x1280 portrait image",
     "Convert my landscape 1280x720 photo to a portrait 720x1280 image",
     "Convert my 1280x720 photo into a 720x1280 portrait image",
+    "Convert my 1280x720 landscape photo into a portrait image",
+    "Convert my landscape photo to a 720x1280 portrait image",
+    "Convert my 1280x720 photo into a portrait image",
     "Source: 1280x720 landscape. Output: 720x1280 portrait.",
+    "Source: 1280x720 landscape. Output: portrait.",
+    "1280x720 landscape → portrait",
 ])
 def test_conversion_keeps_source_and_output_orientations_separate(media, tool, text):
     media.preview({"kind": "image", "text": text})

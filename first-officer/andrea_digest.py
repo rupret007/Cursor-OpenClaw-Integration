@@ -27,6 +27,24 @@ class ObservationTimeError(ValueError):
     """A fixed, user-facing explanation for a mismatched observation."""
 
 
+def completion_epoch(value):
+    """Return seconds since the epoch for an int or offset-qualified ISO time."""
+    if type(value) is int:
+        return value
+    if not isinstance(value, str):
+        return None
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return None
+    try:
+        return int(parsed.timestamp())
+    except (OSError, OverflowError, ValueError):
+        return None
+
+
 def completion_text(record, field, limit):
     value = record.get(field)
     if not isinstance(value, str):
@@ -41,11 +59,10 @@ def is_consoleiq(repository):
     return isinstance(repository, str) and "consoleiq" in re.sub(r"[-_.]", "", repository)
 
 
-def completed_groups(records):
-    """Group completion records by repository and sort each project by completion time.
+def completed_groups(records, day):
+    """Group this Central day's timed completions and keep the latest title per task ID.
 
-    Title revisions share one task ID, so only the latest title survives. Only Integration
-    title revisions keep their details; ConsoleIQ stays a count.
+    Only Integration title revisions keep their details. ConsoleIQ stays a count.
     """
     if records is None:
         return {}, 0
@@ -79,17 +96,20 @@ def completed_groups(records):
                 or not isinstance(record["repository"], str)
                 or not COMPLETION_REPOSITORY.fullmatch(record["repository"])
                 or not isinstance(record["summary"], str)
-                or type(record["completed"]) is not int
+                or completion_epoch(record["completed"]) is None
                 or ("issue" in record and (type(record["issue"]) is not int
                                            or not 1 <= record["issue"] <= 99_999_999))):
             raise ValueError("Invalid completion record")
         summary = " ".join(record["summary"].split())
         if not 1 <= len(summary) <= 200:
             raise ValueError("Invalid completion summary")
+        finished_epoch = completion_epoch(record["completed"])
         try:
-            finished = datetime.fromtimestamp(record["completed"], CENTRAL)
+            finished = datetime.fromtimestamp(finished_epoch, CENTRAL)
         except (OSError, OverflowError, ValueError):
             raise ValueError("Invalid completion time") from None
+        if finished.date().isoformat() != day:
+            continue
         repository = record["repository"]
         if is_consoleiq(repository):
             # Reserve the first-seen position without storing any task details.
@@ -98,7 +118,7 @@ def completed_groups(records):
             continue
         issue = f"#{record['issue']} · " if "issue" in record else ""
         groups.setdefault(repository, []).append(
-            (record["completed"], f"{finished.strftime('%-I:%M %p CT')} · {issue}{summary}"))
+            (finished_epoch, f"{finished.strftime('%-I:%M %p CT')} · {issue}{summary}"))
     if revisions:
         # Untimed title revisions follow the timestamped work in their project.
         groups[INTEGRATION].extend(
@@ -164,7 +184,7 @@ def render(kind, receipt):
         raise ObservationTimeError("Evening proof needs a reading from 6 PM CT or later.")
     stamp = observed.strftime("%b %-d, %Y · %-I:%M %p CT")
     # Invalid completions must fail even on an empty day, so check them before anything else.
-    groups, consoleiq_count = (completed_groups(receipt.get("completions"))
+    groups, consoleiq_count = (completed_groups(receipt.get("completions"), receipt["date"])
                               if kind == "evening" else ({}, 0))
     raw_projects = receipt.get("projects")
     if raw_projects == [] and receipt.get("recommended") is None:

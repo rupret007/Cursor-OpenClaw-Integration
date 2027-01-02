@@ -476,6 +476,27 @@ def test_unrelated_update_cannot_hide_a_reopened_project(sample, reopened_in_sna
         assert "Bands running · 7 waiting, 2 in progress, 0 released, 2 done, 0 blocked" in rows
 
 
+def test_unrelated_snapshot_update_keeps_reopened_work_and_its_reading_time(sample, tmp_path):
+    data = json.loads((DATA / "reopened-project.json").read_text())
+    sample.now = datetime.fromisoformat("2026-12-30T10:36:00-06:00")
+    sample.status = None
+    sample.data["units"] = ""
+    snapshot = tmp_path / ".openclaw/workspace/MEMORY.md"
+    snapshot.write_text("\n".join([
+        "## Live Jarvis Project Snapshot (test)",
+        *data["status"],
+        "- bandduder in progress: reopened-task (private note)",
+        "Jarvis status (2026-12-30 10:35 CT):",
+        "- bands: running | todo=2 doing=0 released=0 done=2 blocked=0",
+    ]))
+
+    assert sample.ask("lanes:BandDuder").splitlines() == [
+        "Lanes · 10:30 AM CT, stale",
+        "BandDuder running · 1 waiting, 1 in progress, 0 released, 3 done, 0 blocked",
+        "reopened-task (10:30 AM CT, stale)",
+    ]
+
+
 def test_mixed_age_project_counts_keep_their_own_timestamps(sample, tmp_path):
     sample.now = datetime.fromisoformat("2026-12-31T00:09:00-06:00")
     sample.data["units"] = ""

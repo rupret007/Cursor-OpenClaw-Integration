@@ -103,13 +103,13 @@ def project_status(records, project):
     for key, body in records:
         row = re.search(rf"^- {re.escape(project)}:(.*)$", body, re.M)
         if row and (newest is None or key >= newest[0]):
-            newest = (key, row[1])
+            newest = (key, row[1], body)
     if newest is None:
-        return None, None
-    (at, _), row = newest
+        return None, None, ""
+    key, row, body = newest
     counts = re.fullmatch(r" (running|stopped) \| todo=(\d+) doing=(\d+) "
                           r"released=(\d+) done=(\d+) blocked=(\d+)", row)
-    return at, counts
+    return key, counts, body
 
 
 def safe_id(item):
@@ -173,9 +173,7 @@ def snapshot_items(snap, project, doing):
 
 def lanes(status, snap, now, units, leases, report, project_filter=None):
     snapshots = status_records(snap)
-    snap_key, snap_body = max(snapshots, key=lambda record: record[0], default=(None, ""))
-    # On an exact time and revision tie, prefer the command over the snapshot.
-    records = snapshots + status_records(status)
+    command_records = status_records(status)
     readings = {}
     rows = []
     observed = False
@@ -198,9 +196,14 @@ def lanes(status, snap, now, units, leases, report, project_filter=None):
                 rows.append("Andrea running · " + ", ".join(work) if work else "Andrea idle")
             continue
 
-        at, counts = project_status(records, project)
-        if at:
-            readings[name] = reading(at, now, 5)
+        # Keep item IDs with this project's snapshot, even if another project updated later.
+        snap_key, snap_counts, snap_body = project_status(snapshots, project)
+        key, counts, _ = project_status(command_records, project)
+        # On an exact time and revision tie, prefer the command over the snapshot.
+        if snap_key and (not key or snap_key > key):
+            key, counts = snap_key, snap_counts
+        if key:
+            readings[name] = reading(key[0], now, 5)
         if not counts:
             rows.append(name + " unavailable")
             # A verified live assignment is still a reading even when the

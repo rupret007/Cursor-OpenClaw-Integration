@@ -152,6 +152,45 @@ for (const question of ['whats the status', "Hey Andrea, what's the status?", 'H
   });
 }
 
+for (const question of ['What’s the status of Project Zephyr?', 'Zephyr status?',
+  'How is Project Zephyr doing?', 'Status for Project Zephyr', 'lanes Zephyr',
+  'What’s Zephyr’s status?', 'Status of Project Atlas Drive', 'Status of Project Blue Sky Labs',
+  'Status of the Atlas Drive project', 'Status of Project Today', 'Status of Project Blue Sky Drive Labs',
+  'Status of the Bands Today project', 'Status of Project Bands Today',
+  "What's the status of Project Cóbalt?", "What's the status of Project O’Malley?",
+  'O’Malley status?', 'Status of Project Blue & Gold', 'Status of the Atlas Drive project today',
+  'Any updates on Project Copper Finch?', 'Any status updates on Project Copper Finch?']) {
+  test(`replay: “${question}” gets a short clarification with no project summary`, async () => {
+    const { ask, calls, services } = fixture();
+    services.readAndreaStatus = async (topic) => {
+      calls.push(topic);
+      return dec25.readerReply;
+    };
+    const reply = await ask(question);
+    assert.equal(andreaStatusTopic(question), 'unknown-project', question);
+    assert.deepEqual(reply, { handled: true,
+      text: 'I don’t recognize that project. Which project do you mean?' }, question);
+    assert.deepEqual(calls, [], question);
+    assert.doesNotMatch(reply.text, /Lanes|BandDuder|ConsoleIQ|Open PRs|running|waiting|unavailable/i, question);
+  });
+}
+
+test('replay: extra instructions after a project name stay on their existing route', async () => {
+  const { ask, calls } = fixture();
+  for (const question of ['Status of Project Zephyr and restart the gateway',
+    'Any updates on Project Zephyr then archive it?']) {
+    assert.equal(await ask(question), undefined, question);
+    assert.equal(andreaStatusTopic(question), undefined, question);
+  }
+  assert.deepEqual(calls, []);
+});
+
+test('known projects never get the unfamiliar project clarification', () => {
+  for (const name of ['BandDuder', 'Bands', 'Andrea', 'ConsoleIQ']) {
+    assert.notEqual(andreaStatusTopic(`What is the status of ${name}?`), 'unknown-project', name);
+  }
+});
+
 test('status questions keep the private, standalone, opt-in boundary', async () => {
   const { ask, config, calls } = fixture();
   await ask(dec25.question, { senderId: '8' });
@@ -189,6 +228,11 @@ test('a named project status question reads only that project', async () => {
     ["What's the status of BandDuder?", 'lanes:bandduder'],
     ['BandDuder status?', 'lanes:bandduder'],
     ['status for Bands', 'lanes:bands'],
+    ['Status of Project BandDuder', 'lanes:bandduder'],
+    ['Status of the Bands project', 'lanes:bands'],
+    ['Status of Bands today', 'lanes:bands'],
+    ['Status of the Bands project today', 'lanes:bands'],
+    ['What’s the status of the Andrea Nano project?', 'lanes:andrea-nano'],
     ['status for Bands right now?', 'lanes:bands'],
     ['How is Andrea doing?', 'lanes:andrea-nano'],
     ["What's ConsoleIQ's status?", 'lanes:consoleiq'],
@@ -197,7 +241,8 @@ test('a named project status question reads only that project', async () => {
     assert.equal(andreaStatusTopic(question), topic, question);
   }
   for (const question of ["What's the status of BandDuder and send it?", 'status of BandDuder; stop',
-    'status of my order', 'status of nope', 'status of \tBands?', 'lanes:\nBandDuder?']) {
+    'status of my order', 'status of nope', 'Status of Project Zephyr and send it',
+    'Status of Project Nimbus and email me', 'status of \tBands?', 'lanes:\nBandDuder?']) {
     assert.equal(andreaStatusTopic(question), undefined, question);
   }
   const { ask, calls } = fixture();

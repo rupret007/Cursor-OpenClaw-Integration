@@ -7,8 +7,8 @@ and its quota check. Each of the four blocks can also be requested separately.
 Letter case and extra spaces around project names do not affect the reply.
 A question naming one project, such as “What’s the status of BandDuder?”,
 returns only that project's lane and current work.
-Only the fixed project names BandDuder, Bands, Andrea and ConsoleIQ are
-accepted. Other names and extra instructions stay on their existing routes.
+Only BandDuder, Bands, Andrea and ConsoleIQ can trigger a project lookup.
+Requests with extra instructions stay on their existing routes.
 A unique project shorthand, such as “bandd”, selects that project. A shorthand
 that matches more than one project, such as “band”, prompts a clarification
 without calling the reader or selecting a project. An exact project name always
@@ -20,6 +20,10 @@ for a project name without calling the reader.
 If a full status check has no readings or the reader fails, the entire reply
 is “Status checks are paused right now.” Partial results keep their Central
 times and mark missing readings as unavailable.
+
+An unfamiliar project name in a status question gets a short clarification
+request instead of a summary. The private dispatcher answers locally without
+calling the reader or a model, and no project readings are shown.
 
 | Command | What Jeff sees |
 | --- | --- |

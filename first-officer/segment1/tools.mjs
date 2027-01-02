@@ -38,6 +38,37 @@ export function validStatusTopic(topic, projects = statusProjects) {
   return Boolean(match && projects.get(match[1]) === match[1]);
 }
 
+const genericProjectWords = new Set([
+  'a', 'all', 'an', 'and', 'anything', 'build', 'builds', 'calendar', 'captain', 'check', 'checks',
+  'ci', 'cluster', 'current', 'dashboard', 'drive', 'everything', 'fleet', 'for', 'fullgate', 'gate',
+  'gates', 'github', 'give', 'health', 'inbox', 'it', 'lanes', 'latest', 'list', 'load', 'machine',
+  'machines', 'me', 'memory', 'messages', 'my', 'node', 'nodes', 'nope', 'now', 'of', 'on', 'one', 'or',
+  'order', 'orders', 'our', 'overall', 'please', 'pls', 'prs', 'project', 'projects', 'quota',
+  'quotas', 'repo', 'repos', 'repository', 'repositories', 'report', 'reports', 'right', 'schedule',
+  'send', 'show', 'status', 'statuses', 'tasks', 'tell', 'texts', 'that', 'the', 'then', 'this',
+  'today', 'update', 'updates', 'usage', 'weather', 'work', 'your',
+]);
+const projectStatusPatterns = [
+  /^any (?:status )?updates? (?:on|for|about) (.+)$/,
+  /^(?:(?:the|our|your|my) )?(?:current |latest |overall )?(?:status|lanes)(?: update| report| check)? (?:of|for|on) (.+)$/,
+  /^(?:(?:the|our|your|my) )?(?:current |latest |overall )?(?:status|lanes)(?: update| report| check)?[ ,:]+(.+)$/,
+  /^(.+?)'s (?:current |latest )?status(?: update| report| check)?(?: right now| today)?$/,
+  /^(.+?) (?:current |latest )?status(?: update| report| check)?(?: right now| today)?$/,
+  /^how(?:'s| is) (.+?) (?:doing|going)(?: right now| today)?$/,
+];
+
+function looksLikeProject(name, explicit) {
+  // A second clause can start with any verb. Leave the entire turn to normal routing.
+  if (/ (?:and|then) /.test(name)) return false;
+  const words = name.split(' ');
+  if (!words.every((word) => /^[\p{L}\p{N}][\p{L}\p{M}\p{N}._'&+-]*$/u.test(word) ||
+    (explicit && word === '&'))) return false;
+
+  // Only infer short, non-generic names when there's no explicit project label.
+  return explicit || (name.length <= 60 && words.length <= 3 &&
+    words.every((word) => word.length <= 24 && !genericProjectWords.has(word)));
+}
+
 export function andreaStatusTopic(text, projects = statusProjects) {
   const topic = text.trim().toLowerCase();
   if (statusTopics.has(topic)) return topic;
@@ -61,10 +92,7 @@ export function andreaStatusTopic(text, projects = statusProjects) {
 
   // Exact aliases win. A shorter shorthand may resolve to one project, but a
   // shorthand matching more than one project must not pick either of them.
-  const projectTopic = (value) => {
-    const name = value.trim()
-      .replace(/^(?:the|our|your|my) /, '')
-      .replace(/ (?:right now|today)$/, '');
+  const projectTopic = (name) => {
     const exact = projects.get(name);
     if (exact) return 'lanes:' + exact;
     if (name.length < 2 || name.length > 24 || !/^[a-z0-9][a-z0-9 -]*$/.test(name)) return;
@@ -75,22 +103,24 @@ export function andreaStatusTopic(text, projects = statusProjects) {
     if (matches.size === 1) return 'lanes:' + [...matches][0];
     if (matches.size > 1) return 'ambiguous-project';
   };
-  const projectPatterns = [
-    /^(?:(?:the|our|your|my) )?(?:current |latest |overall )?(?:status|lanes)(?: update| report| check)? (?:of|for|on) (.+)$/,
-    /^(?:(?:the|our|your|my) )?(?:current |latest |overall )?(?:status|lanes)(?: update| report| check)?[ ,:]+(.+)$/,
-    /^(.+?)'s (?:current |latest )?status(?: update| report| check)?$/,
-    /^(.+?) (?:current |latest )?status(?: update| report| check)?$/,
-    /^how(?:'s| is) (.+?) (?:doing|going)$/,
-  ];
+
+  let unfamiliarProject = false;
   // Try the whole question first: “Andrea status?” names the project,
   // while “Andrea, status?” addresses the assistant.
-  for (const request of new Set([question, ask])) {
-    const candidate = request.replace(/ (?:right now|today)$/, '');
-    for (const pattern of projectPatterns) {
+  for (const candidate of new Set([question, ask])) {
+    for (const pattern of projectStatusPatterns) {
       const match = pattern.exec(candidate);
       if (!match) continue;
-      const topic = projectTopic(match[1]);
-      if (topic) return topic;
+      const requested = match[1].trim().replace(/^(?:the|our|your|my) /, '');
+      // “Today” belongs to “Project Bands Today” and “the Bands Today project”,
+      // but qualifies the request in “the Bands project today”.
+      const project = requested.startsWith('project ') ? requested :
+        requested.replace(/ (?:right now|today|for me|please|pls)$/, '');
+      const name = project.replace(/^project | project$/, '');
+      const result = projectTopic(name);
+      if (result) return result;
+      if (candidate === ask) unfamiliarProject = looksLikeProject(name, name !== project);
+      break;
     }
   }
 
@@ -103,6 +133,7 @@ export function andreaStatusTopic(text, projects = statusProjects) {
     .replace(/^(?:current|latest|overall) /, '');
   if (/^(?:project )?status(?: update| report| check)?$/.test(subject) ||
       /^any (?:project )?status updates?$/.test(subject)) return 'status';
+  if (unfamiliarProject) return 'unknown-project';
 }
 
 // Fixed owner-installed reader. No chat text, model tool, shell or gateway secrets.

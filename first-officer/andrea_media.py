@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Review a caption locally or make one approved MiniMax preview."""
 
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
+from fractions import Fraction
 from http.client import HTTPException
 from ipaddress import ip_address
 import json
@@ -33,9 +34,7 @@ PROTECTED = "I can't use MiniMax for ConsoleIQ, Cisco, AdoptIQ or TACTrack work.
 UNAVAILABLE = "I couldn't verify a saved preview. Please have setup check before resubmitting."
 NO_READER = "Video previews are unavailable until setup connects the result reader."
 QUOTA_WARNING = "This request may have used quota. Don't resubmit it."
-
-
-DURATION_UNITS = {"s": 1, "sec": 1, "secs": 1, "second": 1, "seconds": 1,
+DURATION_UNITS = {"": 1, "s": 1, "sec": 1, "secs": 1, "second": 1, "seconds": 1,
                   "m": 60, "min": 60, "mins": 60, "minute": 60, "minutes": 60}
 DURATION_MENTION = re.compile(
     # Match the sign too, so a search cannot restart at the positive digits.
@@ -50,52 +49,6 @@ DURATION_MENTION = re.compile(
 QUOTED_TEXT = re.compile(
     r'"[^"]*"|“[^”]*”|(?<![\w])\'[^\']*\'(?![\w])|‘[^’]*’'
 )
-
-
-def duration_mentions(value):
-    found = []
-    for match in DURATION_MENTION.finditer(value):
-        if match.group("negative"):
-            raise ValueError("Invalid duration")
-        if match.group("minutes") is not None:
-            found.append(Decimal(match.group("minutes")) * 60 + Decimal(match.group("seconds")))
-            continue
-        scale = DURATION_UNITS[match.group("unit").lower()]
-        for part in (match.group("first"), match.group("amount")):
-            if part is not None:
-                found.append(Decimal(part) * scale)
-    return found
-
-
-def outside_quotes(value):
-    # Commas and numbers inside a quoted caption belong to the caption.
-    return QUOTED_TEXT.sub(" ", value)
-
-
-def parse_duration(value):
-    if valid_duration(value):
-        return [value]
-    if isinstance(value, str):
-        durations = duration_mentions(value)
-        if durations:
-            return durations
-    raise ValueError("Invalid duration")
-
-
-def video_durations(request):
-    durations = duration_mentions(outside_quotes(request.get("text", "")))
-    if "duration" in request:
-        durations.extend(parse_duration(request["duration"]))
-    if any(not 1 <= d <= 600 or d != int(d) for d in durations):
-        raise ValueError("Invalid duration")
-    return sorted({int(d) for d in durations})
-
-
-def duration_conflict(values):
-    labels = [duration_label(value) for value in values]
-    listed = (f"both {labels[0]} and {labels[1]}" if len(labels) == 2
-              else ", ".join(labels[:-1]) + f" and {labels[-1]}")
-    return f"Your video request asks for {listed}. Which duration did you mean?"
 
 
 def protected(value):
@@ -207,6 +160,77 @@ def video_url(task_id, get):
             raise ValueError("Invalid file receipt")
         return receipt["file"]["download_url"]
     return None
+
+
+def parse_duration(value):
+    """Normalize a duration request to whole seconds from 1 to 600.
+
+    The digits are read as plain decimal, so leading zeros keep their value:
+    "008 seconds" is eight seconds, never an octal reading or a zero.
+    """
+    if valid_duration(value):
+        return value
+    if not isinstance(value, str):
+        raise ValueError("Invalid duration")
+    match = re.fullmatch(r"([0-9]+(?:\.[0-9]+)?)\s*([a-z]*)", value.strip(), re.I)
+    if not match:
+        raise ValueError("Invalid duration")
+    amount, unit = match.groups()
+    # Unitless seconds use JSON integers unless padding requires a string.
+    if not unit and not re.fullmatch(r"0[0-9]+", amount):
+        raise ValueError("Invalid duration")
+    scale = DURATION_UNITS.get(unit.lower())
+    if scale is None:
+        raise ValueError("Invalid duration")
+    try:
+        numerator, denominator = Decimal(amount).as_integer_ratio()
+    except InvalidOperation:
+        raise ValueError("Invalid duration") from None
+    # Scale integers so decimal context rounding cannot hide a fractional second.
+    seconds, remainder = divmod(numerator * scale, denominator)
+    if remainder or not valid_duration(seconds):
+        raise ValueError("Invalid duration")
+    return seconds
+
+
+def duration_mentions(value):
+    found = []
+    for match in DURATION_MENTION.finditer(value):
+        if match.group("negative"):
+            raise ValueError("Invalid duration")
+        if match.group("minutes") is not None:
+            # Sum exactly before checking for a whole number of seconds.
+            total = Fraction(match["minutes"]) * 60 + Fraction(match["seconds"])
+            if total.denominator != 1 or not valid_duration(total.numerator):
+                raise ValueError("Invalid duration")
+            found.append(total.numerator)
+            continue
+        for part in (match["first"], match["amount"]):
+            if part is not None:
+                found.append(parse_duration(part + match["unit"]))
+    return found
+
+
+def video_durations(request):
+    prompt = QUOTED_TEXT.sub(" ", request.get("text", ""))
+    durations = duration_mentions(prompt)
+    if "duration" in request:
+        value = request["duration"]
+        choices = duration_mentions(value) if isinstance(value, str) else []
+        # Multiple lengths require clarification. A single length must consume
+        # the whole field so a partial match can never authorize generation.
+        if len(set(choices)) > 1 or (choices and DURATION_MENTION.fullmatch(value.strip())):
+            durations.extend(choices)
+        else:
+            durations.append(parse_duration(value))
+    return sorted(set(durations))
+
+
+def duration_conflict(values):
+    labels = [duration_label(value) for value in values]
+    listed = (f"both {labels[0]} and {labels[1]}" if len(labels) == 2
+              else ", ".join(labels[:-1]) + f" and {labels[-1]}")
+    return f"Your video request asks for {listed}. Which duration did you mean?"
 
 
 def duration_label(seconds):

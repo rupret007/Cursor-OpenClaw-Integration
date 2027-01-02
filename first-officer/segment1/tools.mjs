@@ -111,7 +111,8 @@ export function andreaStatusTopic(text, projects = statusProjects) {
   const question = topic.replace(/’/g, "'").replace(/ +/g, ' ').replace(/[?!.]+$/, '').trim()
     .replace(/,? (?:please|pls)$/, '');
   const ask = question.replace(/^(?:hey|hi|hello),? /, '')
-    .replace(/^@?andrea(?: nano)?(?:[,:] *| )/, '')
+    // In “Andrea [Nano] and Bands”, Andrea starts the project list.
+    .replace(/^@?andrea(?! (?:nano )?and )(?: nano)?(?:[,:] *| )/, '')
     .replace(/^(?:can|could|would) you /, '')
     .replace(/^(?:please|pls) /, '')
     .replace(/^(?:what(?:'?s| is) |check |(?:(?:give|show|tell) me|can i get) (?:a )?)/, '');

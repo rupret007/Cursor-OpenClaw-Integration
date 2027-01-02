@@ -197,6 +197,18 @@ for (const question of ['Andrea status?', 'Andrea status today?', 'Andrea status
   });
 }
 
+test('Andrea joined to another project keeps its place in the status reply', async () => {
+  const { ask, calls } = fixture();
+  for (const [question, topic] of [
+    ['Andrea and Bands status?', 'lanes:andrea-nano,bands'],
+    ['Andrea Nano and Bands status?', 'lanes:andrea-nano,bands'],
+    ['Bands and Andrea status?', 'lanes:bands,andrea-nano'],
+  ]) {
+    assert.deepEqual(await ask(question), { handled: true, text: 'Read ' + topic }, question);
+  }
+  assert.deepEqual(calls, ['lanes:andrea-nano,bands', 'lanes:andrea-nano,bands', 'lanes:bands,andrea-nano']);
+});
+
 test('explicit Andrea greetings leave the status request intact', () => {
   for (const question of ['Andrea, status?', 'Andrea, status today?', 'Andrea Nano: status?', 'Hey Andrea status?',
     '@Andrea Nano status?', 'Andrea what’s the status?']) {

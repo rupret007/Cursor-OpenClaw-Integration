@@ -402,6 +402,17 @@ def test_cli_with_installed_skill_and_fake_executable(tmp_path, installed_skill)
     ]
 
 
+def test_escaped_quotes_survive_caption_parsing(tmp_path, installed_skill):
+    _, ask = installed_skill
+    fixture = json.loads(
+        (Path(__file__).resolve().parents[1] / "fixtures/andrea_media/caption-escaped-quotes.json").read_text()
+    )
+    assert '"' in fixture["expected"]["caption"]
+    result = ask(**fixture["request"])
+    assert result == fixture["expected"]
+    assert result["caption"] == 'She said "Hold still" and then "Wait 30 seconds!"'
+    assert not (tmp_path / "calls").exists()
+    assert not (tmp_path / "work/setup/jarvis/media").exists()
 @pytest.mark.parametrize("caption", [
     "30 seconds!",
     'He said "wait 30 seconds!"',
@@ -623,7 +634,7 @@ def test_video_preview_shows_requested_duration(media, tool, tmp_path):
     assert result["path"] == str(path)
     assert "8 seconds" in result["description"] and "canoe" in result["description"]
     assert len(result["description"]) <= 140
-    assert tool.calls == [["video", "--project=general", "--model=MiniMax-H3", "--",
+    assert tool.calls == [["video", "--project=general", "--model=MiniMax-H3", "--duration=8", "--",
                            "A canoe glides across a lake at dawn"]]
 
 
@@ -635,6 +646,52 @@ def test_video_preview_shows_requested_duration(media, tool, tmp_path):
 def test_invalid_duration_stays_local(media, tool, fields):
     result = media.preview({"text": "A canoe at dawn", **fields})
     assert set(result) == {"error"} and tool.calls == []
+
+
+@pytest.mark.parametrize("prompt,dimensions,expected", [
+    ("A portrait video of a canoe, 1080x1920", "1080x1920", "portrait"),
+    ("A landscape video of a canoe, 1920x1080", "1920x1080", "landscape"),
+])
+def test_explicit_video_dimensions_determine_orientation(media, tool, tmp_path, prompt, dimensions, expected):
+    path = tmp_path / "work/setup/jarvis/media/sample.mp4"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"fixture")
+    tool.reply = {"status": "ok", "model": "MiniMax-H3", "file": str(path)}
+    result = media.preview({"kind": "video", "text": prompt})
+    assert result["path"] == str(path)
+    assert result["description"].endswith(f"({expected})")
+    assert tool.calls[-1][-1] == prompt
+    field_result = media.preview({"kind": "video", "text": "A canoe at dawn", "dimensions": dimensions})
+    assert field_result["description"].endswith(f"({expected})")
+    assert len(result["description"]) <= 140
+
+
+@pytest.mark.parametrize("prompt,expected", [
+    ("A landscape video, 1080x1920.", "portrait"),
+    ("A portrait video, 1920x1080.", "landscape"),
+    ("A landscape video, 1080x1920.5", "landscape"),
+])
+def test_video_dimensions_distinguish_period_from_decimal(installed_video, prompt, expected):
+    result = installed_video("video", prompt)
+    assert result["description"].endswith(f"({expected})")
+
+
+@pytest.mark.parametrize("prompt,fields,expected", [
+    ("A canoe, 1080x1920", {"orientation": "landscape"}, "portrait"),
+    ("A canoe, 1920x1080", {"orientation": "portrait"}, "landscape"),
+    ("A canoe", {"dimensions": "1080x1920", "orientation": "landscape"}, "portrait"),
+    ("A canoe", {"orientation": "landscape"}, "landscape"),
+])
+def test_video_dimensions_override_orientation_field(installed_video, prompt, fields, expected):
+    result = installed_video("video", prompt, **fields)
+    assert result["description"].endswith(f"({expected})")
+
+
+@pytest.mark.parametrize("field", ["dimensions", "orientation"])
+def test_conflicting_video_dimensions_stop_before_generation(media, tool, field):
+    result = media.preview({"kind": "video", "text": "A canoe, 1080x1920", field: "1920x1080"})
+    assert result == {"error": media.ORIENTATION_CONFLICT}
+    assert not tool.calls
 
 
 def test_video_preview_without_orientation_claims_no_portrait_or_landscape(media, tool, tmp_path):
@@ -690,47 +747,42 @@ def test_installed_skill_keeps_landscape_caption_with_dimensions_offline(tmp_pat
     assert not (tmp_path / "work/setup/jarvis/media").exists()
 
 
-@pytest.mark.parametrize("prompt,dimensions,expected", [
-    ("A portrait video of a canoe, 1080x1920", "1080x1920", "portrait"),
-    ("A landscape video of a canoe, 1920x1080", "1920x1080", "landscape"),
+@pytest.mark.parametrize("requested,seconds", [
+    ("008 seconds", 8),
+    ("010 seconds", 10),
+    ("008", 8),
 ])
-def test_explicit_video_dimensions_determine_orientation(media, tool, tmp_path, prompt, dimensions, expected):
-    path = tmp_path / "work/setup/jarvis/media/sample.mp4"
+def test_leading_zero_duration_keeps_its_decimal_value(media, tool, tmp_path, requested, seconds):
+    path = tmp_path / "work/setup/jarvis/media/clip.mp4"
     path.parent.mkdir(parents=True)
     path.write_bytes(b"fixture")
     tool.reply = {"status": "ok", "model": "MiniMax-H3", "file": str(path)}
-    result = media.preview({"kind": "video", "text": prompt})
+    text = "A canoe glides across a lake at dawn"
+    result = media.preview({"kind": "video", "text": text, "duration": requested})
+    assert set(result) == {"path", "description"}
     assert result["path"] == str(path)
-    assert result["description"].endswith(f"({expected})")
-    assert tool.calls[-1][-1] == prompt
-    field_result = media.preview({"kind": "video", "text": "A canoe at dawn", "dimensions": dimensions})
-    assert field_result["description"].endswith(f"({expected})")
+    assert result["description"].endswith(f"({seconds} seconds)")
+    assert requested not in result["description"]
     assert len(result["description"]) <= 140
+    assert tool.calls == [[
+        "video", "--project=general", "--model=MiniMax-H3", f"--duration={seconds}", "--", text,
+    ]]
 
 
-@pytest.mark.parametrize("prompt,expected", [
-    ("A landscape video, 1080x1920.", "portrait"),
-    ("A portrait video, 1920x1080.", "landscape"),
-    ("A landscape video, 1080x1920.5", "landscape"),
+def test_installed_video_forwards_eight_seconds(tmp_path, installed_video):
+    result = installed_video("video", "A canoe at dawn", duration="008 seconds")
+    assert result["description"].endswith("(8 seconds)")
+    assert [json.loads(line) for line in (tmp_path / "calls").read_text().splitlines()] == [
+        ["video", "--project=general", "--model=MiniMax-H3", "--duration=8", "--", "A canoe at dawn"],
+    ]
+
+
+@pytest.mark.parametrize("duration", [
+    "600.0000000000000000000000000001 seconds",
+    "1.5000000000000000000000000001 minutes",
+    "1.50000000000000000000000000001 minutes",
 ])
-def test_video_dimensions_distinguish_period_from_decimal(installed_video, prompt, expected):
-    result = installed_video("video", prompt)
-    assert result["description"].endswith(f"({expected})")
-
-
-@pytest.mark.parametrize("prompt,fields,expected", [
-    ("A canoe, 1080x1920", {"orientation": "landscape"}, "portrait"),
-    ("A canoe, 1920x1080", {"orientation": "portrait"}, "landscape"),
-    ("A canoe", {"dimensions": "1080x1920", "orientation": "landscape"}, "portrait"),
-    ("A canoe", {"orientation": "landscape"}, "landscape"),
-])
-def test_video_dimensions_override_orientation_field(installed_video, prompt, fields, expected):
-    result = installed_video("video", prompt, **fields)
-    assert result["description"].endswith(f"({expected})")
-
-
-@pytest.mark.parametrize("field", ["dimensions", "orientation"])
-def test_conflicting_video_dimensions_stop_before_generation(media, tool, field):
-    result = media.preview({"kind": "video", "text": "A canoe, 1080x1920", field: "1920x1080"})
-    assert result == {"error": media.ORIENTATION_CONFLICT}
-    assert not tool.calls
+def test_fractional_duration_never_rounds_to_a_paid_request(media, tool, duration):
+    result = media.preview({"kind": "video", "text": "A canoe at dawn", "duration": duration})
+    assert tool.calls == []
+    assert set(result) == {"error"}
